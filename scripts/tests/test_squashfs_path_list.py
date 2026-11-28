@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Host-side tests for the SquashFS path-list producer.
 
-The walk, encoding, alias, and publication tests always run. GitHub-hosted
-runners do not provide unsquashfs, so the mksquashfs round trip runs only
-when both local binaries are available. A device node is not created here:
+The walk, encoding, alias, and publication tests always run. The image
+round trip runs only when unsquashfs and mksquashfs advertise the options
+this producer requires. A distribution binary whose help does not is
+ignored. A device node is not created on the host here:
 an ordinary user cannot mknod. Character and block modes are classified
 from their stat bits. A link target longer than the kernel accepts is
 rejected by the encoding validator.
@@ -83,17 +84,39 @@ def _load(path, name):
     return module
 
 
+def _help_has(path, markers):
+    try:
+        result = subprocess.run([str(path), "-help-all"], capture_output=True, timeout=15)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    text = result.stdout + result.stderr
+    return result.returncode == 0 and all(marker in text for marker in markers)
+
+
 def _tools():
+    candidates = []
     env_unsquashfs = os.environ.get("ZLYME_UNSQUASHFS")
     env_mksquashfs = os.environ.get("ZLYME_MKSQUASHFS")
     if env_unsquashfs and env_mksquashfs:
-        return Path(env_unsquashfs), Path(env_mksquashfs)
+        candidates.append((Path(env_unsquashfs), Path(env_mksquashfs)))
     if HOST_UNSQUASHFS.is_file() and HOST_MKSQUASHFS.is_file():
-        return HOST_UNSQUASHFS, HOST_MKSQUASHFS
+        candidates.append((HOST_UNSQUASHFS, HOST_MKSQUASHFS))
     found_unsquashfs = shutil.which("unsquashfs")
     found_mksquashfs = shutil.which("mksquashfs")
     if found_unsquashfs and found_mksquashfs:
-        return Path(found_unsquashfs), Path(found_mksquashfs)
+        candidates.append((Path(found_unsquashfs), Path(found_mksquashfs)))
+    unsquashfs_markers = (
+        b"rict-errors",
+        b"do not extract xattrs",
+        b"extract to <pathname>",
+        b"no verbose output",
+        b"do not display the progress bar",
+    )
+    for unsquashfs, mksquashfs in candidates:
+        if _help_has(unsquashfs, unsquashfs_markers) and _help_has(
+            mksquashfs, (b"noappend", b"pseudo")
+        ):
+            return unsquashfs, mksquashfs
     return None
 
 
@@ -600,21 +623,21 @@ class ProducerTest(unittest.TestCase):
             )
             output = root / "paths.txt"
             metadata = root / "paths.json"
-            real = os.replace
+            real = self.mod._write_bytes
             calls = {"n": 0}
 
-            def flaky(src, dst):
+            def flaky(path, data):
                 calls["n"] += 1
                 if calls["n"] == 2:
                     raise OSError("injected")
-                real(src, dst)
+                real(path, data)
 
-            self.mod.os.replace = flaky
+            self.mod._write_bytes = flaky
             try:
                 with self.assertRaises(self.mod.ListError):
                     self.mod.produce(image, stub, output, metadata, 30)
             finally:
-                self.mod.os.replace = real
+                self.mod._write_bytes = real
             self.assertFalse(output.exists())
             self.assertFalse(metadata.exists())
             self.assertEqual(list(root.glob(".zlyme-path-list-*")), [])

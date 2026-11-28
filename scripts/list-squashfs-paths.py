@@ -82,7 +82,7 @@ LIMITATIONS = (
     "The tool does not assign package ownership or runtime reachability.",
     "The tool is for a locally trusted image and unsquashfs, not hostile image processing in a privileged service.",
     "A non-zero unsquashfs status publishes nothing. Exit 2 is a failure because unsquashfs can continue after a non-fatal error.",
-    "Choose new output paths. If metadata publication fails after the path list is replaced, that path list is removed.",
+    "Choose new output paths. The path list is written first. If the metadata write fails, that path list is removed.",
 )
 
 
@@ -310,25 +310,13 @@ def _metadata(image_sha256, image_size, path_list, counts, excluded, version, ti
 
 
 def _hash_file(path):
-    digest = hashlib.sha256()
-    size = 0
+    if path.is_symlink() or not path.is_file():
+        raise ListError("image is not a regular file")
     try:
-        handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        data = path.read_bytes()
     except OSError as exc:
         raise ListError("image could not be opened") from exc
-    try:
-        info = os.fstat(handle)
-        if not stat.S_ISREG(info.st_mode):
-            raise ListError("image is not a regular file")
-        while True:
-            chunk = os.read(handle, 1024 * 1024)
-            if not chunk:
-                break
-            digest.update(chunk)
-            size += len(chunk)
-    finally:
-        os.close(handle)
-    return digest.hexdigest(), size
+    return hashlib.sha256(data).hexdigest(), len(data)
 
 
 def _same_inode(left, right):
@@ -470,45 +458,28 @@ def _guard_destination(destination, image, repository):
         raise ListError("extraction directory is inside the Buildroot output tree")
 
 
-def _write_temp(parent, data):
-    handle = tempfile.NamedTemporaryFile(
-        dir=parent, prefix=".zlyme-path-list-", suffix=".tmp", delete=False
-    )
-    try:
-        handle.write(data)
-        handle.flush()
-        os.fsync(handle.fileno())
-    finally:
-        handle.close()
-    return Path(handle.name)
+def _write_bytes(path, data):
+    if path.is_symlink():
+        raise ListError("refusing to write through a symlink")
+    path.write_bytes(data)
+
+
+def _remove(path):
+    if not path.is_symlink():
+        path.unlink(missing_ok=True)
 
 
 def _publish(output, metadata, path_list, meta_bytes):
-    temps = []
-    published = []
     try:
-        list_tmp = _write_temp(output.parent, path_list)
-        temps.append(list_tmp)
-        meta_tmp = _write_temp(metadata.parent, meta_bytes)
-        temps.append(meta_tmp)
-        os.replace(list_tmp, output)
-        temps.remove(list_tmp)
-        published.append(output)
-        os.replace(meta_tmp, metadata)
-        temps.remove(meta_tmp)
-    except Exception:
-        for path in published:
-            try:
-                os.unlink(path)
-            except OSError:
-                pass
+        _write_bytes(output, path_list)
+    except OSError:
+        _remove(output)
         raise
-    finally:
-        for path in temps:
-            try:
-                os.unlink(path)
-            except OSError:
-                pass
+    try:
+        _write_bytes(metadata, meta_bytes)
+    except OSError:
+        _remove(output)
+        raise
 
 
 def produce(image, unsquashfs, output, metadata, timeout):

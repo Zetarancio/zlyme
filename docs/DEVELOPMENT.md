@@ -140,7 +140,7 @@ A regular-file path or symlink record that this text cannot represent fails the 
 
 The metadata holds the image SHA-256 and size, the producer version, the path-list SHA-256, the counts, and `completeness` `representable-regular-files-and-symlinks`. `exhaustive_inode_inventory`, `release_specific_claim`, and `build_observed` stay false. There is no build-label argument. Extended attributes are not recorded. A consumer checks `path_list_sha256` against the path list. The tool is for a locally trusted image and a locally trusted `unsquashfs`. It is not a sandbox for a hostile image in a privileged service.
 
-Output paths are new files or regular files. A symlink, a directory, the image, the other output, or another name for the same inode is rejected. The path list is published first and the metadata second. If the metadata publication fails, the path list that was just published is removed.
+Output paths are new files or regular files. A symlink, a directory, the image, the other output, or another name for the same inode is rejected. The path list is written first and the metadata second. If the metadata write fails, the path list is removed.
 
 ## Source fingerprints
 
