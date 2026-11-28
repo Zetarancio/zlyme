@@ -2,9 +2,9 @@
 """Host-side tests for the SquashFS path-list producer.
 
 The walk, encoding, alias, and publication tests always run. The image
-round trip runs only when unsquashfs and mksquashfs advertise the options
-this producer requires. A distribution binary whose help does not is
-ignored. A device node is not created on the host here:
+round trip uses the local host unsquashfs and mksquashfs when those files
+exist and their help describes the required options. A binary found on
+PATH is not used. A device node is not created on the host here:
 an ordinary user cannot mknod. Character and block modes are classified
 from their stat bits. A link target longer than the kernel accepts is
 rejected by the encoding validator.
@@ -94,17 +94,8 @@ def _help_has(path, markers):
 
 
 def _tools():
-    candidates = []
-    env_unsquashfs = os.environ.get("ZLYME_UNSQUASHFS")
-    env_mksquashfs = os.environ.get("ZLYME_MKSQUASHFS")
-    if env_unsquashfs and env_mksquashfs:
-        candidates.append((Path(env_unsquashfs), Path(env_mksquashfs)))
-    if HOST_UNSQUASHFS.is_file() and HOST_MKSQUASHFS.is_file():
-        candidates.append((HOST_UNSQUASHFS, HOST_MKSQUASHFS))
-    found_unsquashfs = shutil.which("unsquashfs")
-    found_mksquashfs = shutil.which("mksquashfs")
-    if found_unsquashfs and found_mksquashfs:
-        candidates.append((Path(found_unsquashfs), Path(found_mksquashfs)))
+    if not HOST_UNSQUASHFS.is_file() or not HOST_MKSQUASHFS.is_file():
+        return None
     unsquashfs_markers = (
         b"rict-errors",
         b"do not extract xattrs",
@@ -112,12 +103,11 @@ def _tools():
         b"no verbose output",
         b"do not display the progress bar",
     )
-    for unsquashfs, mksquashfs in candidates:
-        if _help_has(unsquashfs, unsquashfs_markers) and _help_has(
-            mksquashfs, (b"noappend", b"pseudo")
-        ):
-            return unsquashfs, mksquashfs
-    return None
+    if not _help_has(HOST_UNSQUASHFS, unsquashfs_markers):
+        return None
+    if not _help_has(HOST_MKSQUASHFS, (b"noappend", b"pseudo")):
+        return None
+    return HOST_UNSQUASHFS, HOST_MKSQUASHFS
 
 
 def _expected_list():
