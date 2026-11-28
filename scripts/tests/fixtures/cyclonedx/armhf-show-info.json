@@ -1,0 +1,36 @@
+{
+  "box86-armhf": {
+    "dependencies": ["host-gcc"],
+    "install_images": false,
+    "install_target": true,
+    "licenses": "MIT",
+    "name": "box86-armhf",
+    "type": "target",
+    "version": "missing",
+    "virtual": false
+  },
+  "host-gcc": {
+    "dependencies": [],
+    "install_images": false,
+    "licenses": "GPL-3.0-or-later",
+    "name": "gcc",
+    "type": "host",
+    "version": "14.2.0",
+    "virtual": false
+  },
+  "rootfs-tar": {
+    "dependencies": ["skeleton-init-none"],
+    "image_name": "rootfs.tar",
+    "type": "rootfs"
+  },
+  "skeleton-init-none": {
+    "dependencies": [],
+    "install_images": false,
+    "install_target": true,
+    "licenses": "GPL-2.0-only",
+    "name": "skeleton-init-none",
+    "type": "target",
+    "version": "1",
+    "virtual": false
+  }
+}

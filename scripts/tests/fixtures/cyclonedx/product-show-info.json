@@ -1,0 +1,36 @@
+{
+  "host-cmake": {
+    "dependencies": [],
+    "install_images": false,
+    "licenses": "BSD-3-Clause",
+    "name": "cmake",
+    "type": "host",
+    "version": "3.30.1",
+    "virtual": false
+  },
+  "my355-fw-installer": {
+    "dependencies": ["preloader"],
+    "install_images": true,
+    "install_target": false,
+    "licenses": "LicenseRef-ROCKNIX-portmaster-compat-unspecified",
+    "name": "my355-fw-installer",
+    "type": "target",
+    "version": "1",
+    "virtual": false
+  },
+  "preloader": {
+    "dependencies": ["host-cmake"],
+    "install_images": false,
+    "install_target": true,
+    "licenses": "MIT, LicenseRef-Miyoo-vendor-preloader-unspecified",
+    "name": "preloader",
+    "type": "target",
+    "version": "1.0.0",
+    "virtual": false
+  },
+  "rootfs-squashfs": {
+    "dependencies": ["my355-fw-installer"],
+    "image_name": "rootfs.squashfs",
+    "type": "rootfs"
+  }
+}
