@@ -1,0 +1,75 @@
+{
+  "buildroot": {
+    "revision": "d5180309b1b66ef3b8eaccca70ad69be8e0729a1"
+  },
+  "packages": [
+    {
+      "buildroot_name": "host-tool",
+      "configuration": "product",
+      "licenses": {"status": "resolved", "value": "GPL-2.0-only"},
+      "runtime_role": "host-build",
+      "type": {"status": "established", "value": "host"}
+    },
+    {
+      "buildroot_name": "pkg-comma",
+      "configuration": "product",
+      "licenses": {"status": "resolved", "value": "MIT"},
+      "runtime_role": "target-configured"
+    },
+    {
+      "buildroot_name": "pkg-kept",
+      "configuration": "armhf",
+      "licenses": {"status": "resolved", "value": "SHOULD-NOT-USE"},
+      "runtime_role": "target-configured"
+    },
+    {
+      "buildroot_name": "pkg-kept",
+      "configuration": "product",
+      "licenses": {"status": "resolved", "value": "MIT"},
+      "runtime_role": "target-configured"
+    },
+    {
+      "buildroot_name": "pkg-link",
+      "configuration": "product",
+      "licenses": {"status": "resolved", "value": "MIT"},
+      "runtime_role": "target-configured"
+    },
+    {
+      "buildroot_name": "pkg-new",
+      "configuration": "product",
+      "licenses": {"status": "resolved", "value": "LicenseRef-ROCKNIX-portmaster-compat-unspecified"},
+      "runtime_role": "target-configured"
+    },
+    {
+      "buildroot_name": "pkg-old",
+      "configuration": "product",
+      "licenses": {"status": "resolved", "value": "MIT, LicenseRef-Miyoo-vendor-preloader-unspecified"},
+      "runtime_role": "target-configured"
+    },
+    {
+      "buildroot_name": "pkg-removed",
+      "configuration": "product",
+      "licenses": {"status": "resolved", "value": "MIT"},
+      "runtime_role": "target-configured"
+    },
+    {
+      "buildroot_name": "pkg-space",
+      "configuration": "product",
+      "licenses": {"status": "resolved", "value": "MIT"},
+      "runtime_role": "target-configured"
+    },
+    {
+      "buildroot_name": "pkg-unicode",
+      "configuration": "product",
+      "licenses": {"status": "resolved", "value": "MIT"},
+      "runtime_role": "target-configured"
+    },
+    {
+      "buildroot_name": "zlyme-armhf-runtime",
+      "configuration": "product",
+      "licenses": {"status": "resolved", "value": "MIT"},
+      "runtime_role": "target-configured"
+    }
+  ],
+  "schema": "zlyme-configured-package-inventory/1"
+}

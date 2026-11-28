@@ -1,0 +1,16 @@
+schema=zlyme-rootfs-path-list/1
+f	usr/bin/kept
+f	etc/replaced.conf
+f	etc/overlay-only.conf
+l	usr/lib/libdemo.so	libdemo.so.1
+f	usr/share/demo/my file.txt
+f	usr/share/demo/名前.txt
+f	usr/share/demo/note, one.txt
+l	usr/lib/zlyme-armhf/libexpat.so.1	libexpat.so.1.0
+f	usr/bin/unknown-pkg
+f	usr/bin/host-looking
+l	usr/lib/escaped	../../outside/secret
+f	../etc/passwd
+f	/etc/passwd
+x	usr/bin/nope
+l	usr/bin/short
