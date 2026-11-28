@@ -7,7 +7,9 @@ license or vulnerability service.
 
 import importlib.util
 import json
+import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -270,6 +272,110 @@ class CycloneDxExportTest(unittest.TestCase):
             )
             self.assertEqual(completed.returncode, 0, completed.stderr)
             self.assertEqual(output.read_text(encoding="utf-8"), first)
+
+    def test_refuses_to_replace_the_show_info_file(self):
+        raw = (FIXTURES / "product-show-info.json").read_bytes()
+        with tempfile.TemporaryDirectory() as work_name:
+            work = Path(work_name)
+            source = work / "inventory.json"
+            source.write_bytes(raw)
+            nested = work / "nested"
+            nested.mkdir()
+            linked_dir = work / "linked"
+            linked_dir.symlink_to(work, target_is_directory=True)
+            hard = work / "hard.json"
+            os.link(source, hard)
+            cases = (
+                [str(source), str(source)],
+                ["inventory.json", str(source.resolve())],
+                ["inventory.json", "./inventory.json"],
+                ["nested/../inventory.json", "inventory.json"],
+                [str(linked_dir / "inventory.json"), str(source)],
+                [str(source), str(hard)],
+            )
+            for show_info, output in cases:
+                completed = subprocess.run(
+                    [
+                        sys.executable,
+                        str(EXPORTER),
+                        "--configuration",
+                        "product",
+                        "--show-info",
+                        show_info,
+                        "--output",
+                        output,
+                    ],
+                    cwd=work,
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(completed.returncode, 1, completed.stderr)
+                self.assertIn("show-info file", completed.stderr)
+                self.assertEqual(source.read_bytes(), raw)
+                self.assertEqual(hard.read_bytes(), raw)
+            created = work / "created.json"
+            first = subprocess.run(
+                [
+                    sys.executable,
+                    str(EXPORTER),
+                    "--configuration",
+                    "product",
+                    "--show-info",
+                    str(source),
+                    "--output",
+                    str(created),
+                ],
+                cwd=work,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(first.returncode, 0, first.stderr)
+            self.assertEqual(source.read_bytes(), raw)
+            created.write_text("stale\n", encoding="utf-8")
+            second = subprocess.run(
+                [
+                    sys.executable,
+                    str(EXPORTER),
+                    "--configuration",
+                    "product",
+                    "--show-info",
+                    str(source),
+                    "--output",
+                    str(created),
+                ],
+                cwd=work,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(second.returncode, 0, second.stderr)
+            self.assertNotEqual(created.read_text(encoding="utf-8"), "stale\n")
+            self.assertTrue(created.read_text(encoding="utf-8").endswith("\n"))
+            self.assertEqual(source.read_bytes(), raw)
+            kept = created.read_bytes()
+            output_link = work / "output-link.json"
+            output_link.symlink_to(created)
+            linked = subprocess.run(
+                [
+                    sys.executable,
+                    str(EXPORTER),
+                    "--configuration",
+                    "product",
+                    "--show-info",
+                    str(source),
+                    "--output",
+                    str(output_link),
+                ],
+                cwd=work,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(linked.returncode, 1, linked.stderr)
+            self.assertEqual(created.read_bytes(), kept)
+            self.assertEqual(source.read_bytes(), raw)
 
     def test_rejected_graphs_do_not_invent_edges_or_flags(self):
         broken = _graph("product-show-info.json")

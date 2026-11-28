@@ -20,17 +20,27 @@ the one document component.
 
 That document component is type data. Its scope is excluded because the
 document itself is not a runtime component. The exporter tool is also
-excluded, for the same reason: it is a host program. Neither value is a
-statement about the packages.
+excluded, for the same reason: it is a host program. Those two scopes
+do not describe configured packages.
+
+Each package is a configuration record, not a CycloneDX software
+component. Its direct-dependency properties repeat show-info's direct
+dependencies: Buildroot's build, download, extract, and patch
+dependencies. They are not CycloneDX dependency edges and they are not
+established runtime dependencies.
+image_membership=not-established is the membership statement for this
+graph.
 
 Source-archive hashes, license-file hashes, and static recipe matches
 stay in the inventory tools. This document does not set component
 hashes, because a source digest is not the digest of an installed file.
-It is not a firmware SBOM.
+It is not a firmware SBOM. The output path must not be the show-info
+file, including another name for that same file.
 """
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -243,6 +253,21 @@ def _read_graph(path):
     return value
 
 
+def _same_path(source, output):
+    """True when the output path names the same file as the show-info input."""
+    try:
+        if source.expanduser().resolve() == output.expanduser().resolve():
+            return True
+    except OSError:
+        return False
+    if not source.exists() or not output.exists():
+        return False
+    try:
+        return os.path.samefile(source, output)
+    except OSError:
+        return False
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--configuration", required=True, choices=sorted(CONFIGURATIONS))
@@ -250,9 +275,15 @@ def main(argv):
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args(argv)
     try:
+        if args.output.is_symlink() or args.output.is_dir():
+            raise ExportError("output must be a new file or a regular file")
+        if _same_path(args.show_info, args.output):
+            raise ExportError("output path is the show-info file")
         text = render(_read_graph(args.show_info), args.configuration)
         if args.output.is_symlink() or args.output.is_dir():
             raise ExportError("output must be a new file or a regular file")
+        if _same_path(args.show_info, args.output):
+            raise ExportError("output path is the show-info file")
         args.output.write_text(text, encoding="utf-8")
     except ExportError as exc:
         print("export-cyclonedx: %s" % exc, file=sys.stderr)
