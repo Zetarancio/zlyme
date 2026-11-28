@@ -1,0 +1,19 @@
+pkg-kept,./usr/bin/kept
+pkg-kept,./usr/bin/kept
+pkg-old,./etc/replaced.conf
+pkg-new,./etc/replaced.conf
+pkg-removed,./usr/bin/removed
+pkg-link,./usr/lib/libdemo.so
+pkg-space,./usr/share/demo/my file.txt
+pkg-unicode,./usr/share/demo/名前.txt
+pkg-comma,./usr/share/demo/note, one.txt
+zlyme-armhf-runtime,./usr/lib/zlyme-armhf/libexpat.so.1
+not-configured,./usr/bin/unknown-pkg
+host-tool,./usr/bin/host-looking
+pkg-trav,./../../etc/passwd
+noslash
+bad name,./usr/bin/x
+pkg-empty,
+,./usr/bin/noname
+pkg-dot,./usr/./bin/x
+pkg-abs,./usr/bin/ok/../../../etc/passwd

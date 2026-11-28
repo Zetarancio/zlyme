@@ -104,6 +104,22 @@ python3 scripts/export-cyclonedx.py \
 
 `--configuration` is `product` or `armhf`. The output path must be a different regular file from the show-info input. The document is configuration data, not a firmware SBOM. Package records are not CycloneDX software components and have no runtime scope. `direct-dependency` repeats the show-info dependency list: Buildroot's direct build, download, extract, and patch dependencies. It is not a runtime edge. `image_membership` is `not-established`. Source-archive hashes stay in `scripts/inventory-packages.py`. The scopes on the document and the exporter describe those two host-side objects, not the configured packages.
 
+## Rootfs path reconciliation
+
+`scripts/reconcile-rootfs-paths.py` compares one target `packages-file-list.txt` with a finished squashfs path list. The path list is text that already exists. The tool does not open a squashfs, mount an image, run Buildroot, or download sources.
+
+```bash
+python3 scripts/reconcile-rootfs-paths.py \
+  --namespace target \
+  --file-list packages-file-list.txt \
+  --rootfs-list rootfs-paths.txt \
+  --output reconciliation.json
+```
+
+`--namespace` must be `target`. A host list, a staging list, and a `.files-list-images.txt` describe other trees and are rejected. `--file-list-build` and `--rootfs-build` are opaque strings. `supplied_build_relation` records whether those strings were absent, equal, or different. Equal strings are not evidence that the files came from the same build. `build_observed` and `release_specific_claim` stay false. An optional configured inventory is joined by package name for one configuration. When the artifact strings differ, or a configured-inventory identifier differs from them, license and role text are withheld. When the identifiers are absent, a name match may repeat the inventory's license text as an unverified annotation. That text is not a license of the shipped bytes. A source-archive hash is not copied out as a shipped-file hash.
+
+A path present in both inputs was named by Buildroot's installation diff and is present in the path list. The diff has no content hash, and later strip, overlay, post-build, and rootfs steps can change bytes, so the row is not final-byte provenance. `one-listed-name` and `several-listed-names` count distinct installation-list names. They do not assign an owner. A configured host-build role does not decide whether a path is present or reachable. A `zlyme-armhf-runtime` path does not name an upstream package. Squashfs membership is not membership in the OTA archive or the SD-card image.
+
 ## Source fingerprints
 
 Buildroot copies a local package's source once and does not notice a later edit. A build with no make target runs `refresh_compiled_package` in `build.sh` for each of these packages when it is enabled:
