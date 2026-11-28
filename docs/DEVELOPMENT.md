@@ -120,6 +120,28 @@ python3 scripts/reconcile-rootfs-paths.py \
 
 A path present in both inputs was named by Buildroot's installation diff and is present in the path list. The diff has no content hash, and later strip, overlay, post-build, and rootfs steps can change bytes, so the row is not final-byte provenance. `one-listed-name` and `several-listed-names` count distinct installation-list names. They do not assign an owner. A configured host-build role does not decide whether a path is present or reachable. A `zlyme-armhf-runtime` path does not name an upstream package. Squashfs membership is not membership in the OTA archive or the SD-card image.
 
+## Squashfs path list
+
+`scripts/list-squashfs-paths.py` reads one SquashFS image and writes `zlyme-rootfs-path-list/1` plus a companion `zlyme-squashfs-path-list-metadata/1` document. The operator names the `unsquashfs` binary with `--unsquashfs`. A relative path is resolved from the caller's working directory before the command runs, because the command's working directory is `/`. The command is `-strict-errors -no-xattrs -quiet -no-progress -processors 1 -dest <temporary>`. It does not pass `-ignore-errors`, `-no-exit-code`, `-follow-symlinks`, `-missing-symlinks`, or `-force`. Help text must describe those selected options. Any non-zero status, including exit 2, publishes nothing.
+
+```bash
+python3 scripts/list-squashfs-paths.py \
+  --image rootfs.squashfs \
+  --unsquashfs /path/to/unsquashfs \
+  --output rootfs-paths.txt \
+  --metadata rootfs-paths.json
+```
+
+Extraction uses a new temporary directory and removes it afterward. The tool refuses to run as root. It refuses a temporary directory inside this repository, inside the image directory, or inside a Buildroot output tree that has `images`, `build`, and `host`. The walk uses `lstat` and `readlink`. It does not follow symlinks and it does not parse `unsquashfs -lls`.
+
+The path list records regular files (`f`) and symbolic links (`l`) only. Directories, sockets, and FIFOs are counted in the metadata and are not records. The image root is one of those directories. Character and block devices are not records either. `unsquashfs` cannot create them unless it is root, and `-strict-errors` makes that failure fatal. This tool refuses root, so an image that contains either device is not listed and the device counts are not a result from that image. The list is not an inventory of every inode type. Link targets are text, including absolute targets and dangling links.
+
+A regular-file path or symlink record that this text cannot represent fails the run. That includes a tab, a newline, a carriage return, any other byte below 32, invalid UTF-8, an empty or unsafe path component, and a link target longer than 4096 characters. The image is left unchanged and neither output remains. The error gives the reason, the byte length, and the SHA-256 of those bytes. It does not print the bytes. An unrepresentable name on a directory or special file that is not part of a regular-file or symlink path is recorded in the metadata and does not become a record.
+
+The metadata holds the image SHA-256 and size, the producer version, the path-list SHA-256, the counts, and `completeness` `representable-regular-files-and-symlinks`. `exhaustive_inode_inventory`, `release_specific_claim`, and `build_observed` stay false. There is no build-label argument. Extended attributes are not recorded. A consumer checks `path_list_sha256` against the path list. The tool is for a locally trusted image and a locally trusted `unsquashfs`. It is not a sandbox for a hostile image in a privileged service.
+
+Output paths are new files or regular files. A symlink, a directory, the image, the other output, or another name for the same inode is rejected. The path list is published first and the metadata second. If the metadata publication fails, the path list that was just published is removed.
+
 ## Source fingerprints
 
 Buildroot copies a local package's source once and does not notice a later edit. A build with no make target runs `refresh_compiled_package` in `build.sh` for each of these packages when it is enabled:
