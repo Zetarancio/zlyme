@@ -1,0 +1,37 @@
+{
+  "fixture-armhf-host": {
+    "dependencies": [],
+    "licenses": "GPL-3.0-or-later",
+    "name": "fixture-armhf-host",
+    "type": "host",
+    "version": "14.2.0",
+    "virtual": false
+  },
+  "fixture-armhf-isolated": {
+    "dependencies": [],
+    "install_images": true,
+    "install_staging": true,
+    "install_target": true,
+    "licenses": "GPL-2.0-only",
+    "name": "fixture-armhf-isolated",
+    "type": "target",
+    "version": "1",
+    "virtual": false
+  },
+  "fixture-armhf-rootfs": {
+    "dependencies": ["fixture-armhf-target"],
+    "image_name": "rootfs.tar",
+    "type": "rootfs"
+  },
+  "fixture-armhf-target": {
+    "dependencies": ["fixture-armhf-host"],
+    "install_images": false,
+    "install_staging": false,
+    "install_target": true,
+    "licenses": "MIT",
+    "name": "fixture-armhf-target",
+    "type": "target",
+    "version": "missing",
+    "virtual": false
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "fixture-host-tool": {
+    "dependencies": [],
+    "licenses": "BSD-3-Clause",
+    "name": "fixture-host-tool",
+    "type": "host",
+    "version": "3.30.1",
+    "virtual": false
+  },
+  "fixture-image-helper": {
+    "dependencies": ["fixture-host-tool"],
+    "install_images": true,
+    "install_staging": false,
+    "install_target": false,
+    "licenses": "MIT",
+    "name": "fixture-image-helper",
+    "type": "target",
+    "version": "1",
+    "virtual": false
+  },
+  "fixture-license-portmaster": {
+    "dependencies": [],
+    "install_images": false,
+    "install_staging": true,
+    "install_target": false,
+    "licenses": "LicenseRef-ROCKNIX-portmaster-compat-unspecified",
+    "name": "fixture-license-portmaster",
+    "type": "target",
+    "version": "missing",
+    "virtual": false
+  },
+  "fixture-rootfs": {
+    "dependencies": ["fixture-image-helper"],
+    "image_name": "rootfs.squashfs",
+    "type": "rootfs"
+  },
+  "fixture-target-lib": {
+    "dependencies": ["fixture-host-tool"],
+    "install_images": false,
+    "install_staging": true,
+    "install_target": true,
+    "licenses": "MIT, LicenseRef-Miyoo-vendor-preloader-unspecified",
+    "name": "fixture-target-lib",
+    "type": "target",
+    "version": "1.0.0",
+    "virtual": false
+  }
+}

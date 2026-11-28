@@ -91,6 +91,19 @@ Paths come from the environment: `ZLYME_BUILDROOT`, `ZLYME_OUTPUT`, `ZLYME_DL`, 
 
 Do not run two builds against the same output tree simultaneously.
 
+## Configured graph export
+
+`scripts/inventory-configured.py` reads show-info from the pinned Buildroot. `scripts/export-cyclonedx.py` writes one configuration as CycloneDX 1.6 data:
+
+```bash
+python3 scripts/export-cyclonedx.py \
+  --configuration product \
+  --show-info product-show-info.json \
+  --output product-configured.cdx.json
+```
+
+`--configuration` is `product` or `armhf`. The output path must be a different regular file from the show-info input. The document is configuration data, not a firmware SBOM. Package records are not CycloneDX software components and have no runtime scope. `direct-dependency` repeats the show-info dependency list: Buildroot's direct build, download, extract, and patch dependencies. It is not a runtime edge. `image_membership` is `not-established`. Source-archive hashes stay in `scripts/inventory-packages.py`. The scopes on the document and the exporter describe those two host-side objects, not the configured packages.
+
 ## Source fingerprints
 
 Buildroot copies a local package's source once and does not notice a later edit. A build with no make target runs `refresh_compiled_package` in `build.sh` for each of these packages when it is enabled:
