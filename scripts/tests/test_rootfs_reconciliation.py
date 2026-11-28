@@ -85,6 +85,8 @@ class RootfsReconciliationTest(unittest.TestCase):
         self.assertEqual(document["runtime_reachability"], "not-established")
         self.assertEqual(document["supplied_build_relation"], "unverified")
         self.assertFalse(document["release_specific_claim"])
+        self.assertFalse(document["supplied_identifiers_are_build_evidence"])
+        self.assertIn("do not assign ownership", document["attribution_contract"])
         self.assertEqual(
             document["buildroot_revision_from_configured_inventory"],
             "d5180309b1b66ef3b8eaccca70ad69be8e0729a1",
@@ -121,14 +123,14 @@ class RootfsReconciliationTest(unittest.TestCase):
         )
         kept = rows["usr/bin/kept"]
         self.assertEqual(kept["outcome"], "present-in-both")
-        self.assertEqual(kept["attribution"], "single-package")
+        self.assertEqual(kept["attribution"], "one-listed-name")
         self.assertEqual(kept["packages"][0]["name"], "pkg-kept")
         self.assertEqual(kept["packages"][0]["installation_records"], 2)
         self.assertEqual(kept["packages"][0]["configured_license"]["value"], "MIT")
         self.assertFalse(kept["packages"][0]["configured_license"]["applies_to_shipped_bytes"])
         replaced = rows["etc/replaced.conf"]
         self.assertEqual(replaced["outcome"], "present-in-both")
-        self.assertEqual(replaced["attribution"], "multiple-packages")
+        self.assertEqual(replaced["attribution"], "several-listed-names")
         self.assertEqual(
             [item["name"] for item in replaced["packages"]],
             ["pkg-new", "pkg-old"],
@@ -180,9 +182,15 @@ class RootfsReconciliationTest(unittest.TestCase):
         self.assertEqual(unknown["configured_name_status"], "unmatched")
         self.assertNotIn("configured_license", unknown)
         self.assertEqual(unknown["shipped_runtime_component"], "not-established")
-        host = rows["usr/bin/host-looking"]["packages"][0]
+        host_row = rows["usr/bin/host-looking"]
+        self.assertEqual(host_row["outcome"], "present-in-both")
+        self.assertEqual(host_row["runtime_reachability"], "not-established")
+        host = host_row["packages"][0]
         self.assertEqual(host["configured_runtime_role"], "host-build")
-        self.assertIs(host["shipped_runtime_component"], False)
+        self.assertEqual(host["target_list_role_conflict"], "configured-host-build-role")
+        self.assertEqual(host["shipped_runtime_component"], "not-established")
+        self.assertEqual(host["configured_metadata_authority"], "name-only-unverified")
+        self.assertFalse(host["configured_license"]["applies_to_shipped_bytes"])
         self.assertEqual(self.document["unmatched_package_names"], ["not-configured"])
 
     def test_malformed_entries_do_not_become_paths(self):
@@ -201,25 +209,51 @@ class RootfsReconciliationTest(unittest.TestCase):
         self.assertEqual(self.document["counts"]["rejected"], len(self.document["rejected"]))
         self.assertGreater(self.document["counts"]["rejected"], 0)
 
-    def test_build_identifiers_are_not_silently_joined(self):
-        mismatched = _report(self.mod, "build-a", "build-b", "build-a")
-        self.assertEqual(mismatched["supplied_build_relation"], "mismatched")
-        self.assertFalse(mismatched["release_specific_claim"])
-        self.assertFalse(mismatched["build_observed"])
-        self.assertEqual(mismatched["configured_relation"], "unverified")
-        matched = _report(self.mod, "build-a", "build-a", "build-a")
-        self.assertEqual(matched["supplied_build_relation"], "matched")
-        self.assertTrue(matched["release_specific_claim"])
-        self.assertFalse(matched["build_observed"])
-        self.assertEqual(matched["byte_provenance"], "not-established")
-        self.assertEqual(matched["configured_relation"], "matched")
-        withheld = _report(self.mod, "build-a", "build-a", "other-build")
-        self.assertEqual(withheld["configured_relation"], "mismatched")
-        kept = _by_path(withheld)["usr/bin/kept"]["packages"][0]
-        self.assertEqual(kept["configured_name_status"], "matched")
-        self.assertNotIn("configured_license", kept)
-        self.assertNotIn("configured_runtime_role", kept)
-        self.assertEqual(kept["shipped_runtime_component"], "not-established")
+    def test_build_identifiers_are_not_release_evidence(self):
+        same = _report(self.mod, "build-a", "build-a", "build-a")
+        self.assertEqual(same["supplied_build_relation"], "matched")
+        self.assertFalse(same["release_specific_claim"])
+        self.assertFalse(same["build_observed"])
+        self.assertFalse(same["supplied_identifiers_are_build_evidence"])
+        self.assertEqual(same["byte_provenance"], "not-established")
+        self.assertEqual(same["configured_relation"], "unverified")
+        same_package = _by_path(same)["usr/bin/kept"]["packages"][0]
+        self.assertEqual(same_package["configured_metadata_authority"], "name-only-unverified")
+        self.assertEqual(same_package["configured_license"]["value"], "MIT")
+        self.assertFalse(same_package["configured_license"]["applies_to_shipped_bytes"])
+        self.assertNotIn("same-build", json.dumps(same))
+
+        missing = _report(self.mod)
+        self.assertEqual(missing["supplied_build_relation"], "unverified")
+        self.assertFalse(missing["release_specific_claim"])
+        self.assertEqual(missing["configured_relation"], "unverified")
+        self.assertEqual(
+            _by_path(missing)["usr/bin/kept"]["packages"][0]["configured_metadata_authority"],
+            "name-only-unverified",
+        )
+
+        conflict = _report(self.mod, "build-a", "build-b", "build-a")
+        self.assertEqual(conflict["supplied_build_relation"], "mismatched")
+        self.assertEqual(conflict["inputs"]["file_list_build"], "build-a")
+        self.assertEqual(conflict["inputs"]["rootfs_build"], "build-b")
+        self.assertEqual(conflict["configured_relation"], "mismatched")
+        self.assertFalse(conflict["release_specific_claim"])
+        conflict_package = _by_path(conflict)["usr/bin/kept"]["packages"][0]
+        self.assertEqual(conflict_package["name"], "pkg-kept")
+        self.assertEqual(conflict_package["configured_name_status"], "matched")
+        self.assertNotIn("configured_license", conflict_package)
+        self.assertNotIn("configured_runtime_role", conflict_package)
+        self.assertNotIn("version", conflict_package)
+
+        inventory_mismatch = _report(self.mod, "build-a", "build-a", "other-build")
+        self.assertEqual(inventory_mismatch["supplied_build_relation"], "matched")
+        self.assertFalse(inventory_mismatch["release_specific_claim"])
+        self.assertEqual(inventory_mismatch["configured_relation"], "mismatched")
+        withheld = _by_path(inventory_mismatch)["usr/bin/kept"]["packages"][0]
+        self.assertEqual(withheld["configured_name_status"], "matched")
+        self.assertNotIn("configured_license", withheld)
+        self.assertNotIn("configured_runtime_role", withheld)
+        self.assertEqual(withheld["shipped_runtime_component"], "not-established")
 
     def test_ambiguous_configured_names_do_not_select_a_license(self):
         inventory = {

@@ -52,10 +52,13 @@ LIMITATIONS = (
     "The artifact scope is one squashfs root filesystem, not an OTA archive or an SD-card image.",
     "A path listed in both inputs is not final-byte provenance. The installation list has no content hash.",
     "Strip, path fixups, overlay copies, post-build edits, and rootfs generation can change or remove bytes after the list is written.",
+    "one-listed-name and several-listed-names count distinct installation-list names. They do not assign ownership.",
     "Two package names for one path are both kept. The list order is not install order and is not an owner.",
     "A zlyme-armhf-runtime path does not identify the upstream package that built a file inside that tree.",
     "Host, staging, and image-directory lists are different trees and are not accepted as this rootfs.",
-    "Supplied build identifiers are compared as strings. This tool does not observe the build that produced the files.",
+    "A configured host-build role does not decide whether a target-list path is present, absent, or reachable.",
+    "Supplied build identifiers are compared as strings. Equal strings are not evidence of one build.",
+    "release_specific_claim and build_observed stay false. This tool does not observe a build.",
     "A configured-inventory Buildroot revision is not the artifact build identifier and is not compared with it.",
     "Records are split on newline only. A carriage return or other control byte inside a record is rejected.",
     "A rootfs field is separated by a tab, so a tab inside a path or link target cannot be represented and the record is rejected.",
@@ -216,6 +219,23 @@ def _relation(left, right):
     return "mismatched"
 
 
+def _configured_link(configured, artifact_relation, file_list_build, rootfs_build, configured_build):
+    """Decide whether inventory text may annotate a name.
+
+    Equal supplied strings are not a build observation. A conflict between
+    those strings, or between them and the inventory identifier, withholds
+    license and role text. Absent identifiers leave a name-only annotation.
+    """
+    if configured is None:
+        return "not-provided", "not-provided"
+    if artifact_relation == "mismatched":
+        return "mismatched", "withheld"
+    present = [item for item in (file_list_build, rootfs_build) if item]
+    if configured_build and present and any(item != configured_build for item in present):
+        return "mismatched", "withheld"
+    return "unverified", "name-only"
+
+
 def _read_regular(path, label):
     if path.is_symlink() or not path.is_file():
         raise ReconcileError("%s must be a regular file" % label)
@@ -308,15 +328,15 @@ def _package_rows(names, index, metadata):
                 row["configured_name_status"] = "matched"
                 row["shipped_runtime_component"] = "not-established"
             else:
+                row["configured_metadata_authority"] = "name-only-unverified"
                 row["configured_name_status"] = "matched"
                 role = found[0].get("runtime_role")
                 if not isinstance(role, str):
                     role = None
                 row["configured_runtime_role"] = role
+                row["shipped_runtime_component"] = "not-established"
                 if role == "host-build":
-                    row["shipped_runtime_component"] = False
-                else:
-                    row["shipped_runtime_component"] = "not-established"
+                    row["target_list_role_conflict"] = "configured-host-build-role"
                 row["configured_license"] = _license_copy(found[0])
         rows.append(row)
     return rows
@@ -372,18 +392,9 @@ def reconcile(
     if configured is not None:
         index, buildroot_revision = _configured_index(configured, configuration)
     artifact_relation = _relation(file_list_build, rootfs_build)
-    if configured is None:
-        configured_relation = "not-provided"
-        metadata = "not-provided"
-    elif artifact_relation == "matched" and configured_build and configured_build == file_list_build:
-        configured_relation = "matched"
-        metadata = "attached"
-    elif artifact_relation == "matched" and configured_build and configured_build != file_list_build:
-        configured_relation = "mismatched"
-        metadata = "withheld"
-    else:
-        configured_relation = "unverified"
-        metadata = "attached"
+    configured_relation, metadata = _configured_link(
+        configured, artifact_relation, file_list_build, rootfs_build, configured_build
+    )
     rejected = sorted(file_rejected + rootfs_rejected, key=lambda item: (item["source"], item["line"]))
     paths = []
     for key in sorted(set(installed) | set(present)):
@@ -399,9 +410,9 @@ def reconcile(
         if not names:
             attribution = "not-established"
         elif len(distinct) == 1:
-            attribution = "single-package"
+            attribution = "one-listed-name"
         else:
-            attribution = "multiple-packages"
+            attribution = "several-listed-names"
         evidence = []
         if names:
             evidence.append("target-package-installation-list")
@@ -439,6 +450,10 @@ def reconcile(
     )
     return {
         "artifact_scope": "squashfs-rootfs",
+        "attribution_contract": (
+            "one-listed-name and several-listed-names count distinct "
+            "installation-list package names. They do not assign ownership."
+        ),
         "build_observed": False,
         "buildroot_revision_from_configured_inventory": buildroot_revision,
         "byte_provenance": "not-established",
@@ -446,11 +461,13 @@ def reconcile(
         "configured_relation": configured_relation,
         "counts": {
             "install_only": sum(1 for row in paths if row["outcome"] == "install-only"),
-            "multiple_packages": sum(1 for row in paths if row["attribution"] == "multiple-packages"),
+            "one_listed_name": sum(1 for row in paths if row["attribution"] == "one-listed-name"),
             "present_in_both": sum(1 for row in paths if row["outcome"] == "present-in-both"),
             "rejected": len(rejected),
             "rootfs_only": sum(1 for row in paths if row["outcome"] == "rootfs-only"),
-            "single_package": sum(1 for row in paths if row["attribution"] == "single-package"),
+            "several_listed_names": sum(
+                1 for row in paths if row["attribution"] == "several-listed-names"
+            ),
             "unmatched_package_names": len(unmatched),
         },
         "inputs": input_digests,
@@ -458,10 +475,11 @@ def reconcile(
         "namespace": "target",
         "paths": paths,
         "rejected": rejected,
-        "release_specific_claim": artifact_relation == "matched",
+        "release_specific_claim": False,
         "runtime_reachability": "not-established",
         "schema": SCHEMA,
         "supplied_build_relation": artifact_relation,
+        "supplied_identifiers_are_build_evidence": False,
         "unmatched_package_names": unmatched,
     }
 
