@@ -1,36 +1,37 @@
 {
-  "box86-armhf": {
-    "dependencies": ["host-gcc"],
-    "install_images": false,
-    "install_target": true,
-    "licenses": "MIT",
-    "name": "box86-armhf",
-    "type": "target",
-    "version": "missing",
-    "virtual": false
-  },
-  "host-gcc": {
+  "fixture-armhf-host": {
     "dependencies": [],
-    "install_images": false,
     "licenses": "GPL-3.0-or-later",
-    "name": "gcc",
+    "name": "fixture-armhf-host",
     "type": "host",
     "version": "14.2.0",
     "virtual": false
   },
-  "rootfs-tar": {
-    "dependencies": ["skeleton-init-none"],
+  "fixture-armhf-isolated": {
+    "dependencies": [],
+    "install_images": true,
+    "install_staging": true,
+    "install_target": true,
+    "licenses": "GPL-2.0-only",
+    "name": "fixture-armhf-isolated",
+    "type": "target",
+    "version": "1",
+    "virtual": false
+  },
+  "fixture-armhf-rootfs": {
+    "dependencies": ["fixture-armhf-target"],
     "image_name": "rootfs.tar",
     "type": "rootfs"
   },
-  "skeleton-init-none": {
-    "dependencies": [],
+  "fixture-armhf-target": {
+    "dependencies": ["fixture-armhf-host"],
     "install_images": false,
+    "install_staging": false,
     "install_target": true,
-    "licenses": "GPL-2.0-only",
-    "name": "skeleton-init-none",
+    "licenses": "MIT",
+    "name": "fixture-armhf-target",
     "type": "target",
-    "version": "1",
+    "version": "missing",
     "virtual": false
   }
 }

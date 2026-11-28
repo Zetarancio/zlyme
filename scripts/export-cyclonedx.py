@@ -2,29 +2,31 @@
 """Export a configured Buildroot dependency graph as CycloneDX 1.6.
 
 The input is show-info JSON that is already on disk. This tool does not
-configure Buildroot, download sources, normalize licenses against a
-network schema, or scan for vulnerabilities. A configured package is
-not evidence that the package is present in a firmware image.
+configure Buildroot, download sources, normalize licenses, scan for
+vulnerabilities, or join the static recipe inventory.
 
-CycloneDX 1.6 has no host, target, or image-building component type.
-Every package therefore uses type library, and the configuration
-component uses type application. Neither value is image membership.
-The classification property is host, target, image-building,
-target+image-building, staging, or not-installed. A target package
-that installs both into the target directory and into the image keeps
-both facts. Rootfs generators, and target packages that install image
-files without installing into the target directory, are image-building.
-A target package that installs to staging and not to either of those
-directories is staging. A target package that installs to none of them
-is not-installed.
+A show-info entry establishes that a package is configured and names its
+direct dependencies. It does not establish that the build finished, which
+directories received files, that a file is inside a firmware image, or
+that a component is reachable at runtime. Those are different facts.
 
-The schema treats an omitted component scope as required, meaning
-required at runtime. Optional means the component is not installed.
-Neither statement is known for a configured package. Every component
-therefore uses excluded, the remaining value. The schema also defines
-excluded as not reachable in a runtime call graph. That wording is
-not image membership. image_membership remains not-established, and
-cyclonedx-scope-limit says the scope field does not establish absence.
+CycloneDX 1.6 component scope has three values. required means required
+at runtime. optional means not installed or otherwise not callable.
+excluded means not reachable in a runtime call graph. If scope is
+omitted, consumers SHOULD assume required. None of those statements is
+known for every configured package, so package records are not
+components and have no scope field. They are configuration data inside
+the one document component.
+
+That document component is type data. Its scope is excluded because the
+document itself is not a runtime component. The exporter tool is also
+excluded, for the same reason: it is a host program. Neither value is a
+statement about the packages.
+
+Source-archive hashes, license-file hashes, and static recipe matches
+stay in the inventory tools. This document does not set component
+hashes, because a source digest is not the digest of an installed file.
+It is not a firmware SBOM.
 """
 
 import argparse
@@ -34,10 +36,23 @@ from pathlib import Path
 
 SCHEMA = "http://cyclonedx.org/schema/bom-1.6.schema.json"
 SPEC_VERSION = "1.6"
-SCOPE = "configured-dependency-graph"
+GRAPH_SCOPE = "configured-dependency-graph"
 IMAGE_MEMBERSHIP = "not-established"
 TOOL_NAME = "zlyme-configured-cyclonedx"
 TOOL_VERSION = "1"
+DOCUMENT_DESCRIPTION = (
+    "Configured Buildroot dependency graph for one defconfig. "
+    "This data document is not a runtime component, which is why its "
+    "scope is excluded. The configuration records in its data array are "
+    "not components and have no CycloneDX scope. The graph does not "
+    "establish that a package was built, where it installed files, "
+    "whether a file is in a firmware image, or whether it is reachable "
+    "at runtime."
+)
+TOOL_DESCRIPTION = (
+    "Host program that wrote this document. It is not device software."
+)
+INSTALL_FLAGS = ("install_images", "install_staging", "install_target")
 CONFIGURATIONS = {
     "product": "configs/zlyme_my355_defconfig",
     "armhf": "configs/zlyme_my355_armhf_defconfig",
@@ -48,6 +63,12 @@ class ExportError(Exception):
     """The show-info graph cannot be exported without inventing a fact."""
 
 
+def _require_object(value, label):
+    if not isinstance(value, dict):
+        raise ExportError("%s is not an object" % label)
+    return value
+
+
 def _properties(pairs):
     return [
         {"name": name, "value": value}
@@ -55,58 +76,23 @@ def _properties(pairs):
     ]
 
 
-def _require_object(value, label):
-    if not isinstance(value, dict):
-        raise ExportError("%s is not an object" % label)
-    return value
-
-
-def _required_bool(name, entry, key):
-    if key not in entry or not isinstance(entry[key], bool):
-        raise ExportError("%s %s is not a boolean" % (name, key))
-    return entry[key]
-
-
-def _classification(name, entry):
-    kind = entry.get("type")
-    if kind not in ("host", "target", "rootfs"):
-        raise ExportError("%s has no host, target, or rootfs type" % name)
-    if kind == "host":
-        return "host"
-    if kind == "rootfs":
-        return "image-building"
-    images = _required_bool(name, entry, "install_images")
-    installed = _required_bool(name, entry, "install_target")
-    if images and installed:
-        return "target+image-building"
-    if images:
-        return "image-building"
-    if installed:
-        return "target"
-    if _required_bool(name, entry, "install_staging"):
-        return "staging"
-    return "not-installed"
-
-
 def _version(name, entry):
-    if "version" not in entry:
-        return "unknown", None
+    if "version" not in entry or entry["version"] is None:
+        return "unknown", None, None
     value = entry["version"]
-    if value is None:
-        return "unknown", None
     if not isinstance(value, str):
         raise ExportError("%s version is not a string" % name)
-    if value == "" or value == "missing" or "$(" in value or "${" in value:
-        return "unknown", None
-    return "known", value
+    if value == "" or value == "missing":
+        return "unknown", None, None
+    if "$(" in value or "${" in value:
+        return "unresolved", None, value
+    return "known", value, None
 
 
 def _license(name, entry):
-    if "licenses" not in entry:
+    if "licenses" not in entry or entry["licenses"] is None or entry["licenses"] == "":
         return None
     value = entry["licenses"]
-    if value is None or value == "":
-        return None
     if not isinstance(value, str):
         raise ExportError("%s license declaration is not a string" % name)
     return value
@@ -130,9 +116,7 @@ def _dependencies(name, entry, present):
     return sorted(value)
 
 
-def _component_name(key, entry):
-    # Rootfs show-info entries have no name field. The dictionary key is
-    # the Buildroot name, for example rootfs-squashfs.
+def _record_name(key, entry):
     if "name" not in entry or entry["name"] is None:
         return key
     value = entry["name"]
@@ -141,84 +125,100 @@ def _component_name(key, entry):
     return value
 
 
+def _install_flags(name, entry):
+    pairs = []
+    for flag in INSTALL_FLAGS:
+        if flag not in entry:
+            continue
+        value = entry[flag]
+        if not isinstance(value, bool):
+            raise ExportError("%s %s is not a boolean" % (name, flag))
+        pairs.append((flag, "true" if value else "false"))
+    return pairs
+
+
+def _record(key, entry, present):
+    kind = entry.get("type")
+    if kind not in ("host", "target", "rootfs"):
+        raise ExportError("%s has no host, target, or rootfs type" % key)
+    status, version, expression = _version(key, entry)
+    declaration = _license(key, entry)
+    pairs = [("show-info-type", kind), ("version-status", status)]
+    if version is not None:
+        pairs.append(("version", version))
+    if expression is not None:
+        pairs.append(("version-expression", expression))
+    if declaration is None:
+        pairs.append(("license-declaration-status", "absent"))
+    else:
+        pairs.append(("license-declaration", declaration))
+        pairs.append(("license-declaration-status", "declared"))
+    pairs.extend(_install_flags(key, entry))
+    image_name = entry.get("image_name")
+    if isinstance(image_name, str) and image_name != "":
+        pairs.append(("image-name", image_name))
+    elif image_name is not None and not isinstance(image_name, str):
+        raise ExportError("%s image_name is not a string" % key)
+    for dependency in _dependencies(key, entry, present):
+        pairs.append(("direct-dependency", dependency))
+    return {
+        "bom-ref": key,
+        "contents": {"properties": _properties(pairs)},
+        "name": _record_name(key, entry),
+        "type": "configuration",
+    }
+
+
 def export_document(graph, configuration):
     """Return a deterministic CycloneDX document for one configuration."""
     if configuration not in CONFIGURATIONS:
         raise ExportError("configuration must be product or armhf")
     graph = _require_object(graph, "show-info")
+    document_ref = "zlyme-configuration:%s" % configuration
+    graph_ref = document_ref + ":graph"
+    reserved = {document_ref, graph_ref}
+    collision = sorted(set(graph) & reserved)
+    if collision:
+        raise ExportError("show-info key collides with the document identity")
     present = set(graph)
-    edges = {}
-    components = []
-    for key in sorted(present):
-        entry = _require_object(graph[key], key)
-        kind = entry["type"]
-        status, version = _version(key, entry)
-        declaration = _license(key, entry)
-        edges[key] = _dependencies(key, entry, present)
-        component = {
-            "bom-ref": key,
-            "name": _component_name(key, entry),
+    records = [
+        _record(key, _require_object(graph[key], key), present)
+        for key in sorted(present)
+    ]
+    graph_record = {
+        "bom-ref": graph_ref,
+        "contents": {
             "properties": _properties(
                 (
-                    ("classification", _classification(key, entry)),
-                    ("cyclonedx-scope-limit", "does-not-establish-firmware-absence"),
+                    ("configuration", configuration),
+                    ("defconfig", CONFIGURATIONS[configuration]),
                     ("image_membership", IMAGE_MEMBERSHIP),
-                    ("license-declaration", declaration if declaration is not None else "absent"),
-                    ("show-info-type", kind),
-                    ("version-status", status),
+                    ("scope", GRAPH_SCOPE),
                 )
-            ),
-            "scope": "excluded",
-            "type": "library",
-        }
-        if declaration is not None:
-            component["licenses"] = [{"license": {"name": declaration}}]
-        if version is not None:
-            component["version"] = version
-        components.append(component)
-    incoming = set()
-    for depends in edges.values():
-        incoming.update(depends)
-    roots = sorted(present - incoming)
-    metadata_ref = "zlyme-configuration:%s" % configuration
-    dependencies = [{"dependsOn": roots, "ref": metadata_ref}]
-    for key in sorted(edges):
-        dependencies.append({"dependsOn": edges[key], "ref": key})
-    provenance = (
-        ("configuration", configuration),
-        ("defconfig", CONFIGURATIONS[configuration]),
-        ("image_membership", IMAGE_MEMBERSHIP),
-        ("metadata-depends-on", "components-with-no-incoming-edge"),
-        ("scope", SCOPE),
-    )
+            )
+        },
+        "name": "configured-dependency-graph",
+        "type": "configuration",
+    }
     return {
         "$schema": SCHEMA,
         "bomFormat": "CycloneDX",
-        "components": components,
-        "dependencies": dependencies,
         "metadata": {
             "component": {
-                "bom-ref": metadata_ref,
+                "bom-ref": document_ref,
+                "data": [graph_record] + records,
+                "description": DOCUMENT_DESCRIPTION,
                 "name": "zlyme-%s-configured-dependency-graph" % configuration,
-                "properties": _properties(
-                    provenance
-                    + (
-                        (
-                            "cyclonedx-scope-limit",
-                            "does-not-establish-firmware-absence",
-                        ),
-                    )
-                ),
                 "scope": "excluded",
-                "type": "application",
+                "type": "data",
             },
-            "properties": _properties(
-                pair for pair in provenance if pair[0] != "metadata-depends-on"
-            ),
+            "lifecycles": [{"phase": "pre-build"}],
             "tools": {
                 "components": [
                     {
+                        "description": TOOL_DESCRIPTION,
                         "name": TOOL_NAME,
+                        "scope": "excluded",
                         "type": "application",
                         "version": TOOL_VERSION,
                     }
