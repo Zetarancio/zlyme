@@ -1,6 +1,6 @@
 # Phase 19 plan
 
-Status: active-phase planning, from 2026-11-21. Temporary. When Phase 19 closes, its surviving facts go to their owners and this file becomes a retirement candidate under [Documentation retention](../WRITING.md#documentation-retention). Closing the phase does not itself delete it. It is not a contract. The phase summary is [docs/phases/phase-19.md](../phases/phase-19.md).
+Status: closed with Phase 19, 2026-11-29. Retained pending the separate, maintainer-approved retention procedure, because this file contains the historical decisions and the recovery details. Closing the phase does not delete it. It is not a contract. The outcome is [docs/phases/phase-19.md](../phases/phase-19.md).
 
 Phase 19 is development infrastructure and maintainability. It has two separate goals. Repository reduction removes records that no longer belong in the tree. Context reduction cuts what an agent loads by default. Deleting a file does not shrink the always-applied context, and shortening `AGENTS.md` does not shrink the tree. Each is measured on its own.
 
@@ -189,3 +189,7 @@ External Actions are commit-pinned, and the Build job tokens are limited. The 20
 19E is on `main` through pull requests #23, #24, and #25. The pin inventory and the configured-package inventory are the current tools. Dependabot opens version-update pull requests for GitHub Actions and Docker. It does not review Buildroot packages and it does not close a security alert. On 2026-11-29 the authenticated Dependabot alerts API returned no open, dismissed, fixed, or auto-dismissed alerts. The 164 open code-scanning alerts are CodeQL. They are not Dependabot alerts. An alert in upstream or vendored code is not dismissed on the ground that Zlyme did not write it.
 
 19F has not produced a firmware SBOM. Pull requests #31, #32, and #33 added the configuration export, the rootfs reconciler, and the SquashFS path list. Their current limits are in `docs/DEVELOPMENT.md`. The Build this section allows was not run for those tools. A local read of the 2026-11-16 squashfs listed 13,736 regular-file and symlink paths. That is membership in that image, not package ownership, and not proof that the image and an installation list are the same build. Byte provenance remains not established. No further SBOM subphase is started by this note.
+
+## Closure, 2026-11-29
+
+Phase 19 is closed with limitations. This note is later than the disposition note above, which left the phase open. This file stays pending the separate, maintainer-approved retention procedure. The closure does not delete it. The outcome, including the unmet 19F acceptance, is [docs/phases/phase-19.md](../phases/phase-19.md). No further SBOM subphase starts here.
