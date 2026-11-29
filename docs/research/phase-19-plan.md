@@ -184,6 +184,8 @@ These are decided. They are not a second copy of the policy.
 
 Phase 19 remains open. This note does not replace the sections above.
 
+External Actions are commit-pinned, and the Build job tokens are limited. The 2026-11-26 paragraph above records the state on that date, when both were still open.
+
 19E is on `main` through pull requests #23, #24, and #25. The pin inventory and the configured-package inventory are the current tools. Dependabot opens version-update pull requests for GitHub Actions and Docker. It does not review Buildroot packages and it does not close a security alert.
 
 19F has not produced a firmware SBOM. Pull requests #31, #32, and #33 added the configuration export, the rootfs reconciler, and the SquashFS path list. Their current limits are in `docs/DEVELOPMENT.md`. The Build this section allows was not run for those tools. Image membership and byte provenance remain not established. No further SBOM subphase is started by this note.
