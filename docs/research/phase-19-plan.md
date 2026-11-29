@@ -31,7 +31,7 @@ Research, archive, and logbook are 1,994,801 bytes, 73% of the Markdown. The lar
 
 Always-applied agent context before any task routing is `AGENTS.md` (22,009 bytes) plus the two Cursor rules with `alwaysApply: true`, `zlyme-core.mdc` (1,581) and `knulli-packages.mdc` (1,193): 24,783 bytes.
 
-GitHub state, read on 2026-11-21 and not changed: the repository is public. `main` has no branch protection and no ruleset. Auto-merge is off. Delete-branch-on-merge is off. Dependabot alerts are on. Dependabot security updates, secret scanning, and push protection are off. There is no `.github/dependabot.yml` and no `CODEOWNERS`. There are four workflows. Each declares `permissions`. There are 29 `uses:` lines. Three call the local `build-stage.yml`. The other 26 name an external action by version tag, not by commit SHA.
+GitHub state, read on 2026-11-21. This paragraph is that reading, not the state after the later Phase 19 changes: the repository is public. `main` has no branch protection and no ruleset. Auto-merge is off. Delete-branch-on-merge is off. Dependabot alerts are on. Dependabot security updates, secret scanning, and push protection are off. There is no `.github/dependabot.yml` and no `CODEOWNERS`. There are four workflows. Each declares `permissions`. There are 29 `uses:` lines. Three call the local `build-stage.yml`. The other 26 name an external action by version tag, not by commit SHA.
 
 ## 19A recovery baseline
 
@@ -186,6 +186,6 @@ Phase 19 remains open. This note does not replace the sections above.
 
 External Actions are commit-pinned, and the Build job tokens are limited. The 2026-11-26 paragraph above records the state on that date, when both were still open.
 
-19E is on `main` through pull requests #23, #24, and #25. The pin inventory and the configured-package inventory are the current tools. Dependabot opens version-update pull requests for GitHub Actions and Docker. It does not review Buildroot packages and it does not close a security alert.
+19E is on `main` through pull requests #23, #24, and #25. The pin inventory and the configured-package inventory are the current tools. Dependabot opens version-update pull requests for GitHub Actions and Docker. It does not review Buildroot packages and it does not close a security alert. On 2026-11-29 the authenticated Dependabot alerts API returned no open, dismissed, fixed, or auto-dismissed alerts. The 164 open code-scanning alerts are CodeQL. They are not Dependabot alerts. An alert in upstream or vendored code is not dismissed on the ground that Zlyme did not write it.
 
-19F has not produced a firmware SBOM. Pull requests #31, #32, and #33 added the configuration export, the rootfs reconciler, and the SquashFS path list. Their current limits are in `docs/DEVELOPMENT.md`. The Build this section allows was not run for those tools. Image membership and byte provenance remain not established. No further SBOM subphase is started by this note.
+19F has not produced a firmware SBOM. Pull requests #31, #32, and #33 added the configuration export, the rootfs reconciler, and the SquashFS path list. Their current limits are in `docs/DEVELOPMENT.md`. The Build this section allows was not run for those tools. A local read of the 2026-11-16 squashfs listed 13,736 regular-file and symlink paths. That is membership in that image, not package ownership, and not proof that the image and an installation list are the same build. Byte provenance remains not established. No further SBOM subphase is started by this note.

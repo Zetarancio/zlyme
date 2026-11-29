@@ -13,8 +13,9 @@ A candidate records each of these separately. One field does not fill in another
 - What Zlyme would have to integrate, including a new feature the current tree does not use.
 - Compatibility and hardware risk. A result on another distribution is not Miyoo Flip acceptance.
 - The reviewed-through cursor. An observed tip is not that cursor.
+- For each local patch that would be carried forward: already upstream, replaced by an upstream fix, a Buildroot packaging concern, a Miyoo Flip hardware requirement, intentional Zlyme product policy, a historical workaround, or still unverified.
 
-Prefer a version or feature that one of those distributions has already adopted and tested. Do not select it only because it is the newest upstream tag. Do not reject it only because Zlyme does not need it today, or because the integration takes work. Do not merge, import, or change a pin during the scan. The existing watch skills remain the review path. A later task may authorize an update only after that skill's invocation and its routing have been shown. This plan does not make that authorization.
+Prefer a version or feature that one of those distributions has already adopted and tested. Do not select it only because it is the newest upstream tag. Do not reject a useful RK3566 patch or emulator feature only because the previous Zlyme version did not need it, or because the integration takes work. Ask that question for each patch, then use the classes in `docs/UPSTREAMS.md`. Do not delete a patch only because a similar upstream commit exists. The aim is no unnecessary downstream patch, not an empty patch directory. Do not import another distribution's filesystem, audio, input, or boot policy. Do not merge, import, or change a pin during the scan.
 
 ## Observed tips, 2026-11-29
 
@@ -36,6 +37,18 @@ The November ROCKNIX notes named an SD resume retry, a smaller CMA, an RK3566 mo
 
 ## Skills
 
-The six Zlyme skills already refuse to apply a change. No skill file changes in this proposal. The later routing change, if invocation is shown, is a sentence in the owning skill that a Phase 20 scan records the fields above. A seventh skill is not required.
+The six Zlyme skills stay as they are. No skill file changes in this proposal. Validate explicit and automatic invocation before changing one. The later routing change, if invocation is shown, is a sentence in the owning skill that a Phase 20 scan records the fields above. A seventh skill is not required.
 
 Three external references were read and not installed. `Producdevity/sbc-handheld-development-skill` is a handheld packaging and device-test skill for other firmware, including input automation. `agentskills/agentskills` is the Agent Skills format: a directory whose `SKILL.md` has a name and a description. `brunofbloq/embedded-agent-skills` separates architecture, implementation, and verification for MCU and embedded Linux work, and it monitors its own upstreams. None of them knows Zlyme's hardware, recovery, or license rules. Their code is not imported.
+
+## Before an upgrade
+
+These are questions for the first authorized upgrade. They are not a new build system.
+
+`build.sh` selects Buildroot by the tag name `2026.08` and `git describe --tags --exact-match`. A checkout that already has that name is not checked for local edits, and the container mounts it writable. A hosted Build uses the digest in `scripts/ci/build-container.digest`. A local `build.sh` image is identified by the Dockerfile checksum label. Unpinned apt packages in that Dockerfile can resolve differently. `docs/DEVELOPMENT.md` already says most packages have no `.hash` file and that two builds on different dates are not byte-identical roots. An upgrade updates the relevant hash and provenance, not only the version string.
+
+Keep these identities separate: pinned source selection, source-hash verification, the configured dependency set, build-environment identity, artifact provenance, and bit-for-bit reproducibility. The local experimental build stays available and stays distinguishable from a published release.
+
+`assert_no_raw_device_writes` is a source grep that can refuse to start. `--privileged` is the container's device capability. `build.sh --loops` detaches a loop whose backing path is under the output tree, under `/zlyme/output`, or matches `*/zlyme-*.img`. The compiler cache is not redesigned here. `docs/DEVELOPMENT.md` already says the 8GiB limit is not a measured optimum.
+
+`commit_update` is not crash-safe. The open item is in `docs/MAINTENANCE.md`. An OTA hardware test does not rely on that copy until that item is resolved. A runtime, kernel, or boot change still needs the hardware acceptance its risk requires. `docs/UPSTREAMS.md` owns that gate.

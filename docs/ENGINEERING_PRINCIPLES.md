@@ -20,6 +20,8 @@ style preferences
 
 No principle overrides a device-safety requirement or a documented architecture decision.
 
+This order resolves conflicts among the principles in this file. It does not replace the product order in `AGENTS.md`. Hardware safety, data integrity, and correctness stay first. Reproducibility, predictable frame time, low latency, boot time, and runtime footprint remain product requirements. A marginal gain in one of them does not justify disproportionate permanent complexity. Documented architecture is the current implementation. Changing it still requires the evidence and approval process. This paragraph is not permission to ignore that architecture, and it does not authorize another device.
+
 ## 1. Complexity is the primary design cost
 
 Minimize the amount of system state and special knowledge a developer must hold in their head.
@@ -174,6 +176,8 @@ Do not add:
 - framework features with no current caller.
 
 A future requirement can justify a future abstraction.
+
+A persistent helper, script, test, document, CI gate, or option needs a current purpose that an existing mechanism does not already serve. Its benefit has to pay for the review it keeps adding. A temporary experiment does not become a permanent file by being useful once. When one executable check of a single source is meaningful and cheaper than repeating a review, prefer that check. Prefer a narrow fix to a new general-purpose framework. When the authorized work meets its acceptance criteria, stop.
 
 ## 13. Design important interfaces twice
 
@@ -360,10 +364,10 @@ A feature is not supported merely because it builds.
 
 ## 27. A regression test has to discriminate
 
-A test stays when it can fail for a reason another test does not already catch.
+A test stays when it can fail for a distinct reason. The same safety-critical behavior may be checked again at a different layer or failure boundary.
 
-Prefer a small, deterministic, isolated check. A host test does not need a device, a network, or a clock. A hardware or recovery check stays manual when CI would need a device, a destructive path, or a result that is not deterministic.
+Prefer a small, deterministic, isolated check. Keep a device, a network, or a clock out of a host test unless the contract under test requires it. A hardware or recovery check stays manual when CI would need a device, a destructive path, or a result that is not deterministic.
 
-Do not add a second test for the same invariant. Do not add a test whose only failure is a wording preference. Keep the test in proportion to the behavior it protects. A large script needs a distinct failure that a smaller check cannot see.
+Do not add a test that fails only for a reason an existing test already catches. Do not add a test whose only failure is a wording preference. Keep the test in proportion to the behavior it protects. A large script needs a distinct failure that a smaller check cannot see.
 
 Deleting a test is a behavior change. The evidence required first is in [Regression checks](AUDITING.md#regression-checks).
