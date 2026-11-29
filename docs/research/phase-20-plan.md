@@ -1,6 +1,6 @@
 # Phase 20 plan
 
-Status: proposed, 2026-11-29. Not started. Temporary. It is not a contract and it does not move a pin. The phase summary is [docs/phases/phase-20.md](../phases/phase-20.md). Phase 19 is closed with limitations. Current behavior stays in the owning technical document. The existing watch skills stay read-only.
+Status: active, 2026-11-29. Phase 20B is in progress. Temporary. It is not a contract and it does not move a pin. The phase summary is [docs/phases/phase-20.md](../phases/phase-20.md). Phase 19 is closed with limitations. Current behavior stays in the owning technical document. The existing watch skills stay read-only.
 
 Reducing lifetime maintenance cost is an objective equal to the upstream refresh. Keeping the current implementation is not a goal. A change is justified when later development, updates, testing, or diagnosis becomes materially easier and the required behavior remains. A larger change can be that reduction. Fewer lines alone are not. A small patch is not preferred when the expensive design stays. Do not rewrite a working boundary without that benefit.
 
