@@ -154,6 +154,12 @@ The third row is the high-risk set. `AGENTS.md` requires the post-change reviewe
 - A result that fixes, accepts, supersedes, or defers a validation finding updates the Open validation debt index in the same change. `docs/WRITING.md` owns that rule. A dated logbook entry is for evidence worth keeping, under the same file. This procedure does not add an audit log, a template, a tracker, or a generated report.
 - Add a permanent script or a CI check only after the same manual check has been needed again and the script would replace that repetition. The checks in `scripts/tests/` are the current automation. A temporary harness used to verify one finding is not that addition.
 
+## Regression checks
+
+`docs/ENGINEERING_PRINCIPLES.md` says when a regression test is worth keeping. This section is the evidence required before one is deleted.
+
+Record the current source or contract the test protects, the distinct failure it can still detect, and whether CI, a local tool, or a manual or hardware procedure runs it. Name any other test that already detects that failure. For a hardware or recovery check, name where that coverage goes if the file is removed. A file that CI does not run is not obsolete for that reason alone. A filename is not evidence that the result is obsolete.
+
 ## Report
 
 Report the evidence status, the remediation disposition, the severity, the nine evidence items, and any verification gap. Also report a meaningful exclusion, an incomplete path, and which checks were not run. A gap is part of the result.

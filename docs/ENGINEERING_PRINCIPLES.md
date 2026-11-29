@@ -357,3 +357,13 @@ For hardware-facing work, test the contract:
 - audio/input routing behaves as specified.
 
 A feature is not supported merely because it builds.
+
+## 27. A regression test has to discriminate
+
+A test stays when it can fail for a reason another test does not already catch.
+
+Prefer a small, deterministic, isolated check. A host test does not need a device, a network, or a clock. A hardware or recovery check stays manual when CI would need a device, a destructive path, or a result that is not deterministic.
+
+Do not add a second test for the same invariant. Do not add a test whose only failure is a wording preference. Keep the test in proportion to the behavior it protects. A large script needs a distinct failure that a smaller check cannot see.
+
+Deleting a test is a behavior change. The evidence required first is in [Regression checks](AUDITING.md#regression-checks).
