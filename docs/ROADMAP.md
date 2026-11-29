@@ -10,7 +10,7 @@ Phase 18 is closed, 2026-11-21, after `zlyme44.5` was published and this documen
 
 ## Next action
 
-The next authorized Build should confirm that `publish_release` can create a new `zlyme-<run_id>` tag under ruleset `28158867`. Phase 20, a proven upstream refresh, is proposed and is not authorized.
+The next authorized Build should confirm that `publish_release` can create a new `zlyme-<run_id>` tag under ruleset `28158867`. Phase 20 is proposed and is not authorized. It would refresh upstream components and reduce maintenance cost, starting with a baseline and one pilot that does not change boot or storage.
 
 ## Blockers and deferred work
 
@@ -53,7 +53,7 @@ The latest installed image is `zlyme-my355-20261116-9d0fc4e3f12d.tar`, SHA-256 `
 | 17 | Closed, 2026-11-04. Documentation and local agents. Not firmware. | [Phase 17](phases/phase-17.md) |
 | 18 | Closed, 2026-11-21. Published `zlyme44.5`. | [Phase 18](phases/phase-18.md) |
 | 19 | Active. 19B is closed. 19C is closed with limitations. 19D protects `main` and the release and archival tags. 19E inventories and 19F path tools are on `main` and are not a firmware SBOM. Release creation under the tag rule is untested. Not firmware. | [Phase 19](phases/phase-19.md) |
-| 20 | Proposed, 2026-11-29. Not started. No pin change and no build. | [Phase 20](phases/phase-20.md) |
+| 20 | Proposed, 2026-11-29. Not started. Upstream refresh and a lower maintenance cost. No pin change and no build. | [Phase 20](phases/phase-20.md) |
 
 ## Historical records
 

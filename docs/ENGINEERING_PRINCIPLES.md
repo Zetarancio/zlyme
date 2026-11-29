@@ -28,6 +28,8 @@ Minimize the amount of system state and special knowledge a developer must hold 
 
 A change that reduces lines but increases hidden coupling is not simpler.
 
+Judge that cost over the life of the project. A larger change is justified when later development, updates, testing, or diagnosis becomes materially easier and the required behavior remains. Fewer lines are not that benefit by themselves. Keeping the current shape is not a goal. A small patch is not preferred when it leaves the expensive design in place. Do not rewrite a working boundary without that benefit. Prefer an existing upstream solution over a mechanism Zlyme would have to maintain alone.
+
 Prefer designs where a caller can use a component correctly without understanding its internals.
 
 ## 2. Prefer deep modules
@@ -177,7 +179,7 @@ Do not add:
 
 A future requirement can justify a future abstraction.
 
-A persistent helper, script, test, document, CI gate, or option needs a current purpose that an existing mechanism does not already serve. Its benefit has to pay for the review it keeps adding. A temporary experiment does not become a permanent file by being useful once. When one executable check of a single source is meaningful and cheaper than repeating a review, prefer that check. Prefer a narrow fix to a new general-purpose framework. When the authorized work meets its acceptance criteria, stop.
+Before adding a persistent helper, script, test, document, CI gate, or option, use one that already has that responsibility. When the authorized work meets its acceptance criteria, stop.
 
 ## 13. Design important interfaces twice
 
@@ -346,7 +348,7 @@ Do not mix:
 
 unless they are inseparable.
 
-Small diffs make hardware regressions easier to bisect.
+Small diffs make hardware regressions easier to bisect. That does not keep an expensive design in place merely to make the diff small.
 
 ## 26. Validate contracts, not just compilation
 
@@ -362,12 +364,4 @@ For hardware-facing work, test the contract:
 
 A feature is not supported merely because it builds.
 
-## 27. A regression test has to discriminate
-
-A test stays when it can fail for a distinct reason. The same safety-critical behavior may be checked again at a different layer or failure boundary.
-
-Prefer a small, deterministic, isolated check. Keep a device, a network, or a clock out of a host test unless the contract under test requires it. A hardware or recovery check stays manual when CI would need a device, a destructive path, or a result that is not deterministic.
-
-Do not add a test that fails only for a reason an existing test already catches. Do not add a test whose only failure is a wording preference. Keep the test in proportion to the behavior it protects. A large script needs a distinct failure that a smaller check cannot see.
-
-Deleting a test is a behavior change. The evidence required first is in [Regression checks](AUDITING.md#regression-checks).
+A regression test stays when it can fail for a distinct reason. The same safety-critical behavior may be checked again at a different layer or failure boundary. Prefer a small, deterministic, isolated check, and keep a device, a network, or a clock out of a host test unless the contract requires it. A hardware or recovery check stays manual when CI would need a device, a destructive path, or a result that is not deterministic. Do not add a test that fails only for a reason an existing test already catches, or whose only failure is a wording preference. Keep the test in proportion to the behavior it protects. Deleting one is a behavior change. The evidence required first is in [Regression checks](AUDITING.md#regression-checks).
