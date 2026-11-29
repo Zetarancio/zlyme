@@ -4,13 +4,13 @@ This is the sequencing map. It is not the architecture. A phase outcome is [docs
 
 ## Current status
 
-Phase 19 is active and does not change firmware. Phase 19B is closed. Its retirement decisions are pull requests #6 through #13. The Theme Manager note, the PortMaster capability inventory, the Phase 14 device log, the button-layout audit, and the Phase 14 stability note stay. Recovery stays `archive/pre-phase-19-docs` and the verified Phase 19 backups. Phase 19C is closed with limitations: no safe instruction reduction was accepted. The three instruction files stay unchanged. Phase 19D protects `main` with ruleset `zlyme-main-pr-validation` (`28153345`). An update to `main` requires a pull request and the Validation `source` check. Required approving reviews are 0. Ruleset `zlyme-release-and-archive-tags` (`28158867`) is active. It blocks updates and deletions of `zlyme-*` tags and of the two archival tags, and it does not restrict creation of a new tag. Creating a GitHub Release under that rule has not been tested, and Release assets are not immutable. External Actions are pinned to commit SHAs, and the Build job tokens are limited. The 19E inventories, Dependabot version updates for Actions and Docker, and the 19F configuration export, rootfs reconciler, and SquashFS path list are on `main`. None of that is a firmware SBOM. Phase 19 is not closed. The plan is [Phase 19](phases/phase-19.md).
+Phase 19 is closed with limitations, 2026-11-29. It did not change firmware. The outcome is [Phase 19](phases/phase-19.md).
 
 Phase 18 is closed, 2026-11-21, after `zlyme44.5` was published and this documentation was reconciled. The original plan named `zlyme45`, and that name was not used. 18A and 18B are closed. 18C remains closed as an investigation. The 2026-11-18 launches are later evidence: the five GBA ZIPs started, an ASCII Windows program started, and a non-ASCII Windows filename did not. 18D is closed for the accepted DSperate scope. 18E is accepted by the maintainer. 18F3 is hardware-accepted. 18F4 is in the published source, is source and host-tested, and is not hardware-accepted. The published image has not been installed. The outcome is [Phase 18](phases/phase-18.md).
 
 ## Next action
 
-The next authorized Build should confirm that `publish_release` can create a new `zlyme-<run_id>` tag under ruleset `28158867`. Phase 20 is proposed and is not authorized. It would refresh upstream components and reduce maintenance cost, starting with a baseline and one pilot that does not change boot or storage.
+Phase 20 is proposed and is not authorized. Its first task, when authorized, is to validate the six existing skills in Cursor and OpenCode. It does not change a pin, a skill file, or firmware.
 
 ## Blockers and deferred work
 
@@ -23,7 +23,6 @@ These limitations remain. They are not open release blockers:
 - The F3 sign-off does not record individual screen text, a before/after timezone name, or a headset. A headset check is not required for that pill change.
 - Older SD2 `EIO`, `EUCLEAN`, and superblock write errors are a maintenance concern.
 - Phase 16 still defers a failed `/storage` unmount that continues into forced shutdown, status 125 recovery, a direct `reboot` without `-f` on the Flip, and the prelaunch window.
-- Cursor automatic skill selection is unverified. OpenCode runtime testing is deferred.
 
 ## Latest installed acceptance
 
@@ -52,8 +51,8 @@ The latest installed image is `zlyme-my355-20261116-9d0fc4e3f12d.tar`, SHA-256 `
 | 16 | Closed, 2026-11-02. Local logging audit. Not a public release. | [Phase 16](phases/phase-16.md) |
 | 17 | Closed, 2026-11-04. Documentation and local agents. Not firmware. | [Phase 17](phases/phase-17.md) |
 | 18 | Closed, 2026-11-21. Published `zlyme44.5`. | [Phase 18](phases/phase-18.md) |
-| 19 | Active. 19B is closed. 19C is closed with limitations. 19D protects `main` and the release and archival tags. 19E inventories and 19F path tools are on `main` and are not a firmware SBOM. Release creation under the tag rule is untested. Not firmware. | [Phase 19](phases/phase-19.md) |
-| 20 | Proposed, 2026-11-29. Not started. Upstream refresh and a lower maintenance cost. No pin change and no build. | [Phase 20](phases/phase-20.md) |
+| 19 | Closed with limitations, 2026-11-29. Not firmware. The 19F image SBOM was not produced. | [Phase 19](phases/phase-19.md) |
+| 20 | Proposed, 2026-11-29. Not started. First task is skill validation. No pin change and no build. | [Phase 20](phases/phase-20.md) |
 
 ## Historical records
 
