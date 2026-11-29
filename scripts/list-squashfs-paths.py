@@ -60,13 +60,6 @@ COUNT_KEYS = {
     "socket": "sockets",
     "symlink": "symlinks",
 }
-EXCLUDED_TYPES = (
-    "block-device",
-    "character-device",
-    "directory",
-    "fifo",
-    "socket",
-)
 LIMITATIONS = (
     "The path list contains regular files and symbolic links only.",
     "Directories, sockets, and FIFOs are counted and are not records.",
@@ -82,7 +75,7 @@ LIMITATIONS = (
     "The tool does not assign package ownership or runtime reachability.",
     "The tool is for a locally trusted image and unsquashfs, not hostile image processing in a privileged service.",
     "A non-zero unsquashfs status publishes nothing. Exit 2 is a failure because unsquashfs can continue after a non-fatal error.",
-    "Choose new output paths. The path list is written first. If the metadata write fails, that path list is removed.",
+    "Both output paths must be new. Exclusive creation refuses an existing file, and a failure removes only files this run created.",
 )
 
 
@@ -270,7 +263,7 @@ def render_path_list(rows):
     return ("\n".join(lines) + "\n").encode("utf-8")
 
 
-def _metadata(image_sha256, image_size, path_list, counts, excluded, version, timeout):
+def _metadata(image_sha256, image_size, path_list, counts, excluded, version):
     document = {
         "build_observed": False,
         "completeness": "representable-regular-files-and-symlinks",
@@ -284,13 +277,10 @@ def _metadata(image_sha256, image_size, path_list, counts, excluded, version, ti
             "sockets": counts["sockets"],
             "symlinks": counts["symlinks"],
         },
-        "excluded_from_path_list": list(EXCLUDED_TYPES),
         "excluded_unrepresentable": excluded,
         "exhaustive_inode_inventory": False,
         "image_sha256": image_sha256,
         "image_size": image_size,
-        "inode_scope": ["regular-file", "symlink"],
-        "input_image_modified": False,
         "limitations": list(LIMITATIONS),
         "path_list_schema": PATH_LIST_SCHEMA,
         "path_list_sha256": hashlib.sha256(path_list).hexdigest(),
@@ -298,25 +288,39 @@ def _metadata(image_sha256, image_size, path_list, counts, excluded, version, ti
         "producer_version": PRODUCER_VERSION,
         "release_specific_claim": False,
         "schema": METADATA_SCHEMA,
-        "symlinks_followed": False,
-        "timeout_seconds": timeout,
-        "unsquashfs": {
-            "arguments": list(EXTRACT_ARGUMENTS),
-            "version": version,
-        },
-        "xattrs_recorded": False,
+        "unsquashfs_version": version,
     }
     return (json.dumps(document, indent=2, sort_keys=True) + "\n").encode("utf-8")
+
+
+def _open_nofollow(path, flags):
+    """Open the final path component without following a symlink."""
+    # Exclusive and read opens are operator paths. O_NOFOLLOW refuses a final symlink.
+    # codeql[py/path-injection]
+    return os.open(path, flags | os.O_NOFOLLOW, 0o644)
 
 
 def _hash_file(path):
     if path.is_symlink() or not path.is_file():
         raise ListError("image is not a regular file")
+    digest = hashlib.sha256()
+    size = 0
     try:
-        data = path.read_bytes()
+        fd = _open_nofollow(path, os.O_RDONLY)
     except OSError as exc:
         raise ListError("image could not be opened") from exc
-    return hashlib.sha256(data).hexdigest(), len(data)
+    try:
+        while True:
+            chunk = os.read(fd, 1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
+            size += len(chunk)
+    except OSError as exc:
+        raise ListError("image could not be opened") from exc
+    finally:
+        os.close(fd)
+    return digest.hexdigest(), size
 
 
 def _same_inode(left, right):
@@ -335,16 +339,18 @@ def _same_inode(left, right):
     return (left_stat.st_dev, left_stat.st_ino) == (right_stat.st_dev, right_stat.st_ino)
 
 
-def _reject_output(path, label):
+def _prepare_output(path, label, peers):
+    """Require a new path. An existing file, symlink, directory, or alias is refused."""
     if path.is_symlink():
         raise ListError("%s is a symlink" % label)
-    if path.exists() and path.is_dir():
-        raise ListError("%s is a directory" % label)
-    if path.exists() and not path.is_file():
-        raise ListError("%s is not a regular file" % label)
     parent = path.parent
     if parent.is_symlink() or not parent.is_dir():
         raise ListError("%s directory is not a directory" % label)
+    for peer in peers:
+        if _same_inode(path, peer):
+            raise ListError("output path aliases an input or the other output")
+    if path.exists():
+        raise ListError("%s already exists" % label)
 
 
 def _within(path, root):
@@ -458,27 +464,37 @@ def _guard_destination(destination, image, repository):
         raise ListError("extraction directory is inside the Buildroot output tree")
 
 
-def _write_bytes(path, data):
-    if path.is_symlink():
-        raise ListError("refusing to write through a symlink")
-    path.write_bytes(data)
-
-
-def _remove(path):
-    if not path.is_symlink():
+def _create_new(path, data):
+    """Create a regular file. An existing name, including a symlink, is refused and not followed."""
+    try:
+        fd = _open_nofollow(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+    except FileExistsError as exc:
+        raise ListError("output already exists") from exc
+    except OSError as exc:
+        raise ListError("output could not be created") from exc
+    try:
+        remaining = memoryview(data)
+        while remaining:
+            written = os.write(fd, remaining)
+            if written <= 0:
+                raise OSError("short write")
+            remaining = remaining[written:]
+        os.fsync(fd)
+    except Exception:
+        os.close(fd)
         path.unlink(missing_ok=True)
+        raise
+    os.close(fd)
 
 
 def _publish(output, metadata, path_list, meta_bytes):
+    """Create the path list, then the metadata. A failure removes only the path list this call created."""
+    _create_new(output, path_list)
     try:
-        _write_bytes(output, path_list)
-    except OSError:
-        _remove(output)
-        raise
-    try:
-        _write_bytes(metadata, meta_bytes)
-    except OSError:
-        _remove(output)
+        _create_new(metadata, meta_bytes)
+    except (OSError, ListError):
+        if not output.is_symlink():
+            output.unlink(missing_ok=True)
         raise
 
 
@@ -489,13 +505,8 @@ def produce(image, unsquashfs, output, metadata, timeout):
         raise ListError("timeout must be from 1 to %s seconds" % MAX_TIMEOUT)
     if image.is_symlink() or not image.is_file():
         raise ListError("image must be a regular file")
-    _reject_output(output, "output")
-    _reject_output(metadata, "metadata")
-    paths = (image, output, metadata)
-    for index, left in enumerate(paths):
-        for right in paths[index + 1 :]:
-            if _same_inode(left, right):
-                raise ListError("output path aliases an input or the other output")
+    _prepare_output(output, "output", (image, metadata))
+    _prepare_output(metadata, "metadata", (image, output))
     version, tool = _require_tool(unsquashfs)
     image_sha256, image_size = _hash_file(image)
     repository = Path(__file__).resolve().parents[1]
@@ -520,9 +531,7 @@ def produce(image, unsquashfs, output, metadata, timeout):
         raise outcome_error
     rows, counts, excluded = walked
     path_list = render_path_list(rows)
-    meta_bytes = _metadata(
-        image_sha256, image_size, path_list, counts, excluded, version, timeout
-    )
+    meta_bytes = _metadata(image_sha256, image_size, path_list, counts, excluded, version)
     try:
         _publish(output, metadata, path_list, meta_bytes)
     except OSError as exc:
