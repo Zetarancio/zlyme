@@ -34,6 +34,7 @@ Phase files are chronological. A later section in the same file, and the phase s
 | [phase-17-upstream-monitor.md](phase-17-upstream-monitor.md) | 17G1, 2026-11-03 | Shared upstream checkpoint. 17G5 compared Linux 7.2.10 with tag v7.2.15. Reviewed-through was not advanced. Not a pin. |
 | [phase-17g5-kernel-upgrade-preflight.md](phase-17g5-kernel-upgrade-preflight.md) | 17G5, 2026-11-04 | Kernel identity, patch classes, and a deferred 7.2.15 plan. No build and no pin change. |
 | [phase-19-plan.md](phase-19-plan.md) | 19, from 2026-11-21 | Active Phase 19 work plan. Temporary. When Phase 19 closes it becomes a retirement candidate under [Documentation retention](../WRITING.md#documentation-retention), once its surviving facts have an owner. Closing the phase does not itself delete it. |
+| [phase-20-plan.md](phase-20-plan.md) | 20, proposed 2026-11-29 | Proposed upstream-refresh plan. Not started. Not a pin and not a build. |
 | [phase-14-stability.md](phase-14-stability.md) | 14, 2026-10-20 | Notes from an unaccepted candidate's logs. Not a kernel-panic record. |
 | [phase-14-portmaster-capability.md](phase-14-portmaster-capability.md) | 14 | Which PortMaster runtimes the image can launch. |
 | [phase-14-rocknix-compat-coverage.md](phase-14-rocknix-compat-coverage.md) | 14 | Coverage of the imported ROCKNIX compatibility archive. |

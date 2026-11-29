@@ -31,7 +31,7 @@ Research, archive, and logbook are 1,994,801 bytes, 73% of the Markdown. The lar
 
 Always-applied agent context before any task routing is `AGENTS.md` (22,009 bytes) plus the two Cursor rules with `alwaysApply: true`, `zlyme-core.mdc` (1,581) and `knulli-packages.mdc` (1,193): 24,783 bytes.
 
-GitHub state, read on 2026-11-21 and not changed: the repository is public. `main` has no branch protection and no ruleset. Auto-merge is off. Delete-branch-on-merge is off. Dependabot alerts are on. Dependabot security updates, secret scanning, and push protection are off. There is no `.github/dependabot.yml` and no `CODEOWNERS`. There are four workflows. Each declares `permissions`. There are 29 `uses:` lines. Three call the local `build-stage.yml`. The other 26 name an external action by version tag, not by commit SHA.
+GitHub state, read on 2026-11-21. This paragraph is that reading, not the state after the later Phase 19 changes: the repository is public. `main` has no branch protection and no ruleset. Auto-merge is off. Delete-branch-on-merge is off. Dependabot alerts are on. Dependabot security updates, secret scanning, and push protection are off. There is no `.github/dependabot.yml` and no `CODEOWNERS`. There are four workflows. Each declares `permissions`. There are 29 `uses:` lines. Three call the local `build-stage.yml`. The other 26 name an external action by version tag, not by commit SHA.
 
 ## 19A recovery baseline
 
@@ -179,3 +179,13 @@ These are decided. They are not a second copy of the policy.
 - MANUAL REVIEW means automated classification cannot establish a safe disposition. Incomplete evidence is retention. A review is not maintainer approval.
 - `archive/pre-phase-19-docs` peels to `0dd8b86e26c69c55b691ea5b6824aa7b77f0385d`. `archive/phase-18c-investigation` peels to `2525168d0a81de4f85a864f1a4559e694edb0616` and still reaches the four investigation commits. The branch name was removed. Neither tag is a firmware release, and neither is immutable until 19D. The recovery bundle SHA-256 is `b8f784b1c5e071ab0733e9f541607f447162275fcec465a063bfdb98a657589a`, taken 2026-11-21 at 12:48:54 UTC, and the bundle stays outside the repository. A second bundle, SHA-256 `50f03181b70b992446a34c42536516b00da82ae73562d9b56b9f4f57a8bcfff2`, taken 2026-11-22 at 09:05:00 UTC, contains `9439d82fd99a859ad6b185275676f08b3fd02477` and requires `0dd8b86e`. It covers the NOTES migration plan after its 19B3 wording change. The original bundle was not replaced.
 - Whether `main` becomes pull-request-only, and which security settings are turned on, remains 19D. That choice is not open inside 19A. GitHub settings, Dependabot, Action pins, and SBOM work stay in 19D, 19E, and 19F.
+
+## Disposition note, 2026-11-29
+
+Phase 19 remains open. This note does not replace the sections above.
+
+External Actions are commit-pinned, and the Build job tokens are limited. The 2026-11-26 paragraph above records the state on that date, when both were still open.
+
+19E is on `main` through pull requests #23, #24, and #25. The pin inventory and the configured-package inventory are the current tools. Dependabot opens version-update pull requests for GitHub Actions and Docker. It does not review Buildroot packages and it does not close a security alert. On 2026-11-29 the authenticated Dependabot alerts API returned no open, dismissed, fixed, or auto-dismissed alerts. The 164 open code-scanning alerts are CodeQL. They are not Dependabot alerts. An alert in upstream or vendored code is not dismissed on the ground that Zlyme did not write it.
+
+19F has not produced a firmware SBOM. Pull requests #31, #32, and #33 added the configuration export, the rootfs reconciler, and the SquashFS path list. Their current limits are in `docs/DEVELOPMENT.md`. The Build this section allows was not run for those tools. A local read of the 2026-11-16 squashfs listed 13,736 regular-file and symlink paths. That is membership in that image, not package ownership, and not proof that the image and an installation list are the same build. Byte provenance remains not established. No further SBOM subphase is started by this note.

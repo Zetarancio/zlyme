@@ -20,11 +20,15 @@ style preferences
 
 No principle overrides a device-safety requirement or a documented architecture decision.
 
+This order resolves conflicts among the principles in this file. It does not replace the product order in `AGENTS.md`. Hardware safety, data integrity, and correctness stay first. Reproducibility, predictable frame time, low latency, boot time, and runtime footprint remain product requirements. A marginal gain in one of them does not justify disproportionate permanent complexity. Documented architecture is the current implementation. Changing it still requires the evidence and approval process. This paragraph is not permission to ignore that architecture, and it does not authorize another device.
+
 ## 1. Complexity is the primary design cost
 
 Minimize the amount of system state and special knowledge a developer must hold in their head.
 
 A change that reduces lines but increases hidden coupling is not simpler.
+
+Judge that cost over the life of the project. A larger change is justified when later development, updates, testing, or diagnosis becomes materially easier and the required behavior remains. Fewer lines are not that benefit by themselves. Keeping the current shape is not a goal. A small patch is not preferred when it leaves the expensive design in place. Do not rewrite a working boundary without that benefit. Prefer an existing upstream solution over a mechanism Zlyme would have to maintain alone.
 
 Prefer designs where a caller can use a component correctly without understanding its internals.
 
@@ -174,6 +178,8 @@ Do not add:
 - framework features with no current caller.
 
 A future requirement can justify a future abstraction.
+
+Before adding a persistent helper, script, test, document, CI gate, or option, use one that already has that responsibility. When the authorized work meets its acceptance criteria, stop.
 
 ## 13. Design important interfaces twice
 
@@ -342,7 +348,7 @@ Do not mix:
 
 unless they are inseparable.
 
-Small diffs make hardware regressions easier to bisect.
+Small diffs make hardware regressions easier to bisect. That does not keep an expensive design in place merely to make the diff small.
 
 ## 26. Validate contracts, not just compilation
 
@@ -357,3 +363,5 @@ For hardware-facing work, test the contract:
 - audio/input routing behaves as specified.
 
 A feature is not supported merely because it builds.
+
+A regression test stays when it can fail for a distinct reason. The same safety-critical behavior may be checked again at a different layer or failure boundary. Prefer a small, deterministic, isolated check, and keep a device, a network, or a clock out of a host test unless the contract requires it. A hardware or recovery check stays manual when CI would need a device, a destructive path, or a result that is not deterministic. Do not add a test that fails only for a reason an existing test already catches, or whose only failure is a wording preference. Keep the test in proportion to the behavior it protects. Deleting one is a behavior change. The evidence required first is in [Regression checks](AUDITING.md#regression-checks).

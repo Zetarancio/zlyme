@@ -29,7 +29,9 @@ The canonical technical docs are listed in `AGENTS.md`. `docs/README.md` is only
 - Give exact versions or SHAs when state depends on them. Don't write "latest", "current" or "now" without a subject.
 - Keep the source-of-truth model. Source is the authority for what Zlyme ships, and the hardware wiki for hardware facts. `docs/ROADMAP.md` is the current sequence. An active phase plan is temporary sequencing, not architecture. Closed research, `docs/LOGBOOK.md`, and `docs/archive/` are history.
 - Link to the owning document instead of copying its content. When an exact value has to be repeated, `scripts/tests/test_doc_contracts.py` can check it against source.
-- Never claim hardware validation that did not happen. Keep built, booted, launched, tested and stress-tested apart.
+- A new current-state document needs one ongoing reader and one fact that no current owner holds. Otherwise change the owner. A one-off hardware, licensing, provenance, destructive-test, or recovery record can still be KEEP ON DEMAND under Documentation retention.
+- When a change accepts behavior, update the current-state statement in the owning document in that same change. A temporary plan does not replace that statement.
+- Never claim hardware validation that did not happen. Keep built, booted, launched, tested and stress-tested apart. Uncertain work stays uncertain.
 
 ## Research and history
 
