@@ -3,8 +3,9 @@ libretro-freeintv
 
 This directory is a Buildroot recipe. It does not relicense upstream.
 Software built by this recipe: fetched upstream source
-Declared SPDX / license field: GPLv3
+Declared SPDX / license field: GPL-2.0-or-later
 Upstream / origin: https://github.com/libretro/freeintv
+Upstream license file: LICENSE in the fetched source. The GPL-3 text below is the previous recipe copy.
 
 Recipe files (.mk, Config.in) are packaging for Zlyme.
 Patches of GPL/LGPL sources follow those upstream licenses.

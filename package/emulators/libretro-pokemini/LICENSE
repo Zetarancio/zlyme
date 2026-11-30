@@ -3,7 +3,7 @@ libretro-pokemini
 
 This directory is a Buildroot recipe. It does not relicense upstream.
 Software built by this recipe: fetched upstream source
-Declared SPDX / license field: GPLv3
+Declared SPDX / license field: GPL-3.0-or-later
 Upstream / origin: https://github.com/libretro/PokeMini
 
 Recipe files (.mk, Config.in) are packaging for Zlyme.
