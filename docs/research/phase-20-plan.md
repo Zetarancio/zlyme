@@ -1,6 +1,6 @@
 # Phase 20 plan
 
-Status: active, 2026-11-30. Phase 20B is accepted. Phase 20C is in progress and is not complete. Temporary. It is not a contract. The phase summary is [docs/phases/phase-20.md](../phases/phase-20.md). Phase 19 is closed with limitations. Current behavior stays in the owning technical document. The watch skills stay read-only and do not authorize an update.
+Status: active, 2026-11-30. Phase 20B is accepted. Phase 20C is closed. Phase 20D has not started. Temporary. It is not a contract. The phase summary is [docs/phases/phase-20.md](../phases/phase-20.md). Phase 19 is closed with limitations. Current behavior stays in the owning technical document. The watch skills stay read-only and do not authorize an update.
 
 Update, 2026-11-30. OpenCode loaded all six skills and stayed read-only. `agent` and `cursor-agent` are not installed, and `cursor` is the editor, so `cursor agent` does not start a skill session. The skill files were not changed in that check. Standalone PPSSPP is `v1.20.4`, commit `fa50bb1976065c4f8b1b47af227d367fe9771555`. The other observed tips were not reviewed. No hardware acceptance is recorded.
 
@@ -154,3 +154,33 @@ The Phase 20F campaign still has to launch a known Lynx ROM from NextUI and chec
 | Remaining emulators | The cores named in the queue above. | Reference pins for the deferred cores were not re-read. | A wide or unreviewed interval is the risk. Maintenance reduction is small until a patch or a real defect is named. | Defer. Do not open another 20C-sized batch as 20D. |
 | Wine, Box64, Box86, PortMaster | Wine `11.6`. Box64 `2f130fab1d6e1a4ee8a71dc60cfdfcc839ad192a`. Box86 `bb716a2a6576cc06da811bf55e31e2f6f03b7596`. PortMaster `2026.06.23-0015`. | An earlier pass recorded Kron4ek Wine 11.23 and a PortMaster alpha. Neither was compared to a reference recipe, and neither was downloaded again. | ARMHF is a side sysroot. Phase 18C's Wine results stay as recorded. A bump does not explain the unresolved probe freeze. | Keep. The alpha PortMaster tag does not move the pin. |
 | PipeWire, WirePlumber, BlueZ | PipeWire `1.6.6`, WirePlumber `0.5.14`, BlueZ `5.86`, from Buildroot `2026.08`. | No newer reference adoption was fetched. | Audio and controllers. No recorded defect names one of these versions as the cause. A bump needs a device audio and Bluetooth test. | Keep. |
+
+## Systems, 2026-11-30
+
+The user guide, `rom-dirs.txt`, and `paks/Emus/` name the same 54 systems. Each has `launch.sh`. `emu-paks.txt` and `emu-defaults.txt` have 53 entries. FLASH is the intentional omission: `FLASH.pak` starts Ruffle Handheld, and that launcher does not select a core id. The native PICO-8 executable stays user-supplied. `usr/bin/pico8` is the wrapper that looks for `Bios/PICO/pico8_64`. Ports runs the ROM script. The catalog id is `port`, and there is no `port` executable. Moonlight stays under Tools. The product defconfig selects the package behind every shipped launcher. The local target root contains those binaries. That is a configured install, not hardware acceptance.
+
+PC Engine and Virtual Boy launch `pce_fast` and `vb`. The catalog names `mednafen_pce_fast` and `mednafen_vb`. Each recipe installs both filenames. Game Gear, Master System, and Mega Drive alternate between Genesis Plus GX and PicoDrive. Both PICO-8 folders alternate between the user binary and fake-08. `ra-run` applies `ZLYME_EMU_CORE`.
+
+`.bll` is the one format mismatch. The guide and `rom-exts.txt` list it for Atari Lynx. Handy advertises `lnx|lyx|o` and has no BLL parser. RetroArch v1.22.2 uses that list to choose a file inside a zip or 7z, so an archived `.bll` is not the selected member. A loose `.bll` is still passed through, and Handy then tries the bytes as a raw image. The smallest correction is to leave the extension in place. Adding `bll` to the core would change archive selection without adding a loader, and dropping it would remove a documented extension. Neither change is made here. A Lynx launch remains a Phase 20F device check.
+
+## Linux patches, 2026-11-30
+
+This is the Phase 20D entry. Linux stays `7.2.10`. These 15 patches were read and not edited. The classes below follow the 2026-11-04 preflight where it already compared 7.2.10 and 7.2.15. This pass did not fetch another kernel tree. Nothing here is marked upstreamed or obsolete. A row called unverified is the preflight's open investigation, not a reason to drop the patch.
+
+| Patch | What it changes | Class |
+| --- | --- | --- |
+| `0005` RTL8733BU Bluetooth IDs | The Flip combo chip's Bluetooth firmware ID. The preflight found no `8733` string in 7.2.10 or 7.2.15. | Flip-specific hardware requirement |
+| `0001` 1992 MHz OPP | RK356x CPU turbo operating point at 1.150 V. The voltage is not reopened here. | Flip-specific hardware requirement |
+| `0002` battery and charger names | Renames the RK817 supplies to `battery` and `charger`. Zlyme reads those paths. The patch subject names EmulationStation. | Flip-specific hardware requirement |
+| `0003` NVRAM state of charge | Corrects the RK817 percentage bound from 10000 to 100000. Both compared tags still had the old bound. | Flip-specific hardware requirement |
+| `0007` SYS_CAN_SD | Clears the off-state drain bit. The string was absent from both compared tags. | Flip-specific hardware requirement |
+| `0008` Mali power model | Adds reset and power-model properties on the existing GPU node. It does not create that node. Keep it separate from Panfrost. | Unverified |
+| `0021` UART1 dma-names | Adds `tx` and `rx` on RK356x UART1. The 7.2.15 diff was not repeated. | Unverified |
+| `0030` ON/OFF source log | Logs RK817 power-on and power-off sources. No log consumer was checked, so it is not obsolete. | Unverified |
+| `0666` CMA | Adds a 256 MiB `linux,cma` node. The composed size against `CONFIG_CMA_SIZE_MBYTES` was not measured. | Unverified |
+| `1001` idle states | Adds RK356x CPU idle states. The 7.2.15 diff was not repeated. | Unverified |
+| `1010` DFI suspend | Restores the DDR monitor after deep sleep. Treat it as required until that diff is repeated. | Flip-specific hardware requirement |
+| `1011a` PM bindings | Documents the RK3568 suspend firmware binding. The pair stays together. | Flip-specific hardware requirement |
+| `1011b` PM config | Programs that suspend mode through firmware. | Flip-specific hardware requirement |
+| `1013` VOP2 BCSH | Applies brightness, contrast, saturation, and hue. The display path uses it. The 7.2.15 diff was not repeated. | Unverified |
+| `9901` async suspend | Sets `pm_async_enabled` to 0. Architecture treats that as the current Flip mem-suspend path. Both compared tags still default to 1. | Flip-specific hardware requirement |
