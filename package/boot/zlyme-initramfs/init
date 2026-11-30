@@ -229,6 +229,20 @@ commit_update() {
 }
 
 do_root() {
+	# BEGIN HOST COMMIT FIXTURE
+	# Production boot never sets this. It runs the same commit_update
+	# the kernel's initramfs runs after Image.gz is replaced.
+	if [ "${ZLYME_INIT_TEST:-}" = commit ]; then
+		commit_update
+		status=$?
+		if [ -f /storage_root/.update/pending/zlyme ]; then
+			echo "pending=kept"
+		else
+			echo "pending=cleared"
+		fi
+		exit "$status"
+	fi
+	# END HOST COMMIT FIXTURE
 	if [ "${ZLYME_INIT_TEST:-}" = logs ]; then
 		classify_boot_rw
 		if [ "$logs" -eq 1 ]; then
