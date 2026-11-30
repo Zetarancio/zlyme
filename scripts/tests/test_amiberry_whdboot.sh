@@ -252,7 +252,9 @@ apply_install "$incr"
 inventory() {
 	(cd "$1" && find usr/share/amiberry usr/lib/amiberry -type f | sort)
 }
-cmp -s <(inventory "$clean") <(inventory "$incr") || fail "clean and incremental inventories differ"
+inventory "$clean" >"$work/clean.list"
+inventory "$incr" >"$work/incr.list"
+cmp -s "$work/clean.list" "$work/incr.list" || fail "clean and incremental inventories differ"
 for forbidden in WHDLoad JST AmiQuit whdload_db.xml kick33180.A500.RTB kick40068.A1200.RTB; do
 	find "$incr/usr" -name "$forbidden" -print | grep -q . && fail "incremental still has $forbidden"
 done
