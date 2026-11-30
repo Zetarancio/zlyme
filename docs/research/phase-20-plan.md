@@ -1,6 +1,6 @@
 # Phase 20 plan
 
-Status: active, 2026-11-30. Phase 20B is accepted. Phase 20C is closed. Phase 20D has not started. Temporary. It is not a contract. The phase summary is [docs/phases/phase-20.md](../phases/phase-20.md). Phase 19 is closed with limitations. Current behavior stays in the owning technical document. The watch skills stay read-only and do not authorize an update.
+Status: active, 2026-11-30. Phase 20B is accepted. Phase 20C is closed. Phase 20D is active. Temporary. It is not a contract. The phase summary is [docs/phases/phase-20.md](../phases/phase-20.md). Phase 19 is closed with limitations. Current behavior stays in the owning technical document. The watch skills stay read-only. The maintainer's 20D instruction authorizes the refresh below. It does not authorize a bootloader or device write.
 
 Update, 2026-11-30. OpenCode loaded all six skills and stayed read-only. `agent` and `cursor-agent` are not installed, and `cursor` is the editor, so `cursor agent` does not start a skill session. The skill files were not changed in that check. Standalone PPSSPP is `v1.20.4`, commit `fa50bb1976065c4f8b1b47af227d367fe9771555`. The other observed tips were not reviewed. No hardware acceptance is recorded.
 
@@ -184,3 +184,54 @@ This is the Phase 20D entry. Linux stays `7.2.10`. These 15 patches were read an
 | `1011b` PM config | Programs that suspend mode through firmware. | Flip-specific hardware requirement |
 | `1013` VOP2 BCSH | Applies brightness, contrast, saturation, and hue. The display path uses it. The 7.2.15 diff was not repeated. | Unverified |
 | `9901` async suspend | Sets `pm_async_enabled` to 0. Architecture treats that as the current Flip mem-suspend path. Both compared tags still default to 1. | Flip-specific hardware requirement |
+
+## Phase 20D, 2026-11-30
+
+The maintainer expanded 20D after the decision table above. That table stays as the morning record. This section is the correction. 20D is a complete, evidence-based stable-version refresh of the software the product defconfig, the Zlyme recipes, and the Buildroot metadata already select. It does not add a system, an alternate core, or an emulator. `ZLYME_VERSION` stays `zlyme44.5`. 20E remains maintenance reduction and OTA compatibility. 20F remains the source freeze at `zlyme44.6`, the clean candidate, and the authorized hardware campaign. 20G remains release acceptance and publication.
+
+Facts rechecked the same evening, not taken from the morning table:
+
+- The Buildroot downloads index lists `2026.08.2`, released 2026-11-16, and release candidates through `2026.11-rc3`. `2026.08.2` is the latest stable maintenance release of the series Zlyme pins. `2026.11-rc3` is not a stable target. The local checkout stays the `2026.08` tag. Adopting `2026.08.2` replaces that checkout and rebuilds the toolchain and the packages the maintenance release changes. That is a separate integration. It was not started. Whether Batocera or KNULLI already pins `2026.08.2` was not read.
+- kernel.org `releases.json` lists Linux `7.3.7` as stable, published 2026-11-30, and `7.2.15` as end of life. Maintained longterm series include `6.18.66`. ROCKNIX `next` `e1ccfe503e722df800d8d5cc47280d4f9916739b` sets Linux `7.3.5` for `RK3566` in `projects/ROCKNIX/packages/linux/package.mk`. That is a maintained development branch, not a published image. `7.3.5` is the candidate because that recipe already uses it on this SoC. `7.3.7` is newer and is not in the recipe that was read. `7.2.15` is not the target. `6.18.66` is the longterm series, and that ROCKNIX file uses `6.18.54` for RK3399, not for RK3566. The 15 board patches were not diffed against `7.3.5`. None is dropped. The classes in the table above stay historical.
+- U-Boot tags on GitHub include `v2026.10` and no later final tag. The current pin remains `2026.01`. No reference recipe was read, and no patch was rebased. An OTA does not install U-Boot. This is not an implementation. FlipBase `main` is still `5667a0c176eb3533f0dcee2ff09967866e72029f`. The installer pin is still `e09d37bb0f03c34e564d61bd02164f332d8515a8`.
+- LoveRetro NextUI `main` is still `b6ec1343c0a2636ddaf2502fde52cff237c67377`. The Zlyme pin `3aff9c42777bf69ff476601b7011b05f753ba8cd` was not diffed against it. KNULLI `knulli-main` is still `57afa662009641d181f57241bcc480119b131530`. Batocera `master` moved to `02a58f1982d0f460863907fdd9fcdc96fa16bbd3`. That revision is a development branch, not a release image.
+
+### Already at the stable tag that was read
+
+These pins match a published stable tag. They are not bumped.
+
+| Package | Pin | Tag checked |
+| --- | --- | --- |
+| RetroArch | `v1.22.2` | `v1.22.2`, published 2025-11-20 |
+| PPSSPP | `v1.20.4` | `v1.20.4`, published 2026-05-16. Batocera carries the same tag. |
+| Flycast | `5aa091fde632fb332c8d8c34e280d62dc951954c` | Identical to `v2.7`, published 2026-08-19. Batocera carries `v2.7`. |
+| Box64 | `2f130fab1d6e1a4ee8a71dc60cfdfcc839ad192a` | Identical to `v0.4.4`, published 2026-08-02 |
+| GZDoom | `g4.14.2` | `g4.14.2`, published 2025-05-03 |
+| liblcf | `0.8.1` | `0.8.1`, published 2025-04-07 |
+
+Box86 `bb716a2a6576cc06da811bf55e31e2f6f03b7596` is dated 2026-10-20. The latest tag `v0.3.8` is 2024-12-06, so the pin is newer than that tag. No newer reference commit was read. It stays.
+
+### First integration
+
+Amiberry moves from `v7.1.0` to `v8.5.0`, published 2026-10-27. Batocera `master` `02a58f1982d0f460863907fdd9fcdc96fa16bbd3` carries that tag. The release is CMake and SDL3. SDL3 `3.4.12` and libcurl are already selected. The recipe selects `sdl3_image`, the header-only JSON package, and the libraries the Linux `find_package` list requires. OpenGL, Vulkan, the SDL bundle, FFmpeg, WebP, genlock, and GPIO are off, so the Flip stays on the existing KMSDRM path and does not gain a second SDL. The launch script is still `exec amiberry "$ROM"`. `v8` still seeds `/usr/share/amiberry`. Plugins are installed under `/usr/lib/amiberry`, and the KryoFlux non-commercial licence file is installed beside `libcapsimage.so`. Batocera's fullscreen, path, and header patches are not imported. `./build.sh --config zlyme_my355_defconfig amiberry` finished on 2026-11-30. The installed file is a 36 MiB AArch64 PIE. It needs `libSDL3.so.0` and `libSDL3_image.so.0`, and it does not need SDL2. `libcapsimage.so`, `libfloppybridge.so`, and the KryoFlux licence were installed. The files under `output/images` were not rewritten. That build is not a disk launch and not hardware acceptance. Rollback is to restore `v7.1.0` if the package does not configure, does not install, or the later device check has no picture, no controls, or no audio.
+
+### Unfinished, and not a decision to keep the old pin
+
+The comparison stopped before a target was chosen. Reviewed-through does not advance.
+
+- Linux `7.3.5` against the 15 board patches, the defconfig, and the Flip DTS. `7.3.7` against the same tree if a reference moves to that point release.
+- Buildroot `2026.08` to `2026.08.2`, including the toolchain, Mesa `26.1.8`, SDL2 `2.32.10` and its three KMSDRM patches, PipeWire `1.6.6`, WirePlumber `0.5.14`, and BlueZ `5.86`. BlueZ upstream `5.88` was published 2026-11-05 and is not a hand bump while the maintenance release owns the package.
+- Hypseus is `v2.11.5`. Batocera carries `v3.0.2`. The recipe delta was not read.
+- ScummVM is `v2.9.1`. Batocera carries `v2026.4.0`. The recipe delta was not read.
+- Dolphin is `805307f432dba079caf7339122a07de5b90c4b47`, dated 2025-04-25. Batocera carries `32a2b828e20612807531592002da4e7296fd2207` and calls it `2609.293`. That is not a stable tag. The interval was not reviewed.
+- Batocera `master` `02a58f1982d0f460863907fdd9fcdc96fa16bbd3` carries the same pin for dosbox-pure `0.9.9`, FreeIntv, gpSP, Handy, MAME 2003-Plus, mupen64plus-next, PokeMini, and ProSystem. It carries a different commit for Atari800, beetle-ngp, beetle-pce-fast, beetle-supergrafx, beetle-vb, beetle-wswan, blueMSX, fake-08, FBNeo, Gambatte, Genesis Plus GX, Hatari, NeoCD, Nestopia, O2EM, Opera, PCSX ReARMed, PicoDrive, Stella, TIC-80, vecx, and Yabause. Gearcoleco there is tag `1.7.0`. EasyRPG there is `0.8.1.1`, which is also the latest Player tag read from upstream. Those intervals were not diffed, so none of them is selected. Supafaust and a5200 were not in that libretro directory. Ruffle on Batocera is a nightly, and a nightly is not a stable target.
+- NextUI against LoveRetro `main`, Wine `11.6`, PortMaster `2026.06.23-0015`, libmali, the out-of-tree Wi-Fi driver, and the ARMHF sysroot were not compared with a newer reference commit in this pass.
+- U-Boot `2026.01` against `v2026.10`, and the seven board patches. Not started.
+
+### Order
+
+1. Buildroot `2026.08.2`, as its own change, with the rebuild scope written down before the checkout moves.
+2. Linux `7.3.5` only after the 15 patches and the Flip DTS are compared. Not combined with the Buildroot change.
+3. Graphics and audio versions that the maintenance release owns, inside that Buildroot change. A hand bump of Mesa, SDL, PipeWire, or BlueZ waits until that release is shown not to carry it.
+4. Emulators and the frontend, one dependency boundary at a time. Amiberry is the first. Hypseus, ScummVM, and Dolphin wait on the unfinished rows above. NextUI waits on a fork diff.
+5. Maintenance reduction and the OTA gates stay 20E. The version string changes in 20F.
