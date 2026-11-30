@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prove PPSSPP v1.19.3 loads controls.ini, not ppsspp.ini, for buttons."""
+"""Prove the pinned PPSSPP loads controls.ini, not ppsspp.ini, for buttons."""
 import os
 import re
 import sys
@@ -13,8 +13,8 @@ with open(MK, encoding="utf-8") as fh:
         if line.startswith("PPSSPP_VERSION = "):
             version = line.split("=", 1)[1].strip()
             break
-if version != "v1.19.3":
-    sys.exit(f"ppsspp pin is {version}, expected v1.19.3")
+if version != "v1.20.4":
+    sys.exit(f"ppsspp pin is {version}, expected v1.20.4")
 
 
 def load(rel):
@@ -37,8 +37,10 @@ if "KeyMap::LoadFromIni" not in config:
     sys.exit("the controller ini is not passed to KeyMap")
 if 'file.HasSection("ControlMapping")' not in keymap:
     sys.exit("LoadFromIni does not read ControlMapping")
-if "PSP_SYSTEMPARAM_BUTTON_CROSS ? CTRL_CROSS : CTRL_CIRCLE" not in keymap:
+if "confirmWithCross ? CTRL_CROSS : CTRL_CIRCLE" not in keymap:
     sys.exit("menu confirm does not follow the Cross preference")
+if "confirmWithCross ? CTRL_CIRCLE : CTRL_CROSS" not in keymap:
+    sys.exit("menu cancel does not follow the Cross preference")
 if not re.search(
     r"ConfigSetting\(\"ButtonPreference\".*PSP_SYSTEMPARAM_BUTTON_CROSS",
     config,

@@ -7,7 +7,7 @@ config BR2_PACKAGE_PPSSPP
 	select BR2_PACKAGE_ZLIB
 	select BR2_PACKAGE_LIBPNG
 	help
-	  PPSSPP standalone 1.19.3. GLES, no Qt.
+	  PPSSPP standalone 1.20.4. GLES, no Qt.
 
 comment "ppsspp needs GLES and C++"
 	depends on !BR2_PACKAGE_HAS_LIBGLES || !BR2_INSTALL_LIBSTDCPP

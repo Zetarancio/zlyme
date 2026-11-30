@@ -91,6 +91,55 @@ if [ "$ok_tars" -ne 1 ] || [ "$ok_sums" -ne 1 ] || [ "$ok_parts" -ne 0 ]; then
 	exit 1
 fi
 
+# git describe can return an annotated tag that contains a slash.
+# The substitution must keep that name as one file in the output directory.
+seed_inputs "$work/tar-slash"
+mkdir -p "$work/gitbin"
+cat > "$work/gitbin/git" <<'EOF'
+#!/bin/sh
+if [ "$1" = -C ]; then
+	shift 2
+fi
+if [ "$1" = describe ]; then
+	printf '%s\n' 'archive/pre-phase-19-docs-86-g80ac655306db-dirty'
+	exit 0
+fi
+printf 'unexpected git invocation: %s\n' "$*" >&2
+exit 1
+EOF
+chmod 0755 "$work/gitbin/git"
+env PATH="$work/gitbin:$PATH" bash "$pack" "$work/tar-slash" >"$work/tar-slash.out"
+slash_name=zlyme-my355-20261005-archive-pre-phase-19-docs-86-g80ac655306db-dirty.tar
+if [ ! -f "$work/tar-slash/$slash_name" ]; then
+	echo "slashed describe did not write one OTA in the output directory" >&2
+	find "$work/tar-slash" -print >&2
+	exit 1
+fi
+if [ -e "$work/tar-slash/archive" ] || find "$work/tar-slash" -print | grep -q '/archive/'; then
+	echo "slashed describe became a directory" >&2
+	find "$work/tar-slash" -print >&2
+	exit 1
+fi
+slash_tars=$(find "$work/tar-slash" -maxdepth 1 -name '*.tar' | wc -l)
+slash_parts=$(find "$work/tar-slash" -name '*.part' | wc -l)
+if [ "$slash_tars" -ne 1 ] || [ "$slash_parts" -ne 0 ]; then
+	echo "slash pack left tar=$slash_tars part=$slash_parts" >&2
+	exit 1
+fi
+tar -tf "$work/tar-slash/$slash_name" >/dev/null
+ver_line=$(tar -xOf "$work/tar-slash/$slash_name" VERSION | awk 'NR==1 { print; exit }')
+if [ "$ver_line" != "archive-pre-phase-19-docs-86-g80ac655306db-dirty" ]; then
+	echo "VERSION kept a slash or changed the description: $ver_line" >&2
+	exit 1
+fi
+sum_name=$(awk 'NR==1 { print $2; exit }' "$work/tar-slash/$slash_name.sha256")
+sum_hash=$(awk 'NR==1 { print $1; exit }' "$work/tar-slash/$slash_name.sha256")
+got_hash=$(sha256sum "$work/tar-slash/$slash_name" | awk '{ print $1 }')
+if [ "$sum_name" != "$slash_name" ] || [ "$sum_hash" != "$got_hash" ]; then
+	echo "slash pack checksum does not match the archive" >&2
+	exit 1
+fi
+
 seed_inputs "$work/tar-fail"
 printf 'kept\n' > "$work/tar-fail/zlyme-my355-kept.tar"
 printf 'kept\n' > "$work/tar-fail/zlyme-my355-kept.tar.sha256"

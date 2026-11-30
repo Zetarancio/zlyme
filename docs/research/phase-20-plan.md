@@ -1,6 +1,8 @@
 # Phase 20 plan
 
-Status: active, 2026-11-29. Phase 20B is in progress. Temporary. It is not a contract and it does not move a pin. The phase summary is [docs/phases/phase-20.md](../phases/phase-20.md). Phase 19 is closed with limitations. Current behavior stays in the owning technical document. The existing watch skills stay read-only.
+Status: active, 2026-11-30. Phase 20B is accepted. Temporary. It is not a contract. The phase summary is [docs/phases/phase-20.md](../phases/phase-20.md). Phase 19 is closed with limitations. Current behavior stays in the owning technical document. The existing watch skills stay read-only.
+
+Update, 2026-11-30. OpenCode loaded all six skills and stayed read-only. `agent` and `cursor-agent` are not installed, and `cursor` is the editor, so `cursor agent` does not start a skill session. The skill files were not changed. Standalone PPSSPP is `v1.20.4`, commit `fa50bb1976065c4f8b1b47af227d367fe9771555`. The other observed tips were not reviewed. No hardware acceptance is recorded.
 
 Reducing lifetime maintenance cost is an objective equal to the upstream refresh. Keeping the current implementation is not a goal. A change is justified when later development, updates, testing, or diagnosis becomes materially easier and the required behavior remains. A larger change can be that reduction. Fewer lines alone are not. A small patch is not preferred when the expensive design stays. Do not rewrite a working boundary without that benefit.
 
@@ -23,7 +25,7 @@ Read at `f7cb274bba503f709132788d26dbec83fa352af0`, before this amendment. These
 
 The current-status duplication named for 20A was removed when Phase 19 closed. The roadmap owns the phase sequence. The Phase 19 summary owns that outcome. This plan does not repeat that edit.
 
-20B is the first authorized task. Check that the six skills run when asked in Cursor and in OpenCode before any skill edit. The baseline above stays the comparison point for a later maintenance reduction. That later pilot targets a source, test, or documentation cost that is still being paid. It is not another pass over the Phase 19 status sentences.
+20B was the first authorized task: check that the six skills run when asked in Cursor and in OpenCode before any skill edit. That check is accepted, 2026-11-30, with the limitation in the status note. The baseline above stays the comparison point for a later maintenance reduction. That later pilot targets a source, test, or documentation cost that is still being paid. It is not another pass over the Phase 19 status sentences.
 
 20C is the survey under Version selection. The checkpoint is the commit that was read.
 
@@ -66,7 +68,7 @@ The checkpoint detail remains [phase-17-upstream-monitor.md](phase-17-upstream-m
 
 ## Candidates not re-reviewed
 
-The November ROCKNIX notes named an SD resume retry, a smaller CMA, an RK3566 move to Linux 7.2.11, Mali `WQ_PERCPU`, and lower OPP voltages. The Batocera note named PPSSPP v1.20.4 as unverified. Zlyme's PPSSPP pin is `v1.19.3` in `package/emulators/ppsspp/ppsspp.mk`. None of those notes was opened against the tips above. Linux 7.2.15 was already end of life on 2026-11-04, and a maintained series has not been selected. Official kernel.org was not treated as a reference distribution.
+The November ROCKNIX notes named an SD resume retry, a smaller CMA, an RK3566 move to Linux 7.2.11, Mali `WQ_PERCPU`, and lower OPP voltages. The Batocera note named PPSSPP v1.20.4 as unverified. Zlyme's PPSSPP pin was `v1.19.3` in `package/emulators/ppsspp/ppsspp.mk` when these notes were recorded. The 2026-11-30 update above moves standalone PPSSPP to `v1.20.4`. None of those notes was opened against the tips above. Linux 7.2.15 was already end of life on 2026-11-04, and a maintained series has not been selected. Official kernel.org was not treated as a reference distribution.
 
 ## Skills
 

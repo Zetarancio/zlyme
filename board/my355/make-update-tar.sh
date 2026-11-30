@@ -19,6 +19,9 @@ ver="unknown"
 if [ -d "${ROOT}/.git" ]; then
 	ver=$(git -C "$ROOT" describe --always --dirty --abbrev=12 2>/dev/null || git -C "$ROOT" rev-parse --short=12 HEAD)
 fi
+# An annotated tag such as archive/pre-phase-19-docs contains a slash.
+# The OTA name is one file, not a directory.
+ver=${ver//\//-}
 # shellcheck disable=SC1091
 . "${BOARD_DIR}/image-date.sh"
 stamp=$(zlyme_image_stamp)

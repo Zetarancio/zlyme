@@ -1,5 +1,5 @@
 #!/bin/sh
-# PPSSPP 1.19 SDL has no --memstick. Config is $XDG_CONFIG_HOME/ppsspp
+# PPSSPP SDL has no --memstick. Config is $XDG_CONFIG_HOME/ppsspp
 # (Knulli). Passing --memstick made PPSSPP treat the config dir as a ROM.
 EMU_TAG=$(basename "$(dirname "$0")" .pak)
 ROM="$1"
