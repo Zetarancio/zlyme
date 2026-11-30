@@ -35,6 +35,7 @@ jobs:
           python3 scripts/tests/test_doc_contracts.py
           python3 scripts/tests/test_systems_table.py
           python3 scripts/tests/test_amiberry_recipe.py
+          sh scripts/tests/test_amiberry_whdboot.sh
           python3 scripts/tests/test_logbook_order.py
           if ! python3 -c 'from zoneinfo import ZoneInfo; ZoneInfo("Europe/Rome")' >/dev/null 2>&1; then
             sudo apt-get update

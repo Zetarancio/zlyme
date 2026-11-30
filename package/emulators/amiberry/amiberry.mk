@@ -6,13 +6,15 @@
 
 AMIBERRY_VERSION = v8.5.0
 AMIBERRY_SITE = $(call github,BlitterStudio,amiberry,$(AMIBERRY_VERSION))
-AMIBERRY_LICENSE = GPL-3.0, MIT (imgui), LGPL-2.1+ (mt32emu), ISC (lhasa), MPL-2.0 or GPL-2.0+ (floppybridge), KryoFlux non-commercial (capsimage)
+AMIBERRY_LICENSE = GPL-3.0, MIT (imgui), MIT (ImGuiFileDialog), LGPL-2.1+ (mt32emu), ISC (lhasa), MPL-2.0 or GPL-2.0+ (floppybridge), KryoFlux non-commercial (capsimage, not a GPL license)
 AMIBERRY_LICENSE_FILES = \
 	LICENSE \
 	external/imgui/LICENSE.txt \
+	external/ImGuiFileDialog/LICENSE \
 	external/mt32emu/COPYING.txt \
 	external/mt32emu/COPYING.LESSER.txt \
 	external/lhasa/COPYING.md \
+	external/floppybridge/src/FloppyBridge.h \
 	external/capsimage/LICENCE.txt
 AMIBERRY_SUPPORTS_IN_SOURCE_BUILD = NO
 
@@ -39,6 +41,8 @@ define AMIBERRY_INSTALL_TARGET_CMDS
 	# v8.5.0 does not ship them. A merge would keep those files in the image.
 	rm -rf $(TARGET_DIR)/usr/share/amiberry/whdboot
 	rm -rf $(TARGET_DIR)/usr/share/amiberry/data
+	rm -rf $(TARGET_DIR)/usr/share/amiberry/controllers
+	rm -rf $(TARGET_DIR)/usr/share/amiberry/roms
 	rm -rf $(TARGET_DIR)/usr/lib/amiberry
 	mkdir -p $(TARGET_DIR)/usr/share/amiberry/roms $(TARGET_DIR)/usr/lib/amiberry
 	cp -a $(@D)/buildroot-build/whdboot $(TARGET_DIR)/usr/share/amiberry/
