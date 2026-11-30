@@ -1,7 +1,16 @@
 #!/bin/sh
-# Published zlyme44.5 updater against a current full OTA layout.
-# Directories and a private mount namespace only. No block device,
-# no host reboot, and no claim about a Flip power loss.
+# Local host integration test.
+# The published zlyme44.5 updater and boot-write helper are the
+# historical input. The archive is what the current packer emits.
+# commit_update is copied from the current initramfs and run here.
+# The production init has no host-only branch.
+#
+# The GitHub source job does not run this script. It needs the
+# zlyme44.5 commit in this clone, mksquashfs, and a user namespace.
+#
+# Not covered: a production kernel boot, FAT durability, a real power
+# loss, physical card recovery, boot_open_rw, boot_close_ro, and
+# switch_root.
 set -eu
 ROOT=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)
 BASE=803664a98875b0c128f16726b8d117e2b1b41e25
@@ -19,80 +28,69 @@ trap 'status=$?
 if [ "$status" -ne 0 ]; then
 	echo "---- ota-compat logs ----" >&2
 	find "$work" -type f \( -name "apply.out" -o -name "apply.err" -o -name "apply.log" -o -name "commit.out" -o -name "commit.err" -o -name "fit.out" -o -name "fit.err" -o -name "uboot.out" -o -name "uboot.err" -o -name "mount.log" \) -print 2>/dev/null |
-		while IFS= read -r log; do
-			echo "== $log ==" >&2
-			cat "$log" >&2
+		while IFS= read -r logged; do
+			echo "== $logged ==" >&2
+			cat "$logged" >&2
 		done
 fi
 rm -rf "$work"
 exit "$status"' EXIT
 
 git -C "$ROOT" cat-file -e "$BASE^{commit}" || fail "published 44.5 commit is not in this clone"
+if grep -F -q 'HOST COMMIT FIXTURE' "$ROOT/$INIT_PATH" \
+	|| grep -F -q 'ZLYME_INIT_TEST=commit' "$ROOT/$INIT_PATH"; then
+	fail "production init contains a host commit branch"
+fi
+if grep -F -q 'keeping current zlyme' "$ROOT/$INIT_PATH"; then
+	fail "init still claims a failed copy kept the current root"
+fi
 
-for rel in \
-	"$UPDATE_PATH" \
-	"$BOOT_WRITE_PATH" \
-	board/my355/pre-update.sh \
-	board/my355/post-update.sh \
-	board/my355/board.mk \
-	package/boot/zlyme-initramfs/zlyme-initramfs.mk \
-	package/boot/zlyme-initramfs/busybox.config \
-	package/system/nextui/zlyme/github-release.py \
-	board/my355/fsoverlay/etc/init.d/S18zlymeupdate
-do
-	git -C "$ROOT" show "$BASE:$rel" >"$work/base-file"
-	cmp -s "$work/base-file" "$ROOT/$rel" || fail "$rel differs from published 44.5"
-done
-
-git -C "$ROOT" show "$BASE:$INIT_PATH" >"$work/init-44.5"
-python3 - "$work/init-44.5" "$ROOT/$INIT_PATH" <<'PY' || fail "init differs from 44.5 outside the host commit fixture"
-import sys
-base = open(sys.argv[1], "rb").read()
-cur = open(sys.argv[2], encoding="utf-8").read().splitlines(keepends=True)
-out = []
-skip = False
-seen = False
-for line in cur:
-    if line.startswith("\t# BEGIN HOST COMMIT FIXTURE"):
-        skip = True
-        seen = True
-        continue
-    if line.startswith("\t# END HOST COMMIT FIXTURE"):
-        skip = False
-        continue
-    if not skip:
-        out.append(line)
-if not seen:
-    raise SystemExit("fixture markers missing")
-if "".join(out).encode() != base:
-    raise SystemExit("stripped init mismatch")
+python3 - "$ROOT/$INIT_PATH" "$work/commit-update" <<'PY' || fail "could not extract commit_update"
+import pathlib, sys
+src = pathlib.Path(sys.argv[1]).read_text()
+key = "commit_update() {"
+start = src.find(key)
+if start < 0 or src.find(key, start + 1) >= 0:
+    raise SystemExit("commit_update is not defined once")
+depth = 0
+end = None
+for index in range(src.find("{", start), len(src)):
+    char = src[index]
+    if char == "{":
+        depth += 1
+    elif char == "}":
+        depth -= 1
+        if depth == 0:
+            end = index + 1
+            break
+if end is None:
+    raise SystemExit("commit_update is unclosed")
+body = src[start:end]
+if body not in src:
+    raise SystemExit("extracted function is not the source function")
+path = pathlib.Path(sys.argv[2])
+path.write_text(
+    "#!/bin/sh\n"
+    "set -eu\n"
+    "log() { printf '%s\\n' \"$*\"; }\n"
+    + body
+    + "\nset +e\n"
+    "commit_update\n"
+    "status=$?\n"
+    "set -e\n"
+    "if [ -f /storage_root/.update/pending/zlyme ]; then\n"
+    "\techo pending=kept\n"
+    "else\n"
+    "\techo pending=cleared\n"
+    "fi\n"
+    "exit \"$status\"\n"
+)
 PY
+chmod 0755 "$work/commit-update"
 
-git -C "$ROOT" diff --unified=0 "$BASE" -- board/my355/make-update-tar.sh >"$work/packer.diff"
-python3 - "$work/packer.diff" <<'PY' || fail "make-update-tar.sh changed more than the archive filename"
-import sys
-allowed = {
-    "+# An annotated tag such as archive/pre-phase-19-docs contains a slash.",
-    "+# The OTA name is one file, not a directory.",
-    "+ver=${ver//\\//-}",
-}
-body = []
-for line in open(sys.argv[1], encoding="utf-8"):
-    if line.startswith(("+++", "---", "@@", "diff ", "index ")):
-        continue
-    if line[:1] in "+-":
-        body.append(line.rstrip("\n"))
-if body != [
-    "+# An annotated tag such as archive/pre-phase-19-docs contains a slash.",
-    "+# The OTA name is one file, not a directory.",
-    "+ver=${ver//\\//-}",
-]:
-    raise SystemExit(repr(body))
-PY
-
-# The member list the old updater consumes is still the list this tree packs.
-grep -F -q 'ota_files="Image.gz ${ZLYME_DTB} zlyme idbloader.img u-boot.itb overlays extlinux VERSION pre-update.sh post-update.sh"' \
-	"$ROOT/board/my355/make-update-tar.sh" || fail "OTA member list changed"
+git -C "$ROOT" show "$BASE:$UPDATE_PATH" >"$work/zlyme-update-44.5"
+git -C "$ROOT" show "$BASE:$BOOT_WRITE_PATH" >"$work/zlyme-boot-write"
+chmod 0755 "$work/zlyme-update-44.5" "$work/zlyme-boot-write"
 
 if [ -x "$ROOT/output/host/bin/mksquashfs" ]; then
 	MKSQ=$ROOT/output/host/bin/mksquashfs
@@ -110,12 +108,6 @@ write_squashfs() {
 	rm -f "$dest"
 	"$MKSQ" "$src" "$dest" -comp zstd -all-root -noappend >/dev/null
 }
-
-git -C "$ROOT" show "$BASE:$UPDATE_PATH" >"$work/zlyme-update-44.5"
-chmod 0755 "$work/zlyme-update-44.5"
-cp "$ROOT/$BOOT_WRITE_PATH" "$work/zlyme-boot-write"
-cp "$ROOT/$INIT_PATH" "$work/init"
-chmod 0755 "$work/zlyme-boot-write" "$work/init"
 
 cat >"$work/device.conf" <<'EOF'
 ZLYME_DEVICE_ID=my355
@@ -226,26 +218,43 @@ cp "$work/fat-root" "$src/payload"
 fat_sz=$(wc -c <"$work/fat-sq")
 [ "$fat_sz" -gt $((3 * 1024 * 1024)) ] || fail "fixture root compressed to $fat_sz"
 
-pack_tar() {
-	dir=$1
-	out=$2
-	mkdir -p "$dir/overlays" "$dir/extlinux"
-	printf 'new-kernel\n' >"$dir/Image.gz"
-	printf 'new-dtb\n' >"$dir/rk3566-miyoo-flip.dtb"
-	cp "$work/new-root" "$dir/zlyme"
-	printf 'idb\n' >"$dir/idbloader.img"
-	printf 'itb\n' >"$dir/u-boot.itb"
-	printf 'zlyme45-fixture\n20261130\n' >"$dir/VERSION"
-	cp "$ROOT/board/my355/pre-update.sh" "$dir/pre-update.sh"
-	cp "$ROOT/board/my355/post-update.sh" "$dir/post-update.sh"
-	chmod 0755 "$dir/pre-update.sh" "$dir/post-update.sh"
-	printf 'dtbo\n' >"$dir/overlays/x.dtbo"
-	printf 'menu\n' >"$dir/extlinux/extlinux.conf"
-	tar --owner=0 --group=0 -C "$dir" -cf "$out" Image.gz rk3566-miyoo-flip.dtb zlyme idbloader.img \
-		u-boot.itb overlays extlinux VERSION pre-update.sh post-update.sh
+bin=$work/binaries
+mkdir -p "$bin"
+printf 'new-kernel\n' >"$bin/Image.gz"
+printf 'new-dtb\n' >"$bin/rk3566-miyoo-flip.dtb"
+cp "$work/new-root" "$bin/zlyme"
+printf 'idb\n' >"$bin/idbloader.img"
+printf 'itb\n' >"$bin/u-boot.itb"
+ZLYME_IMAGE_DATE=2026-11-30 "$ROOT/board/my355/make-update-tar.sh" "$bin" >"$work/pack.out"
+packed=$(awk '/^make-update-tar: / && /\.tar$/ && !/\.sha256$/ { print $2; exit }' "$work/pack.out")
+[ -s "$packed" ] || fail "current packer produced no archive"
+python3 - "$packed" "$work/good.tar" <<'PY' || fail "could not normalize the candidate archive"
+import tarfile, sys
+source, dest = sys.argv[1:]
+need = {
+    "Image.gz",
+    "rk3566-miyoo-flip.dtb",
+    "zlyme",
+    "idbloader.img",
+    "u-boot.itb",
+    "VERSION",
+    "pre-update.sh",
+    "post-update.sh",
+    "extlinux/extlinux.conf",
 }
-
-pack_tar "$work/full" "$work/good.tar"
+with tarfile.open(source, "r") as incoming, tarfile.open(dest, "w") as outgoing:
+    names = set(incoming.getnames())
+    missing = sorted(need - names)
+    if missing:
+        raise SystemExit("missing " + " ".join(missing))
+    for member in incoming.getmembers():
+        member.uid = 0
+        member.gid = 0
+        member.uname = "root"
+        member.gname = "root"
+        payload = incoming.extractfile(member) if member.isfile() else None
+        outgoing.addfile(member, payload)
+PY
 
 seed_storage() {
 	store=$1
@@ -343,6 +352,8 @@ if [ "$mode" = fit ]; then
 	rc=$?
 	set -e
 	printf '%s\n' "$rc" >"$store/fit.rc"
+	cp /boot/zlyme "$store/fit-root"
+	cp /boot/Image.gz "$store/fit-kernel"
 	exit 0
 fi
 rm -rf "$store/.update"
@@ -394,7 +405,11 @@ if [ "$mode" = success ]; then
 	fi
 	cmp /seed/new-root "$store/.update/pending/zlyme"
 	printf 'rom\n' | cmp - "$store/Roms/game.rom"
-	ZLYME_INIT_TEST=commit /bin/sh /init >"$store/commit.out" 2>"$store/commit.err"
+	set +e
+	/bin/sh /commit-update >"$store/commit.out" 2>"$store/commit.err"
+	crc=$?
+	set -e
+	printf '%s\n' "$crc" >"$store/commit.rc"
 	cmp /seed/new-root /boot/zlyme
 	[ ! -e "$store/.update/pending" ]
 	grep -q 'pending=cleared' "$store/commit.out"
@@ -434,7 +449,7 @@ if [ "$mode" = root ]; then
 	fi
 	export ZLYME_FAIL_COPY=root
 	set +e
-	ZLYME_INIT_TEST=commit /bin/sh /init >"$store/commit.out" 2>"$store/commit.err"
+	/bin/sh /commit-update >"$store/commit.out" 2>"$store/commit.err"
 	crc=$?
 	set -e
 	printf '%s\n' "$crc" >"$store/commit.rc"
@@ -471,9 +486,9 @@ enter_ns() {
 		cp "$2" "$1/private-sbin/zlyme-update"
 		cp "$3" "$1/private-sbin/zlyme-boot-write"
 		chmod 0755 "$1/private-sbin/zlyme-update" "$1/private-sbin/zlyme-boot-write"
-		touch "$1/init"
+		touch "$1/commit-update"
 		mount --bind "$1/private-sbin" "$1/usr/sbin"
-		mount --bind "$4" "$1/init"
+		mount --bind "$4" "$1/commit-update"
 		cp /bin/cp "$1/opt/bin/cp.real"
 		cp /bin/sleep "$1/opt/bin/sleep.real"
 		cp "$5" "$1/opt/bin/reboot"
@@ -489,7 +504,7 @@ enter_ns() {
 	' bash "$root" \
 		"$work/zlyme-update-44.5" \
 		"$work/zlyme-boot-write" \
-		"$work/init" \
+		"$work/commit-update" \
 		"$work/reboot" \
 		"$work/cp" \
 		"$work/dd" \
@@ -519,6 +534,7 @@ store=$(run_mode success)
 cmp -s "$work/new-root" "$store/committed-root" || fail "commit did not install the staged root"
 printf 'new-kernel\n' | cmp - "$store/committed-kernel" || fail "kernel was not the new Image.gz at commit"
 grep -q 'pending=cleared' "$store/commit.out" || fail "pending survived the commit $(cat "$store/commit.out")"
+[ "$(cat "$store/commit.rc")" = 0 ] || fail "orderly commit status $(cat "$store/commit.rc")"
 printf 'rom\n' | cmp - "$store/Roms/game.rom" || fail "ROM changed"
 printf 'bios\n' | cmp - "$store/Bios/exec.bin" || fail "BIOS changed"
 printf 'save\n' | cmp - "$store/Saves/slot" || fail "save changed"
@@ -544,7 +560,9 @@ if pre < 0 or kern < 0 or pre > kern:
     raise SystemExit("order")
 PY
 
-# Kernel copy returns an error. Old root stays. Pending is not left behind.
+# The kernel copy returns an error and this process does not reboot.
+# The root file is still the old squashfs. Image.gz is a short file, so
+# a later boot of this FAT cannot load a kernel.
 store=$(run_mode kernel)
 cmp -s "$work/old-root" "$store/kernel-fail-root" || fail "kernel failure replaced the live root"
 printf 'partial' | cmp - "$store/torn-kernel" || fail "kernel failure did not leave the short Image.gz"
@@ -554,17 +572,32 @@ fi
 [ -f "$store/reboot-called" ] && fail "kernel failure rebooted"
 [ ! -e "$store/dd-called" ] || fail "kernel failure wrote the bootloader"
 
-# Root copy unlinks, writes a short file, and returns. Pending stays.
+# The copy returns an error after unlinking the old root and writing a
+# short file. The staged squashfs stays. The live file is not a squashfs,
+# so another boot cannot mount this root. The log is not that evidence.
 store=$(run_mode root)
 [ "$(cat "$store/commit.rc")" != 0 ] || fail "torn root copy returned success"
 grep -q 'pending=kept' "$store/commit.out" || fail "torn root copy cleared pending $(cat "$store/commit.out")"
+if grep -q 'keeping current zlyme' "$store/commit.out" "$ROOT/$INIT_PATH"; then
+	fail "a failed copy claimed the current root was kept"
+fi
 printf 'partial' | cmp - "$store/torn-root" || fail "torn root was not the short file"
+if cmp -s "$work/old-root" "$store/torn-root"; then
+	fail "torn root copy left the old root"
+fi
+python3 - "$store/torn-root" <<'PY' || fail "torn root still looks like a squashfs"
+import pathlib, sys
+live = pathlib.Path(sys.argv[1]).read_bytes()
+if live.startswith(b"hsqs"):
+    raise SystemExit("squashfs")
+PY
 [ -s "$store/.update/pending/zlyme" ] || fail "torn root copy dropped the staged root"
 cmp -s "$work/new-root" "$store/.update/pending/zlyme" || fail "staged root changed after the torn copy"
 printf 'rom\n' | cmp - "$store/Roms/game.rom" || fail "torn root copy changed the ROM"
-grep -q 'keeping current zlyme' "$store/commit.out" || fail "torn copy did not log the keep line"
 
-# Kill the updater during the kernel copy, before its failure handler.
+# The kernel copy is killed before the updater's failure handler. The
+# old root and the staged root both remain. Image.gz is short, so a
+# later boot still cannot load a kernel or reach the staged root.
 store=$(run_mode kill-kernel)
 cmp -s "$work/old-root" "$store/crash-root" || fail "killed kernel copy replaced the live root"
 printf 'partial' | cmp - "$store/crash-kernel" || fail "killed kernel copy did not leave the short Image.gz"
@@ -599,6 +632,8 @@ if [ -e "$fit_store/.update/pending/zlyme" ]; then
 	fail "oversized root was published"
 fi
 grep -q 'does not fit' "$fit_store/fit.out" "$fit_store/fit.err" "$fit_store/.update/apply.log" || fail "oversized root was not classified $(cat "$fit_store/fit.out" "$fit_store/fit.err")"
+cmp -s "$work/old-root" "$fit_store/fit-root" || fail "oversized root replaced the live root"
+printf 'old-kernel\n' | cmp - "$fit_store/fit-kernel" || fail "oversized root replaced the kernel"
 cmp -s "$work/old-root" "$fit_seed/old-root" || fail "fit fixture moved the seed root"
 
 echo "ota-compat ok"
