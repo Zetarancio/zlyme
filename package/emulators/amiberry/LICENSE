@@ -3,7 +3,7 @@ amiberry
 
 This directory is a Buildroot recipe. It does not relicense upstream.
 Software built by this recipe: fetched upstream source
-Declared SPDX / license field: GPL-3.0
+Declared SPDX / license field: GPL-3.0, MIT (imgui), MIT (ImGuiFileDialog), LGPL-2.1+ (mt32emu), ISC (lhasa), MPL-2.0 or GPL-2.0+ (floppybridge), KryoFlux non-commercial (capsimage, not a GPL license)
 Upstream / origin: https://github.com/BlitterStudio/amiberry
 
 Recipe files (.mk, Config.in) are packaging for Zlyme.
