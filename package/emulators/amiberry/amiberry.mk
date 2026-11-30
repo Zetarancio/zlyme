@@ -35,6 +35,11 @@ AMIBERRY_CONF_OPTS += -DBUNDLE_SDL=OFF
 
 define AMIBERRY_INSTALL_TARGET_CMDS
 	$(INSTALL) -D $(@D)/buildroot-build/amiberry $(TARGET_DIR)/usr/bin/amiberry
+	# Replace these trees. v7 left WHDLoad, JST, and skick RTBs here, and
+	# v8.5.0 does not ship them. A merge would keep those files in the image.
+	rm -rf $(TARGET_DIR)/usr/share/amiberry/whdboot
+	rm -rf $(TARGET_DIR)/usr/share/amiberry/data
+	rm -rf $(TARGET_DIR)/usr/lib/amiberry
 	mkdir -p $(TARGET_DIR)/usr/share/amiberry/roms $(TARGET_DIR)/usr/lib/amiberry
 	cp -a $(@D)/buildroot-build/whdboot $(TARGET_DIR)/usr/share/amiberry/
 	cp -a $(@D)/buildroot-build/data $(TARGET_DIR)/usr/share/amiberry/
