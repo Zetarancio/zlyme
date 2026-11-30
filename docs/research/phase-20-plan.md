@@ -225,7 +225,9 @@ glibc moves from `2.44-36-g2d5421ffca8893534d5e02ad38c28acd8e778fa3` to `2.44-57
 
 Mesa stays `26.1.8`. Its recipe change groups host OpenCL dependencies and sets host RTTI. SDL2 stays `2.32.10` and its archive hash is unchanged, so the three KMSDRM patches apply to the same source. SDL3 stays `3.4.12`. The recipe change adds X11 options, and this defconfig does not select X11. PipeWire stays `1.6.6`. WirePlumber stays `0.5.14`. BlueZ stays `5.86`. SDL3_image moves from `3.1.1` to `3.4.6`. libcurl moves from `8.22.0` to `8.23.0`, zlib from `1.3.2` to `1.4`, libpng from `1.6.58` to `1.6.59`, libpcap from `1.10.6` to `1.10.7`, expat from `2.8.4` to `2.10.0`, and OpenSSL from `3.6.4` to `3.6.5`. libmpeg2 stays `0.5.1` and adds `-std=gnu89`. mpg123 stays `1.33.7` and changes an ARM condition that does not apply to aarch64.
 
-The current output cannot take this toolchain. Use a new output directory. Keep `output`, `output-armhf`, `dl`, `.ccache`, and `.ccache-armhf`. The old ARMHF export is not the new sysroot. `/home` has 47G free. `output` is 79G and `output-armhf` is 34G, so a second full tree does not fit beside them. Do not delete either tree to make room.
+The current output cannot take this toolchain. Use a new output directory. Keep `dl`, `.ccache`, and `.ccache-armhf`. The old ARMHF export is not the new sysroot. `/home` had 47G free, `output` was 79G, and `output-armhf` was 34G, so a second full tree did not fit beside them.
+
+Correction, 2026-12-01: the maintainer authorized removing `output` and `output-armhf` for the one 2026.08.2 build. Downloads and both compiler caches stay. Before that removal, `rootfs.squashfs` was `842ef8d24f5c9d1eca9603422d211d7057e32e41fadb5a8a79ac932243e1793a`, `zlyme.img` was `848b4f14599115d9b53a785cc27bd57d7f1c88d4f99cb83af3ad8c2f8d604c41`, and the 2026-11-30 archive was `179b5724e7e6bab3b346b718422e0b09b0ae79379a050b97ad86531aa5863f6f`.
 
 Rollback is to leave the pin at `2026.08` and use the preserved output. The next integration changes `BUILDROOT_VERSION` only after the preserved trees are moved or the volume has room for a new output. Then run olddefconfig, confirm the SDL2 patches apply, and rebuild the toolchain, Mesa, SDL2, SDL3, SDL3_image, PipeWire, WirePlumber, BlueZ, libcurl, and Amiberry. That pass is not a product image.
 
@@ -241,12 +243,14 @@ SpruceOS `Development` `58a303c7957f981dc7f46f85e8ed813d029c19d5` selects UAE4AR
 
 PUAE `6536174` includes `retrodep/WHDLoad_files.zip.c`, `WHDLoad_hdf.gz.c`, `WHDSaves_hdf.gz.c`, and `WHDLoad_prefs.gz.c` from `libretro/libretro-core.c`. Those arrays hold the WHDLoad executable, skick RTBs, and Amiga libraries. PUAE `d366f77c60e5a5f059f129cc3773d3048306083b` (2026-11-08) still includes `WHDLoad_files.zip.c`. UAE4ARM `fc1cb90` and `libretro/uae4arm-libretro` `b4bbaf6483dc6eb150ff455cd8c49456eb2dcb61` include the same four files. None of the sources has a switch that leaves them out. Removing the includes would drop `.lha` helper support or need another installer. The supported set stays 54 systems, and Amiberry remains the Amiga backend.
 
+Recheck, 2026-12-01: the maintainer asked to replace Amiberry with Batocera's PUAE recipe, using UAE4ARM only if PUAE was blocked. At `6536174`, `libretro/libretro-core.c` includes those four arrays with no guard. The zip array is a PK archive of the WHDLoad tree, and that tree contains `C/WHDLoad` and the skick RTBs. UAE4ARM `fc1cb90` has the same four arrays. A core option can leave the helper unused, and the bytes are still in the binary. Both candidates stay out. Amiberry stays for this build.
+
 ### Unfinished, and not a decision to keep the old pin
 
 The comparison stopped before a target was chosen. Reviewed-through does not advance.
 
 - Linux `7.3.5` against the 15 board patches, the defconfig, and the Flip DTS. `7.3.7` against the same tree if a reference moves to that point release.
-- Buildroot `2026.08` to `2026.08.2`. The preflight above selects that migration and does not check it out. BlueZ upstream `5.88` was published 2026-11-05 and is not a hand bump while the maintenance release owns the package.
+- Buildroot `2026.08` to `2026.08.2`. The preflight above selected that migration. This integration checks the tag out and removes the old output trees. BlueZ upstream `5.88` was published 2026-11-05 and is not a hand bump while the maintenance release owns the package.
 - Hypseus is `v2.11.5`. Batocera carries `v3.0.2`. The recipe delta was not read.
 - ScummVM is `v2.9.1`. Batocera carries `v2026.4.0`. The recipe delta was not read.
 - Dolphin is `805307f432dba079caf7339122a07de5b90c4b47`, dated 2025-04-25. Batocera carries `32a2b828e20612807531592002da4e7296fd2207` and calls it `2609.293`. That is not a stable tag. The interval was not reviewed.
