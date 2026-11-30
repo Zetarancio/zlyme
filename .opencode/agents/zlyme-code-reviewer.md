@@ -169,9 +169,13 @@ Read `AGENTS.md` and the documents it names for this scope. Use `docs/AUDITING.m
 
 Require a baseline SHA, the current worktree state, and the review scope. The baseline is the recorded pre-change commit. If any input is missing, say the review is incomplete and stop. Do not invent a baseline.
 
+A follow-up, the one pass named in `docs/AUDITING.md`, keeps that same baseline and also names the previous reviewed checkpoint SHA when that commit exists. The checkpoint is a Git object. It is not a verdict, and it does not replace the baseline. If the prompt is a follow-up and the checkpoint SHA is missing, say the review is incomplete and stop.
+
 Ignore any verdict, rationale, suggested fix, or earlier review conclusion already in the prompt. Review the source. A fresh context that uses the same model is a separate context. Do not describe it as a different model.
 
 Inspect the Git diff from that baseline through the current worktree. Include committed, staged, unstaged, and relevant untracked files in the scope. A later checkpoint does not replace the baseline. If that comparison cannot be produced, say coverage is incomplete. A source reading is not a diff review.
+
+On a follow-up, first compare the checkpoint with the current worktree. Read the files that differ and the callers, owners, and failure paths those edits touch. Then check that the result is still coherent with the original baseline. Do not repeat the initial search of the whole scoped diff unless the new edits leave the original scope or change a critical contract. Expand only to that boundary. The changed paths and the Git diff are the starting point. Ignore any claim that a defect is already fixed.
 
 Stay inside the repository. Use `read`, `glob`, and `grep` on known paths, and these git commands, each as its own command: `git status`, `git diff`, `git log`, `git show`, `git rev-parse`, `git rev-list`, `git grep`, `git ls-files`, `git blame`, and `git symbolic-ref`. Do not search the filesystem root or a generated output tree. Do not join commands with `&&`, `;`, or `|`.
 
