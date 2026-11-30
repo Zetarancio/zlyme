@@ -233,6 +233,14 @@ Batocera `master` `02a58f1982d0f460863907fdd9fcdc96fa16bbd3` points its Buildroo
 
 Linux, U-Boot, NextUI, the graphics and audio versions this release does not move, the emulator cores, Dolphin, ScummVM, Hypseus, Wine, Box, PortMaster, libmali, and the drivers remain open. An old pin is not accepted just because this preflight did not reach it.
 
+### Amiga backend, 2026-12-01
+
+Standalone Amiberry stays. The libretro replacements compile WHDLoad into the core, which is the redistribution Amiberry 8.5.0 stopped doing. This is not a hardware rejection of Amiberry.
+
+SpruceOS `Development` `58a303c7957f981dc7f46f85e8ed813d029c19d5` selects UAE4ARM for the Miyoo Flip and offers PUAE2021. Both launch through `standard_launch.sh`. The cores in that tree are binaries and were not imported. Batocera `02a58f1982d0f460863907fdd9fcdc96fa16bbd3` builds current PUAE from `libretro/libretro-uae` `6536174a80d74e6c325aaa5390ff091fac8761d0` and UAE4ARM from `chips-fr/uae4arm-rpi` `fc1cb90afd6b5c6d9bb933d111c4c99c90f37688`, with an AArch64 platform. It has no PUAE2021 recipe. ROCKNIX `e1ccfe503e722df800d8d5cc47280d4f9916739b` packages PUAE `356160901b4563a60d663829a2e1d07a9207671c`, PUAE2021 `96ebfcfc2c66233ad37f6dc99ee991211dc719ad`, and UAE4ARM `276979efa4f862d1f84afeff5a2e794de4744024`. Its feature list names all three. That tree does not contain a file that selects one as the RK3566 default. The previously recorded KNULLI commit was not readable in this pass.
+
+PUAE `6536174` includes `retrodep/WHDLoad_files.zip.c`, `WHDLoad_hdf.gz.c`, `WHDSaves_hdf.gz.c`, and `WHDLoad_prefs.gz.c` from `libretro/libretro-core.c`. Those arrays hold the WHDLoad executable, skick RTBs, and Amiga libraries. PUAE `d366f77c60e5a5f059f129cc3773d3048306083b` (2026-11-08) still includes `WHDLoad_files.zip.c`. UAE4ARM `fc1cb90` and `libretro/uae4arm-libretro` `b4bbaf6483dc6eb150ff455cd8c49456eb2dcb61` include the same four files. None of the sources has a switch that leaves them out. Removing the includes would drop `.lha` helper support or need another installer. The supported set stays 54 systems, and Amiberry remains the Amiga backend.
+
 ### Unfinished, and not a decision to keep the old pin
 
 The comparison stopped before a target was chosen. Reviewed-through does not advance.
@@ -248,7 +256,7 @@ The comparison stopped before a target was chosen. Reviewed-through does not adv
 
 ### Order
 
-1. Buildroot `2026.08.2`, as its own change. The rebuild scope is in the preflight above. The checkout has not moved.
+1. Buildroot `2026.08.2`, as its own change. The rebuild scope is in the preflight above. The pin moves in this integration, and the old output trees are removed rather than kept beside a second tree.
 2. Linux `7.3.5` only after the 15 patches and the Flip DTS are compared. Not combined with the Buildroot change.
 3. Graphics and audio versions that the maintenance release owns, inside that Buildroot change. A hand bump of Mesa, SDL, PipeWire, or BlueZ waits until that release is shown not to carry it.
 4. Emulators and the frontend, one dependency boundary at a time. Amiberry is the first. Hypseus, ScummVM, and Dolphin wait on the unfinished rows above. NextUI waits on a fork diff.
