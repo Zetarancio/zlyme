@@ -13,7 +13,7 @@ set -euo pipefail
 readonly REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Pin to an official release tag, not master.
-readonly BUILDROOT_VERSION="2026.08"
+readonly BUILDROOT_VERSION="2026.08.2"
 readonly BUILDROOT_URL="https://gitlab.com/buildroot.org/buildroot.git"
 
 readonly IMAGE="zlyme-build"
