@@ -118,3 +118,39 @@ A later decision the same day. Phase 20 targets `zlyme44.6`, a point release in 
 `zlyme44.6` uses the existing point-release delta policy in `docs/MAINTENANCE.md`. The candidate bases from the published history `zlyme44`, `zlyme44.2`, `zlyme44.3`, `zlyme44.4`, and `zlyme44.5` are `zlyme44`, `zlyme44.3`, `zlyme44.4`, and `zlyme44.5`. A delta is published only when its manifest verifies, the round trip matches that base root, and the package stays under the size threshold. The full OTA stays available. The displayed version string does not select a delta.
 
 `scripts/tests/test_ota_compat.sh` is a local host integration test. The validation `source` job does not run it. It feeds the current packer output to the published 44.5 updater and runs `commit_update` extracted from the current initramfs. The production init has no host-only branch. File bytes classify a failed root copy. The production log is not that classification. `scripts/tests/test_zlyme_release.py` checks the point-release base set and hash selection with synthetic fixtures.
+
+## Handy, 2026-11-30
+
+`package/emulators/libretro-handy/libretro-handy.mk` moves from `65d6b865544cd441ef2bd18cde7bd834c23d0e48` to `bc55d462f0b2d6b073ea93dc552ebd73cec60fd1`. The compare is six commits ahead and zero behind. ROCKNIX `next` and Batocera `master` both carry that pin. The recipe still builds `platform="$(LIBRETRO_PLATFORM)"`, which is `unix arm64`. It does not import `platform=emuelec`.
+
+Five of the six commits change the Wii U Makefile, the tvOS minimum version, or CI. The core change is in `libretro/libretro.cpp`: `need_fullpath` becomes false and `valid_extensions` becomes `lnx|lyx|o`. `block_extract` stays 0. `retro_set_environment` already requested a content override for those extensions and already loaded from `RETRO_ENVIRONMENT_GET_GAME_INFO_EXT` when the frontend supplied bytes. The fallback still requires a path. Cart type is the `LYNX` or `BS93` magic, or the raw size. `.lyx` is an extension, not a new parser. `.zip` and `.7z` stay a frontend extract. `.bll` is in the NextUI scanner and the user guide, and it is not a core extension. That split predates this pin.
+
+The source archive hash is `65ad333df22aab7f3c8156c21ffd0b8da1ef09c7a7f1775df964b89986aa7324`. The `lynx/license.txt` hash is `c75a7fed8afe9d6a5a70a48c0b52bf37207e8dee49dfa664b0b73819248db671`. Buildroot checked both. The license field stays Zlib. The local package rebuild installed `handy_libretro.so` as an AArch64 shared object. Its needed libraries are `libstdc++`, `libm`, `libgcc_s`, `libc`, and the AArch64 loader. No Lynx ROM or `lynxboot.img` was on this machine, so there is no host content run. The Makefile prints `fatal: not a git repository` while setting its version and then uses `GIT_VERSION`. That is not a compile failure.
+
+The Phase 20F campaign still has to launch a known Lynx ROM from NextUI and check display, controls, and audio. It checks an ordinary `.lnx`, a `.lyx` only when a valid fixture exists, and EEPROM persistence when the cart uses it. The BIOS name remains `lynxboot.img`. This record does not require a ROM to be redistributed. It is not hardware acceptance.
+
+## Low-risk queue, 2026-11-30
+
+20C does not stay open for another small core. These are the dispositions. Pins below that were not read again this pass stay at the earlier comparison, and reviewed-through stays unknown.
+
+| Candidate | Disposition |
+| --- | --- |
+| Handy `bc55d462` | Implement in this source batch. Not hardware acceptance. |
+| PPSSPP v1.20.4, ProSystem, PokeMini, FreeIntv | Already in source. Not hardware acceptance. |
+| Flycast and dosbox-pure | Keep. The earlier comparison already matched the selected upstream. Not re-fetched here. |
+| Stella, vecx, beetle-ngp, Gambatte, Nestopia, PCSX ReARMed, Yabasanshiro, and the other small cores | Defer. No short reviewed interval with a concrete runtime benefit was established. A later review can reopen one of them. 20C does not sweep them. |
+| Kernel, U-Boot, graphics, NextUI, Wine, Box, and audio | Not 20C. The matrix below is the 20D decision, and none of it is implemented here. |
+
+## Phase 20D decision, 2026-11-30
+
+20D has not started. Upstream tips in the table above were read on 2026-11-29 and were not fetched again. Current pins were read from this tree. A recommendation to keep a version is the decision. It is not a claim that a newer upstream was compared today.
+
+| Candidate | Current pin | Recorded upstream or reference | Benefit and risk | Recommendation |
+| --- | --- | --- | --- | --- |
+| Linux and 15 board patches | `7.2.10` in `configs/zlyme_my355_defconfig`. Patches under `board/my355/linux/patches`. | The plan already records Linux 7.2.15 as end of life on 2026-11-04. No maintained series was selected. ROCKNIX notes named 7.2.11, CMA, and OPP changes and were not opened against the tip. | Boot, power, display, and input. The kernel embeds the initramfs, so a kernel change rebuilds the image. Hardware: boot, controls, display, suspend, audio, and Bluetooth. | Preferred next integration. Review the 15 patches and keep `7.2.10` until a maintained series is chosen. Do not bump it in the Handy change. |
+| U-Boot, RKBin, FlipBase | U-Boot `2026.01`, patches 001–007. Installer `e09d37bb0f03c34e564d61bd02164f332d8515a8`. No separate RKBin recipe. | FlipBase `main` `5667a0c176eb3533f0dcee2ff09967866e72029f` was observed on 2026-11-29. The installer pin is not that cursor. | A bootloader change is not repaired by an OTA. Recovery stays the known-good card, the stock installer, and MASKROM. | Defer the version move with the kernel review. Do not change the installer pin on the strength of the observed tip. |
+| Mesa, Panfrost/PanVK, libmali, SDL | Mesa `26.1.8` with Panfrost and PanVK. libmali `4233031d818e97a19e8a9cdbbd5c15795ededd93`. SDL `2.32.10` and the three KMSDRM patches in `board/my355/patches/sdl2`. | Buildroot `2026.08` owns the Mesa, SDL, PipeWire, and BlueZ versions. Those upstreams were not re-fetched. | Display and GLES. The three SDL patches are Flip-specific and have to be rebased before an SDL move. A Mesa move rebuilds graphics and needs a device display test. | Keep. Revisit only after the kernel display path is reviewed. |
+| NextUI | `3aff9c42777bf69ff476601b7011b05f753ba8cd` | LoveRetro `main` `b6ec1343c0a2636ddaf2502fde52cff237c67377` was observed on 2026-11-29. The Zlyme branch was not diffed against it here. | The maintained frontend. A bad merge breaks ROM launch for every system. | Defer until a reviewed fork diff exists. Not the next integration. |
+| Remaining emulators | The cores named in the queue above. | Reference pins for the deferred cores were not re-read. | A wide or unreviewed interval is the risk. Maintenance reduction is small until a patch or a real defect is named. | Defer. Do not open another 20C-sized batch as 20D. |
+| Wine, Box64, Box86, PortMaster | Wine `11.6`. Box64 `2f130fab1d6e1a4ee8a71dc60cfdfcc839ad192a`. Box86 `bb716a2a6576cc06da811bf55e31e2f6f03b7596`. PortMaster `2026.06.23-0015`. | An earlier pass recorded Kron4ek Wine 11.23 and a PortMaster alpha. Neither was compared to a reference recipe, and neither was downloaded again. | ARMHF is a side sysroot. Phase 18C's Wine results stay as recorded. A bump does not explain the unresolved probe freeze. | Keep. The alpha PortMaster tag does not move the pin. |
+| PipeWire, WirePlumber, BlueZ | PipeWire `1.6.6`, WirePlumber `0.5.14`, BlueZ `5.86`, from Buildroot `2026.08`. | No newer reference adoption was fetched. | Audio and controllers. No recorded defect names one of these versions as the cause. A bump needs a device audio and Bluetooth test. | Keep. |
