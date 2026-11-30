@@ -1,0 +1,3 @@
+# Locally computed. A mismatch fails the Buildroot download.
+sha256  912d0a9c314cc63c396f8bc5a5778c341a3f4f860ebae1e069a877b9c98d0f11  libretro-freeintv-ef3e0fe322bec62a7f916c0bb0834c08c348d0b4.tar.gz
+sha256  ca5828f5b4f89df9d828a0b9478ba50fd2e06e60e7a0124fe201c0681988b7e1  LICENSE

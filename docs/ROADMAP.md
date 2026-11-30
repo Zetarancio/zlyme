@@ -6,13 +6,13 @@ This is the sequencing map. It is not the architecture. A phase outcome is [docs
 
 Phase 19 is closed with limitations, 2026-11-29. It did not change firmware. The outcome is [Phase 19](phases/phase-19.md).
 
-Phase 20 is active, 2026-11-30. Phase 20B is accepted. OpenCode loaded the six skills and they stayed read-only. The standalone Cursor agent CLI is not installed, so `cursor agent` does not run a skill session. Standalone PPSSPP is v1.20.4. That change is not hardware acceptance, and no Phase 20 OTA has been installed.
+Phase 20 is active, 2026-11-30. Phase 20B is accepted. OpenCode loaded the six skills and they stayed read-only. The standalone Cursor agent CLI is not installed, so `cursor agent` does not run a skill session. Standalone PPSSPP is v1.20.4. Phase 20C's first source batch is ProSystem, PokeMini, and FreeIntv. That batch is not hardware acceptance. A normal OTA from published `zlyme44.5` to `zlyme45` is a release requirement. One integrated hardware campaign is the target after orderly compatibility and recovery preparation. Interruption safety is a separate gate: a power loss during a FAT or root write can still leave the OS unbootable. `zlyme45` is the intended next baseline. Hardware acceptance and publication are separate gates. No Phase 20 OTA has been installed.
 
 Phase 18 is closed, 2026-11-21, after `zlyme44.5` was published and this documentation was reconciled. The original plan named `zlyme45`, and that name was not used. 18A and 18B are closed. 18C remains closed as an investigation. The 2026-11-18 launches are later evidence: the five GBA ZIPs started, an ASCII Windows program started, and a non-ASCII Windows filename did not. 18D is closed for the accepted DSperate scope. 18E is accepted by the maintainer. 18F3 is hardware-accepted. 18F4 is in the published source, is source and host-tested, and is not hardware-accepted. The published image has not been installed. The outcome is [Phase 18](phases/phase-18.md).
 
 ## Next action
 
-Correct the initramfs replacement of the only bootable root before any Phase 20 OTA is installed. Standalone PPSSPP v1.20.4 is in source and is not hardware-accepted.
+Continue the Phase 20C package batches. Orderly `zlyme44.5` to `zlyme45` OTA compatibility, and recovery preparation for that campaign, come before the one hardware install. That campaign does not wait on a crash-safe root replacement, and a successful run does not prove interruption safety. Standalone PPSSPP v1.20.4, ProSystem, PokeMini, and FreeIntv are in source and are not hardware-accepted.
 
 ## Blockers and deferred work
 
@@ -54,7 +54,7 @@ The latest installed image is `zlyme-my355-20261116-9d0fc4e3f12d.tar`, SHA-256 `
 | 17 | Closed, 2026-11-04. Documentation and local agents. Not firmware. | [Phase 17](phases/phase-17.md) |
 | 18 | Closed, 2026-11-21. Published `zlyme44.5`. | [Phase 18](phases/phase-18.md) |
 | 19 | Closed with limitations, 2026-11-29. Not firmware. The 19F image SBOM was not produced. | [Phase 19](phases/phase-19.md) |
-| 20 | Active, 2026-11-30. 20B accepted. PPSSPP v1.20.4 is not hardware-accepted. | [Phase 20](phases/phase-20.md) |
+| 20 | Active, 2026-11-30. 20B accepted. 20C is not hardware-accepted. Orderly 44.5 to 45 OTA compatibility is required. | [Phase 20](phases/phase-20.md) |
 
 ## Historical records
 

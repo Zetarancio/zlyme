@@ -3,7 +3,7 @@ libretro-prosystem
 
 This directory is a Buildroot recipe. It does not relicense upstream.
 Software built by this recipe: fetched upstream source
-Declared SPDX / license field: GPLv2
+Declared SPDX / license field: GPL-2.0-or-later
 Upstream / origin: https://github.com/libretro/prosystem-libretro
 
 Recipe files (.mk, Config.in) are packaging for Zlyme.

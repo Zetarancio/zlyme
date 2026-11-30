@@ -1,8 +1,10 @@
 # Phase 20 plan
 
-Status: active, 2026-11-30. Phase 20B is accepted. Temporary. It is not a contract. The phase summary is [docs/phases/phase-20.md](../phases/phase-20.md). Phase 19 is closed with limitations. Current behavior stays in the owning technical document. The existing watch skills stay read-only.
+Status: active, 2026-11-30. Phase 20B is accepted. Phase 20C is in progress and is not complete. Temporary. It is not a contract. The phase summary is [docs/phases/phase-20.md](../phases/phase-20.md). Phase 19 is closed with limitations. Current behavior stays in the owning technical document. The watch skills stay read-only and do not authorize an update.
 
-Update, 2026-11-30. OpenCode loaded all six skills and stayed read-only. `agent` and `cursor-agent` are not installed, and `cursor` is the editor, so `cursor agent` does not start a skill session. The skill files were not changed. Standalone PPSSPP is `v1.20.4`, commit `fa50bb1976065c4f8b1b47af227d367fe9771555`. The other observed tips were not reviewed. No hardware acceptance is recorded.
+Update, 2026-11-30. OpenCode loaded all six skills and stayed read-only. `agent` and `cursor-agent` are not installed, and `cursor` is the editor, so `cursor agent` does not start a skill session. The skill files were not changed in that check. Standalone PPSSPP is `v1.20.4`, commit `fa50bb1976065c4f8b1b47af227d367fe9771555`. The other observed tips were not reviewed. No hardware acceptance is recorded.
+
+Update, 2026-11-30, later the same day. 20C is the first bounded source batch, not the close of the phase. ProSystem, PokeMini, and FreeIntv move to the commits carried by ROCKNIX `next` `e1ccfe503e722df800d8d5cc47280d4f9916739b` and Batocera `master` `5a305b70f273ee866c9c6f286addbd0ff917c423`. KNULLI `knulli-main` `57afa662009641d181f57241bcc480119b131530` still points its Batocera submodule at `487014d91147610ebdd62f870009d4563ac61763`, which has the previous pins. No local shallow checkout of those trees was present. The tips were read with `git ls-remote` and the named recipes with the GitHub contents API. The intervals were not enumerated, so reviewed-through stays unknown. `zlyme45` is the intended next baseline. `ZLYME_VERSION` does not change until the release is frozen. One final hardware OTA is a target after the initramfs root-copy gate, not a guarantee. Hardware acceptance and publication stay separate. Kernel, U-Boot, graphics, and the NextUI fork are not in this batch.
 
 Reducing lifetime maintenance cost is an objective equal to the upstream refresh. Keeping the current implementation is not a goal. A change is justified when later development, updates, testing, or diagnosis becomes materially easier and the required behavior remains. A larger change can be that reduction. Fewer lines alone are not. A small patch is not preferred when the expensive design stays. Do not rewrite a working boundary without that benefit.
 
@@ -33,9 +35,13 @@ The current-status duplication named for 20A was removed when Phase 19 closed. T
 
 20E removes a superseded patch, wrapper, duplicated current-state sentence, or redundant test only when that integration shows it is unnecessary. It is not a pass over every subsystem.
 
-20F checks the selected runtime change, provenance, recovery, and the maintenance difference that was claimed. The phase stops there.
+20F checks the selected runtime change, its provenance, and the maintenance difference that was claimed. It then holds the one integrated hardware campaign. That campaign is the target after orderly `zlyme44.5` to `zlyme45` compatibility and recovery preparation, not a guarantee. It exercises the normal update. It does not prove interruption safety.
 
-`commit_update` is not a safe proof path for a firmware experiment. Choosing the recovery invariant, and any replacement of that copy, waits for a separate authorization. `rename` and extra partitions are not assumed to fit the boot filesystem. The `zlyme-audio` `save` status remains a targeted correction, not the first task.
+20G freezes `zlyme45`: `ZLYME_VERSION`, the clean image, checksums, the hardware acceptance record, the changelog, and protected publication. Publication is a separate gate from the campaign. The baseline is a full OTA with zero deltas.
+
+Kernel, U-Boot, graphics, and the NextUI fork stay out of the low-risk package batches. Further 20C batches continue after the first three cores.
+
+`commit_update` is not a safe proof path for a firmware experiment. Choosing a replacement of that copy waits for a separate authorization. `rename` and extra partitions are not assumed to fit the boot filesystem. The `zlyme-audio` `save` status remains a targeted correction, not the first task.
 
 ## Version selection
 
@@ -72,7 +78,7 @@ The November ROCKNIX notes named an SD resume retry, a smaller CMA, an RK3566 mo
 
 ## Skills
 
-The six Zlyme skills stay as they are. No skill file changes in this proposal. Validate explicit and automatic invocation before changing one. The later routing change, if invocation is shown, is a sentence in the owning skill that a Phase 20 scan records the fields above. A seventh skill is not required.
+The six Zlyme skills stayed as they were in the original proposal. 20B then showed OpenCode could load them. The later package-watch change is the recommendation list in that skill: upstream version, reference recipe, published or tested evidence, Zlyme pin and source hash, license file, dependencies and patches, and the build and hardware acceptance still required. It does not authorize an implementation. A seventh skill is not required.
 
 Three external references were read and not installed. `Producdevity/sbc-handheld-development-skill` is a handheld packaging and device-test skill for other firmware, including input automation. `agentskills/agentskills` is the Agent Skills format: a directory whose `SKILL.md` has a name and a description. `brunofbloq/embedded-agent-skills` separates architecture, implementation, and verification for MCU and embedded Linux work, and it monitors its own upstreams. None of them knows Zlyme's hardware, recovery, or license rules. Their code is not imported.
 
@@ -86,4 +92,23 @@ Keep these identities separate: pinned source selection, source-hash verificatio
 
 `assert_no_raw_device_writes` is a source grep that can refuse to start. `--privileged` is the container's device capability. `build.sh --loops` detaches a loop whose backing path is under the output tree, under `/zlyme/output`, or matches `*/zlyme-*.img`. The compiler cache is not redesigned here. `docs/DEVELOPMENT.md` already says the 8GiB limit is not a measured optimum.
 
-`commit_update` is not crash-safe. The open item is in `docs/MAINTENANCE.md`. An OTA hardware test does not rely on that copy until that item is resolved. A runtime, kernel, or boot change still needs the hardware acceptance its risk requires. `docs/UPSTREAMS.md` owns that gate.
+`commit_update` is not crash-safe. The open item is in `docs/MAINTENANCE.md`. That is interruption safety, not a finding that an orderly OTA fails. A runtime, kernel, or boot change still needs the hardware acceptance its risk requires. `docs/UPSTREAMS.md` owns that gate.
+
+## Correction, 2026-11-30
+
+An earlier note in this file said an OTA hardware test does not rely on `commit_update` until a crash-safe replacement exists, and the roadmap treated that replacement as the gate before any Phase 20 OTA. That gate is withdrawn.
+
+`board/my355/board.mk` sets `CONFIG_INITRAMFS_SOURCE` and makes the kernel build stamp depend on the initramfs install stamp. `zlyme-update` copies `Image.gz` to the boot FAT before it reboots. If that replacement is intact and the new kernel boots, the first OTA runs the initramfs embedded in the new kernel, not the initramfs that was already installed. This is source and local-artifact evidence. It is not a hardware observation. The packaged `Image` from the 2026-10-28 kernel build contains `usr/initramfs_inc_data`, and that payload contains the current `init`. `Image.gz` is gzip of that `Image`. A changed initramfs source is covered by `scripts/tests/test_initramfs_refresh.sh` at the make-edge level. This pass did not rebuild the kernel, so it did not measure a new `Image.gz` hash.
+
+The power-loss risk remains. BusyBox `cp -f` unlinks the only `/boot/zlyme` before writing. The boot FAT is 1300 MiB, and a second full root does not fit beside the old one. A torn FAT write can also lose the kernel U-Boot has to load. A fallback that loop-mounts the already staged squashfs on storage is a candidate for a later initramfs. It is not authorized here. It would not repair a kernel file that did not boot.
+
+Published `zlyme44.5` is `803664a98875b0c128f16726b8d117e2b1b41e25`, tag `zlyme-44857224770`. The latest installed diagnostic source is `9d0fc4e3f12d52d3b1f56fd3e0a75fc8d6a0e6ea`. Those are not the same image. The updater, initramfs, boot-write helper, hooks, board kernel integration, and Settings release selection are the same blobs in both trees and in current main. `make-update-tar.sh` differs from 44.5 only by replacing a slash in the archive filename. The member list is unchanged. No user-data migration is required beyond the hook `post-update.sh` already ships. `pre-update.sh` stays empty. Neither hook failure stops the update.
+
+Host matrix, still not a power-loss or Flip test:
+
+- Orderly full-tar staging, kernel replacement, staged-root retention, then the initramfs commit and cleanup.
+- User data kept. The established post-update removals still run.
+- U-Boot members staged and not written.
+- Invalid archive rejected with the live root unchanged.
+- A root copy that fails after unlink, classified separately from a kernel copy that fails.
+- A crash left as residual files, without the updater's cleanup, classified separately from a command that returns an error.

@@ -23,3 +23,15 @@ Then:
 4. Compare version, dependencies, build options, patch stacks, and license. Include a later correction or revert. Check whether the component upstream already has the fix.
 5. Check Zlyme's graphics, input, audio, storage, and runtime contracts.
 6. Classify with the classes in `docs/UPSTREAMS.md`. Keep the proposal separate from the change. Name the host package build, and name a device test only when the change can affect the device. A host build is not Miyoo Flip acceptance.
+
+The final recommendation keeps these facts apart. One does not fill in another. `docs/UPSTREAMS.md` owns the procedure; do not copy it here.
+
+- Official upstream version, from that project.
+- Reference recipe version, from the ROCKNIX, KNULLI, or Batocera revision that was read.
+- Whether that revision is a published distribution release, and whether a runtime test was recorded.
+- Zlyme's current pin and the source archive hash Buildroot can check. A missing hash stays missing.
+- Upstream license text and the recipe's license field, including the license file. A `LICENSE` file in the recipe directory is not the upstream file.
+- Dependency and patch changes.
+- The package build, and the hardware acceptance still required.
+
+Reading this skill does not authorize the update. Implementation starts only when the maintainer asks for that package.
