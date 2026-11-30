@@ -198,7 +198,7 @@ commit_update() {
 
 	log "copying new zlyme from ZLYME"
 	if ! cp -f "$src" /boot_root/zlyme; then
-		log "copy failed, keeping current zlyme"
+		log "copy failed; the previous root was not verified"
 		return 1
 	fi
 	sync
@@ -317,7 +317,7 @@ do_root() {
 			if [ "$pending" -eq 1 ]; then
 				: > /boot_root/zlyme-splash.progress
 				splash_progress
-				commit_update || log "copy failed, keeping current zlyme"
+				commit_update || log "copy failed; the previous root was not verified"
 			fi
 			if [ "$logs" -eq 1 ]; then
 				dmesg > /boot_root/zlyme-dmesg.txt 2>/dev/null || true

@@ -55,6 +55,72 @@ class VersionTests(unittest.TestCase):
             ["zlyme43", "zlyme43.1"],
         )
 
+    def test_zlyme44_6_point_release_bases(self):
+        published = [
+            "zlyme44",
+            "zlyme44.2",
+            "zlyme44.3",
+            "zlyme44.4",
+            "zlyme44.5",
+        ]
+        self.assertFalse(rel.is_baseline("zlyme44.6"))
+        self.assertEqual(rel.eligible_base_versions("zlyme44", published), [])
+        self.assertEqual(
+            rel.eligible_base_versions("zlyme44.6", published),
+            ["zlyme44", "zlyme44.3", "zlyme44.4", "zlyme44.5"],
+        )
+        self.assertFalse(rel.under_cutoff(70, 100))
+
+    def test_installed_hash_selects_transport(self):
+        published_root = "a" * 64
+        diagnostic_root = "b" * 64
+        manifest = {
+            "schema": 1,
+            "device": "my355",
+            "version": "zlyme44.6",
+            "source_sha": "abc",
+            "root": {"sha256": "e" * 64, "size": 20},
+            "full": {"file": "full.tar", "sha256": "d" * 64, "size": 100},
+            "deltas": [
+                {
+                    "from_version": "zlyme44.5",
+                    "from_sha256": published_root,
+                    "file": "delta-44.5.tar",
+                    "sha256": "c" * 64,
+                    "size": 10,
+                }
+            ],
+        }
+        kind, chosen = rel.choose_transport(manifest, published_root)
+        self.assertEqual((kind, chosen["file"]), ("delta", "delta-44.5.tar"))
+        kind, chosen = rel.choose_transport(manifest, diagnostic_root)
+        self.assertEqual((kind, chosen["file"]), ("full", "full.tar"))
+        kind, chosen = rel.choose_transport(manifest, "zlyme44.5")
+        self.assertEqual(kind, "full")
+        missing = dict(manifest)
+        missing["deltas"] = []
+        kind, chosen = rel.choose_transport(missing, published_root)
+        self.assertEqual(kind, "full")
+        invalid = dict(manifest)
+        invalid["deltas"] = [
+            {
+                "from_version": "zlyme44.5",
+                "from_sha256": "short",
+                "file": "delta-44.5.tar",
+                "sha256": "c" * 64,
+                "size": 10,
+            }
+        ]
+        with self.assertRaises(rel.ReleaseError):
+            rel.choose_transport(invalid, published_root)
+        gh = _load_github_release()
+        kind, chosen = gh.choose_transport(manifest, published_root)
+        self.assertEqual(kind, "delta")
+        kind, chosen = gh.choose_transport(manifest, diagnostic_root)
+        self.assertEqual(kind, "full")
+        kind, chosen = gh.choose_transport(manifest, "zlyme44.5")
+        self.assertEqual(kind, "full")
+
     def test_cutoff(self):
         self.assertTrue(rel.under_cutoff(69, 100))
         self.assertFalse(rel.under_cutoff(70, 100))

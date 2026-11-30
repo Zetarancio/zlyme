@@ -29,17 +29,15 @@ The current-status duplication named for 20A was removed when Phase 19 closed. T
 
 20B was the first authorized task: check that the six skills run when asked in Cursor and in OpenCode before any skill edit. That check is accepted, 2026-11-30, with the limitation in the status note. The baseline above stays the comparison point for a later maintenance reduction. That later pilot targets a source, test, or documentation cost that is still being paid. It is not another pass over the Phase 19 status sentences.
 
-20C is the survey under Version selection. The checkpoint is the commit that was read.
+20C completes the upstream survey and the justified low-risk package batches. The checkpoint is the commit that was read. Kernel, U-Boot, graphics, and the NextUI fork stay out of those batches. Further batches continue after the first three cores.
 
-20D integrates an approved subset and uses the checks under Before an upgrade. Replacing local code is allowed when this record shows a lower lifetime cost and the contract remains. A small stable patch can cost less than a large migration. Decide that from the diff, not from a preference for either.
+20D integrates an approved larger change and uses the checks under Before an upgrade. Kernel, boot, graphics, frontend, and other major runtime changes get an independent review. Replacing local code is allowed when this record shows a lower lifetime cost and the contract remains. A small stable patch can cost less than a large migration. Decide that from the diff, not from a preference for either.
 
-20E removes a superseded patch, wrapper, duplicated current-state sentence, or redundant test only when that integration shows it is unnecessary. It is not a pass over every subsystem.
+20E removes a superseded patch, wrapper, duplicated current-state sentence, or redundant test only when that integration shows it is unnecessary. It also records the OTA compatibility result and the interruption-recovery limits that remain. It is not a pass over every subsystem.
 
-20F checks the selected runtime change, its provenance, and the maintenance difference that was claimed. It then holds the one integrated hardware campaign. That campaign is the target after orderly `zlyme44.5` to `zlyme45` compatibility and recovery preparation, not a guarantee. It exercises the normal update. It does not prove interruption safety.
+20F freezes the hardware candidate. It sets `ZLYME_VERSION=zlyme44.6`, builds the clean local image, checks provenance, prepares recovery, and runs the authorized normal OTA and the hardware acceptance campaign. The campaign is the target after orderly `zlyme44.5` to `zlyme44.6` compatibility and recovery preparation. It exercises the normal update. An orderly result leaves interruption safety open. One campaign does not cover every hardware failure.
 
-20G freezes `zlyme45`: `ZLYME_VERSION`, the clean image, checksums, the hardware acceptance record, the changelog, and protected publication. Publication is a separate gate from the campaign. The baseline is a full OTA with zero deltas.
-
-Kernel, U-Boot, graphics, and the NextUI fork stay out of the low-risk package batches. Further 20C batches continue after the first three cores.
+20G reconciles the documentation and the changelog, checks the source and the release artifacts, and publishes through the protected release workflow after explicit maintainer approval. It then closes Phase 20. A hosted build can differ byte for byte from the locally tested image because the build date is embedded. The acceptance record names the tested source and the published artifacts separately. `zlyme44.6` follows the existing point-release delta policy. The full OTA stays available.
 
 `commit_update` is not a safe proof path for a firmware experiment. Choosing a replacement of that copy waits for a separate authorization. `rename` and extra partitions are not assumed to fit the boot filesystem. The `zlyme-audio` `save` status remains a targeted correction, not the first task.
 
@@ -112,3 +110,11 @@ Host matrix, still not a power-loss or Flip test:
 - Invalid archive rejected with the live root unchanged.
 - A root copy that fails after unlink, classified separately from a kernel copy that fails.
 - A crash left as residual files, without the updater's cleanup, classified separately from a command that returns an error.
+
+## Target, 2026-11-30
+
+A later decision the same day. Phase 20 targets `zlyme44.6`, a point release in the zlyme44 family. `zlyme45` is reserved for after Phase 21. Phase 21 is not defined. The earlier notes in this file that name `zlyme45` record the plan at that time. `ZLYME_VERSION` stays `zlyme44.5` until the Phase 20 source freeze. The normal update from published `zlyme44.5` to `zlyme44.6` is required. An orderly result leaves a power loss during a FAT or root write as an open risk. Phase 20 is not complete.
+
+`zlyme44.6` uses the existing point-release delta policy in `docs/MAINTENANCE.md`. The candidate bases from the published history `zlyme44`, `zlyme44.2`, `zlyme44.3`, `zlyme44.4`, and `zlyme44.5` are `zlyme44`, `zlyme44.3`, `zlyme44.4`, and `zlyme44.5`. A delta is published only when its manifest verifies, the round trip matches that base root, and the package stays under the size threshold. The full OTA stays available. The displayed version string does not select a delta.
+
+`scripts/tests/test_ota_compat.sh` is a local host integration test. The validation `source` job does not run it. It feeds the current packer output to the published 44.5 updater and runs `commit_update` extracted from the current initramfs. The production init has no host-only branch. File bytes classify a failed root copy. The production log is not that classification. `scripts/tests/test_zlyme_release.py` checks the point-release base set and hash selection with synthetic fixtures.

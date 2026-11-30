@@ -28,6 +28,9 @@ jobs:
       - name: Run the lightweight checks
         run: |
           set -eu
+          # scripts/tests/test_ota_compat.sh is a local host integration
+          # test. It needs the published zlyme44.5 commit, mksquashfs, and
+          # a user namespace. A green source job does not mean it ran.
           python3 scripts/tests/test_doc_links.py
           python3 scripts/tests/test_doc_contracts.py
           python3 scripts/tests/test_logbook_order.py
