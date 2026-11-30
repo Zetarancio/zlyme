@@ -35,9 +35,13 @@ The current-status duplication named for 20A was removed when Phase 19 closed. T
 
 20E removes a superseded patch, wrapper, duplicated current-state sentence, or redundant test only when that integration shows it is unnecessary. It is not a pass over every subsystem.
 
-20F checks the selected runtime change, provenance, recovery, and the maintenance difference that was claimed. The phase stops there.
+20F checks the selected runtime change, its provenance, and the maintenance difference that was claimed. It then holds the one integrated hardware campaign. That campaign is the target after orderly `zlyme44.5` to `zlyme45` compatibility and recovery preparation, not a guarantee. It exercises the normal update. It does not prove interruption safety.
 
-`commit_update` is not a safe proof path for a firmware experiment. Choosing the recovery invariant, and any replacement of that copy, waits for a separate authorization. `rename` and extra partitions are not assumed to fit the boot filesystem. The `zlyme-audio` `save` status remains a targeted correction, not the first task.
+20G freezes `zlyme45`: `ZLYME_VERSION`, the clean image, checksums, the hardware acceptance record, the changelog, and protected publication. Publication is a separate gate from the campaign. The baseline is a full OTA with zero deltas.
+
+Kernel, U-Boot, graphics, and the NextUI fork stay out of the low-risk package batches. Further 20C batches continue after the first three cores.
+
+`commit_update` is not a safe proof path for a firmware experiment. Choosing a replacement of that copy waits for a separate authorization. `rename` and extra partitions are not assumed to fit the boot filesystem. The `zlyme-audio` `save` status remains a targeted correction, not the first task.
 
 ## Version selection
 
@@ -88,4 +92,23 @@ Keep these identities separate: pinned source selection, source-hash verificatio
 
 `assert_no_raw_device_writes` is a source grep that can refuse to start. `--privileged` is the container's device capability. `build.sh --loops` detaches a loop whose backing path is under the output tree, under `/zlyme/output`, or matches `*/zlyme-*.img`. The compiler cache is not redesigned here. `docs/DEVELOPMENT.md` already says the 8GiB limit is not a measured optimum.
 
-`commit_update` is not crash-safe. The open item is in `docs/MAINTENANCE.md`. An OTA hardware test does not rely on that copy until that item is resolved. A runtime, kernel, or boot change still needs the hardware acceptance its risk requires. `docs/UPSTREAMS.md` owns that gate.
+`commit_update` is not crash-safe. The open item is in `docs/MAINTENANCE.md`. That is interruption safety, not a finding that an orderly OTA fails. A runtime, kernel, or boot change still needs the hardware acceptance its risk requires. `docs/UPSTREAMS.md` owns that gate.
+
+## Correction, 2026-11-30
+
+An earlier note in this file said an OTA hardware test does not rely on `commit_update` until a crash-safe replacement exists, and the roadmap treated that replacement as the gate before any Phase 20 OTA. That gate is withdrawn.
+
+`board/my355/board.mk` sets `CONFIG_INITRAMFS_SOURCE` and makes the kernel build stamp depend on the initramfs install stamp. `zlyme-update` copies `Image.gz` to the boot FAT before it reboots. If that replacement is intact and the new kernel boots, the first OTA runs the initramfs embedded in the new kernel, not the initramfs that was already installed. This is source and local-artifact evidence. It is not a hardware observation. The packaged `Image` from the 2026-10-28 kernel build contains `usr/initramfs_inc_data`, and that payload contains the current `init`. `Image.gz` is gzip of that `Image`. A changed initramfs source is covered by `scripts/tests/test_initramfs_refresh.sh` at the make-edge level. This pass did not rebuild the kernel, so it did not measure a new `Image.gz` hash.
+
+The power-loss risk remains. BusyBox `cp -f` unlinks the only `/boot/zlyme` before writing. The boot FAT is 1300 MiB, and a second full root does not fit beside the old one. A torn FAT write can also lose the kernel U-Boot has to load. A fallback that loop-mounts the already staged squashfs on storage is a candidate for a later initramfs. It is not authorized here. It would not repair a kernel file that did not boot.
+
+Published `zlyme44.5` is `803664a98875b0c128f16726b8d117e2b1b41e25`, tag `zlyme-44857224770`. The latest installed diagnostic source is `9d0fc4e3f12d52d3b1f56fd3e0a75fc8d6a0e6ea`. Those are not the same image. The updater, initramfs, boot-write helper, hooks, board kernel integration, and Settings release selection are the same blobs in both trees and in current main. `make-update-tar.sh` differs from 44.5 only by replacing a slash in the archive filename. The member list is unchanged. No user-data migration is required beyond the hook `post-update.sh` already ships. `pre-update.sh` stays empty. Neither hook failure stops the update.
+
+Host matrix, still not a power-loss or Flip test:
+
+- Orderly full-tar staging, kernel replacement, staged-root retention, then the initramfs commit and cleanup.
+- User data kept. The established post-update removals still run.
+- U-Boot members staged and not written.
+- Invalid archive rejected with the live root unchanged.
+- A root copy that fails after unlink, classified separately from a kernel copy that fails.
+- A crash left as residual files, without the updater's cleanup, classified separately from a command that returns an error.
