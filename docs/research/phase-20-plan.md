@@ -1,8 +1,10 @@
 # Phase 20 plan
 
-Status: active, 2026-11-30. Phase 20B is accepted. Temporary. It is not a contract. The phase summary is [docs/phases/phase-20.md](../phases/phase-20.md). Phase 19 is closed with limitations. Current behavior stays in the owning technical document. The existing watch skills stay read-only.
+Status: active, 2026-11-30. Phase 20B is accepted. Phase 20C is in progress and is not complete. Temporary. It is not a contract. The phase summary is [docs/phases/phase-20.md](../phases/phase-20.md). Phase 19 is closed with limitations. Current behavior stays in the owning technical document. The watch skills stay read-only and do not authorize an update.
 
-Update, 2026-11-30. OpenCode loaded all six skills and stayed read-only. `agent` and `cursor-agent` are not installed, and `cursor` is the editor, so `cursor agent` does not start a skill session. The skill files were not changed. Standalone PPSSPP is `v1.20.4`, commit `fa50bb1976065c4f8b1b47af227d367fe9771555`. The other observed tips were not reviewed. No hardware acceptance is recorded.
+Update, 2026-11-30. OpenCode loaded all six skills and stayed read-only. `agent` and `cursor-agent` are not installed, and `cursor` is the editor, so `cursor agent` does not start a skill session. The skill files were not changed in that check. Standalone PPSSPP is `v1.20.4`, commit `fa50bb1976065c4f8b1b47af227d367fe9771555`. The other observed tips were not reviewed. No hardware acceptance is recorded.
+
+Update, 2026-11-30, later the same day. 20C is the first bounded source batch, not the close of the phase. ProSystem, PokeMini, and FreeIntv move to the commits carried by ROCKNIX `next` `e1ccfe503e722df800d8d5cc47280d4f9916739b` and Batocera `master` `5a305b70f273ee866c9c6f286addbd0ff917c423`. KNULLI `knulli-main` `57afa662009641d181f57241bcc480119b131530` still points its Batocera submodule at `487014d91147610ebdd62f870009d4563ac61763`, which has the previous pins. No local shallow checkout of those trees was present. The tips were read with `git ls-remote` and the named recipes with the GitHub contents API. The intervals were not enumerated, so reviewed-through stays unknown. `zlyme45` is the intended next baseline. `ZLYME_VERSION` does not change until the release is frozen. One final hardware OTA is a target after the initramfs root-copy gate, not a guarantee. Hardware acceptance and publication stay separate. Kernel, U-Boot, graphics, and the NextUI fork are not in this batch.
 
 Reducing lifetime maintenance cost is an objective equal to the upstream refresh. Keeping the current implementation is not a goal. A change is justified when later development, updates, testing, or diagnosis becomes materially easier and the required behavior remains. A larger change can be that reduction. Fewer lines alone are not. A small patch is not preferred when the expensive design stays. Do not rewrite a working boundary without that benefit.
 
@@ -72,7 +74,7 @@ The November ROCKNIX notes named an SD resume retry, a smaller CMA, an RK3566 mo
 
 ## Skills
 
-The six Zlyme skills stay as they are. No skill file changes in this proposal. Validate explicit and automatic invocation before changing one. The later routing change, if invocation is shown, is a sentence in the owning skill that a Phase 20 scan records the fields above. A seventh skill is not required.
+The six Zlyme skills stayed as they were in the original proposal. 20B then showed OpenCode could load them. The later package-watch change is the recommendation list in that skill: upstream version, reference recipe, published or tested evidence, Zlyme pin and source hash, license file, dependencies and patches, and the build and hardware acceptance still required. It does not authorize an implementation. A seventh skill is not required.
 
 Three external references were read and not installed. `Producdevity/sbc-handheld-development-skill` is a handheld packaging and device-test skill for other firmware, including input automation. `agentskills/agentskills` is the Agent Skills format: a directory whose `SKILL.md` has a name and a description. `brunofbloq/embedded-agent-skills` separates architecture, implementation, and verification for MCU and embedded Linux work, and it monitors its own upstreams. None of them knows Zlyme's hardware, recovery, or license rules. Their code is not imported.
 
