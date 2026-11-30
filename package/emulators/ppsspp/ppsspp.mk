@@ -3,7 +3,7 @@
 # ppsspp
 ################################################################################
 
-PPSSPP_VERSION = v1.19.3
+PPSSPP_VERSION = v1.20.4
 PPSSPP_SITE = https://github.com/hrydgard/ppsspp.git
 PPSSPP_SITE_METHOD = git
 PPSSPP_GIT_SUBMODULES = YES
@@ -43,6 +43,9 @@ PPSSPP_CONF_OPTS += -DUSE_VULKAN_DISPLAY_KHR=ON
 # Staging sdl2_ttf-config.cmake sets FOUND but looks for /usr/lib/libSDL2_ttf.so
 # (host path) and never creates SDL2_ttf::SDL2_ttf. Use pkg-config instead.
 PPSSPP_CONF_OPTS += -DCMAKE_DISABLE_FIND_PACKAGE_SDL2_ttf=ON
+# Vendored FreeType refuses to configure when this parent build is in-source.
+# PPSSPPSDL does not link that library. Skip it instead of adding a package.
+PPSSPP_CONF_OPTS += -DUSE_SYSTEM_FREETYPE=ON
 
 PPSSPP_CONF_OPTS += -DCMAKE_C_FLAGS="$(TARGET_CFLAGS) -DEGL_NO_X11=1"
 PPSSPP_CONF_OPTS += -DCMAKE_CXX_FLAGS="$(TARGET_CXXFLAGS) -DEGL_NO_X11=1"
