@@ -20,8 +20,8 @@ Before a comparison:
 Then:
 
 1. Verify the live `next` tip. Do not record a stale tip as a completed scan.
-2. List commits across the whole interval, including merges. Do not stop at a truncated comparison page. The GitHub compare list is not chronological. Order the interval before treating its first entry as the oldest commit.
-3. Read subjects and paths. Read the diff of a relevant candidate, including a generic fix outside an RK3566 directory, and read later commits that change or revert that diff before adopting it.
+2. Enumerate the interval with Git, including merges. `git rev-list` and `git log` of a fetched repository are the coverage. A GitHub compare response is a limited file list, it is not chronological, and it is not complete coverage. A truncated page does not close the interval.
+3. Read subjects and paths. Read the diff of a relevant candidate, including a generic fix outside an RK3566 directory, and read later commits that change or revert that diff before adopting it. A commit that only touches another SoC can be classified from its subject and path. Before adopting a generic SoC patch, check the board DTS for a shared regulator, clock, or power domain. Another board's DTS is not that check. If that shared resource makes the effect unresolved, defer the patch. Do not add a fault-injection test to settle it.
 4. Check whether selected upstream Linux or Zlyme already has the fix.
 5. Classify the candidate with the classes in `docs/UPSTREAMS.md`. Record the SHA, date, path, and upstream link.
 6. Separate a review from an implementation. Name the host checks, and name a device test only when the change is relevant. A host check is not Miyoo Flip acceptance.

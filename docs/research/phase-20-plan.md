@@ -258,7 +258,7 @@ The comparison stopped before a target was chosen. Reviewed-through does not adv
 
 kernel.org at 2026-12-01T12:28:56Z listed stable 7.3.7, published 2026-11-30. The 7.3 series was not end of life. Tag `v7.3.7` is annotated object `e1447e1265ee1fd287d6caa579bc766627ff8123` and peels to `c75c928bb4af01748aa107d9fb254e7ac79c49a9`. `linux-7.3.7.tar.xz` SHA-256 is `c4cbb90c12f90d59e49320b9ab0b5e7b7de0c15dd56ede5bc0c81ba16b30e59d`. The local download matches. This pass compared the files the Zlyme patches touch. It is not a line-by-line review of every commit from 7.2.10 to 7.3.7.
 
-The previous 15 patches and one adopted patch apply with Buildroot's zero-fuzz procedure. Dispositions:
+The 15 kernel patches that stay in the tree apply with Buildroot's zero-fuzz procedure. The SD resume retry was built once and then removed. Dispositions:
 
 | Patch | Disposition |
 | --- | --- |
@@ -268,17 +268,17 @@ The previous 15 patches and one adopted patch apply with Buildroot's zero-fuzz p
 | `0003` RK817 NVRAM SoC | Retained. The 7.3.7 charger change is the IRQ error path, not the NVRAM bound. |
 | `0007` `SYS_CAN_SD` | Retained. The bit is still not cleared upstream. |
 | `0008` Mali kbase properties | Retained. The bifrost compatible is already in `rk356x-base.dtsi`. The resets and power-model nodes are not. |
-| `0009` SD resume retry | Adopted from ROCKNIX, Jacob Cook, 2026-10-02. A suspended card is retried once after a power cycle when resume fails, including a failure after `mmc_sd_get_cid`. A CID mismatch returns `-ENOENT` and is not retried. |
+| `0009` SD resume retry | Deferred and removed. Jacob Cook's patch matches ROCKNIX `142df62157b2`. Upstream resume already power-cycles each SD host. The extra retry power-cycles the shared `vccio_sd` rail while the other slot can be resuming. The block queue is stopped before that resume. No Flip CID-resume failure is recorded, so the patch is not in this integration. |
 | `0021` UART1 `dma-names` | Retained. UART1 still has no `dma-names`. |
 | `0030` RK817 on/off source log | Retained. The 7.3.7 MFD change is the power-off mode, not this log. |
-| `0666` 256 MiB CMA | Retained. Not upstream. ROCKNIX's later 0 MiB CMA setting was not taken. |
+| `0666` 256 MiB CMA | Retained. The reserved-memory node is the default CMA region, 256 MiB. `CONFIG_CMA_SIZE_MBYTES=128` is the size used when that node is absent. The two values are not added together. ROCKNIX's later 0 MiB setting was not taken. |
 | `1001` CPU idle states | Retained. |
 | `1010` DFI suspend | Retained. The 7.3.7 DFI change is a sysfs print. |
 | `1011a` and `1011b` RK3568 PM config | Retained. The binding and driver are still absent upstream. |
 | `1013` VOP2 BCSH | Adapted. The register update is unchanged. `vop2_post_config` now takes the old and new CRTC state, and the bridge connector reset builds state with `atomic_create_state` before applying the TV defaults. |
 | `9901` async suspend off | Retained. `kernel/power/main.c` is unchanged. |
 
-`olddefconfig` from the 7.2.10 `.config` changed 78 symbols. The device contracts stayed: direct DRM, Panfrost as a module, CMA 128 MiB in the config, DWC3 dual-role, the USB2 PHY, FunctionFS, Rockchip MMC, the PM config, and the embedded initramfs path. `CONFIG_PROC_SYSCTL` folded into `CONFIG_SYSCTL=y`. `CONFIG_BT_RFCOMM` follows `CONFIG_BT=m`. New Arm errata defaults and empty vendor menus were left on their upstream defaults. No new device driver was enabled. The generated initramfs compression stays gzip, which is what the 7.2.10 build already produced.
+The installed `linux-7.2.10` and `linux-7.3.7` configs differ in 70 symbols. An earlier olddefconfig, taken before the build resolved the initramfs source, was counted as 78. The installed pair is the one that was compiled. The device contracts stayed: direct DRM, Panfrost as a module, CMA 128 MiB in the config, DWC3 dual-role, the USB2 PHY, FunctionFS, Rockchip MMC, the PM config, and the embedded initramfs path. `CONFIG_PROC_SYSCTL` folded into `CONFIG_SYSCTL=y`. `CONFIG_BT_RFCOMM` follows `CONFIG_BT=m`. New Arm errata defaults and empty vendor menus were left on their upstream defaults. No new device driver was enabled. The generated initramfs compression stays gzip, which is what the 7.2.10 build already produced.
 
 `package/drivers/rtl8733bu/008-linux-7.3-cfg80211-cookie.patch` keeps the pin `c46aa25`. Linux 7.3 passes the remain-on-channel and management-tx cookie by value after assigning it. The driver reports that cookie. It no longer writes a second one on 7.3. The 7.2 forwarders stay in `007`.
 
