@@ -196,6 +196,8 @@ Facts rechecked the same evening, not taken from the morning table:
 - U-Boot tags on GitHub include `v2026.10` and no later final tag. The current pin remains `2026.01`. No reference recipe was read, and no patch was rebased. An OTA does not install U-Boot. This is not an implementation. FlipBase `main` is still `5667a0c176eb3533f0dcee2ff09967866e72029f`. The installer pin is still `e09d37bb0f03c34e564d61bd02164f332d8515a8`.
 - LoveRetro NextUI `main` is still `b6ec1343c0a2636ddaf2502fde52cff237c67377`. The Zlyme pin `3aff9c42777bf69ff476601b7011b05f753ba8cd` was not diffed against it. KNULLI `knulli-main` is still `57afa662009641d181f57241bcc480119b131530`. Batocera `master` moved to `02a58f1982d0f460863907fdd9fcdc96fa16bbd3`. That revision is a development branch, not a release image.
 
+Correction, 2026-12-01: Linux `7.3.7` is the selected next kernel integration. The `7.3.5` sentence above records the ROCKNIX recipe that was read. It does not select the kernel.
+
 ### Already at the stable tag that was read
 
 These pins match a published stable tag. They are not bumped.
