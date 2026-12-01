@@ -7,7 +7,7 @@ diff --git a/cmd/Kconfig b/cmd/Kconfig
 index 5c611fb3..4a2533a0 100644
 --- a/cmd/Kconfig
 +++ b/cmd/Kconfig
-@@ -1640,6 +1640,15 @@ config CMD_PART
+@@ -1686,6 +1686,15 @@ config CMD_PART
  	  Read and display information about the partition table on
  	  various media.
  
@@ -20,9 +20,9 @@ index 5c611fb3..4a2533a0 100644
 +	  the boot script can save to the card. For a unit with no serial
 +	  console attached.
 +
- config CMD_PCI
- 	bool "pci - Access PCI devices"
- 	help
+ config CMD_PART_DUPCHECK
+ 	bool "part dupcheck"
+ 	depends on CMD_PART && BLK
 diff --git a/cmd/Makefile b/cmd/Makefile
 index 25479907..2ba004cb 100644
 --- a/cmd/Makefile

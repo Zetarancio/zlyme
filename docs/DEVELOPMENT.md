@@ -33,7 +33,7 @@ The source column is authoritative. Update this table when a pin changes.
 | Buildroot | `2026.08.2` | `BUILDROOT_VERSION` in `build.sh` |
 | Mesa | `26.1.8` | Mesa package in the pinned Buildroot release. The product defconfig selects `BR2_PACKAGE_MESA3D_VULKAN_DRIVER_PANFROST`. The minimal defconfig keeps Panfrost GLES and does not select PanVK |
 | Linux | `7.3.7` | `BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE` in `configs/zlyme_my355_defconfig` |
-| U-Boot | `2026.01`, board defconfig `quartz64-a-rk3566` | `BR2_TARGET_UBOOT_CUSTOM_VERSION_VALUE` in the defconfig |
+| U-Boot | `2026.10`, board defconfig `quartz64-a-rk3566` | `BR2_TARGET_UBOOT_CUSTOM_VERSION_VALUE` in the defconfig |
 | BL31 | `rk3568_bl31_v1.44.elf` | `BR2_PACKAGE_ROCKCHIP_RKBIN_BL31_FILENAME` in the defconfig |
 | TPL | `rk3566_ddr_1056MHz_v1.23.bin` | `BR2_PACKAGE_ROCKCHIP_RKBIN_TPL_FILENAME` in the defconfig |
 

@@ -254,6 +254,16 @@ The comparison stopped before a target was chosen. Reviewed-through does not adv
 - NextUI against LoveRetro `main`, Wine `11.6`, PortMaster `2026.06.23-0015`, libmali, the out-of-tree Wi-Fi driver, and the ARMHF sysroot were not compared with a newer reference commit in this pass.
 - U-Boot `2026.01` against `v2026.10`, and the seven board patches. Not started.
 
+### U-Boot 2026.10, 2026-12-01
+
+Tag `v2026.10` is annotated object `a58e2b7af42c179ace2c6210de0a219fa3f3cf3c`, message "Prepare v2026.10", and peels to `5508406582f6f7120dce0c4b3059819a41788db2`. No `v2027.01` final tag was selected. The seven patches apply with zero fuzz. `001`, `003`, `006`, and `007` were adapted to moved context. `003` also keys the zstd `CFLAGS_REMOVE` on the object path, which is what kbuild matches. `002`, `004`, and `005` are unchanged. The SPL boot order stays `sdmmc0`. The idbloader offset stays 32 KiB and the FIT sector stays `0x4000`.
+
+ROCKNIX `1f458414` builds U-Boot `v2026.01` with upstream TF-A `a881364e03b0c5b3a8c00f20ad6fbdda53a57031` (`ATF_PLATFORM=rk3568`) and rkbin `3e288fe814e059dd06833495f845cab04ac20a5c`, using `rk3568_ddr_1560MHz_v1.26.bin`. That TF-A rk3568 SIP handler implements `RK_SIP_SCMI_AGENT0` and returns unknown for every other call. Zlyme's DMC uses `ROCKCHIP_SIP_DRAM_FREQ` (`0x82000008`) and the suspend node uses `ROCKCHIP_SIP_SUSPEND_MODE` (`0x82000003`) with the stock mask. The vendor BL31 `rk3568_bl31_v1.44` is the firmware that implements those calls. It stays. The DDR table in the Flip DTS is 324–1056 MHz and the TPL is `rk3566_ddr_1056MHz_v1.23.bin`. The 1560 MHz binary was not substituted.
+
+FlipBase `main` was reconfirmed as `5667a0c176eb3533f0dcee2ff09967866e72029f` at 2026-12-01T22:04:06Z. `a5c0a03` is an ancestor. The range is 90 commits. The U-Boot move in `3df7f95` and the zstd flag fix in `8a2c30a` were read. The charge command, the preloader installer, the updater, and the CPU-bin driver were not imported. The installer pin stays `e09d37bb0f03c34e564d61bd02164f332d8515a8`.
+
+The official archive `u-boot-2026.10.tar.bz2` was fetched from `https://git.u-boot-project.org/u-boot/u-boot/-/releases/v2026.10/downloads/u-boot-2026.10.tar.bz2`. Its SHA-256 is `3f856da3cbbc93af51ff95fde18588a348b4a26723b01d9841e999d988481015`. A targeted `uboot` build on 2026-12-01 applied all seven patches. The generated banner is `U-Boot 2026.10`. `CONFIG_BOOTCOMMAND` stays `bootflow scan -lb`. The TPL bytes sit at offset `0x800` in `idbloader.img` and match `rk3566_ddr_1056MHz_v1.23.bin`. The six BL31 FIT images have the same SHA-256 as the 2026.01 FIT built earlier the same day. `genimage.cfg` still places `idbloader.img` at 32 KiB and `u-boot.itb` at 8 MiB. This host build is not boot acceptance. Binman reported an optional missing OP-TEE blob. Zlyme does not use OP-TEE.
+
 ### Linux 7.3.7, 2026-12-01
 
 kernel.org at 2026-12-01T12:28:56Z listed stable 7.3.7, published 2026-11-30. The 7.3 series was not end of life. Tag `v7.3.7` is annotated object `e1447e1265ee1fd287d6caa579bc766627ff8123` and peels to `c75c928bb4af01748aa107d9fb254e7ac79c49a9`. `linux-7.3.7.tar.xz` SHA-256 is `c4cbb90c12f90d59e49320b9ab0b5e7b7de0c15dd56ede5bc0c81ba16b30e59d`. The local download matches. This pass compared the files the Zlyme patches touch. It is not a line-by-line review of every commit from 7.2.10 to 7.3.7.

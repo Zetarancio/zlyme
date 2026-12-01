@@ -430,7 +430,7 @@ class RepositoryTests(unittest.TestCase):
         )
         self.assertEqual(
             literals[("configs/zlyme_my355_defconfig", "BR2_TARGET_UBOOT_CUSTOM_VERSION_VALUE")],
-            "2026.01",
+            "2026.10",
         )
 
     def test_cli_is_deterministic(self):

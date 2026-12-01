@@ -810,7 +810,7 @@ grep -q "$preboot" "$ROOT/board/my355/uboot/patches/uboot/001-fix-defconfig.patc
 grep -q 'my355 fg' "$ROOT/board/my355/uboot/patches/uboot/006-cmd-add-my355-boot-helpers.patch" || fail "fuel gauge command missing"
 grep -q 'u-boot,spl-boot-order = &sdmmc0;' "$ROOT/board/my355/uboot/dts/rk3566-miyoo-flip-u-boot.dtsi" || fail "spl boot order changed"
 grep -q 'mmc0 = &sdmmc0;' "$ROOT/board/my355/linux/dts/rockchip/rk3566-miyoo-flip.dts" || fail "linux mmc0 alias changed"
-DTSI=$ROOT/output/build/uboot-2026.01/arch/arm/dts/rk356x-u-boot.dtsi
+DTSI=$ROOT/output/build/uboot-2026.10/arch/arm/dts/rk356x-u-boot.dtsi
 if [ -f "$DTSI" ]; then
 	grep -q 'mmc0 = &sdhci;' "$DTSI" || fail "staged mmc0 is not sdhci"
 	sdmmc=$(sed -n 's/^[[:space:]]*mmc\([0-9][0-9]*\)[[:space:]]*=[[:space:]]*&sdmmc0;.*/\1/p' "$DTSI")

@@ -1,5 +1,13 @@
+Keep the Flip defconfig on the local DTS.
+
+The quartz64-a-rk3566 defconfig is the base. Point it at the Flip
+tree, leave upstream devicetree import off, and keep the boot helpers,
+the silent boot, and the drivers this board does not use.
+
+SPL_SYSCON selects SPL_REGMAP, so the explicit SPL_REGMAP line from
+2026.01 is not restored.
+
 diff --git a/configs/quartz64-a-rk3566_defconfig b/configs/quartz64-a-rk3566_defconfig
-index 9481dfae7e..b7e4c0a1c2 100644
 --- a/configs/quartz64-a-rk3566_defconfig
 +++ b/configs/quartz64-a-rk3566_defconfig
 @@ -5,7 +5,8 @@
@@ -12,7 +20,7 @@ index 9481dfae7e..b7e4c0a1c2 100644
  CONFIG_ROCKCHIP_RK3568=y
  CONFIG_ROCKCHIP_SPI_IMAGE=y
  CONFIG_SPL_SERIAL=y
-@@ -14,17 +15,25 @@
+@@ -14,16 +15,24 @@
  CONFIG_SF_DEFAULT_BUS=4
  CONFIG_DEBUG_UART_BASE=0xFE660000
  CONFIG_DEBUG_UART_CLOCK=24000000
@@ -29,8 +37,6 @@ index 9481dfae7e..b7e4c0a1c2 100644
 -CONFIG_PCI=y
 +# CONFIG_PCI is not set
  CONFIG_DEBUG_UART=y
--CONFIG_AHCI=y
-+# CONFIG_AHCI is not set
  CONFIG_FIT=y
  CONFIG_FIT_VERBOSE=y
  CONFIG_SPL_FIT_SIGNATURE=y
@@ -41,7 +47,7 @@ index 9481dfae7e..b7e4c0a1c2 100644
  # CONFIG_DISPLAY_CPUINFO is not set
  CONFIG_DISPLAY_BOARDINFO_LATE=y
  CONFIG_SPL_MAX_SIZE=0x40000
-@@ -37,9 +46,9 @@
+@@ -36,9 +45,9 @@
  CONFIG_CMD_GPT=y
  CONFIG_CMD_I2C=y
  CONFIG_CMD_MMC=y
@@ -53,12 +59,14 @@ index 9481dfae7e..b7e4c0a1c2 100644
  # CONFIG_CMD_SETEXPR is not set
  CONFIG_CMD_PMIC=y
  CONFIG_CMD_REGULATOR=y
-@@ -50,29 +59,29 @@
+@@ -48,30 +57,30 @@
+ CONFIG_OF_SPL_REMOVE_PROPS="clock-names interrupt-parent assigned-clocks assigned-clock-rates assigned-clock-parents"
  CONFIG_SPL_DM_SEQ_ALIAS=y
- CONFIG_SPL_REGMAP=y
  CONFIG_SPL_SYSCON=y
+-CONFIG_AHCI=y
 -CONFIG_SCSI_AHCI=y
 -CONFIG_AHCI_PCI=y
++# CONFIG_AHCI is not set
 +# CONFIG_SCSI_AHCI is not set
 +# CONFIG_AHCI_PCI is not set
  CONFIG_SPL_CLK=y
@@ -79,16 +87,16 @@ index 9481dfae7e..b7e4c0a1c2 100644
  CONFIG_SPI_FLASH_GIGADEVICE=y
  CONFIG_SPI_FLASH_MACRONIX=y
  CONFIG_SPI_FLASH_WINBOND=y
--CONFIG_PHY_MOTORCOMM=y
 -CONFIG_DWC_ETH_QOS=y
 -CONFIG_DWC_ETH_QOS_ROCKCHIP=y
+-CONFIG_PHY_MOTORCOMM=y
 -CONFIG_NVME_PCI=y
 -CONFIG_PCIE_DW_ROCKCHIP=y
 -CONFIG_PHY_ROCKCHIP_INNO_USB2=y
 -CONFIG_PHY_ROCKCHIP_NANENG_COMBOPHY=y
-+# CONFIG_PHY_MOTORCOMM is not set
 +# CONFIG_DWC_ETH_QOS is not set
 +# CONFIG_DWC_ETH_QOS_ROCKCHIP is not set
++# CONFIG_PHY_MOTORCOMM is not set
 +# CONFIG_NVME_PCI is not set
 +# CONFIG_PCIE_DW_ROCKCHIP is not set
 +# CONFIG_PHY_ROCKCHIP_INNO_USB2 is not set
@@ -96,7 +104,7 @@ index 9481dfae7e..b7e4c0a1c2 100644
  CONFIG_SPL_PINCTRL=y
  CONFIG_DM_PMIC=y
  CONFIG_PMIC_RK8XX=y
-@@ -81,18 +90,15 @@
+@@ -80,18 +89,22 @@
  CONFIG_REGULATOR_RK8XX=y
  CONFIG_PWM_ROCKCHIP=y
  CONFIG_SPL_RAM=y
@@ -120,4 +128,11 @@ index 9481dfae7e..b7e4c0a1c2 100644
 -CONFIG_USB_DWC3=y
 -CONFIG_USB_DWC3_GENERIC=y
 +# CONFIG_USB is not set
++# CONFIG_USB_XHCI_HCD is not set
++# CONFIG_USB_EHCI_HCD is not set
++# CONFIG_USB_EHCI_GENERIC is not set
++# CONFIG_USB_OHCI_HCD is not set
++# CONFIG_USB_OHCI_GENERIC is not set
++# CONFIG_USB_DWC3 is not set
++# CONFIG_USB_DWC3_GENERIC is not set
  CONFIG_ERRNO_STR=y
