@@ -48,8 +48,8 @@ if (
     missing.append("launcher")
 if "exec amiberry " in LAUNCH:
     missing.append("standalone launcher")
-if "/usr/share/amiberry/whdboot" not in LAUNCH or "Amiberry/WHDBoot" not in LAUNCH:
-    missing.append("launcher seed copy")
+if "cp -a" in LAUNCH or "/usr/share/amiberry/whdboot" in LAUNCH:
+    missing.append("launcher still copies the boot seed")
 if "AMIGA\tamiberry\tlr" not in PAKS:
     missing.append("catalog type")
 for path in (

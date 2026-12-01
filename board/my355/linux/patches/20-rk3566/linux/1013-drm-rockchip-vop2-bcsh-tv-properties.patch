@@ -9,13 +9,14 @@ Every DRM client inherits the result. Neutral 50 disables BCSH.
 
 DSI uses drm_bridge_connector: pull the CRTC into the commit when TV
 B/C/S/H change so vop2_crtc_atomic_flush reprograms BCSH. Do not set
-connectors_changed (that modesets and blanks the panel).
+connectors_changed (that modesets and blanks the panel). The bridge
+connector reset hook now builds its state with atomic_create_state,
+then applies the TV defaults.
 
 Signed-off-by: Zetarancio <zetarancio@users.noreply.github.com>
 ---
-diff -Naur a/drivers/gpu/drm/display/drm_bridge_connector.c b/drivers/gpu/drm/display/drm_bridge_connector.c
---- a/drivers/gpu/drm/display/drm_bridge_connector.c	2026-04-27 15:30:19.000000000 +0200
-+++ b/drivers/gpu/drm/display/drm_bridge_connector.c	2026-09-13 15:34:57.346905578 +0200
+--- a/drivers/gpu/drm/display/drm_bridge_connector.c	2026-11-30 12:56:47.000000000 +0100
++++ b/drivers/gpu/drm/display/drm_bridge_connector.c	2026-12-01 13:46:55.397382974 +0100
 @@ -10,6 +10,7 @@
  #include <linux/property.h>
  #include <linux/slab.h>
@@ -24,15 +25,32 @@ diff -Naur a/drivers/gpu/drm/display/drm_bridge_connector.c b/drivers/gpu/drm/di
  #include <drm/drm_atomic_state_helper.h>
  #include <drm/drm_bridge.h>
  #include <drm/drm_bridge_connector.h>
-@@ -274,6 +275,7 @@
- 	if (bridge_connector->bridge_hdmi)
- 		__drm_atomic_helper_connector_hdmi_reset(connector,
- 							 connector->state);
-+	drm_atomic_helper_connector_tv_reset(connector);
+@@ -306,7 +307,24 @@
+ 	return conn_state->color_format;
  }
  
++static void drm_bridge_connector_reset(struct drm_connector *connector)
++{
++	struct drm_connector_state *state;
++
++	if (connector->state)
++		__drm_atomic_helper_connector_destroy_state(connector->state);
++	kfree(connector->state);
++
++	state = drm_bridge_connector_create_state(connector);
++	if (IS_ERR(state))
++		state = NULL;
++	__drm_atomic_helper_connector_reset(connector, state);
++	if (connector->state)
++		drm_atomic_helper_connector_tv_reset(connector);
++}
++
  static const struct drm_connector_funcs drm_bridge_connector_funcs = {
-@@ -375,9 +377,41 @@
++	.reset = drm_bridge_connector_reset,
+ 	.detect = drm_bridge_connector_detect,
+ 	.force = drm_bridge_connector_force,
+ 	.fill_modes = drm_helper_probe_single_connector_modes,
+@@ -406,9 +424,41 @@
  {
  	struct drm_bridge_connector *bridge_connector =
  		to_drm_bridge_connector(connector);
@@ -41,15 +59,15 @@ diff -Naur a/drivers/gpu/drm/display/drm_bridge_connector.c b/drivers/gpu/drm/di
 +	struct drm_crtc_state *crtc_state;
 +	struct drm_crtc *crtc;
 +	int ret;
-+
+ 
+-	if (bridge_connector->bridge_hdmi)
+-		return drm_atomic_helper_connector_hdmi_check(connector, state);
 +	if (bridge_connector->bridge_hdmi) {
 +		ret = drm_atomic_helper_connector_hdmi_check(connector, state);
 +		if (ret)
 +			return ret;
 +	}
- 
--	if (bridge_connector->bridge_hdmi)
--		return drm_atomic_helper_connector_hdmi_check(connector, state);
++
 +	new_conn_state = drm_atomic_get_new_connector_state(state, connector);
 +	if (!new_conn_state || !new_conn_state->crtc)
 +		return 0;
@@ -76,9 +94,8 @@ diff -Naur a/drivers/gpu/drm/display/drm_bridge_connector.c b/drivers/gpu/drm/di
  
  	return 0;
  }
-diff -Naur a/drivers/gpu/drm/rockchip/rockchip_drm_drv.c b/drivers/gpu/drm/rockchip/rockchip_drm_drv.c
---- a/drivers/gpu/drm/rockchip/rockchip_drm_drv.c	2026-04-27 15:30:19.000000000 +0200
-+++ b/drivers/gpu/drm/rockchip/rockchip_drm_drv.c	2026-09-13 15:34:57.346821071 +0200
+--- a/drivers/gpu/drm/rockchip/rockchip_drm_drv.c	2026-11-30 12:56:47.000000000 +0100
++++ b/drivers/gpu/drm/rockchip/rockchip_drm_drv.c	2026-12-01 13:46:10.450695684 +0100
 @@ -18,6 +18,7 @@
  #include <linux/iommu.h>
  
@@ -145,9 +162,8 @@ diff -Naur a/drivers/gpu/drm/rockchip/rockchip_drm_drv.c b/drivers/gpu/drm/rockc
  
  	/* init kms poll for handling hpd */
  	drm_kms_helper_poll_init(drm_dev);
-diff -Naur a/drivers/gpu/drm/rockchip/rockchip_drm_vop2.c b/drivers/gpu/drm/rockchip/rockchip_drm_vop2.c
---- a/drivers/gpu/drm/rockchip/rockchip_drm_vop2.c	2026-04-27 15:30:19.000000000 +0200
-+++ b/drivers/gpu/drm/rockchip/rockchip_drm_vop2.c	2026-09-13 15:34:57.346724242 +0200
+--- a/drivers/gpu/drm/rockchip/rockchip_drm_vop2.c	2026-11-30 12:56:47.000000000 +0100
++++ b/drivers/gpu/drm/rockchip/rockchip_drm_vop2.c	2026-12-01 13:46:55.397273858 +0100
 @@ -23,6 +23,7 @@
  #include <drm/drm_atomic.h>
  #include <drm/drm_atomic_uapi.h>
@@ -156,8 +172,8 @@ diff -Naur a/drivers/gpu/drm/rockchip/rockchip_drm_vop2.c b/drivers/gpu/drm/rock
  #include <drm/drm_crtc.h>
  #include <linux/debugfs.h>
  #include <drm/drm_debugfs.h>
-@@ -1547,6 +1548,128 @@
- 				DITHER_DOWN_ALLEGRO);
+@@ -1685,6 +1686,128 @@
+ 	vop2_vp_write(vp, RK3568_VP_DSP_BG, val);
  }
  
 +
@@ -282,21 +298,21 @@ diff -Naur a/drivers/gpu/drm/rockchip/rockchip_drm_vop2.c b/drivers/gpu/drm/rock
 +	vop2_vp_write(vp, RK3568_VP_BCSH_COLOR_BAR, VOP2_BCSH_COLOR_EN);
 +}
 +
- static void vop2_post_config(struct drm_crtc *crtc)
- {
- 	struct vop2_video_port *vp = to_vop2_video_port(crtc);
-@@ -1784,6 +1907,7 @@
+ static void vop2_post_config(struct drm_crtc *crtc, bool force,
+ 			     struct drm_crtc_state *new_crtc_state,
+ 			     struct drm_crtc_state *old_crtc_state)
+@@ -1941,6 +2064,7 @@
  	clk_set_rate(vp->dclk, clock);
  
- 	vop2_post_config(crtc);
+ 	vop2_post_config(crtc, true, crtc_state, old_crtc_state);
 +	vop2_bcsh_update(crtc);
  
  	vop2_cfg_done(vp);
  
-@@ -1866,6 +1990,7 @@
+@@ -2024,6 +2148,7 @@
  		vop2_crtc_atomic_try_set_gamma_locked(vop2, vp, crtc, crtc_state);
  
- 	vop2_post_config(crtc);
+ 	vop2_post_config(crtc, false, crtc_state, old_crtc_state);
 +	vop2_bcsh_update(crtc);
  
  	vop2_cfg_done(vp);

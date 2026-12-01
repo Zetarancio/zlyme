@@ -22,7 +22,7 @@ Then:
 3. Locate the corresponding recipes. A standalone program, a libretro core, and a fork are different packages. When compatibility and performance are adequate, prefer the maintained libretro implementation and an existing Zlyme launcher. `docs/ENGINEERING_PRINCIPLES.md` owns that choice.
 4. Compare version, dependencies, build options, patch stacks, and license. Include a later correction or revert. Check whether the component upstream already has the fix. For an RK3566 kernel or board question, stop and use the kernel skill. This skill does not select a kernel.
 5. Check Zlyme's graphics, input, audio, storage, and runtime contracts.
-6. Classify with the classes in `docs/UPSTREAMS.md`. Keep the proposal separate from the change. Name the host package build, and name a device test only when the change can affect the device. A host build is not Miyoo Flip acceptance.
+6. Classify with the classes in `docs/UPSTREAMS.md`. Keep the proposal separate from the change. Name the host package build. A runtime change gets one representative run inside the integrated campaign in `docs/MAINTENANCE.md`. It does not get its own hardware gate or its own OTA. Documentation, metadata, and source identity stop at the host check. A host build is not Miyoo Flip acceptance.
 
 The final recommendation keeps these facts apart. One does not fill in another. `docs/UPSTREAMS.md` owns the procedure; do not copy it here.
 

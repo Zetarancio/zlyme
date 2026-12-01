@@ -2,7 +2,8 @@
 #
 # mali-kbase
 #
-# Out-of-tree mali_kbase for RK3566. Pin matches Linux 7.2.10.
+# Out-of-tree mali_kbase for RK3566. The pin is unchanged.
+# 003 marks the per-CPU workqueues so Linux 7.x does not warn.
 ################################################################################
 
 MALI_KBASE_VERSION = 39da994bb6fc8819e5e8c1873907dd21d17e53c1
@@ -16,8 +17,9 @@ MALI_KBASE_MODULE_MAKE_OPTS = \
 	CONFIG_MALI_DEVFREQ=y \
 	CONFIG_MALI_GATOR_SUPPORT=y
 
-# 002-lowercase-interrupts-first.patch (ROCKNIX RK3566 mali-bifrost) lives
-# next to this .mk. DTB IRQ names are lowercase; do not uppercase DTS.
+# 002-lowercase-interrupts-first.patch and
+# 003-mark-per-cpu-workqueues-wq-percpu.patch (ROCKNIX RK3566 mali-bifrost)
+# live next to this .mk. DTB IRQ names are lowercase; do not uppercase DTS.
 
 $(eval $(kernel-module))
 $(eval $(generic-package))

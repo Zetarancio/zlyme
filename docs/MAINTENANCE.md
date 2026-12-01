@@ -46,6 +46,26 @@ This is the procedure for a refresh of the configured distribution. It covers Bu
 4. Keep the source work in bounded batches. Use one integrated hardware campaign for the result. A complete image rebuild or install needs a specific reason. A source commit by itself is not that reason.
 5. Name the validation for the batch: patch application, configuration, the package or kernel build, and hardware behavior when the change can reach the device. A host build is not Miyoo Flip acceptance.
 
+Hardware validation follows the change.
+
+- Documentation, metadata, source identity, and a change that does not run on the device stop at the host check.
+- A patch-context refresh or an API adaptation needs source review and a compile. It does not start its own device campaign.
+- A runtime change gets a representative functional check. Shared subsystems are checked together.
+- Evidence already recorded stays valid when the behavior and its dependencies are unchanged.
+- A rejected or deferred change adds no hardware test.
+- One representative system is enough. The campaign does not launch every supported system, and it does not build a separate OTA for each source integration.
+- An exceptional path that was not observed is an open limitation. It is not a failed test.
+- Compilation is not hardware acceptance.
+
+Phase 20F is one integrated product OTA, in four groups. Prefer the existing SSH diagnostics. Use the controls, the cable, or the display when the behavior is only visible that way.
+
+1. Update, boot, storage, and power: the orderly OTA, the kernel identity, both SD cards, battery reporting, charging, and suspend/resume.
+2. Graphics, display, and audio: one Mali workload, one Panfrost workload, a BCSH change, HDMI connect and disconnect, and the normal audio route.
+3. Connectivity and input: Wi-Fi, Bluetooth, the physical controls, USB host, and USB file transfer.
+4. Applications and the frontend: Amiga through the ordinary launcher, the other packages that changed, a save, the return to NextUI, and the frontend behavior that changed.
+
+The SD resume retry is not in the kernel. Do not force a failed SD resume. If a later tree contains that retry and ordinary suspend does not enter it, record that limit. A U-Boot change is outside this OTA. The bootloader integration names its own boot-medium check, because an OTA does not write the bootloader. Orderly OTA compatibility and recovery from an interrupted write stay separate gates.
+
 ## Kernel and board patches
 
 1. Name the Linux version this tree builds before comparing anything else (`docs/DEVELOPMENT.md`, Pinned baseline).

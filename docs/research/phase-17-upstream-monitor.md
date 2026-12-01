@@ -1,6 +1,6 @@
 # Phase 17 upstream monitor
 
-Status, 2026-11-04: ROCKNIX remains a partial scan. 17G2 records the KNULLI and Batocera tips and a two-recipe pilot. 17G3 records the LoveRetro tip. 17G4 records the BaseOS tip. 17G5 compares Linux 7.2.10 with tag v7.2.15. Reviewed-through stays unknown. This file does not move a pin, apply a patch, or authorize a build or a device test. Policy stays in `docs/UPSTREAMS.md`.
+Status, 2026-11-04: ROCKNIX was then a partial scan. 17G2 records the KNULLI and Batocera tips and a two-recipe pilot. 17G3 records the LoveRetro tip. 17G4 records the BaseOS tip. 17G5 compares Linux 7.2.10 with tag v7.2.15. At that date every reviewed-through cursor was unknown. The checkpoint table is the current cursor. This file does not move a pin, apply a patch, or authorize a build or a device test. Policy stays in `docs/UPSTREAMS.md`.
 
 ## Checkpoint fields
 
@@ -21,20 +21,20 @@ A failed or partial scan does not move "Reviewed through". A rewritten upstream 
 
 | Source | Last observed HEAD | Observed at | Reviewed through | Triage date | Scope | Outstanding |
 | --- | --- | --- | --- | --- | --- | --- |
-| ROCKNIX `ROCKNIX/distribution` branch `next` | `ca1093d0ae055453fcdd67f5f9515a214230de2c` | 2026-11-03T00:30:47Z | Unknown | | 415 commits enumerated after `f2148e8061e38a44d1b71bac3efeddb0c9385084`. Subjects and paths read. Diffs read for the ten named candidates, the Mali cleanup, and one RK3566 config cleanup. | See the ROCKNIX section. Not an integration point. |
+| ROCKNIX `ROCKNIX/distribution` branch `next` | `1f458414f03e0ae6ce946c742f1580d1421c93b8` | 2026-12-01T20:25:47Z | `1f458414f03e0ae6ce946c742f1580d1421c93b8` | 2026-12-01 | `f2148e8061e38a44d1b71bac3efeddb0c9385084` through that tip. 637 commits. History before the start was not reviewed. | Deferred: OPP voltages, CMA size, GPU genpd clocks, watermark boost, `RT_GROUP_SCHED`, InputPlumber 0.82.0, WirePlumber 0.5.15, upstream ATF. SD resume retry removed from the kernel integration. |
 | KNULLI `knulli-cfw/knulli-linux` branch `knulli-main` | `57afa662009641d181f57241bcc480119b131530` | 2026-11-03T01:09:51Z | Unknown | | PPSSPP and standalone Yabasanshiro recipes at that tip. Not a repository interval. | No PPSSPP version change. Standalone Saturn patches do not transfer. |
 | Batocera `batocera-linux/batocera.linux` branch `master` | `a89288d0979cdf578b2ce69d686a823c06c29d32` | 2026-11-03T01:09:51Z | Unknown | | PPSSPP and libretro Yabasanshiro recipes at that tip. Not a repository interval. | PPSSPP v1.20.4 is unverified. The libretro pin is a proposal. |
 | LoveRetro `NextUI` branch `main` | `5291344b3aceae5fa197437a70824afb41e2d338` | 2026-11-03T01:58:45Z | Unknown | | Equals the `UPSTREAM` file in pin `f595d7862d8f5dac722aaa9960307609be903db8`. Zero commits after that base. History before the base was not audited. | No upstream import. |
 | apommel `baseos-my355` branch `main` | `a5c0a03af843afa93d05a601ab0154fe57befb5d` | 2026-11-04T08:47:43Z | Unknown | | 20 commits after installer pin `e09d37bb0f03c34e564d61bd02164f332d8515a8`. Named boot diffs read. Release and init commits were classified from subjects and paths. History before the pin was not audited. | No import. The pin is not this cursor. |
-| Selected Linux | Tag `v7.2.15`, peeled `497791a0a96b866d90add64041c47acdff49cae6`. Not a branch | 2026-11-04T09:10:56Z | Unknown | | Pin remains 7.2.10. Hash matches kernel.org. Selected files compared with v7.2.15. kernel.org marked 7.2.15 end of life on 2026-11-04. The commits between the tags were not fully reviewed. | Defer. No migration is authorized. A maintained target is still unevaluated. |
+| Selected Linux | Tag `v7.2.15`, peeled `497791a0a96b866d90add64041c47acdff49cae6`. Not a branch | 2026-11-04T09:10:56Z | Unknown | | This row compared pin 7.2.10 with v7.2.15. The product pin is now 7.3.7. That comparison is in the phase-20 plan, not in this row. The commits between v7.2.10 and v7.2.15 were not fully reviewed. | The 7.2.15 comparison stays deferred. It does not select the pin. |
 
-`f2148e8061e38a44d1b71bac3efeddb0c9385084` is an approximate earlier ROCKNIX reference. Its subject is a DuckStation AppImage change, committed 2026-09-30T01:47:46Z. It is not evidence that every commit through that SHA was reviewed. The reviewed-through cursor stays unknown.
+`f2148e8061e38a44d1b71bac3efeddb0c9385084` is the start of the ROCKNIX interval. Its subject is a DuckStation AppImage change, committed 2026-09-30T01:47:46Z. History before that SHA was not reviewed. The reviewed-through cursor for ROCKNIX is `1f458414f03e0ae6ce946c742f1580d1421c93b8`, recorded in the checkpoint row and in the closing section below. The other sources in this table still have no reviewed-through cursor.
 
 ## ROCKNIX observation, 2026-11-03
 
-`git ls-remote` of `https://github.com/ROCKNIX/distribution.git` `refs/heads/next` returned `ca1093d0ae055453fcdd67f5f9515a214230de2c` at 2026-11-03T00:30:47Z. A local shallow clone of that tip contained the same SHA. `f2148e8061e38a44d1b71bac3efeddb0c9385084` is an ancestor. `git rev-list --count` of the range is 415. First-parent count is 178. The 415 includes merges. Coverage of that interval is not complete.
+`git ls-remote` of `https://github.com/ROCKNIX/distribution.git` `refs/heads/next` returned `ca1093d0ae055453fcdd67f5f9515a214230de2c` at 2026-11-03T00:30:47Z. A local shallow clone of that tip contained the same SHA. `f2148e8061e38a44d1b71bac3efeddb0c9385084` is an ancestor. `git rev-list --count` of the range is 415. First-parent count is 178. The 415 includes merges. This observation's diff coverage was not complete. The 2026-12-01 closing section enumerates the combined range.
 
-The clone's `git log --name-only` listed a subject and the changed paths for every commit in the range. The ten named candidates were diff-read. So were `ebacdb002920ea51ab373c9ec99d9e55626fddca` (Mali package cleanup; it does not delete the workqueue patch) and `b51c126c09c407d5a62ca8c419270a7de3eae897` (RK3566 config deletions for SCSI, PPP, USB touch, PTP, and camera options). Most path entries are under `projects/`. Other-SoC ports, emulator and package bumps, documentation, and GitHub workflow edits were not diff-reviewed. The RK3566 InputPlumber series beginning at `a1ea79474bb44b2cda7a0445ba7bc55db2941dcc`, and the `3ab675ddbd5c2bdc1ebbc706961b3418e937780f` port of RK3566 to Linux 7.2.7, were seen by subject only. Zlyme is already on 7.2.10, so that 7.2.7 port is behind the pin. It was not patch-reviewed.
+The clone's `git log --name-only` listed a subject and the changed paths for every commit in the range. The ten named candidates were diff-read. So were `ebacdb002920ea51ab373c9ec99d9e55626fddca` (Mali package cleanup; it does not delete the workqueue patch) and `b51c126c09c407d5a62ca8c419270a7de3eae897` (RK3566 config deletions for SCSI, PPP, USB touch, PTP, and camera options). Most path entries are under `projects/`. Other-SoC ports, emulator and package bumps, documentation, and GitHub workflow edits were not diff-reviewed. The RK3566 InputPlumber series beginning at `a1ea79474bb44b2cda7a0445ba7bc55db2941dcc`, and the `3ab675ddbd5c2bdc1ebbc706961b3418e937780f` port of RK3566 to Linux 7.2.7, were seen by subject only. Zlyme was on 7.2.10 at this observation, so that 7.2.7 port was behind the pin. It was not patch-reviewed.
 
 ## Candidates
 
@@ -44,11 +44,11 @@ The words below are this record. They map to the classes in `docs/UPSTREAMS.md`:
 
 2026-10-02T23:51:06Z. [Commit](https://github.com/ROCKNIX/distribution/commit/142df62157b2aa0a868942abd1e4d3bc7ffe5b08). Adds the same SD resume patch under the RK3326 and RK3566 linux patch directories, and a `rocknix-automount` restart in `99-automount.rules`. No later commit in the range reverts the patch file. The patch retries `mmc_sd_init_card` once, after `mmc_power_cycle`, when an old suspended card fails to read its CID.
 
-The patch is inside `mmc_sd_init_card`. A failed CID read, and a later failure that reaches the same label, power-cycles the host once and retries when the old card is still suspended. Zlyme's `board/my355/linux` tree has no `resume_retried` or `mmc_power_cycle` change. `rk3566-miyoo-flip.dts` sets `keep-power-in-suspend` on `sdmmc0` and `sdmmc1`. The DTS comment says a UHS 1.8 V switch on slot 1 drops the card in the other slot because the slots share `vqmmc`. The resume patch's power cycle is not that switch, and its effect on a mounted card was not tested. Needs more evidence. Later udev commits change the automount rule and do not revert the kernel patch. That rule is distribution-specific and inapplicable. No Flip test is proposed until a patch is shown not to power-cycle a mounted card. Rollback is not shipping the patch.
+The patch is inside `mmc_sd_init_card`. A failed CID read, and a later failure that reaches the same label, power-cycles the host once and retries when the old card is still suspended. `rk3566-miyoo-flip.dts` sets `keep-power-in-suspend` on `sdmmc0` and `sdmmc1`. The DTS comment says a UHS 1.8 V switch on slot 1 drops the card in the other slot because the slots share `vqmmc`. The resume patch's power cycle is not that switch. Later udev commits change the automount rule and do not revert the kernel patch. That rule is distribution-specific and inapplicable. The 2026-12-01 closing section is the disposition: the patch was removed, and it adds no hardware test.
 
 ### `be4ef46474d7624195f84d3a20fcdb2903f0b17a`
 
-2026-10-04T19:55:26Z. [Commit](https://github.com/ROCKNIX/distribution/commit/be4ef46474d7624195f84d3a20fcdb2903f0b17a). Sets `# CONFIG_RT_GROUP_SCHED is not set` in the RK3566, RK3576, RK3588, and S922X configs. No later commit in the range restores it. Zlyme's `board/my355/linux/linux.config` has `CONFIG_RT_GROUP_SCHED=y`. Needs more evidence. A kernel rebuild would require rebuilding out-of-tree modules. No Flip test is proposed until a cgroup or latency reason is shown.
+2026-10-04T19:55:26Z. [Commit](https://github.com/ROCKNIX/distribution/commit/be4ef46474d7624195f84d3a20fcdb2903f0b17a). Sets `# CONFIG_RT_GROUP_SCHED is not set` in the RK3566, RK3576, RK3588, and S922X configs. No later commit in the range restores it. Zlyme's `board/my355/linux/linux.config` has `CONFIG_RT_GROUP_SCHED=y`. The 2026-12-01 closing section keeps that setting. It adds no hardware test.
 
 ### `636c3f98ab2103477c5b701b271ef4448b0692c6`
 
@@ -64,7 +64,7 @@ The patch is inside `mmc_sd_init_card`. A failed CID read, and a later failure t
 
 ### `c803640655497a862188f22905b1d90b04fcb130`
 
-2026-10-18T10:47:19Z. [Commit](https://github.com/ROCKNIX/distribution/commit/c803640655497a862188f22905b1d90b04fcb130). Moves the RK3566 and RK3576 linux package from 7.2.7 to 7.2.11, and moves S922X from 7.2.9 to the same version. The tip still has RK3566 and RK3576 at 7.2.11. A later commit, `996c03e706c1c03e1ff6b982603345a3abd117ce`, was not patch-reviewed. At the tip, S922X is 7.3.1. Zlyme is already on 7.2.10, so the 7.2.11 change is not a patch to copy and it is not behind Zlyme's pin. Potentially adaptable only as a later kernel-upgrade plan: rebase patches, configuration, DTB, and out-of-tree modules. No build or Flip test is authorized by this note.
+2026-10-18T10:47:19Z. [Commit](https://github.com/ROCKNIX/distribution/commit/c803640655497a862188f22905b1d90b04fcb130). Moves the RK3566 and RK3576 linux package from 7.2.7 to 7.2.11, and moves S922X from 7.2.9 to the same version. At this observation the tip had RK3566 and RK3576 at 7.2.11. A later commit, `996c03e706c1c03e1ff6b982603345a3abd117ce`, was not patch-reviewed. At that tip, S922X was 7.3.1. Zlyme was on 7.2.10, so the 7.2.11 change was not a patch to copy. The product pin is now 7.3.7, and the ROCKNIX RK3566 package at the reviewed tip is 7.3.5. Neither fact comes from this commit. No build or Flip test is authorized by this note.
 
 ### `1598dcb6ed71efcb3cbe52bed7e4aa5648e895f8`
 
@@ -84,7 +84,7 @@ The patch is inside `mmc_sd_init_card`. A failed CID read, and a later failure t
 
 ## What this scan did not review
 
-The other commits in the 415 were not patch-reviewed. That includes the RK3566 InputPlumber series, non-Flip board ports, and ordinary package bumps. The reviewed-through cursor stays unknown. `ca1093d0ae055453fcdd67f5f9515a214230de2c` is only the observed tip.
+The other commits in the 415 were not patch-reviewed in this observation. That includes the RK3566 InputPlumber series, non-Flip board ports, and ordinary package bumps. `ca1093d0ae055453fcdd67f5f9515a214230de2c` was the observed tip on that date. The checkpoint row is the current cursor.
 
 ## Package pilot, 2026-11-03
 
@@ -161,3 +161,48 @@ Zlyme's U-Boot pin remains 2026.01. `board/my355/uboot/patches/uboot/006-cmd-add
 ## OHCI clarification, 2026-11-04
 
 The 17G4 note says `rk3566-miyoo-flip.dts` already disables `fd8c0000`. The board file's comment says that. The file has no `&usb_host1_ohci` node and does not set that node's status. No patch under `board/my355/linux/patches` names the node. In `rk356x-base.dtsi` at tags v7.2.10 and v7.2.15, `usb_host1_ohci` is `usb@fd8c0000` with `status = "disabled"`. The effective status is that upstream default. The 17G4 recommendation not to import the BaseOS DTB rewriter is unchanged. The DTS was not edited.
+
+## ROCKNIX observation, 2026-12-01
+
+`git ls-remote` of `https://github.com/ROCKNIX/distribution.git` `refs/heads/next` returned `1f458414f03e0ae6ce946c742f1580d1421c93b8` at 2026-12-01T12:30Z. `ca1093d0ae055453fcdd67f5f9515a214230de2c` is an ancestor. The compare API reports 222 commits in that range, including merges. Subjects were read for the whole range. Diffs were read for the RK3566 kernel, CMA, MMC, Mali, and OPP candidates below, and for the later revert of the MMC clock patch. This observation did not finish the earlier 415-commit range. The closing section below is the review that sets the cursor. `e1ccfe503e722df800d8d5cc47280d4f9916739b` is a merge inside this range. It is not a kernel pin.
+
+ROCKNIX's RK3566 linux package at that tip is `7.3.5` (`projects/ROCKNIX/packages/linux/package.mk`). That version does not select Zlyme's kernel.
+
+- `84cdb9c1f92e`, 2026-11-04, sets `CONFIG_CMA_SIZE_MBYTES=0`. Rejected. Zlyme keeps the 128 MiB config value and the 256 MiB reserved-memory node.
+- `89967541de84`, 2026-11-05, adds a watermark-boost sysctl. Deferred. It is not a kernel patch and there is no Flip measurement.
+- `17413af431bb`, 2026-11-05, edits the RK3566 kernel config by hundreds of lines. Rejected as a block. It is another image's config, not a Flip defect fix.
+- `bc4758ccb52a`, 2026-11-06, adds a dw_mmc CIU clock patch. `35484bc7ca69`, 2026-11-16, deletes that file. Rejected. The later commit is the revert.
+- `0008-mmc-sd-retry-a-failed-resume-after-a-power-cycle.patch` is still in the RK3566 patch directory at the tip. It was copied and then removed. The closing section records why. Authorship stays Jacob Cook's.
+- `0001-rk356x-set-higher-cpu-opps-to-6.12-level.patch` lowers 1.416, 1.608, and 1.800 GHz voltages in `rk3566.dtsi` and `rk3568.dtsi`. Deferred. There is no Flip measurement for those voltages.
+- `001-mark-per-cpu-workqueues-wq-percpu.patch` marks six Mali workqueues `WQ_PERCPU`, and defines that flag as 0 before 6.17. Adopted on the existing mali-kbase pin. The call sites match. The pin was not moved.
+- `1012-pmdomain-rockchip-let-mali_kbase-own-the-rk3568-GPU-clocks.patch` drops `GENPD_FLAG_PM_CLK` for the RK3568 GPU domain. Deferred. It changes clock ownership for both Mali kbase and Panfrost, and this pass did not establish which owner the Flip should keep.
+- `8cc216390df7` adds an RK817 OCV fallback on the 6.12 patch stack for uncalibrated RK3326 coulomb counters. Inapplicable. It is not in the RK3566 7.x patch directory.
+- Board DTS, joystick calibration, charge-current, and IMU changes for other RK3566 devices were not copied.
+
+## ROCKNIX interval closed, 2026-12-01
+
+A local clone of `ROCKNIX/distribution` `next` was fetched at 2026-12-01T20:25:47Z. `git ls-remote` returned the same tip, `1f458414f03e0ae6ce946c742f1580d1421c93b8`. No commit on `next` is newer than the December observation. `f2148e8061e38a44d1b71bac3efeddb0c9385084` is an ancestor of `ca1093d0ae055453fcdd67f5f9515a214230de2c`, which is an ancestor of that tip. `git rev-list --count` is 415, then 222, and 637 for the combined range. The 637 includes 252 merge commits. Those merges add no tree of their own. Their parents are inside the range.
+
+`git log --name-only` listed a subject and the changed paths for every non-merge commit. Diffs were read for the Flip-relevant kernel, GPU, MMC, memory, and input candidates named below, including a generic Bluetooth change that sits in the RK3566 patch directory. Sixty-eight commits touch only another SoC's device directory. They were classified from the subject and the path. Other-board RK3566 DTS, joystick, charge-current, and IMU commits were classified the same way. Emulator, documentation, and workflow commits were classified as later package or documentation work. They were not imported. History before `f2148e8061e38a44d1b71bac3efeddb0c9385084` was not reviewed. The reviewed-through cursor is the tip, because this interval was enumerated and the relevant candidates were triaged.
+
+The SD resume patch is byte-for-byte the Jacob Cook patch from `142df62157b2aa0a868942abd1e4d3bc7ffe5b08`. Linux 7.3.7 `_mmc_sd_suspend` calls `mmc_power_off`. System resume re-enables runtime PM, and `_mmc_sd_resume` power-ups the card on that runtime resume. `keep-power-in-suspend` sets `MMC_PM_KEEP_POWER`, and the SD bus ops do not consult that flag. The block queue is suspended before the host resume and stays suspended until that runtime resume finishes, so the retry is not in the middle of a write. `mmc_power_cycle` still disables and re-enables `vqmmc`. The rail is always on, so the voltage set is the effect. Both Flip slots use `vccio_sd` for that supply, and slot 0 can switch it to 1.8 V. The retry can therefore change the other slot's signalling voltage during resume. No recorded Flip failure is the CID miss this retry targets. The patch was removed from the Zlyme tree. It is deferred. It does not add a hardware test.
+
+`cd5d66e44e6bd29928b69300c45fddf3dcaaff25` is the Mali `WQ_PERCPU` patch. No later commit in the interval deletes it. It stays on the existing mali-kbase pin.
+
+`1012-pmdomain-rockchip-let-mali_kbase-own-the-rk3568-GPU-clocks.patch` drops `GENPD_FLAG_PM_CLK` for the RK3568 GPU domain. The file predates this interval and was only rewrapped inside it. Mali kbase does `clk_prepare_enable` on the GPU clocks. Panfrost's `arm,mali-bifrost` data does not. It leaves clock gating to genpd. Dropping the flag would fix the double owner for Mali and take that gating away from Panfrost. Deferred. No Flip suspend log shows the double-owner failure.
+
+The 256 MiB `linux,cma` node is the default CMA region. `CONFIG_CMA_SIZE_MBYTES=128` applies when that node is absent. ROCKNIX deleted its node and then set the config to 32, 48, and finally 0 (`84cdb9c1f92e`). Zlyme keeps the node. The zero setting was not imported.
+
+`1598dcb6ed71efcb3cbe52bed7e4aa5648e895f8` lowers the 1.416, 1.608, and 1.800 GHz typical voltages. Deferred. It is not a `zlyme44.6` test.
+
+`89967541de84a444b269e802cebafad58cb78358` sets `vm.watermark_boost_factor=0` for a 1 GiB RK3566 image. Zlyme has no matching sysctl and no measured kswapd fault. Deferred. It is not a performance run.
+
+`17413af431bb` removes 256 config lines and adds 68, mostly netfilter, media, and DVB options. It does not change DRM, CMA, USB, MMC, or suspend. Rejected as a block. `5f56cd51507a` turns off `CONFIG_RAID6_PQ_BENCHMARK`. That boot-time skip can be reconsidered in Phase 20E. It is not part of this kernel pin.
+
+`be4ef46474d7624195f84d3a20fcdb2903f0b17a` clears `CONFIG_RT_GROUP_SCHED` on several SoCs. Zlyme leaves it enabled. The image is not systemd and does not put PipeWire in a child cgroup. No realtime denial is recorded. The setting stays. It does not add a hardware test.
+
+The InputPlumber series from `a1ea79474bb44b2cda7a0445ba7bc55db2941dcc` is device YAML for Anbernic and Powkiddy pads. ROCKNIX builds tag `v0.82.0`. Tag `v0.85.0` was added and reverted by `06c4da6cb0ba`. `2dae3042d09de959307461f45abd5af9d4bdbddf` centers an evdev axis on the value read when the device opens. Zlyme's pad is the UART gamepad and its own capability map, pin `ea60d873cca17edd1cb655ede26f557108135252`. The YAML set and the autocenter patch were not copied. A later package comparison can look at 0.82.0. WirePlumber `11fac1b0be7d` moves ROCKNIX to 0.5.15. Zlyme is 0.5.14. That is a later audio comparison, not this kernel change.
+
+`bc4758ccb52a` added the dw_mmc CIU clock patch and `35484bc7ca69` removed the file. It is not at the tip. Rejected. `8cc216390df7` remains the RK817 OCV fallback on the 6.12 stack for uncalibrated RK3326 counters. Inapplicable.
+
+`5dfbed851b0b` switches RK3566 to upstream ARM Trusted Firmware, and `ab72083f7549` bumps rkbin. Zlyme's U-Boot pin stays `2026.01` with the current rkbin pair. Those two commits are the next bootloader comparison. An OTA does not install U-Boot, so that comparison needs its own boot-medium check when it is done.
