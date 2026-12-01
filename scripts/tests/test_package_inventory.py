@@ -426,7 +426,7 @@ class RepositoryTests(unittest.TestCase):
         }
         self.assertEqual(
             literals[("configs/zlyme_my355_defconfig", "BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE")],
-            "7.2.10",
+            "7.3.7",
         )
         self.assertEqual(
             literals[("configs/zlyme_my355_defconfig", "BR2_TARGET_UBOOT_CUSTOM_VERSION_VALUE")],

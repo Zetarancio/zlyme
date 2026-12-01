@@ -161,3 +161,20 @@ Zlyme's U-Boot pin remains 2026.01. `board/my355/uboot/patches/uboot/006-cmd-add
 ## OHCI clarification, 2026-11-04
 
 The 17G4 note says `rk3566-miyoo-flip.dts` already disables `fd8c0000`. The board file's comment says that. The file has no `&usb_host1_ohci` node and does not set that node's status. No patch under `board/my355/linux/patches` names the node. In `rk356x-base.dtsi` at tags v7.2.10 and v7.2.15, `usb_host1_ohci` is `usb@fd8c0000` with `status = "disabled"`. The effective status is that upstream default. The 17G4 recommendation not to import the BaseOS DTB rewriter is unchanged. The DTS was not edited.
+
+## ROCKNIX observation, 2026-12-01
+
+`git ls-remote` of `https://github.com/ROCKNIX/distribution.git` `refs/heads/next` returned `1f458414f03e0ae6ce946c742f1580d1421c93b8` at 2026-12-01T12:30Z. `ca1093d0ae055453fcdd67f5f9515a214230de2c` is an ancestor. The compare API reports 222 commits in that range, including merges. Subjects were read for the whole range. Diffs were read for the RK3566 kernel, CMA, MMC, Mali, and OPP candidates below, and for the later revert of the MMC clock patch. The earlier 415-commit survey was not re-read, so the reviewed-through cursor stays unknown. `1f458414f03e0ae6ce946c742f1580d1421c93b8` is the observed tip, not a reviewed-through SHA. `e1ccfe503e722df800d8d5cc47280d4f9916739b` is a merge inside this range. It is not a kernel pin.
+
+ROCKNIX's RK3566 linux package at that tip is `7.3.5` (`projects/ROCKNIX/packages/linux/package.mk`). That version does not select Zlyme's kernel.
+
+- `84cdb9c1f92e`, 2026-11-04, sets `CONFIG_CMA_SIZE_MBYTES=0`. Rejected. Zlyme keeps the 128 MiB config value and the 256 MiB reserved-memory node.
+- `89967541de84`, 2026-11-05, adds a watermark-boost sysctl. Deferred. It is not a kernel patch and there is no Flip measurement.
+- `17413af431bb`, 2026-11-05, edits the RK3566 kernel config by hundreds of lines. Rejected as a block. It is another image's config, not a Flip defect fix.
+- `bc4758ccb52a`, 2026-11-06, adds a dw_mmc CIU clock patch. `35484bc7ca69`, 2026-11-16, deletes that file. Rejected. The later commit is the revert.
+- `0008-mmc-sd-retry-a-failed-resume-after-a-power-cycle.patch` is still in the RK3566 patch directory at the tip. Adopted. It retries one failed SD resume after a power cycle. The same context applies to Linux 7.3.7. Authorship stays Jacob Cook's.
+- `0001-rk356x-set-higher-cpu-opps-to-6.12-level.patch` lowers 1.416, 1.608, and 1.800 GHz voltages in `rk3566.dtsi` and `rk3568.dtsi`. Deferred. There is no Flip measurement for those voltages.
+- `001-mark-per-cpu-workqueues-wq-percpu.patch` marks six Mali workqueues `WQ_PERCPU`, and defines that flag as 0 before 6.17. Adopted on the existing mali-kbase pin. The call sites match. The pin was not moved.
+- `1012-pmdomain-rockchip-let-mali_kbase-own-the-rk3568-GPU-clocks.patch` drops `GENPD_FLAG_PM_CLK` for the RK3568 GPU domain. Deferred. It changes clock ownership for both Mali kbase and Panfrost, and this pass did not establish which owner the Flip should keep.
+- `8cc216390df7` adds an RK817 OCV fallback on the 6.12 patch stack for uncalibrated RK3326 coulomb counters. Inapplicable. It is not in the RK3566 7.x patch directory.
+- Board DTS, joystick calibration, charge-current, and IMU changes for other RK3566 devices were not copied.

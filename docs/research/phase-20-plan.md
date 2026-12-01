@@ -245,7 +245,7 @@ The current Amiga backend is the official Amiberry v8.5.0 libretro core. `libret
 
 The comparison stopped before a target was chosen. Reviewed-through does not advance.
 
-- Linux `7.3.7` is the next kernel integration. It is the official stable release published 2026-11-30. The task classifies the existing 15 patches and reviews ROCKNIX RK3566 improvements since the last reviewed revision. ROCKNIX's previous reference is `7.3.5` and does not gate this selection. The kernel pin stays `7.2.10` until that task. It is not started.
+- Linux `7.3.7` is the kernel pin. It is the official stable release published 2026-11-30, tag `v7.3.7`, peeled commit `c75c928bb4af01748aa107d9fb254e7ac79c49a9`, tarball SHA-256 `c4cbb90c12f90d59e49320b9ab0b5e7b7de0c15dd56ede5bc0c81ba16b30e59d`. The host build is not a product image and not Flip acceptance. ROCKNIX's RK3566 reference remains `7.3.5` and did not gate the selection.
 - Buildroot `2026.08.2` is checked out. The local image above is the compilation record. BlueZ upstream `5.88` was published 2026-11-05 and is not a hand bump while the maintenance release owns the package.
 - Hypseus is `v2.11.5`. Batocera carries `v3.0.2`. The recipe delta was not read.
 - ScummVM is `v2.9.1`. Batocera carries `v2026.4.0`. The recipe delta was not read.
@@ -254,10 +254,42 @@ The comparison stopped before a target was chosen. Reviewed-through does not adv
 - NextUI against LoveRetro `main`, Wine `11.6`, PortMaster `2026.06.23-0015`, libmali, the out-of-tree Wi-Fi driver, and the ARMHF sysroot were not compared with a newer reference commit in this pass.
 - U-Boot `2026.01` against `v2026.10`, and the seven board patches. Not started.
 
+### Linux 7.3.7, 2026-12-01
+
+kernel.org at 2026-12-01T12:28:56Z listed stable 7.3.7, published 2026-11-30. The 7.3 series was not end of life. Tag `v7.3.7` is annotated object `e1447e1265ee1fd287d6caa579bc766627ff8123` and peels to `c75c928bb4af01748aa107d9fb254e7ac79c49a9`. `linux-7.3.7.tar.xz` SHA-256 is `c4cbb90c12f90d59e49320b9ab0b5e7b7de0c15dd56ede5bc0c81ba16b30e59d`. The local download matches. This pass compared the files the Zlyme patches touch. It is not a line-by-line review of every commit from 7.2.10 to 7.3.7.
+
+The previous 15 patches and one adopted patch apply with Buildroot's zero-fuzz procedure. Dispositions:
+
+| Patch | Disposition |
+| --- | --- |
+| `0005` RTL8733BU | Adapted. `btrtl.c` is unchanged. The USB id moved from `btusb.c` to `btusb_main.c`. `0x0bda:0xb733` is still absent upstream. |
+| `0001` 1992 MHz OPP | Retained. `rk3566.dtsi` has no 1992 MHz OPP. |
+| `0002` RK817 supply names | Retained. |
+| `0003` RK817 NVRAM SoC | Retained. The 7.3.7 charger change is the IRQ error path, not the NVRAM bound. |
+| `0007` `SYS_CAN_SD` | Retained. The bit is still not cleared upstream. |
+| `0008` Mali kbase properties | Retained. The bifrost compatible is already in `rk356x-base.dtsi`. The resets and power-model nodes are not. |
+| `0009` SD resume retry | Adopted from ROCKNIX, Jacob Cook, 2026-10-02. One retry after a power cycle when a suspended card fails `mmc_sd_get_cid`. |
+| `0021` UART1 `dma-names` | Retained. UART1 still has no `dma-names`. |
+| `0030` RK817 on/off source log | Retained. The 7.3.7 MFD change is the power-off mode, not this log. |
+| `0666` 256 MiB CMA | Retained. Not upstream. ROCKNIX's later 0 MiB CMA setting was not taken. |
+| `1001` CPU idle states | Retained. |
+| `1010` DFI suspend | Retained. The 7.3.7 DFI change is a sysfs print. |
+| `1011a` and `1011b` RK3568 PM config | Retained. The binding and driver are still absent upstream. |
+| `1013` VOP2 BCSH | Adapted. The register update is unchanged. `vop2_post_config` now takes the old and new CRTC state, and the bridge connector reset builds state with `atomic_create_state` before applying the TV defaults. |
+| `9901` async suspend off | Retained. `kernel/power/main.c` is unchanged. |
+
+`olddefconfig` from the 7.2.10 `.config` changed 78 symbols. The device contracts stayed: direct DRM, Panfrost as a module, CMA 128 MiB in the config, DWC3 dual-role, the USB2 PHY, FunctionFS, Rockchip MMC, the PM config, and the embedded initramfs path. `CONFIG_PROC_SYSCTL` folded into `CONFIG_SYSCTL=y`. `CONFIG_BT_RFCOMM` follows `CONFIG_BT=m`. New Arm errata defaults and empty vendor menus were left on their upstream defaults. No new device driver was enabled. The generated initramfs compression stays gzip, which is what the 7.2.10 build already produced.
+
+`package/drivers/rtl8733bu/008-linux-7.3-cfg80211-cookie.patch` keeps the pin `c46aa25`. Linux 7.3 passes the remain-on-channel and management-tx cookie by value after assigning it. The driver reports that cookie. It no longer writes a second one on 7.3. The 7.2 forwarders stay in `007`.
+
+`board/my355/linux/sources/panel-generic-dsi.c` calls `drm_of_get_panel_orientation`. Linux 7.3 renamed `of_drm_get_panel_orientation` and moved the declaration to `drm/drm_of.h`. The function still reads the `rotation` property and fills the same orientation enum. The copied driver is built into the kernel. It is not one of the external module packages.
+
+The AArch64 sysroot received the 7.3.7 headers because the linux-headers package follows the kernel. GCC and glibc were not rebuilt. That output is not a consistent userspace baseline. The next product image starts from a clean AArch64 output. ARMHF stays on `BR2_KERNEL_HEADERS_7_1`.
+
 ### Order
 
 1. Buildroot `2026.08.2` is the pin. The local image from `395fcd35231e9e03a3eb82a72466f62a3e24b7f7` is the compilation record. The old output trees were removed.
-2. Linux `7.3.7` is the next integration. It classifies the existing 15 patches and reviews ROCKNIX RK3566 improvements since the last reviewed revision. ROCKNIX's previous reference is `7.3.5` and does not gate the selection. The kernel pin stays `7.2.10` until that task. It is not combined with another pin change.
+2. Linux `7.3.7` is the pin. The host kernel and module build is recorded below. The next product image starts from a clean AArch64 output so the headers follow the kernel. It is not combined with a U-Boot or Buildroot pin change.
 3. Graphics and audio versions that the maintenance release owns, inside that Buildroot change. A hand bump of Mesa, SDL, PipeWire, or BlueZ waits until that release is shown not to carry it.
 4. Emulators and the frontend, one dependency boundary at a time. Amiga uses the Amiberry v8.5.0 libretro core. Hypseus, ScummVM, and Dolphin wait on the unfinished rows above. NextUI waits on a fork diff.
 5. Maintenance reduction and the OTA gates stay 20E. The version string changes in 20F.

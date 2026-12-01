@@ -10,9 +10,9 @@ BR2_OPTIMIZE_3=y
 BR2_TOOLCHAIN_BUILDROOT_GLIBC=y
 BR2_TOOLCHAIN_BUILDROOT_CXX=y
 
-# Headers come from the kernel we build. Buildroot 2026.08.2 has no 7.2
+# Headers come from the kernel we build. Buildroot 2026.08.2 has no 7.3
 # series symbol. 7.1.x or later is the newest choice, and it selects
-# BR2_TOOLCHAIN_HEADERS_LATEST so the headers check accepts 7.2.10.
+# BR2_TOOLCHAIN_HEADERS_LATEST so the headers check accepts 7.3.7.
 # A missing series flag makes glibc fall back to uClibc. GCC stays on
 # the Buildroot 2026.08.2 default. glibc is that release's 2.44-57 snapshot.
 BR2_KERNEL_HEADERS_AS_KERNEL=y
@@ -55,10 +55,10 @@ BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_ZLYME_PATH)/board/my355/fsoverlay"
 BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_ZLYME_PATH)/board/my355/post-build.sh"
 BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_ZLYME_PATH)/board/my355/post-image.sh"
 
-# Kernel 7.2.10. Hash is in board/my355/linux/patches/10-mainline/linux/linux.hash.
+# Kernel 7.3.7. Hash is in board/my355/linux/patches/10-mainline/linux/linux.hash.
 BR2_LINUX_KERNEL=y
 BR2_LINUX_KERNEL_CUSTOM_VERSION=y
-BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="7.2.10"
+BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="7.3.7"
 BR2_LINUX_KERNEL_USE_CUSTOM_CONFIG=y
 BR2_LINUX_KERNEL_CUSTOM_CONFIG_FILE="$(BR2_EXTERNAL_ZLYME_PATH)/board/my355/linux/linux.config"
 BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_ZLYME_PATH)/board/my355/linux/my355.fragment"
