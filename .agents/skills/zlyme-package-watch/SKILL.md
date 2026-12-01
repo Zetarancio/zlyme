@@ -29,7 +29,7 @@ The final recommendation keeps these facts apart. One does not fill in another. 
 - Official upstream version, from that project.
 - Reference recipe version, from the ROCKNIX, KNULLI, or Batocera revision that was read.
 - Whether that revision is a published distribution release, and whether a runtime test was recorded.
-- Zlyme's current pin and the source archive hash Buildroot can check. A missing hash stays missing.
+- Zlyme's current pin and the source archive hash Buildroot can check. A missing hash stays missing. A GitHub archive of a tag is not that release tarball. Hash the file the recipe downloads. When the publisher moves, record the URL that served those bytes and keep the filename the recipe expects. A warm download cache does not prove the recipe requests that URL. Confirm the resolved site with an empty download directory and the canonical build command, and confirm the recorded hash is the line that gets checked. Prefer the existing Buildroot site or a version-scoped override in the external tree. Do not fork an upstream recipe only to change its site.
 - Upstream license text and the recipe's license field, including the license file. A `LICENSE` file in the recipe directory is not the upstream file.
 - Dependency and patch changes.
 - The package build, and the hardware acceptance still required.

@@ -191,7 +191,7 @@ Miyoo SPI-NAND preloader: DDR init and SPL
 (a card booted by the BootROM alone uses Zlyme idbloader.img at 32 KiB:
  TPL rk3566_ddr_1056MHz_v1.23 + SPL)
   v
-u-boot.itb at 8 MiB: BL31 rk3568_bl31_v1.44 + U-Boot 2026.01
+u-boot.itb at 8 MiB: BL31 rk3568_bl31_v1.44 + U-Boot 2026.10
   v
 extlinux/extlinux.conf on ZLYMEBOOT
   v
@@ -221,7 +221,7 @@ rc.late: Class B services in background
 
 The TPL and BL31 come from rkbin and must be a matching pair. On a normal boot the Miyoo preloader has already done DDR init and SPL, so only BL31 from that pair runs. No OP-TEE is built.
 
-U-Boot is mainline 2026.01 from the `quartz64-a-rk3566` defconfig. The `board.mk` hook switches it to the local Flip control DTS, sets `BOOTDELAY=-2`, adds the preboot `my355 fg` (U-Boot patch `006`), and strips PCI, SATA, NVMe, Ethernet, SDHCI, and USB. U-Boot patch `002` sets the SPL boot order to `sdmmc0`. Patch `007` adds `rbrom` and does not change `BOOTDELAY`. The boot-FAT MASKROM request and its preboot hook were removed. They are not a product path.
+U-Boot is mainline 2026.10 from the `quartz64-a-rk3566` defconfig. The `board.mk` hook switches it to the local Flip control DTS, sets `BOOTDELAY=-2`, adds the preboot `my355 fg` (U-Boot patch `006`), and strips PCI, SATA, NVMe, Ethernet, SDHCI, and USB. U-Boot patch `002` sets the SPL boot order to `sdmmc0`. Patch `007` adds `rbrom` and does not change `BOOTDELAY`. The boot-FAT MASKROM request and its preboot hook were removed. They are not a product path.
 
 The kernel command line is `earlycon quiet console=ttyS2,1500000n8`, with `console=` last so serial is `/dev/console`. It does not carry a `label=` key. The initramfs selects `/dev/mmcblk0p2` from device metadata and checks the filesystem label. `zlyme-ctl apply-overlays` writes the `FDTOVERLAYS` line from Settings flags: the HDMI, OTG, and SD2 disable overlays and the CPU undervolt level.
 

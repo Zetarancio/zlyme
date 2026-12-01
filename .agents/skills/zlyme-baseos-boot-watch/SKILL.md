@@ -9,7 +9,7 @@ This procedure is optional. Follow `AGENTS.md`. It does not replace `docs/UPSTRE
 
 The default operation is read-only. Do not edit source, compile U-Boot, build an image, write NAND or storage, enter MASKROM, make an OTA, or run a hardware test. A newer BaseOS commit does not move Zlyme's U-Boot version. Discovery is not implementation.
 
-These identities are different. Read each one.
+These identities are different. Read each one. Do not move one because another distribution moved another. A host build does not show which bootloader ran. Bootloader acceptance needs a boot from media that contains that bootloader, and a log or banner that identifies it. An ordinary OTA does not install U-Boot.
 
 - `apommel/FlipBase` branch `main` is the live tip. `apommel/baseos-my355` redirects to that repository.
 - The BaseOS row in [phase-17-upstream-monitor.md](../../../docs/research/phase-17-upstream-monitor.md) holds the last observed HEAD and the reviewed-through cursor. An observed HEAD is not a review.

@@ -80,6 +80,17 @@ define ZLYME_UBOOT_COPY_DTS
 endef
 UBOOT_PRE_BUILD_HOOKS += ZLYME_UBOOT_COPY_DTS
 
+# Buildroot 2026.08.2 still assigns the stable-release site to ftp.denx.de.
+# This file is included after boot/uboot/uboot.mk, so the assignment here
+# is the one the download rule uses. It matches only 2026.10. Another
+# version keeps the Buildroot site. The archive name stays
+# u-boot-$(UBOOT_VERSION).tar.bz2, and uboot.hash checks those bytes.
+# host and target uboot-tools are not selected. Their recipe is 2026.07
+# and still names ftp.denx.de; that path is not built.
+ifeq ($(UBOOT_VERSION),2026.10)
+UBOOT_SITE = https://git.u-boot-project.org/u-boot/u-boot/-/releases/v$(UBOOT_VERSION)/downloads
+endif
+
 ZLYME_LINUX_DIR = $(BR2_EXTERNAL_ZLYME_PATH)/board/my355/linux
 
 # Panel driver has no Kconfig symbol. Copy it in and add the Makefile line.

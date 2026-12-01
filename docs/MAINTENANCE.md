@@ -64,7 +64,7 @@ Phase 20F is one integrated product OTA, in four groups. Prefer the existing SSH
 3. Connectivity and input: Wi-Fi, Bluetooth, the physical controls, USB host, and USB file transfer.
 4. Applications and the frontend: Amiga through the ordinary launcher, the other packages that changed, a save, the return to NextUI, and the frontend behavior that changed.
 
-The SD resume retry is not in the kernel. Do not force a failed SD resume. If a later tree contains that retry and ordinary suspend does not enter it, record that limit. A U-Boot change is outside this OTA. The bootloader integration names its own boot-medium check, because an OTA does not write the bootloader. Orderly OTA compatibility and recovery from an interrupted write stay separate gates.
+The SD resume retry is not in the kernel. Do not force a failed SD resume. If a later tree contains that retry and ordinary suspend does not enter it, record that limit. A U-Boot change is outside this OTA. The bootloader integration names its own boot-medium check, because an OTA does not write the bootloader. Confirm the bootloader that actually ran. A stock or previously installed bootloader that loads a new kernel is not acceptance of the new U-Boot. U-Boot, the TPL, BL31, and the DDR binary are separate identities. Do not move one because another distribution moved another. Orderly OTA compatibility and recovery from an interrupted write stay separate gates.
 
 ## Kernel and board patches
 
