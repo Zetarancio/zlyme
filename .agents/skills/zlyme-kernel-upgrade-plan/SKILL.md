@@ -5,7 +5,7 @@ description: Plan a Zlyme Linux kernel upgrade, compare a newer kernel with the 
 
 # Kernel upgrade plan
 
-This procedure is optional. Follow `AGENTS.md`. It does not replace `docs/UPSTREAMS.md`, `docs/MAINTENANCE.md`, `docs/DEVELOPMENT.md`, `docs/DEVICE_PORTING.md`, or `docs/OPERATIONS.md`. Hardware facts come from the device wiki. The repository is the implementation.
+This procedure is optional. Follow `AGENTS.md`. It does not replace `docs/UPSTREAMS.md`, `docs/MAINTENANCE.md`, `docs/DEVELOPMENT.md`, `docs/DEVICE_PORTING.md`, or `docs/OPERATIONS.md`. The device wiki is the primary documented Flip reference. A measurement, an original dump, or upstream driver semantics can supersede an earlier interpretation. `docs/UPSTREAMS.md` owns that rule. The repository is the implementation.
 
 The default operation is read-only planning. Invoking this skill does not authorize a pin change, a compile, an image, an OTA, or a hardware test. Read the active defconfig. Do not treat a version written in an old note as the current pin.
 

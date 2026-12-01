@@ -66,12 +66,13 @@ Phase 20F is one integrated product OTA, in four groups. Prefer the existing SSH
 
 The SD resume retry is not in the kernel. Do not force a failed SD resume. If a later tree contains that retry and ordinary suspend does not enter it, record that limit. A U-Boot change is outside this OTA. The bootloader integration names its own boot-medium check, because an OTA does not write the bootloader. Orderly OTA compatibility and recovery from an interrupted write stay separate gates.
 
+
 ## Kernel and board patches
 
 1. Name the Linux version this tree builds before comparing anything else (`docs/DEVELOPMENT.md`, Pinned baseline).
 2. Check upstream Linux for that behavior.
 3. Then look at official ROCKNIX `next` RK3566 work at a pinned commit.
-4. Hardware facts come from `Zetarancio/Miyoo-Flip-Mainline-Linux-Reverse-Engineering`.
+4. The device wiki, `Zetarancio/Miyoo-Flip-Mainline-Linux-Reverse-Engineering`, is the primary documented reference. `docs/UPSTREAMS.md` says when a measurement or a dump supersedes an earlier interpretation.
 5. `Zetarancio/distribution` is archived ROCKNIX evidence. Do not treat it as the current tree.
 
 Classify every local or borrowed patch as upstream, backport, board-specific, still required, or obsolete. Keep provenance and authorship. A hardware-facing change needs hardware revalidation. `docs/UPSTREAMS.md` and `docs/DEVICE_PORTING.md` own the rest.

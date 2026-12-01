@@ -14,6 +14,8 @@ my355 — Miyoo Flip — supported
 
 Everything else is hypothetical until implemented and tested on real hardware.
 
+A hardware observation and an inferred topology are different. A stock DTS property records the vendor configuration. It does not, by itself, prove the physical wiring. `docs/UPSTREAMS.md` owns how a measurement, an original dump, or upstream driver semantics supersedes an earlier wiki interpretation. The original dumps and the old investigation stay.
+
 ## Principle
 
 A new device should be added by supplying a device implementation to existing Zlyme interfaces.

@@ -60,7 +60,7 @@ This document owns the hardware-authority model. Other documents link here.
 | `Zetarancio/distribution` | Historical evidence only |
 | KNULLI | Not a hardware source |
 
-The device wiki is distribution-independent after its documentation refactor. Treat its hardware/firmware conclusions as the canonical device reference.
+The device wiki is the primary documented Flip reference. It is distribution-independent after its documentation refactor. It is not an infallible source. A hardware observation and an inferred topology are different facts. A stock DTS property is evidence of the vendor's configuration, not by itself proof of the physical wiring. An original dump, a measurement, upstream driver semantics, or a repeated observation supersedes an earlier interpretation when they contradict it. Correct the wiki and the Zlyme DTS when that evidence is established, and leave the original dumps, logs, and the historical investigation in place.
 
 `Zetarancio/distribution` is archived. It remains useful historical evidence for known-working Miyoo Flip kernel/DTS/driver solutions, but it is not current project state and must not be maintained or synchronized.
 
