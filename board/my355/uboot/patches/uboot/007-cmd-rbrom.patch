@@ -5,7 +5,7 @@ cannot reach the prompt. This is not the Settings path.
 diff --git a/cmd/Kconfig b/cmd/Kconfig
 --- a/cmd/Kconfig
 +++ b/cmd/Kconfig
-@@ -1649,6 +1649,13 @@ config CMD_MY355
+@@ -1695,6 +1695,13 @@ config CMD_MY355
  	  the boot script can save to the card. For a unit with no serial
  	  console attached.
  
@@ -16,9 +16,9 @@ diff --git a/cmd/Kconfig b/cmd/Kconfig
 +	  uses. The early SPL returns to the boot ROM. This does not
 +	  erase SPI.
 +
- config CMD_PCI
- 	bool "pci - Access PCI devices"
- 	help
+ config CMD_PART_DUPCHECK
+ 	bool "part dupcheck"
+ 	depends on CMD_PART && BLK
 diff --git a/cmd/Makefile b/cmd/Makefile
 --- a/cmd/Makefile
 +++ b/cmd/Makefile

@@ -279,7 +279,7 @@ Volume is one setting for the speaker, the headphone jack, HDMI, and Bluetooth h
 Settings → System → Advanced:
 
 - **GPU**: mali_kbase (the default, OpenGL ES and Vulkan) or Panfrost (OpenGL ES). Takes effect on the next boot. Choosing Panfrost does not enable the experimental Vulkan driver. That driver is the separate saved value `panvk`, not the Panfrost OpenGL setting.
-- **CPU undervolt**: Off, L1, L2, or L3. It stays off unless you turn it on. Takes effect on the next boot.
+- **CPU undervolt**: Off, L1, L2, or L3. Off leaves the firmware voltage table in place. L1, L2, and L3 each replace that table. It stays off unless you turn it on. Takes effect on the next boot. The firmware table in this build is a development candidate until a spare-card check accepts it.
 - **ZRAM swap**: on by default. The menu suggests turning it off if a heavy emulator feels spongy.
 - **USB OTG (top)**, **HDMI port**, and **Second SD slot**: on by default. Turning one off saves some power. Takes effect on the next boot.
 - **System logs**: off by default. See [Logs](#logs).

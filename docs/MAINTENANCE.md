@@ -57,16 +57,16 @@ Hardware validation follows the change.
 - An exceptional path that was not observed is an open limitation. It is not a failed test.
 - Compilation is not hardware acceptance.
 
-Phase 20F is one integrated product OTA, in four groups. Prefer the existing SSH diagnostics. Use the controls, the cable, or the display when the behavior is only visible that way.
+Phase 20F is one integrated product OTA, in four groups. After acceptance it finalizes the `zlyme44.6` changelog. `CHANGELOG.md` keeps an empty `Unreleased` heading until that acceptance. Prefer the existing SSH diagnostics. Use the controls, the cable, or the display when the behavior is only visible that way.
 
 1. Update, boot, storage, and power: the orderly OTA, the kernel identity, both SD cards, battery reporting, charging, and suspend/resume.
 2. Graphics, display, and audio: one Mali workload, one Panfrost workload, a BCSH change, HDMI connect and disconnect, and the normal audio route.
 3. Connectivity and input: Wi-Fi, Bluetooth, the physical controls, USB host, and USB file transfer.
 4. Applications and the frontend: Amiga through the ordinary launcher, the other packages that changed, a save, the return to NextUI, and the frontend behavior that changed.
 
-The SD resume retry is not in the kernel. Do not force a failed SD resume. If a later tree contains that retry and ordinary suspend does not enter it, record that limit. A U-Boot change is outside this OTA. The bootloader integration names its own boot-medium check, because an OTA does not write the bootloader. Orderly OTA compatibility and recovery from an interrupted write stay separate gates.
+The SD resume retry is not in the kernel. Do not force a failed SD resume. If a later tree contains that retry and ordinary suspend does not enter it, record that limit. A U-Boot change is outside this OTA. The bootloader integration names its own boot-medium check, because an OTA does not write the bootloader. Confirm the bootloader that actually ran. A stock or previously installed bootloader that loads a new kernel is not acceptance of the new U-Boot. U-Boot, the TPL, BL31, and the DDR binary are separate identities. Do not move one because another distribution moved another. Orderly OTA compatibility and recovery from an interrupted write stay separate gates.
 
-A CPU OPP voltage candidate is not production policy. Before a public release that includes it, one check on a backed-up spare card covers the changed operating points, the transitions between them, normal load, and suspend/resume. Use the existing cpufreq controls. Instability, a wrong result, a hang, an unexpected reset, or a storage error reverts that candidate. If the check is not available, the release keeps the upstream voltages. The check joins this campaign. It is not a separate optimization run. A regulator that can supply the voltage is not that check.
+A CPU OPP voltage candidate is not production policy. Before a public release that includes it, one check on a backed-up spare card covers the changed operating points, the transitions between them, normal load, and suspend/resume. Use the existing cpufreq controls with undervolt Off, so the three candidate voltages are the ones that run. L1, L2, and L3 replace that table. Instability, a wrong result, a hang, an unexpected reset, or a storage error reverts that candidate. If the check is not available, the release keeps the upstream voltages. The check joins this campaign. It is not a separate optimization run. A regulator that can supply the voltage is not that check.
 
 
 ## Kernel and board patches

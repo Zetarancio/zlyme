@@ -25,7 +25,7 @@ A failed or partial scan does not move "Reviewed through". A rewritten upstream 
 | KNULLI `knulli-cfw/knulli-linux` branch `knulli-main` | `57afa662009641d181f57241bcc480119b131530` | 2026-11-03T01:09:51Z | Unknown | | PPSSPP and standalone Yabasanshiro recipes at that tip. Not a repository interval. | No PPSSPP version change. Standalone Saturn patches do not transfer. |
 | Batocera `batocera-linux/batocera.linux` branch `master` | `a89288d0979cdf578b2ce69d686a823c06c29d32` | 2026-11-03T01:09:51Z | Unknown | | PPSSPP and libretro Yabasanshiro recipes at that tip. Not a repository interval. | PPSSPP v1.20.4 is unverified. The libretro pin is a proposal. |
 | LoveRetro `NextUI` branch `main` | `5291344b3aceae5fa197437a70824afb41e2d338` | 2026-11-03T01:58:45Z | Unknown | | Equals the `UPSTREAM` file in pin `f595d7862d8f5dac722aaa9960307609be903db8`. Zero commits after that base. History before the base was not audited. | No upstream import. |
-| apommel `baseos-my355` branch `main` | `a5c0a03af843afa93d05a601ab0154fe57befb5d` | 2026-11-04T08:47:43Z | Unknown | | 20 commits after installer pin `e09d37bb0f03c34e564d61bd02164f332d8515a8`. Named boot diffs read. Release and init commits were classified from subjects and paths. History before the pin was not audited. | No import. The pin is not this cursor. |
+| apommel `FlipBase` branch `main` | `5667a0c176eb3533f0dcee2ff09967866e72029f` | 2026-12-01T22:04:06Z | Unknown | | 90 commits after `a5c0a03af843afa93d05a601ab0154fe57befb5d`. Boot-chain diffs read. Other commits classified from subject and path. History before the installer pin was not reviewed. | U-Boot 2026.10 context was adapted. TF-A, the 1560 MHz DDR binary, the charge command, and the installer were not imported. |
 | Selected Linux | Tag `v7.2.15`, peeled `497791a0a96b866d90add64041c47acdff49cae6`. Not a branch | 2026-11-04T09:10:56Z | Unknown | | This row compared pin 7.2.10 with v7.2.15. The product pin is now 7.3.7. That comparison is in the phase-20 plan, not in this row. The commits between v7.2.10 and v7.2.15 were not fully reviewed. | The 7.2.15 comparison stays deferred. It does not select the pin. |
 
 `f2148e8061e38a44d1b71bac3efeddb0c9385084` is the start of the ROCKNIX interval. Its subject is a DuckStation AppImage change, committed 2026-09-30T01:47:46Z. History before that SHA was not reviewed. The reviewed-through cursor for ROCKNIX is `1f458414f03e0ae6ce946c742f1580d1421c93b8`, recorded in the checkpoint row and in the closing section below. The other sources in this table still have no reviewed-through cursor.
@@ -138,7 +138,7 @@ Reviewed-through stays unknown. A zero-commit comparison does not audit LoveRetr
 
 `git ls-remote` at 2026-11-04T08:47:43Z returned `apommel/baseos-my355` `main` as `a5c0a03af843afa93d05a601ab0154fe57befb5d`. The GitHub compare from installer pin `e09d37bb0f03c34e564d61bd02164f332d8515a8` is 20 commits ahead and zero behind. The earlier observation `e4504495057e21d2a63883ad6f8420a4963ccd32` is inside that range, not the tip. Two commits follow it. `docs/boot-chain.md` exists at the tip and was not in the diff. History before the installer pin was not reviewed. This scan does not close the open general BaseOS comparison in `docs/UPSTREAMS.md`. No source was edited. Recommendations use: investigate, adapt later, already present, or do not import.
 
-Zlyme's U-Boot pin remains 2026.01. `board/my355/uboot/patches/uboot/006-cmd-add-my355-boot-helpers.patch` has `my355 mark`, `log`, `cpu`, and `fg`. It has no `my355 charge` command. The DDR/TPL and BL31 filenames in `configs/zlyme_my355_defconfig` were not compared with BaseOS and were not changed.
+Zlyme's U-Boot pin remains 2026.01. `board/my355/uboot/patches/uboot/006-cmd-add-my355-boot-helpers.patch` has `my355 mark`, `log`, `cpu`, and `fg`. It has no `my355 charge` command. The DDR/TPL and BL31 filenames in `configs/zlyme_my355_defconfig` were not compared with BaseOS and were not changed. Current pin, 2026-12-02: U-Boot is 2026.10. This paragraph is the 2026-11-04 observation.
 
 ### U-Boot and boot image
 
@@ -205,7 +205,7 @@ The InputPlumber series from `a1ea79474bb44b2cda7a0445ba7bc55db2941dcc` is devic
 
 `bc4758ccb52a` added the dw_mmc CIU clock patch and `35484bc7ca69` removed the file. It is not at the tip. Rejected. `8cc216390df7` remains the RK817 OCV fallback on the 6.12 stack for uncalibrated RK3326 counters. Inapplicable.
 
-`5dfbed851b0b` switches RK3566 to upstream ARM Trusted Firmware, and `ab72083f7549` bumps rkbin. Zlyme's U-Boot pin stays `2026.01` with the current rkbin pair. Those two commits are the next bootloader comparison. An OTA does not install U-Boot, so that comparison needs its own boot-medium check when it is done.
+`5dfbed851b0b` switches RK3566 to upstream ARM Trusted Firmware, and `ab72083f7549` bumps rkbin. Zlyme's U-Boot pin stays `2026.01` with the current rkbin pair. Those two commits are the next bootloader comparison. An OTA does not install U-Boot, so that comparison needs its own boot-medium check when it is done. Current pin, 2026-12-02: U-Boot is 2026.10 with the same TPL and BL31. That comparison is recorded in `docs/research/phase-20-plan.md`. It is not boot acceptance.
 
 ## CPU OPP candidate, 2026-12-01
 

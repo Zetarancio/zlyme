@@ -1,13 +1,16 @@
-# A copy of the sha256 Buildroot ships for u-boot 2026.01, so that the check
+# A copy of the sha256 for the official u-boot 2026.10 archive, so that the check
 # outlives Buildroot's default moving on.
 #
 # We pin the version rather than follow BR2_TARGET_UBOOT_LATEST_VERSION, so
 # that bumping Buildroot cannot move u-boot out from under the patches next
-# to this file. Today they agree and boot/uboot/uboot.hash covers us. The day
-# they diverge, that file lists some other version, no line matches our tarball
-# -- and uboot.mk has already added it to BR_NO_CHECK_HASH_FOR precisely
-# because the version is pinned, so support/download/check-hash treats the
-# missing hash as intentional and lets the download through unverified.
+# to this file. Buildroot 2026.08.2 still lists an older archive and still
+# names ftp.denx.de. board/my355/board.mk replaces that site when the
+# resolved version is 2026.10. The filename stays u-boot-2026.10.tar.bz2.
+# The bytes hashed below come from
+# https://git.u-boot-project.org/u-boot/u-boot/-/releases/v2026.10/downloads/u-boot-2026.10.tar.bz2
+# and match the hash Buildroot published for 2026.10. uboot.mk adds a
+# pinned version to BR_NO_CHECK_HASH_FOR. check-hash uses that list only
+# when no line matches the filename, so this line is what gets checked.
 #
 # The hash only has to be absent to stop protecting us, which is the kind of
 # thing that is worth one duplicated line.
@@ -16,4 +19,4 @@
 # looks for <entry>/<package>/<package>.hash in each of them -- which is why
 # this lives in a patch directory. apply-patches only globs *.patch, so it is
 # ignored there.
-sha256  b60d5865cefdbc75da8da4156c56c458e00de75a49b80c1a2e58a96e30ad0d54  u-boot-2026.01.tar.bz2
+sha256  3f856da3cbbc93af51ff95fde18588a348b4a26723b01d9841e999d988481015  u-boot-2026.10.tar.bz2
