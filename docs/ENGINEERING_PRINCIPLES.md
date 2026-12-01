@@ -30,6 +30,8 @@ A change that reduces lines but increases hidden coupling is not simpler.
 
 Judge that cost over the life of the project. A larger change is justified when later development, updates, testing, or diagnosis becomes materially easier and the required behavior remains. Fewer lines are not that benefit by themselves. Keeping the current shape is not a goal. A small patch is not preferred when it leaves the expensive design in place. Do not rewrite a working boundary without that benefit. Prefer an existing upstream solution over a mechanism Zlyme would have to maintain alone.
 
+Prefer a maintained upstream implementation that an established distribution already uses. Adapt it to an existing Zlyme mechanism. A Zlyme-only function needs a demonstrated device-specific problem. When a libretro implementation has adequate compatibility and performance, use it. Count the lifetime cost of code that is already written. Existing code is not a reason to keep it.
+
 Prefer designs where a caller can use a component correctly without understanding its internals.
 
 ## 2. Prefer deep modules

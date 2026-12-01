@@ -38,7 +38,7 @@ DOS: exe com bat dos dosz zip iso cue m3u m3u8
 3DO: iso chd cue
 NEOCD: cue iso chd
 SATURN: cue ccd chd iso
-AMIGA: adf ipf hdf lha cue iso chd zip
+AMIGA: adf adz dms fdi raw ipf hdf hdz lha lzh zip 7z uae rp9 m3u m3u8 iso cue ccd nrg mds chd
 DOOM: wad iwad pwad pk3
 TIC: tic
 PICO: p8 png zip

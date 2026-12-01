@@ -13,7 +13,7 @@ External source-of-truth model:
 - `Zetarancio/Miyoo-Flip-Mainline-Linux-Reverse-Engineering` is the distribution-independent Miyoo Flip hardware/firmware wiki and the primary device reference.
 - This Zlyme repository is authoritative for the active OS implementation.
 - `Zetarancio/distribution` is an archived historical ROCKNIX implementation/evidence source. Do not treat it as current project state or try to keep it synchronized.
-- `ROCKNIX/distribution`, KNULLI, and other distributions are external comparison/packaging references, not authorities for Zlyme behavior.
+- `ROCKNIX/distribution`, KNULLI, and Batocera are established comparison and packaging references, not authorities for Zlyme behavior. SpruceOS is a reference for Miyoo Flip emulator selection and handheld-specific configuration. For RK3566 kernel and board work, ROCKNIX's relevant board and SoC changes come first. A change for another RK3566 device does not apply to the Miyoo Flip by itself.
 - Do not modify the hardware wiki or archived ROCKNIX fork as part of a Zlyme task unless the task explicitly requests work in that repository.
 
 Primary goals, in order:

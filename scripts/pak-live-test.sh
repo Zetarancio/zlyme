@@ -46,7 +46,7 @@ nuke_paks() {
 		moonlight-pak moonlight moonlight-qt portmaster vtree settings.elf scrapegoat \
 		minui-list minui-presenter show.elf hypseus python3 gm gmloader \
 		ags bluetoothctl zlyme-pak-hotkey aethersx2 dolphin-emu-nogui \
-		start_dolphin amiberry OpenBOR gzdoom easyrpg-player tic80 \
+		start_dolphin OpenBOR gzdoom easyrpg-player tic80 \
 		box64 wineserver 2>/dev/null || true
 	# Moonlight has leaked card0 across paks; BusyBox fuser has no -v.
 	fuser -k /dev/dri/card0 2>/dev/null || true
@@ -67,7 +67,7 @@ pak_running() {
 	pidof retroarch PPSSPPSDL flycast dsperate scummvm pico8 \
 		moonlight-pak moonlight portmaster vtree settings.elf scrapegoat \
 		minui-list minui-presenter show.elf hypseus gm gmloader \
-		aethersx2 dolphin-emu-nogui start_dolphin amiberry OpenBOR \
+		aethersx2 dolphin-emu-nogui start_dolphin OpenBOR \
 		gzdoom >/dev/null 2>&1
 }
 

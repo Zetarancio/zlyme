@@ -1,13 +1,13 @@
 ---
 name: zlyme-package-watch
-description: Investigate updated KNULLI or Batocera recipes, emulator versions, dependencies, and patches, and report a proposal without applying it. Use when asked to compare a Zlyme package with knulli-linux or batocera.linux.
+description: Investigate an updated package, emulator version, dependency, or patch and report a proposal without applying it. Use when asked to compare a Zlyme package with ROCKNIX, Batocera, KNULLI, or SpruceOS.
 ---
 
 # Package watch
 
-This procedure is optional. Follow `AGENTS.md`. It does not replace `docs/UPSTREAMS.md`, `docs/MAINTENANCE.md`, or `docs/DEVELOPMENT.md`.
+This procedure is optional. Follow `AGENTS.md`. It does not replace `docs/UPSTREAMS.md`, `docs/MAINTENANCE.md`, `docs/ENGINEERING_PRINCIPLES.md`, or `docs/DEVELOPMENT.md`. The distribution campaign lives in `docs/MAINTENANCE.md`. Do not copy that procedure here.
 
-The default operation is read-only. Do not change a pin, copy a patch stack, launcher, filesystem layout, or service framework, upgrade a dependency, or import an asset whose license is unknown. Do not build, make an OTA, or run a hardware test. A comparison of recipes does not advance a reviewed-through cursor. A component pin is not that cursor.
+The default operation is read-only. Do not change a pin, copy a patch stack, launcher, filesystem layout, or service framework, upgrade a dependency, or import an asset whose license is unknown. Do not build, make an OTA, or run a hardware test. A comparison of recipes does not advance a reviewed-through cursor. A component pin is not that cursor. Reading this skill does not authorize a change.
 
 Before a comparison:
 
@@ -18,9 +18,9 @@ Before a comparison:
 Then:
 
 1. Identify the Zlyme recipe, the component's own upstream, and Zlyme's current pin. Do not take "latest" from another distribution.
-2. Verify the live tips of `knulli-cfw/knulli-linux` branch `knulli-main` and `batocera-linux/batocera.linux` branch `master`. Do not use archived `knulli-cfw/distribution`. A local checkout is optional and is not a required path.
-3. Locate the corresponding recipes. A standalone program, a libretro core, and a fork are different packages.
-4. Compare version, dependencies, build options, patch stacks, and license. Include a later correction or revert. Check whether the component upstream already has the fix.
+2. Verify the live tips that the comparison needs. ROCKNIX is `ROCKNIX/distribution` branch `next`. KNULLI is `knulli-cfw/knulli-linux` branch `knulli-main`. Batocera is `batocera-linux/batocera.linux` branch `master`. SpruceOS is the Miyoo Flip emulator-selection and handheld-configuration reference. Do not use archived `knulli-cfw/distribution`. A local checkout is optional and is not a required path. An observed tip is not a reviewed interval.
+3. Locate the corresponding recipes. A standalone program, a libretro core, and a fork are different packages. When compatibility and performance are adequate, prefer the maintained libretro implementation and an existing Zlyme launcher. `docs/ENGINEERING_PRINCIPLES.md` owns that choice.
+4. Compare version, dependencies, build options, patch stacks, and license. Include a later correction or revert. Check whether the component upstream already has the fix. For an RK3566 kernel or board question, stop and use the kernel skill. This skill does not select a kernel.
 5. Check Zlyme's graphics, input, audio, storage, and runtime contracts.
 6. Classify with the classes in `docs/UPSTREAMS.md`. Keep the proposal separate from the change. Name the host package build, and name a device test only when the change can affect the device. A host build is not Miyoo Flip acceptance.
 

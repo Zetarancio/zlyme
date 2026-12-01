@@ -197,8 +197,6 @@ define NEXTUI_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/sbin/zlyme-core-sync
 	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/zlyme/pak-input.sh \
 		$(TARGET_DIR)/usr/share/zlyme/pak-input.sh
-	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/zlyme/amiberry-whdboot.sh \
-		$(TARGET_DIR)/usr/share/zlyme/amiberry-whdboot.sh
 	$(INSTALL) -D -m 0755 $(NEXTUI_PKGDIR)/zlyme/drm-release.py \
 		$(TARGET_DIR)/usr/bin/zlyme-drm-release
 	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/zlyme/pak-log.sh \

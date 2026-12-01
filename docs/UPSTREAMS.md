@@ -30,10 +30,13 @@ Strong references:
 ```text
 KNULLI
 ROCKNIX
+Batocera
 upstream Buildroot
 ```
 
-Use them to learn:
+SpruceOS is a reference for Miyoo Flip emulator selection and handheld-specific configuration. It is not a kernel authority and not a board authority.
+
+Use the references above to learn:
 - known-good commits;
 - handheld-specific patches;
 - cross-compilation flags;
@@ -53,7 +56,7 @@ This document owns the hardware-authority model. Other documents link here.
 | `Zetarancio/Miyoo-Flip-Mainline-Linux-Reverse-Engineering` (the device wiki) and the primary evidence it cites | Hardware and firmware authority |
 | This Zlyme repository | Authority for current implementation state |
 | Upstream Linux for the selected kernel | Whether kernel behavior is upstream, backported, changed, or obsolete |
-| Official ROCKNIX (`next`) | Comparison evidence for RK3566 kernel, DTS, and driver work |
+| Official ROCKNIX (`next`) | First comparison for RK3566 kernel, DTS, and driver work. Read the relevant board and SoC changes |
 | `Zetarancio/distribution` | Historical evidence only |
 | KNULLI | Not a hardware source |
 
@@ -61,11 +64,11 @@ The device wiki is distribution-independent after its documentation refactor. Tr
 
 `Zetarancio/distribution` is archived. It remains useful historical evidence for known-working Miyoo Flip kernel/DTS/driver solutions, but it is not current project state and must not be maintained or synchronized.
 
-Do not take board facts from KNULLI or another RK3566 handheld simply because the SoC is similar.
+For RK3566 hardware and kernel work, read ROCKNIX's relevant board and SoC changes before the other references. Do not assume a change for another RK3566 device applies to the Miyoo Flip. Do not take board facts from KNULLI or another RK3566 handheld simply because the SoC is similar. Do not import another board's DTS, OPP voltages, or regulator settings as a block.
 
 ### Policy data from another distribution
 
-`zlyme-governor emu <tag>` uses the per-system `scaling_min_freq` values from SpruceOS `2b7bc4a79359de14ea4d4f00da9801a937e2846d` (`Emu/*/config.json`). Each value is resolved to the lowest my355 OPP at or above it. That table is the only thing taken from SpruceOS. Do not copy Spruce's governor, core layout, or DMC policy.
+`zlyme-governor emu <tag>` uses the per-system `scaling_min_freq` values from SpruceOS `2b7bc4a79359de14ea4d4f00da9801a937e2846d` (`Emu/*/config.json`). Each value is resolved to the lowest my355 OPP at or above it. That commit is the recorded governor import. SpruceOS is also a reference when choosing a Miyoo Flip emulator or a handheld-specific configuration. Do not copy Spruce's governor, core layout, or DMC policy. A Spruce selection is a comparison, not a pin.
 
 ## KNULLI repository
 
@@ -134,9 +137,9 @@ Check the project's own upstream.
 
 Do not infer "latest" from KNULLI or ROCKNIX.
 
-### 3. Inspect KNULLI and ROCKNIX
+### 3. Inspect the reference distributions
 
-Search both for the same package.
+Search KNULLI, ROCKNIX, and Batocera for the same package. For a Miyoo Flip emulator or handheld-specific configuration, also read the SpruceOS revision named in the comparison table. For an RK3566 kernel or board change, start with ROCKNIX's relevant board and SoC commits.
 
 Compare:
 - version/commit;
@@ -286,7 +289,7 @@ These are recorded comparisons, not a promise to track any tree. Local clone pat
 | GL4ES ARMHF | `ptitSeb/gl4es` | `2037865590d410bcd7b8d1f22b841472ed6d39ac` | `GL4ES_ARMHF_VERSION`. MIT. Isolated under `/usr/lib/zlyme-armhf/gl4es`. Source SHA-256 `eaee3043a95eab40570539592f3f85f23d855286418dfacd961fa91d5211560d`, license SHA-256 `69a3049c77abd88658f6ad7cf6a5b6ceb5cf03b80e60f7c4657d90322cfab7bd`. Not the AArch64 ROCKNIX pin |
 | ROCKNIX | `ROCKNIX/distribution` `next` | `a55d58a1209b35e287dd55a3aad67a5543b467ce` | carries gpSP `8d268a6bb2cd799f8f2791ebb544a7ef550cfc6f`, the `package/emulators/libretro-gpsp` pin |
 | KNULLI | `knulli-cfw/knulli-linux` `knulli-main` | `6a23957a19a1df18989ac6aa5e9fff003ae611ed` | carries the older gpSP `d6decfa3`; compared, not adopted |
-| SpruceOS | `spruceUI/spruceOS` | `2b7bc4a79359de14ea4d4f00da9801a937e2846d` | CPU floor table in `package/system/nextui/zlyme/governor.sh` |
+| SpruceOS | `spruceUI/spruceOS` | `2b7bc4a79359de14ea4d4f00da9801a937e2846d` | Recorded CPU floor table in `package/system/nextui/zlyme/governor.sh`. Also the Miyoo Flip emulator-selection and handheld-configuration reference. This commit is the governor import, not a review of the whole tree |
 | ROCKNIX | `ROCKNIX/distribution` | `fe127fad01f6006bea1734ebde87d1c02cc6d256` | RK817 patch `001`, applied as local `0003`; `002`, `005`, `008` not adopted |
 
 The Phase 14 Box/runtime comparison is a dated review, not a new
@@ -350,7 +353,7 @@ The SpruceOS row is the Phase 0 snapshot. The governor table uses `2b7bc4a` abov
 
 A maintainer can ask:
 
-> Check whether `<package>` has a newer stable upstream version. Compare Zlyme's current recipe with the active KNULLI `knulli-linux` repository and ROCKNIX `distribution`. Do not modify anything yet. Report versions, relevant patches, build-option changes, license changes, and what you would update in Zlyme.
+> Check whether `<package>` has a newer stable upstream version. Compare Zlyme's current recipe with KNULLI `knulli-linux`, ROCKNIX `distribution`, and Batocera. For a Miyoo Flip emulator choice, also compare SpruceOS. For an RK3566 kernel or board change, start with ROCKNIX's relevant board and SoC commits. Do not modify anything yet. Report versions, relevant patches, build-option changes, license changes, and what you would update in Zlyme. Say which interval was reviewed and which components stay unchanged.
 
 Then, after reviewing the report:
 
