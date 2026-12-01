@@ -268,7 +268,7 @@ The previous 15 patches and one adopted patch apply with Buildroot's zero-fuzz p
 | `0003` RK817 NVRAM SoC | Retained. The 7.3.7 charger change is the IRQ error path, not the NVRAM bound. |
 | `0007` `SYS_CAN_SD` | Retained. The bit is still not cleared upstream. |
 | `0008` Mali kbase properties | Retained. The bifrost compatible is already in `rk356x-base.dtsi`. The resets and power-model nodes are not. |
-| `0009` SD resume retry | Adopted from ROCKNIX, Jacob Cook, 2026-10-02. One retry after a power cycle when a suspended card fails `mmc_sd_get_cid`. |
+| `0009` SD resume retry | Adopted from ROCKNIX, Jacob Cook, 2026-10-02. A suspended card is retried once after a power cycle when resume fails, including a failure after `mmc_sd_get_cid`. A CID mismatch returns `-ENOENT` and is not retried. |
 | `0021` UART1 `dma-names` | Retained. UART1 still has no `dma-names`. |
 | `0030` RK817 on/off source log | Retained. The 7.3.7 MFD change is the power-off mode, not this log. |
 | `0666` 256 MiB CMA | Retained. Not upstream. ROCKNIX's later 0 MiB CMA setting was not taken. |
