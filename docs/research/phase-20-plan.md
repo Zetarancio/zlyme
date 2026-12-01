@@ -217,12 +217,30 @@ Amiberry moves from `v7.1.0` to `v8.5.0`, published 2026-10-27. Batocera `master
 
 Correction, 2026-11-30: an ordinary game launch, including `.lha`, does not run `--download-whdboot` and does not use a marker file. Tools, Amiga WHDBoot asks with A and B, then runs that upstream command. The directory is the `whdboot_path` printed by `--dump-paths`, which is `$HOME/.local/share/amiberry/WHDBoot` unless `amiberry.conf` overrides it. `XDG_DATA_HOME` stays unset. WHDLoad plus the v8.5.0 RTB set is the ready check. A failed or partial download is shown and leaves files already present. The install also replaces `controllers` and `roms`, still only under `usr/share/amiberry` and `usr/lib/amiberry`. ImGuiFileDialog is MIT and is compiled. FloppyBridge is MPL-2.0 or GPL-2.0-or-later and is compiled. CAPSImage stays the KryoFlux non-commercial licence and is not called GPL-compatible.
 
+### Buildroot 2026.08.2 preflight, 2026-11-30
+
+`2026.08.2`, published 2026-11-16, is the newest stable maintenance release. `2026.11-rc3` is not eligible. The checkout stays at `2026.08`. The decision is to migrate, and this task does not build it.
+
+glibc moves from `2.44-36-g2d5421ffca8893534d5e02ad38c28acd8e778fa3` to `2.44-57-g34106fee698c83eb0af71d4d0381e66b399be746`. GCC stays `15.3.0` and `package/gcc/gcc.mk` is unchanged. my355 still takes headers from its kernel. `BR2_KERNEL_HEADERS_7_1` remains, and its default stays `7.1.13`. The older header series move. That does not move the `7.2.10` kernel pin.
+
+Mesa stays `26.1.8`. Its recipe change groups host OpenCL dependencies and sets host RTTI. SDL2 stays `2.32.10` and its archive hash is unchanged, so the three KMSDRM patches apply to the same source. SDL3 stays `3.4.12`. The recipe change adds X11 options, and this defconfig does not select X11. PipeWire stays `1.6.6`. WirePlumber stays `0.5.14`. BlueZ stays `5.86`. SDL3_image moves from `3.1.1` to `3.4.6`. libcurl moves from `8.22.0` to `8.23.0`, zlib from `1.3.2` to `1.4`, libpng from `1.6.58` to `1.6.59`, libpcap from `1.10.6` to `1.10.7`, expat from `2.8.4` to `2.10.0`, and OpenSSL from `3.6.4` to `3.6.5`. libmpeg2 stays `0.5.1` and adds `-std=gnu89`. mpg123 stays `1.33.7` and changes an ARM condition that does not apply to aarch64.
+
+The current output cannot take this toolchain. Use a new output directory. Keep `output`, `output-armhf`, `dl`, `.ccache`, and `.ccache-armhf`. The old ARMHF export is not the new sysroot. `/home` has 47G free. `output` is 79G and `output-armhf` is 34G, so a second full tree does not fit beside them. Do not delete either tree to make room.
+
+Correction, 2026-12-01: those trees were removed. They are not preserved, and a rollback cannot reuse them. `BUILDROOT_VERSION` is `2026.08.2`. Restoring `2026.08` means setting that variable back and building clean `output` and `output-armhf` trees. Checking the old tag out by itself does not stay, because `build.sh` checks out `BUILDROOT_VERSION`.
+
+The local product build from source `395fcd35231e9e03a3eb82a72466f62a3e24b7f7` finished on 2026-12-01. The OTA is `zlyme-my355-20261201-archive-pre-phase-19-docs-117-g395fcd35231e.tar`, SHA-256 `1756e0f7d8569664056d0bd9e6e74309e4a7f4614f8a15ed83dbcaabf59afb42`. `rootfs.squashfs` is SHA-256 `e12449d5e906ca4257845cc9a82be0b9a8b2bb36da81f0925b8372bc063b999e`. SDL2 `2.32.10` took the three KMSDRM patches. GCC is 15.3.0 and glibc is `2.44-57-g34106fee698c83eb0af71d4d0381e66b399be746`. That image is not installed. A later source commit does not by itself require another full image.
+
+Batocera `master` `02a58f1982d0f460863907fdd9fcdc96fa16bbd3` points its Buildroot submodule at `50c810b99e562c14cf08567de734d37098a7f1e2` on the Batocera fork, dated 2026-11-22. That is not the `2026.08.2` tag and not a released device image. KNULLI's submodule file was not present at `57afa662009641d181f57241bcc480119b131530`.
+
+Linux, U-Boot, NextUI, the graphics and audio versions this release does not move, the emulator cores, Dolphin, ScummVM, Hypseus, Wine, Box, PortMaster, libmali, and the drivers remain open. An old pin is not accepted just because this preflight did not reach it.
+
 ### Unfinished, and not a decision to keep the old pin
 
 The comparison stopped before a target was chosen. Reviewed-through does not advance.
 
 - Linux `7.3.5` against the 15 board patches, the defconfig, and the Flip DTS. `7.3.7` against the same tree if a reference moves to that point release.
-- Buildroot `2026.08` to `2026.08.2`, including the toolchain, Mesa `26.1.8`, SDL2 `2.32.10` and its three KMSDRM patches, PipeWire `1.6.6`, WirePlumber `0.5.14`, and BlueZ `5.86`. BlueZ upstream `5.88` was published 2026-11-05 and is not a hand bump while the maintenance release owns the package.
+- Buildroot `2026.08.2` is checked out. The local image above is the compilation record. BlueZ upstream `5.88` was published 2026-11-05 and is not a hand bump while the maintenance release owns the package.
 - Hypseus is `v2.11.5`. Batocera carries `v3.0.2`. The recipe delta was not read.
 - ScummVM is `v2.9.1`. Batocera carries `v2026.4.0`. The recipe delta was not read.
 - Dolphin is `805307f432dba079caf7339122a07de5b90c4b47`, dated 2025-04-25. Batocera carries `32a2b828e20612807531592002da4e7296fd2207` and calls it `2609.293`. That is not a stable tag. The interval was not reviewed.
@@ -232,7 +250,7 @@ The comparison stopped before a target was chosen. Reviewed-through does not adv
 
 ### Order
 
-1. Buildroot `2026.08.2`, as its own change, with the rebuild scope written down before the checkout moves.
+1. Buildroot `2026.08.2` is the pin. The local image from `395fcd35231e9e03a3eb82a72466f62a3e24b7f7` is the compilation record. The old output trees were removed.
 2. Linux `7.3.5` only after the 15 patches and the Flip DTS are compared. Not combined with the Buildroot change.
 3. Graphics and audio versions that the maintenance release owns, inside that Buildroot change. A hand bump of Mesa, SDL, PipeWire, or BlueZ waits until that release is shown not to carry it.
 4. Emulators and the frontend, one dependency boundary at a time. Amiberry is the first. Hypseus, ScummVM, and Dolphin wait on the unfinished rows above. NextUI waits on a fork diff.

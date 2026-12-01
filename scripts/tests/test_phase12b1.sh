@@ -9,8 +9,8 @@ fail() {
 	exit 1
 }
 
-grep -q '^readonly BUILDROOT_VERSION="2026.08"$' "$ROOT/build.sh" \
-	|| fail "build.sh is not pinned to 2026.08"
+grep -q '^readonly BUILDROOT_VERSION="2026.08.2"$' "$ROOT/build.sh" \
+	|| fail "build.sh is not pinned to 2026.08.2"
 
 prod=$ROOT/configs/zlyme_my355_defconfig
 mini=$ROOT/configs/zlyme_my355_minimal_defconfig

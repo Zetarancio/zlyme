@@ -300,7 +300,7 @@ class RepositoryTests(unittest.TestCase):
         info = self.data["buildroot"]["show_info"]
         self.assertFalse(info["invoked"])
         self.assertTrue(info["target_present"])
-        self.assertEqual(self.data["buildroot"]["pinned_version"], "2026.08")
+        self.assertEqual(self.data["buildroot"]["pinned_version"], "2026.08.2")
 
     def test_recipe_count_matches_the_tree(self):
         count = 0
