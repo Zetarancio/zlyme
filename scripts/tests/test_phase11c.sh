@@ -753,9 +753,20 @@ grep -q 'miyoo355_fw.img.sha256' "$ROOT/.github/workflows/build.yml" || fail "re
 if [ -e "$ROOT/.github/workflows/miyoo355-fw.yml" ] || [ -e "$ROOT/.github/workflows/installer.yml" ]; then
 	fail "a second installer workflow was added"
 fi
-wf=$(ls "$ROOT/.github/workflows/"*.yml "$ROOT/.github/workflows/"*.yaml 2>/dev/null | wc -l)
-# The product workflows stay build.yml, build-stage.yml, and docker-image.yml.
-[ "$wf" = 3 ] || fail "workflow count is $wf"
+# Firmware helpers are published by the product build and the release
+# workflow. Another workflow may exist. It must not publish them.
+for wf in "$ROOT"/.github/workflows/*.yml "$ROOT"/.github/workflows/*.yaml; do
+	[ -e "$wf" ] || continue
+	base=$(basename "$wf")
+	case "$base" in
+		build.yml|build-stage.yml) ;;
+		*)
+			if grep -q 'miyoo355_fw' "$wf"; then
+				fail "$base publishes a firmware helper outside the product workflows"
+			fi
+			;;
+	esac
+done
 if [ -e "$ROOT/package/system/zlyme-maskrom" ]; then
 	fail "maskrom helper package remains"
 fi
@@ -801,6 +812,62 @@ if grep -R -l 'psci_sys_reset' "$ROOT/board/my355/linux/patches" >/dev/null 2>&1
 fi
 if grep -R 'rockchip_restart_notify' "$ROOT/board/my355/linux/patches" >/dev/null 2>&1; then
 	fail "a patch edits the clock restart handler"
+fi
+# patch accepts a hunk whose header counts do not match its body and
+# then drops the following hunk. Count every uboot hunk before trusting
+# a string that only exists in the patch text.
+awk '
+function flush() {
+	if (!hunk) return
+	if (oldc != ocount || newc != ncount) {
+		printf "%s:%d hunk counts %d/%d, header says %d/%d\n", file, start, oldc, newc, ocount, ncount > "/dev/stderr"
+		bad = 1
+	}
+	hunk = 0
+}
+BEGIN { bad = 0 }
+FNR == 1 { flush(); file = FILENAME }
+/^diff --git / { flush(); next }
+/^@@ / {
+	flush()
+	hunk = 1
+	start = FNR
+	spec = $0
+	sub(/^@@ /, "", spec)
+	split(spec, parts, " ")
+	oldspec = parts[1]
+	newspec = parts[2]
+	sub(/^-/, "", oldspec)
+	sub(/^\+/, "", newspec)
+	n = split(oldspec, ov, ",")
+	ocount = (n == 2 ? ov[2] + 0 : 1)
+	n = split(newspec, nv, ",")
+	ncount = (n == 2 ? nv[2] + 0 : 1)
+	oldc = 0
+	newc = 0
+	next
+}
+hunk && /^\\/ { next }
+hunk && /^\+/ { newc++; next }
+hunk && /^-/ { oldc++; next }
+hunk && /^ / { oldc++; newc++; next }
+END { flush(); exit bad }
+' "$ROOT"/board/my355/uboot/patches/uboot/*.patch || fail "a uboot hunk header does not match its body"
+decomp="$ROOT/board/my355/uboot/patches/uboot/003-decompressors-allow-unaligned-access.patch"
+grep -q 'set_sctlr(get_sctlr() & ~CR_A)' "$decomp" || fail "image_decomp does not clear SCTLR.A"
+grep -q 'CFLAGS_REMOVE_$(o)' "$decomp" || fail "zstd CFLAGS_REMOVE is not keyed on the object path"
+grep -q 'CFLAGS_REMOVE_zlib.o' "$decomp" || fail "zlib strict-align removal missing"
+grep -q 'CFLAGS_REMOVE_xxhash.o' "$decomp" || fail "xxhash strict-align removal missing"
+grep -q 'defined(CONFIG_ARM64) && !defined(USE_HOSTCC)' "$decomp" || fail "decompressor guard changed"
+grep -q 'git.u-boot-project.org/u-boot/u-boot/-/releases/v$(UBOOT_VERSION)/downloads' \
+	"$ROOT/board/my355/board.mk" || fail "u-boot 2026.10 site override missing"
+tarball="$ROOT/dl/uboot/u-boot-2026.10.tar.bz2"
+if [ -f "$tarball" ]; then
+	apply=$(mktemp -d)
+	tar -xjf "$tarball" -C "$apply" --strip-components=1
+	patch -p1 -F0 -d "$apply" < "$decomp" >/dev/null || fail "decompressor patch did not apply"
+	grep -q 'set_sctlr(get_sctlr() & ~CR_A)' "$apply/boot/image.c" || fail "applied image_decomp lost the alignment clear"
+	rm -rf "$apply"
 fi
 grep -q 'CONFIG_CMD_RBROM=y' "$ROOT/board/my355/uboot/patches/uboot/001-fix-defconfig.patch" || fail "uboot rbrom config"
 grep -q 'CONFIG_BOOTDELAY=-2' "$ROOT/board/my355/uboot/patches/uboot/001-fix-defconfig.patch" || fail "bootdelay changed"
