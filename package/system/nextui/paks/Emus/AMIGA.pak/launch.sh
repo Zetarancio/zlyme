@@ -8,7 +8,7 @@ mkdir -p "$BIOS_PATH/$EMU_TAG" "$SAVES_PATH/$EMU_TAG"
 # The v8.5.0 core reads WHDBoot from its save directory. Copy the bundled
 # seed once. It does not include the user's helper programs.
 SEED=/usr/share/amiberry/whdboot
-DEST="$SAVES_PATH/$EMU_TAG/WHDBoot"
+DEST="$SAVES_PATH/$EMU_TAG/Amiberry/WHDBoot"
 if [ -d "$SEED" ] && [ ! -f "$DEST/host-quit" ]; then
 	mkdir -p "$DEST"
 	cp -a "$SEED/." "$DEST/"
