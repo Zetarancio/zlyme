@@ -370,8 +370,8 @@ BR2_PACKAGE_LIBGCRYPT=y
 BR2_PACKAGE_PORTMASTER_ROCKNIX_COMPAT=y
 BR2_PACKAGE_SCUMMVM=y
 BR2_PACKAGE_HYPSEUS_SINGE=y
-BR2_PACKAGE_AMIBERRY=y
-# Header-only. Amiberry's CMake package is nlohmann_json. It is not installed on the rootfs.
+BR2_PACKAGE_LIBRETRO_AMIBERRY=y
+# Header-only. The Amiberry libretro build uses the staged nlohmann headers.
 BR2_PACKAGE_JSON_FOR_MODERN_CPP=y
 BR2_PACKAGE_OPENBOR=y
 BR2_PACKAGE_MOONLIGHT=y

@@ -1,52 +1,62 @@
 #!/usr/bin/env python3
-"""Amiberry stays on the SDL3 release used by Batocera, without a second SDL."""
+"""Amiga uses the Amiberry v8.5.0 libretro core."""
 from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-MK = (ROOT / "package/emulators/amiberry/amiberry.mk").read_text()
-HASH = (ROOT / "package/emulators/amiberry/amiberry.hash").read_text()
-CONFIG = (ROOT / "package/emulators/amiberry/Config.in").read_text()
+MK = (ROOT / "package/emulators/libretro-amiberry/libretro-amiberry.mk").read_text()
+HASH = (ROOT / "package/emulators/libretro-amiberry/libretro-amiberry.hash").read_text()
 LAUNCH = (ROOT / "package/system/nextui/paks/Emus/AMIGA.pak/launch.sh").read_text()
-SETUP = (ROOT / "package/system/nextui/paks/Tools/Amiga WHDBoot.pak/launch.sh").read_text()
-HELPER = (ROOT / "package/system/nextui/zlyme/amiberry-whdboot.sh").read_text()
+PAKS = (ROOT / "package/system/nextui/emu-paks.txt").read_text()
 
 required = [
-    "AMIBERRY_VERSION = v8.5.0",
-    "-DUSE_OPENGL=OFF",
-    "-DUSE_VULKAN=OFF",
-    "-DBUNDLE_SDL=OFF",
-    "sdl3 sdl3_image",
-    "external/capsimage/LICENCE.txt",
-    "external/ImGuiFileDialog/LICENSE",
+    "LIBRETRO_AMIBERRY_VERSION = v8.5.0",
+    "LIBRETRO_AMIBERRY_DL_SUBDIR = amiberry",
+    "platform=unix",
+    "ARCH=aarch64",
+    "deps/nlohmann",
+    "e18e09d634d612a01781168ad4d76be10a7e3bad",
+    "76a3d54feb0ee0ce9d59b90aa24694f3782063d3",
+    "amiberry_libretro.so",
     "external/floppybridge/src/FloppyBridge.h",
-    "rm -rf $(TARGET_DIR)/usr/share/amiberry/whdboot",
-    "rm -rf $(TARGET_DIR)/usr/share/amiberry/controllers",
-    "rm -rf $(TARGET_DIR)/usr/share/amiberry/roms",
-    "rm -rf $(TARGET_DIR)/usr/lib/amiberry",
-    "KryoFlux non-commercial (capsimage, not a GPL license)",
+    "external/lhasa/COPYING.md",
+    "external/imgui/LICENSE.txt",
 ]
 missing = [line for line in required if line not in MK]
-if "select BR2_PACKAGE_SDL2" in CONFIG:
-    missing.append("Config.in still selects SDL2")
+if "curl " in MK or "github.com/nlohmann" in MK:
+    missing.append("the recipe downloads nlohmann json")
+if "capsimage" in MK or "WHDLoad" in MK:
+    missing.append("the recipe installs a restricted helper")
 if "amiberry-v8.5.0.tar.gz" not in HASH:
     missing.append("archive hash")
 for name in (
-    "external/capsimage/LICENCE.txt",
-    "external/ImGuiFileDialog/LICENSE",
     "external/floppybridge/src/FloppyBridge.h",
+    "external/lhasa/COPYING.md",
+    "external/imgui/LICENSE.txt",
 ):
     if name not in HASH:
         missing.append(name)
-if "--download-whdboot" in LAUNCH or ".zlyme-fetch-ok" in LAUNCH:
-    missing.append("the game launcher still downloads WHDLoad")
-if "exec amiberry" not in LAUNCH:
-    missing.append("the game launcher does not start amiberry")
-if "amiberry_whdboot_fetch" not in SETUP or "--download-whdboot" not in HELPER:
-    missing.append("Tools does not call the upstream WHDBooter downloader")
-if "/storage" in LAUNCH or "/storage" in SETUP:
-    missing.append("a launcher writes a hard-coded /storage path")
+if "capsimage" in HASH:
+    missing.append("capsimage hash")
+if (
+    "exec ra-run" not in LAUNCH
+    or "EMU_EXE=amiberry" not in LAUNCH
+    or "${EMU_EXE}_libretro.so" not in LAUNCH
+):
+    missing.append("launcher")
+if "exec amiberry " in LAUNCH:
+    missing.append("standalone launcher")
+if "AMIGA\tamiberry\tlr" not in PAKS:
+    missing.append("catalog type")
+for path in (
+    "package/emulators/amiberry",
+    "package/system/nextui/zlyme/amiberry-whdboot.sh",
+    "package/system/nextui/paks/Tools/Amiga WHDBoot.pak",
+    "package/system/zlyme-artbook/tools/Amiga WHDBoot.pak",
+):
+    if (ROOT / path).exists():
+        missing.append(path)
 if missing:
-    print("amiberry recipe missing:", ", ".join(missing), file=sys.stderr)
+    print("amiberry libretro recipe missing:", ", ".join(missing), file=sys.stderr)
     sys.exit(1)
-print("amiberry recipe ok")
+print("amiberry libretro recipe ok")

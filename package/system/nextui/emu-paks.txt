@@ -39,7 +39,7 @@ DOS	dosbox_pure	lr
 3DO	opera	lr
 NEOCD	neocd	lr
 SATURN	yabasanshiro	lr
-AMIGA	amiberry	bin
+AMIGA	amiberry	lr
 DOOM	gzdoom	bin
 TIC	tic80	lr
 PICO	pico8	bin
