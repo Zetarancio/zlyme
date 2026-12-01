@@ -55,6 +55,8 @@ define LIBRETRO_AMIBERRY_INSTALL_TARGET_CMDS
 	rm -rf $(TARGET_DIR)/usr/share/amiberry \
 		$(TARGET_DIR)/usr/lib/amiberry \
 		"$(TARGET_DIR)/usr/share/nextui/paks/Tools/Amiga WHDBoot.pak"
+	mkdir -p $(TARGET_DIR)/usr/share/amiberry
+	cp -a $(@D)/whdboot $(TARGET_DIR)/usr/share/amiberry/
 endef
 
 $(eval $(generic-package))

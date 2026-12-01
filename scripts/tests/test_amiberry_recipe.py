@@ -25,8 +25,10 @@ required = [
 missing = [line for line in required if line not in MK]
 if "curl " in MK or "github.com/nlohmann" in MK:
     missing.append("the recipe downloads nlohmann json")
-if "capsimage" in MK or "WHDLoad" in MK:
+if "WHDLoad" in MK or "jst.lha" in MK or "skick346" in MK:
     missing.append("the recipe installs a restricted helper")
+if "cp -a $(@D)/whdboot" not in MK:
+    missing.append("bundled boot seed")
 if "amiberry-v8.5.0.tar.gz" not in HASH:
     missing.append("archive hash")
 for name in (
@@ -46,6 +48,8 @@ if (
     missing.append("launcher")
 if "exec amiberry " in LAUNCH:
     missing.append("standalone launcher")
+if "/usr/share/amiberry/whdboot" not in LAUNCH or "WHDBoot" not in LAUNCH:
+    missing.append("launcher seed copy")
 if "AMIGA\tamiberry\tlr" not in PAKS:
     missing.append("catalog type")
 for path in (
