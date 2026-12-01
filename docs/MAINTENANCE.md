@@ -36,6 +36,16 @@ Product status, kept separate from the procedure below:
 
 The product mixer is PipeWire 1.6.6 with WirePlumber 0.5.14 (`main-embedded`) and `pipewire-pulse`. `rcS` does not start it. `rc.late` starts D-Bus, then InputPlumber and Bluetooth in one background group and PipeWire in another. `/run/zlyme/pipewire/service` is `launching`, `core`, `wireplumber`, `pulse`, then `ready` only after a codec Audio/Sink exists. `codec-waiting` means the sockets are up and the RK817 node is not. `zlyme-jackd` still owns the RK817 Playback Mux. The minimal image selects the same PipeWire, WirePlumber, `libpulse`, and SBC lines and does not select NextUI. Do not treat a host test as playback on the Flip. PulseAudio 17 and BlueALSA are not either graph. A clean output is how a retired init script leaves the target. `BR2_PACKAGE_PULSEAUDIO_DAEMON` is off, so Buildroot does not install `S50pulseaudio`. The daemon executable is still installed with the client libraries; `external.mk` removes that binary and `pulseaudio-system.conf`. That file only lets a `pulse` user own `org.pulseaudio.Server`. The user is not created. `74597688` had the file, so dbus-daemon logged the unknown name and ignored the policy. `pipewire-pulse` does not use it. Installed `0b35a90` omits the file. That image is accepted for HDMI television audio, disconnect back to the speaker, the external-audio mark clearing, reconnect, and Bluetooth disconnect and reconnect. Volume and mute, including sound returning after mute, are accepted on that image. `74597688` left the speaker silent after HDMI unplug because its rule matched the connector device. The `0b35a90` image matches `HOTPLUG=1` on `card0` or `card1`.
 
+## Distribution update
+
+This is the procedure for a refresh of the configured distribution. It covers Buildroot, Linux, U-Boot, the frontend, graphics, audio, emulators, runtime libraries, compatibility layers, firmware, and drivers. Phase 20 and later distribution updates use it. `docs/UPSTREAMS.md` owns provenance, hardware authority, and the package steps. `docs/ENGINEERING_PRINCIPLES.md` owns the choice between a maintained upstream implementation and a Zlyme-only function. `.agents/skills/zlyme-kernel-upgrade-plan/SKILL.md` is the kernel investigation. `.agents/skills/zlyme-package-watch/SKILL.md` is a package comparison. Both stay read-only until the maintainer asks for the change. Neither skill authorizes a pin, a build, or an install.
+
+1. Name each component in the campaign. For each one, identify the official stable release, its tag or commit, and the source archive identity. An observed upstream tip is not a reviewed interval. Record the last commit that was actually read, and say whether the interval from the pinned baseline was reviewed or only the tip was seen.
+2. Read the relevant upstream changes across that interval. Record reference-distribution adoption at a pinned revision. ROCKNIX, Batocera, and KNULLI stay the established references. SpruceOS is the reference for Miyoo Flip emulator selection and handheld-specific configuration. For RK3566 kernel and board work, read ROCKNIX's relevant board and SoC changes first. A change made for another RK3566 device does not apply to the Miyoo Flip until the Flip evidence supports it.
+3. List local patches, dependencies, and the source identity the build will fetch. Give every component that stays on its current pin an explicit disposition. Unchanged is a disposition.
+4. Keep the source work in bounded batches. Use one integrated hardware campaign for the result. A complete image rebuild or install needs a specific reason. A source commit by itself is not that reason.
+5. Name the validation for the batch: patch application, configuration, the package or kernel build, and hardware behavior when the change can reach the device. A host build is not Miyoo Flip acceptance.
+
 ## Kernel and board patches
 
 1. Name the Linux version this tree builds before comparing anything else (`docs/DEVELOPMENT.md`, Pinned baseline).
@@ -45,6 +55,8 @@ The product mixer is PipeWire 1.6.6 with WirePlumber 0.5.14 (`main-embedded`) an
 5. `Zetarancio/distribution` is archived ROCKNIX evidence. Do not treat it as the current tree.
 
 Classify every local or borrowed patch as upstream, backport, board-specific, still required, or obsolete. Keep provenance and authorship. A hardware-facing change needs hardware revalidation. `docs/UPSTREAMS.md` and `docs/DEVICE_PORTING.md` own the rest.
+
+The latest official stable release on kernel.org is the starting kernel selection. Another version needs a concrete compatibility or maintenance reason. A reference distribution's kernel pin does not make that selection. The skill named above discovers and recommends. It guides the patch adaptation only after the maintainer authorizes the implementation.
 
 ## Emulator, core, and package updates
 

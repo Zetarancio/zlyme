@@ -235,11 +235,15 @@ Batocera `master` `02a58f1982d0f460863907fdd9fcdc96fa16bbd3` points its Buildroo
 
 Linux, U-Boot, NextUI, the graphics and audio versions this release does not move, the emulator cores, Dolphin, ScummVM, Hypseus, Wine, Box, PortMaster, libmali, and the drivers remain open. An old pin is not accepted just because this preflight did not reach it.
 
+### Amiga backend, 2026-12-01
+
+The current Amiga backend is the official Amiberry v8.5.0 libretro core. `libretro/Makefile` at that tag builds `amiberry_libretro.so` with `platform=unix` and `ARCH=aarch64`. The recipe points `libretro/deps/nlohmann` at the staged json-for-modern-cpp headers before `make`, so the Makefile does not download a header. The core option `amiberry_internal_vsync` stays at its upstream default, `disabled`. RetroArch paces frames. Kickstarts are user files in `Bios/AMIGA/`. A `.lha` or `.lzh` helper tree, when the user has one, is `Bios/whdboot/`. The firmware does not include WHDLoad, JST, or RTB files. An existing Amiberry directory on the card stays where it is. The earlier paragraphs in this plan record the standalone investigation. They are not the current decision.
+
 ### Unfinished, and not a decision to keep the old pin
 
 The comparison stopped before a target was chosen. Reviewed-through does not advance.
 
-- Linux `7.3.5` against the 15 board patches, the defconfig, and the Flip DTS. `7.3.7` against the same tree if a reference moves to that point release.
+- Linux `7.3.7` is the next kernel integration. It is the official stable release published 2026-11-30. The task classifies the existing 15 patches and reviews ROCKNIX RK3566 improvements since the last reviewed revision. ROCKNIX's previous reference is `7.3.5` and does not gate this selection. The kernel pin stays `7.2.10` until that task. It is not started.
 - Buildroot `2026.08.2` is checked out. The local image above is the compilation record. BlueZ upstream `5.88` was published 2026-11-05 and is not a hand bump while the maintenance release owns the package.
 - Hypseus is `v2.11.5`. Batocera carries `v3.0.2`. The recipe delta was not read.
 - ScummVM is `v2.9.1`. Batocera carries `v2026.4.0`. The recipe delta was not read.
@@ -251,7 +255,7 @@ The comparison stopped before a target was chosen. Reviewed-through does not adv
 ### Order
 
 1. Buildroot `2026.08.2` is the pin. The local image from `395fcd35231e9e03a3eb82a72466f62a3e24b7f7` is the compilation record. The old output trees were removed.
-2. Linux `7.3.5` only after the 15 patches and the Flip DTS are compared. Not combined with the Buildroot change.
+2. Linux `7.3.7` is the next integration. It classifies the existing 15 patches and reviews ROCKNIX RK3566 improvements since the last reviewed revision. ROCKNIX's previous reference is `7.3.5` and does not gate the selection. The kernel pin stays `7.2.10` until that task. It is not combined with another pin change.
 3. Graphics and audio versions that the maintenance release owns, inside that Buildroot change. A hand bump of Mesa, SDL, PipeWire, or BlueZ waits until that release is shown not to carry it.
-4. Emulators and the frontend, one dependency boundary at a time. Amiberry is the first. Hypseus, ScummVM, and Dolphin wait on the unfinished rows above. NextUI waits on a fork diff.
+4. Emulators and the frontend, one dependency boundary at a time. Amiga uses the Amiberry v8.5.0 libretro core. Hypseus, ScummVM, and Dolphin wait on the unfinished rows above. NextUI waits on a fork diff.
 5. Maintenance reduction and the OTA gates stay 20E. The version string changes in 20F.
