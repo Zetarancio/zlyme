@@ -66,6 +66,8 @@ Phase 20F is one integrated product OTA, in four groups. Prefer the existing SSH
 
 The SD resume retry is not in the kernel. Do not force a failed SD resume. If a later tree contains that retry and ordinary suspend does not enter it, record that limit. A U-Boot change is outside this OTA. The bootloader integration names its own boot-medium check, because an OTA does not write the bootloader. Orderly OTA compatibility and recovery from an interrupted write stay separate gates.
 
+A CPU OPP voltage candidate is not production policy. Before a public release that includes it, one check on a backed-up spare card covers the changed operating points, the transitions between them, normal load, and suspend/resume. Use the existing cpufreq controls. Instability, a wrong result, a hang, an unexpected reset, or a storage error reverts that candidate. If the check is not available, the release keeps the upstream voltages. The check joins this campaign. It is not a separate optimization run. A regulator that can supply the voltage is not that check.
+
 
 ## Kernel and board patches
 

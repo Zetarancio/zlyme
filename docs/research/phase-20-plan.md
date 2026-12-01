@@ -258,12 +258,13 @@ The comparison stopped before a target was chosen. Reviewed-through does not adv
 
 kernel.org at 2026-12-01T12:28:56Z listed stable 7.3.7, published 2026-11-30. The 7.3 series was not end of life. Tag `v7.3.7` is annotated object `e1447e1265ee1fd287d6caa579bc766627ff8123` and peels to `c75c928bb4af01748aa107d9fb254e7ac79c49a9`. `linux-7.3.7.tar.xz` SHA-256 is `c4cbb90c12f90d59e49320b9ab0b5e7b7de0c15dd56ede5bc0c81ba16b30e59d`. The local download matches. This pass compared the files the Zlyme patches touch. It is not a line-by-line review of every commit from 7.2.10 to 7.3.7.
 
-The 15 kernel patches that stay in the tree apply with Buildroot's zero-fuzz procedure. The SD resume retry was built once and then removed. Dispositions:
+The 15 retained patches and the CPU voltage candidate apply with Buildroot's zero-fuzz procedure. The SD resume retry was built once and then removed. Dispositions:
 
 | Patch | Disposition |
 | --- | --- |
 | `0005` RTL8733BU | Adapted. `btrtl.c` is unchanged. The USB id moved from `btusb.c` to `btusb_main.c`. `0x0bda:0xb733` is still absent upstream. |
 | `0001` 1992 MHz OPP | Retained. `rk3566.dtsi` has no 1992 MHz OPP. |
+| `0001a` higher-OPP voltages | Development candidate, not production policy. RK3566-only adaptation of sydarn `a3fee4fde64e`, carried by ROCKNIX `1598dcb6ed71`. 1.416 GHz is 0.900 V, 1.608 GHz is 0.975 V, and 1.800 GHz is 1.050 V. The 1992 MHz OPP stays 1.150 V. No other OPP, regulator limit, or latency changes. |
 | `0002` RK817 supply names | Retained. |
 | `0003` RK817 NVRAM SoC | Retained. The 7.3.7 charger change is the IRQ error path, not the NVRAM bound. |
 | `0007` `SYS_CAN_SD` | Retained. The bit is still not cleared upstream. |
@@ -293,3 +294,13 @@ The AArch64 sysroot received the 7.3.7 headers because the linux-headers package
 3. Graphics and audio versions that the maintenance release owns, inside that Buildroot change. A hand bump of Mesa, SDL, PipeWire, or BlueZ waits until that release is shown not to carry it.
 4. Emulators and the frontend, one dependency boundary at a time. Amiga uses the Amiberry v8.5.0 libretro core. Hypseus, ScummVM, and Dolphin wait on the unfinished rows above. NextUI waits on a fork diff.
 5. Maintenance reduction and the OTA gates stay 20E. The version string changes in 20F.
+
+### CPU voltage candidate, 2026-12-01
+
+The maintainer requested the ROCKNIX voltages from `1598dcb6ed71efcb3cbe52bed7e4aa5648e895f8`. The original patch is sydarn `a3fee4fde64eb3c1e6e4e215875a61d4e902696b`. Zlyme keeps the RK3566 hunk only.
+
+Linux 7.3.7 `rk3566.dtsi` has one CPU OPP table and no `opp-supported-hw` entry. `cpufreq-dt` uses that table for every core. There is no runtime silicon-bin selection to implement, and none was added. The October 2024 upstream change raised 1.416, 1.608, and 1.800 GHz to the highest vendor-kernel typical voltage so the one table covers a worse bin. The candidate restores the earlier typical values: 0.900 V, 0.975 V, and 1.050 V. The maximum of each triple stays 1.150 V. The 1992 MHz OPP stays 1.150 V.
+
+The Flip RK8600 `vdd_cpu` limits are 0.7125 V to 1.390 V, so the regulator can supply these requests. That range is not evidence the CPU is stable there. The stock Flip L3 table is 25 mV above the candidate at 1.416 GHz and 1.608 GHz, and equal at 1.800 GHz. The candidate is therefore below the stock worst-bin typical at two points. It is not claimed safe on every Flip.
+
+Before a public release, one check on a backed-up spare card covers all three points, transitions, normal load, and suspend/resume, with the existing cpufreq controls. Instability reverts the patch. If that check is unavailable, the release keeps the upstream voltages. U-Boot source work does not wait on this check.
