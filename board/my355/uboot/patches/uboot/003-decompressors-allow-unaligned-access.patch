@@ -19,7 +19,6 @@ index abac2c70..68bf556b 100644
 +#endif
  
  /* Set this if we have less than 4 MB of malloc() space */
- 
 @@ -454,6 +457,11 @@ int image_decomp(int comp, ulong load, ulong image_start, int type,
  {
  	int ret = -ENOSYS;
