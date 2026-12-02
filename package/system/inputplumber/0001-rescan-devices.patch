@@ -1,15 +1,15 @@
 --- a/src/input/manager.rs	2026-09-14 21:42:51.000000000 +0200
 +++ b/src/input/manager.rs	2026-09-26 11:52:46.732421802 +0200
-@@ -115,6 +115,8 @@
+@@ -125,6 +125,8 @@
          dbus_paths: Vec<String>,
      },
      GamepadReorderingFinished,
 +    /// Discover source devices again without changing ManageAllDevices.
 +    RescanDevices,
+     RecheckUninitializedUdevDevices,
  }
  
- /// Manages input devices
-@@ -549,6 +551,19 @@
+@@ -649,6 +651,19 @@
                      log::info!("Finished reordering target devices");
                      self.target_gamepad_order_changing = false;
                  }
@@ -26,8 +26,9 @@
 +                        }
 +                    });
 +                }
-             }
-         }
+                 ManagerCommand::RecheckUninitializedUdevDevices => {
+                     self.recheck_uninitialized_devices().await;
+                 }
  
 --- a/src/dbus/interface/manager.rs	2026-09-14 21:42:51.000000000 +0200
 +++ b/src/dbus/interface/manager.rs	2026-09-26 11:52:46.732509735 +0200

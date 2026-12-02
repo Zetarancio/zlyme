@@ -25,7 +25,7 @@ printf '%s\n' \
 	"BTN_NORTH button button North" \
 	"BTN_WEST button button West" >"$want"
 cmp -s "$want" "$got"
-grep -q 'ea60d873cca17edd1cb655ede26f557108135252/rootfs/usr/share/inputplumber/schema/capability_map_v2.json' "$map"
+grep -q 'd951ef9df713a3ad3a88645a8c07b79ea5592274/rootfs/usr/share/inputplumber/schema/capability_map_v2.json' "$map"
 if grep -q 'InputPlumber/main/' "$map"; then
 	echo "schema hint must stay pinned" >&2
 	exit 1

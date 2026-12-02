@@ -3,10 +3,9 @@ config BR2_PACKAGE_INPUTPLUMBER
 	depends on BR2_PACKAGE_HOST_RUSTC_TARGET_ARCH_SUPPORTS
 	select BR2_PACKAGE_HOST_RUSTC
 	select BR2_PACKAGE_EUDEV
-	select BR2_PACKAGE_LIBIIO
 	select BR2_PACKAGE_DBUS
 	help
-	  InputPlumber v0.81.0. The daemon starts after NextUI's
+	  InputPlumber v0.82.0. The daemon starts after NextUI's
 	  first frame. auto_manage is false, so it manages no
 	  controller until something asks it to.
 

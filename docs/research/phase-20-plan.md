@@ -303,7 +303,7 @@ The AArch64 sysroot received the 7.3.7 headers because the linux-headers package
 2. Linux `7.3.7` is the pin. The host kernel and module build is recorded above. The next product image starts from a clean AArch64 output so the headers follow the kernel. It is not Flip acceptance.
 3. U-Boot `2026.10` is the pin. The TPL and BL31 filenames are unchanged. The host build is not boot acceptance.
 4. The three higher CPU voltages are a development candidate. The spare-card check uses undervolt Off. It is not production policy.
-5. Graphics, audio, and input are the next comparison. A hand bump waits until the Buildroot `2026.08.2` recipe is shown not to carry the fix.
+5. Graphics, audio, and input were compared on 2026-12-02. InputPlumber is v0.82.0. Audio and graphics stay on the Buildroot `2026.08.2` pins. The section below is the record.
 6. Emulators and the frontend, one dependency boundary at a time. Amiga uses the Amiberry v8.5.0 libretro core. Hypseus, ScummVM, and Dolphin wait on the unfinished rows above. NextUI waits on a fork diff.
 7. Maintenance reduction and the OTA gates stay 20E. 20F sets the version string and, after acceptance, finalizes the `zlyme44.6` changelog. `Unreleased` stays empty until that acceptance.
 
@@ -316,3 +316,28 @@ Linux 7.3.7 `rk3566.dtsi` has one CPU OPP table and no `opp-supported-hw` entry.
 The Flip RK8600 `vdd_cpu` limits are 0.7125 V to 1.390 V, so the regulator can supply these requests. That range is not evidence the CPU is stable there. The stock Flip L3 table is 25 mV above the candidate at 1.416 GHz and 1.608 GHz, and equal at 1.800 GHz. The candidate is therefore below the stock worst-bin typical at two points. It is not claimed safe on every Flip.
 
 Before a public release, one check on a backed-up spare card covers all three points, transitions, normal load, and suspend/resume, with the existing cpufreq controls and undervolt Off. L1, L2, and L3 replace the firmware table, so they do not exercise these three voltages. Instability reverts the patch. If that check is unavailable, the release keeps the upstream voltages. U-Boot source work does not wait on this check.
+
+### Platform, graphics, audio, and input, 2026-12-02
+
+Buildroot stays `2026.08.2`. No package below got a private copy of its Buildroot recipe. A newer upstream tag, and a ROCKNIX pin, were comparison evidence. ARMHF does not select InputPlumber, and none of these packages changed, so the ARMHF runtime stays as built.
+
+| Component | Selected | Disposition |
+| --- | --- | --- |
+| InputPlumber | v0.82.0, commit `d951ef9df713a3ad3a88645a8c07b79ea5592274` | Selected. v0.81.0 was `ea60d873cca17edd1cb655ede26f557108135252`. v0.82.0 is 41 commits ahead of that pin and is the ROCKNIX pin. v0.85.0, commit `0f4b1995e9427463ac8af68ddcf316d07ca8a4dd`, is 108 commits ahead and was not selected. ROCKNIX pull request 3690 says `06c4da6cb0ba` restores 0.82.0 because in-game input failed on RK3566. Later ROCKNIX `2dae3042` enables autocenter and does not return to 0.85.0. The UART source, capability map, `xb360` target, external gamepad, D-Bus policy, BusyBox init, and rescan command stay. The capability-map schema bytes are unchanged. The recipe no longer depends on libiio. The product defconfig still selects it. The built binary needs `libudev.so.1`, `libgcc_s.so.1`, `libm.so.6`, and `libc.so.6`. It does not need libiio. Rust is Buildroot 1.97.1, and the existing host-clang dependency still supplies bindgen. |
+| PipeWire | 1.6.6 | Defer. Upstream 1.6.12 exists. Buildroot master still carries 1.6.6. The graph stays one daemon, ALSA, `pipewire-pulse`, and WirePlumber. |
+| WirePlumber | 0.5.14 | Defer. ROCKNIX uses 0.5.15. Upstream 0.5.19 was read. 0.5.16 had a regression fixed in 0.5.17. 0.5.18 stops `priority.session` from outranking the stored default, and `zlyme-policy.lua` depends on that ranking. Buildroot master still carries 0.5.14. No second sound server. |
+| BlueZ | 5.86 | Defer. Buildroot master has 5.87. Its notes are GATT, BAP, BASS, and AVRCP tracking. Zlyme uses A2DP with HID and HOG, and does not request HSP or HFP. The headers package has to move with it. No named defect. |
+| PulseAudio | 17.0, daemon off | Current. The client libraries stay. Buildroot master is 17.0. ARMHF builds the same client. |
+| ALSA | lib 1.2.16.1, plugins 1.2.12, utils 1.2.16 | Current. Buildroot master has the same pins. |
+| SBC, fdk-aac, speex | 2.1, 2.0.3, 1.2.1 | Current. Buildroot master has the same pins. BlueALSA is not selected. |
+| Mesa | 26.1.8, Panfrost GLES, experimental PanVK | Current for this series. 26.1.8 is the latest 26.1 tag. Buildroot master has 26.2.8. That series waits for the next Buildroot release. PanVK stays experimental. Direct DRM/KMS stays. |
+| libmali | `4233031d818e97a19e8a9cdbbd5c15795ededd93`, bifrost-g52 g29p1 | Current. The blob is the selected Mali backend. It was not replaced. |
+| libdrm | 2.4.134 | Current. That is the latest tag, and Buildroot master matches it. |
+| Vulkan headers and loader | 1.4.317 | Current. They stay with the Mesa pin. Buildroot master matches. |
+| SDL2 | 2.32.10, three KMSDRM patches | Current. Buildroot master matches. The patches stay on this source. |
+| SDL2_image, SDL2_ttf, SDL2_net | 2.8.12, 2.24.0, 2.2.0 | Current. Buildroot owns them. |
+| SDL3 and SDL3_image | 3.4.12 and 3.4.6 | Defer. Upstream SDL 3.4.22 and Buildroot master 3.4.20 are later point releases. A private recipe would leave the selected Buildroot release. Revisit with the emulator that needs a named fix. |
+| Weston | 15.0.1, DRM kiosk | Defer the 16.0 series on Buildroot master. Weston stays the per-application kiosk. It is not an always-running compositor, and X11 stays off. |
+| eudev, libevdev, libinput | 3.2.14, 1.13.5, 1.31.3 | Current for libevdev and libinput. eudev 3.2.15 is on Buildroot master and waits for that release. |
+| wpa_supplicant | 2.12 | Current. Buildroot master matches. iwd is not selected. |
+| RTL8733BU and RTL8723FU firmware | driver `c46aa25e237cb43f33390cf58eee5c69d9b32883`, local Bluetooth blobs | Current. `linux-firmware` is not selected. The driver pin is the 7.3 adaptation, not a newer tip. |

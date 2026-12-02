@@ -12,7 +12,7 @@ Phase 18 is closed, 2026-11-21, after `zlyme44.5` was published and this documen
 
 ## Next action
 
-Phase 20D remains open. Linux 7.3.7 and U-Boot 2026.10 are in source. The higher CPU voltages are a development candidate, and the spare-card check uses undervolt Off. Graphics, audio, input, and the remaining configured packages are next. Phase 20F in `docs/MAINTENANCE.md` is the one hardware campaign.
+Phase 20D remains open. Linux 7.3.7, U-Boot 2026.10, and InputPlumber v0.82.0 are in source. The higher CPU voltages are a development candidate, and the spare-card check uses undervolt Off. Audio and graphics stay on the Buildroot 2026.08.2 pins. Emulators and the frontend are next. Phase 20F in `docs/MAINTENANCE.md` is the one hardware campaign.
 
 ## Blockers and deferred work
 
