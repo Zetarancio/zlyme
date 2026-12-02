@@ -310,6 +310,8 @@ The AArch64 sysroot received the 7.3.7 headers because the linux-headers package
 
 Update, 2026-12-02. The wait named in item 6 is closed by the inventory section below. Hypseus is v2.12.1, ScummVM is v2026.4.0, and Dolphin stays `805307f432dba079caf7339122a07de5b90c4b47`. NextUI still waits on a fork diff. That diff is the remaining Phase 20D frontend work and was not started.
 
+Later the same day. Hypseus is v3.0.2 on SDL3, DSperate is v4.2.0, and GameCube and Wii launch the libretro core. The second-pass section is the inventory. NextUI still waits.
+
 7. Maintenance reduction and the OTA gates stay 20E. 20F sets the version string and, after acceptance, finalizes the `zlyme44.6` changelog. `Unreleased` stays empty until that acceptance.
 
 ### CPU voltage candidate, 2026-12-01
@@ -423,3 +425,62 @@ Phase 20E, from this pass:
 - The existing 20E record still owns a superseded patch, wrapper, duplicated sentence, or redundant test, and the OTA compatibility and interruption-recovery limits. This inventory does not close that work.
 
 `CHANGELOG.md` keeps an empty `Unreleased` heading. The `zlyme44.6` notes wait for Phase 20F acceptance. `ZLYME_VERSION` stays `zlyme44.5`.
+
+### Second pass, 2026-12-02
+
+This section supersedes the deferred rows in the morning inventory, the platform rows that named only a missing Buildroot bump, and the two Phase 20E bullets that left the YabaSanshiro branches and the core sweep for later. The morning text stays. The product defconfig selects 37 `BR2_PACKAGE_LIBRETRO_*` packages, including `libretro-dolphin`, and does not select `dolphin-emu`. The supported-system count stays 54. The ARMHF defconfig does not select these packages, so that runtime was not rebuilt.
+
+Archive hashes are SHA-256 of the file Buildroot stored under `dl/`. A host compile is not a launch.
+
+| Package | Pin | Archive |
+| --- | --- | --- |
+| dsperate | v4.2.0 | `b018e2e72c83b814d99a25a3666b2064a9709691f04aa452be8323df111543d5` |
+| hypseus-singe | v3.0.2 | `75bed6db3563d5187718fbee6c41d4f6a6506ad24a23e4659573058448d09688` |
+| sdl3-mixer | release-3.2.6 | `65a693f49ca5fde663bff01484b717590879c9971e4b08a6ca86828d8138d77b` |
+| SDL3 | 3.4.22 | `60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427` |
+| PipeWire | 1.6.12 | `21f8e48f8cd0eaf9ade514c5088c267317d2e99c947277841a8480e721147e23` |
+| WirePlumber | 0.5.19 | `e743070200e3788b8a46b5cd35438170dea4458302cfa3bb04ab4a9495ad14a4` |
+| BlueZ | 5.88 | `6952c39eb5f8b0ee712cc50ab3bcff03be17c410dd97ca640f4849d9a1653ba3` |
+| libretro-dolphin | `09b3ef04d08adc0b57ddc8a52e6366f95cf9de06` | `dd29fc5d66e99d1b913cdd83aa8b767090dc21f7ee145d7acfd5be890c3d47a2` |
+| libretro-beetle-ngp | `a50d5ac288a81f2104ddf43195a4efdd15c72227` | `ffeabf2a357548f3a55423d542c31bb1e08571d81d7104f8213df3bfa2eb9c9f` |
+| libretro-gpsp | `5819380c2ffb0900219d700a382ee68c464ebb99` | `1dfc919966cd58ce1d8f2580041d9bffe2e313d9442260c713ed0286a048a733` |
+| libretro-beetle-supergrafx | `9c11dcd213a79d57d2c86313971631af801f2cdc` | `7fbe720bd6173bac54e76b1f772b11179a3c5aae0f2d6e14f040df71311e2976` |
+| libretro-mupen64plus-next | `8623e490a8773fcb6c10f424cebbdb0ac44e88ea` | `8a1221f45668effab37a0d1cf70585e8eb5b0402637c1dafbed9b6893f0c3533` |
+| libretro-beetle-supafaust | `642d1d1b6684aa7e306a02a89885f3f5456a5157` | `6636b082fd1b72e40908cf4ed3358f0ce5af988a6242cc109e96a8869d66e246` |
+| libretro-vecx | `dccff5402a16d1ea7c112095a8e42632bf149506` | `684808db7e9d3a81647e25e8a7e34df3e0f62ed317df578143055c6536d23a32` |
+| libretro-a5200 | `40c6f2f1ad4a3145b328d5baaf010fae6c7e752b` | `1b1c382028a188f58f3e1cb7e0f62c926c754824659612703647ce81b9fd4d9e` |
+| libretro-beetle-wswan | `4b01295838ea89e3f1355bbe4cb5cf98aa6108cd` | `bce15c0e2505e15b7b55fa1d51b4a12219d07a67be62bbca5c26678d0d89c659` |
+| libretro-beetle-vb | `d5ae54c8e23b573a3b34e888b2d48a588027e92c` | `ccbed557d3f316c9123f81d1ca5357c5f12100bad6aea3326caefca2a1c08189` |
+| libretro-yabasanshiro | `10f50efbbfed745757ce20d34ced7c80f06c68dd` | `5097d93ee1bd6236c927fa2c51aeab6a829d694e29180cc2c07df0b452b2e67c` |
+| libretro-gambatte | `77f2567d718b8973d02caa2daa8dce4953faf811` | `45e63bc79390093b78de025172ea289ded139f4ecf1e8072242f34d7dd540338` |
+| libretro-genesisplusgx | `f27655b592ef43f317272d79883bcaa10d3ac8ad` | `4720dce8f219994951fe5d021e433f3b107ad7c3c64b6295a6a12928f31a73ea` |
+| libretro-nestopia | `f1e02d12664834536edbf7352995a3d0cd1caef4` | `39c1567bf60b3c374d40e4b39ba72b1bd453a5bc3db32e8d079976c2b9ef502c` |
+| libretro-atari800 | `4e7fbc73765c1a9670c7506616046ad1d4ccda51` | `475f072f17059a23f402ee2744c00476aba5b7c819b1af3b38c933e45bdf2947` |
+| libretro-o2em | `679d6fec04963f6e70a7ec217e3d0ebb1fe472fc` | `d69453c179d1a4b63d3f937060bb255c3f02db904e7b2d22ae79042bce3997f1` |
+| libretro-opera | `54fe4f3754e9b69c83ff50b5def5d6c60fef06ce` | `1034d58acb38cd9fcb08da6d90980edd6a0439aaa9d47735f1c85d8e6143122b` |
+| libretro-beetle-pce-fast | `2de1ce1c3f237b161c126c54ba407990bb86d1e9` | `6a6846f6d3b25d5883b23a80b78ea968127b306c36e21c9499a3b5be00f6831a` |
+| libretro-bluemsx | `e3086eb5d36d77fa11704cf53dc176686e70127d` | `55d7f4feed17592d2c726469b00ec239cb4b8f2093a29b912931f25035838b9b` |
+| libretro-neocd | `b1e04c738cb48a1dae0574b8877f6a116d270ca1` | `8e2de80d034e2a02e19a2d928c1e57052d388f2a6b0a9231da65332f967ca147` |
+| libretro-fake08 | `814991a2571ad3970e386cef48f3b148aa1c27b9` | `88645ca40cea25f13317076336b184a9febf755aec6f71581cbee21098782df2` |
+| libretro-hatari | `24e7bd744f24f20b464385f365a3850c269bd140` | `f45c64793a082f1d5a33cb32560276cfd32945912c958066e422f819489817d8` |
+| libretro-stella | `514efcfea1216d43b0ed9068669a5d456e011c26` | `0708fe92cd2301c0b8fe8785601c2a1ab6f3e480516a0343c38ee9791fd6a753` |
+| libretro-pcsx | `7b0e8f8fadfbce3d170d195b9d9eecaabfa08c8e` | `4f47bd98bac6cdf62dd4f7a56069b0b0d9999aa6800e636334d1788c5cf38ccf` |
+| libretro-fbneo | `e5d22930f772b8baff514ec57e5786ea50c1c72e` | `0cb4116f31b3320dda5d6ade26ab2f9043b4c8266856dc15912ec2b0d39314e6` |
+| libretro-mame2003-plus | `e455f1783a9a3a3cd00d334e39ae35aaf33b1128` | `438739be3b90ff77389463bec4d0772029d7a5a760ae72579e9049209449ff5a` |
+| libretro-tic80 | `6b07ce21ce2cd270e8c93a064e67fba913b677ae` | `e996f14023f734890be31adce6d85f52d0bc8cff06f98500b69b44664e90b8ca` |
+
+DSperate v4.2.0 keeps the SDL2 KMS launcher, ARM64 JIT, NEON, and the existing controls, BIOS paths, and save directories. `0001` still omits the unlicensed analog database. `0002` and `0003` still set the A/B map and MENU pause. `0004` drops a GLES stub the header no longer declares. `0005` includes `<algorithm>` for `std::max`. A config with no active `cart.cache` line gets `cache = off`. An existing assignment stays. Save-state format number stays 4. Old states were not loaded on a device. Networking stays off.
+
+SDL3_mixer release-3.2.6 is a `BR2_EXTERNAL` package adapted from the Buildroot list submission and the Batocera recipe at `02a58f1982d0f460863907fdd9fcdc96fa16bbd3`. Vendored codecs are off. FLAC, mpg123, Vorbis, Opus through opusfile, and FluidSynth are on. Hypseus selects FluidSynth so the mixer Config.in does not cycle through SDL3. Hypseus v3.0.2 links `libSDL3.so.0`, `libSDL3_image.so.0`, `libSDL3_ttf.so.0`, and `libSDL3_mixer.so.0`. The Daphne launcher flags are unchanged. SDL2 and its three KMSDRM patches stay for the applications that still use them.
+
+SDL 3.4.22 is the 2026-12-01 stable release. Its notes include KMSDRM fullscreen-mode and refresh-rate fixes. The installed library is `libSDL3.so.0.4.22`. PipeWire 1.6.12 and WirePlumber 0.5.19 are the same-series maintenance releases. WirePlumber 0.5.19 still has `find-best-default-node`, `apply-default-node`, and `selected-node`. `zlyme-policy.lua` sets `selected-node` between those hooks and does not read `priority.session`, so the script was not rewritten. BlueZ 5.88 installs. `0001-keep-runtime-state-link.patch` leaves the existing `/var/lib/bluetooth` symlink to `/run/bluetooth` alone, because `install -d` cannot chmod that link. The old `libSDL3.so.0.4.12`, `libpipewire-0.3.so.0.1606.0`, `libwireplumber-0.5.so.0.514.0`, and `libbluetooth.so.3.19.16` files were removed from the incremental target after the new symlinks landed.
+
+Mesa stays 26.1.8. Buildroot master has 26.2.8, and the five local Mesa patches were not rebased onto that series. Panfrost stays the GLES driver and PanVK stays experimental. SDL's own Vulkan renderer stays off. Weston stays 15.0.1. The kiosk scripts were not reworked for 16.0. eudev stays 3.2.14. Kernel 7.3.7 and U-Boot 2026.10 were not reopened.
+
+Dolphin's production backend is libretro, commit `09b3ef04`, which merges the 2609b hotfix. RetroArch owns KMS. `0001` keeps the IPL lookup under `/storage/Bios/GC/<region>/`. `0002` leaves the libretro user directory empty so Dolphin's XDG split keeps `GCPadNew.ini` in `$XDG_CONFIG_HOME/dolphin-emu` and the GC and Wii directories on the existing binds. The launcher does not export `DOLPHIN_EMU_USERPATH`. The standalone 2609b tree has no DRM frontend, and the existing EGLDRM stack was not rebased. An application-specific Weston session was not added. `SilverCrow2323/dolphin-rt-core` is an H700-oriented tree with no SPDX license on the repository, and no binary from it was vendored. The standalone recipe stays in the tree and is not selected. The libretro recipe installs `start_dolphin` and `dolphin-binds.sh` from that directory, because the GC and Wii paks exec them. The host build installed an AArch64 `dolphin_libretro.so`. It exports `retro_run` and links EGL. It does not link SDL. Desktop `libGL` is not on the target.
+
+The libretro cores above were compared with the ROCKNIX pin at `1f458414f03e0ae6ce946c742f1580d1421c93b8`. Where that pin descends from Zlyme's pin, the recipe uses it. Mupen64Plus-Next's master tip is the old pin. The selected commit is the `develop` tip, which includes the EGL display-ownership fix. Hatari's ROCKNIX pin is 38 commits ahead on the same history. Stella's history was rewritten. The recipe uses the commit ROCKNIX builds, and that core installed. PCSX ReARMed still passes `DYNAREC=ari64`, which is the Makefile's own AArch64 default. FBNeo installs the new DAT files under the existing `datainit` path. YabaSanshiro builds with the upstream `odroid-c4` platform, which enables the AArch64 dynarec, and the unused board branches are gone from the touched recipes. TIC-80 needed `0001-zip-lstat-type.patch` because vendored `zip.c` passed `struct stat64` to `lstat`. The cores in this table whose host build has finished are AArch64 shared objects and export `retro_run`. Supafaust still installs `mednafen_supafaust_libretro.so`.
+
+PicoDrive stays `ad93670449a28825d4b2cebf2eeff72cf03377a9`. The ROCKNIX commit `07abb00550528f7bf53087d932dd3d747cf2d0df` diverges from it, 327 commits ahead and 632 behind, so it is not a descendant. Handy, PokeMini, ProSystem, and FreeIntv stay on the Phase 20C pins. Amiberry stays v8.5.0. EasyRPG stays 0.8.1.1. Gearcoleco stays 1.8.2 and `GPL-3.0-or-later`. mkxp-z stays the tip of `white-axe/mkxp-z` branch `libretro`. DOSBox Pure stays 0.9.9. The Codeberg move has no common ancestor, the 1.0 tags are previews, and the Codeberg releases API returned HTTP 404 on 2026-12-02. OpenBOR stays v7533, the newest tag that day, with the directory patch. Wine stays Kron4ek 11.6. 11.23 is a later development build, and the non-ASCII path result was not retested. Box64 stays v0.4.4. Box86 stays `bb716a2a6576cc06da811bf55e31e2f6f03b7596`. PortMaster stays `2026.06.23-0015` because that was still the newest release text that says stable.
+
+Phase 20D7 is still the NextUI fork diff. It was not started. Phase 20F adds one DS launch, one SDL3 Hypseus launch, and one GameCube or Wii libretro launch to the existing campaign. The refreshed cores share that campaign. They do not each get an OTA or a performance run.

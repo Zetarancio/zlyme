@@ -32,10 +32,16 @@ The source column is authoritative. Update this table when a pin changes.
 | --- | --- | --- |
 | Buildroot | `2026.08.2` | `BUILDROOT_VERSION` in `build.sh` |
 | Mesa | `26.1.8` | Mesa package in the pinned Buildroot release. The product defconfig selects `BR2_PACKAGE_MESA3D_VULKAN_DRIVER_PANFROST`. The minimal defconfig keeps Panfrost GLES and does not select PanVK |
+| SDL3 | `3.4.22` | `board/my355/buildroot-pins/phase-20d6-platforms.patch`. SDL2 stays `2.32.10` with its three KMSDRM patches |
+| PipeWire | `1.6.12` | Same pin patch |
+| WirePlumber | `0.5.19` | Same pin patch. `zlyme-policy.lua` still chooses the sink after the stock default-node finder |
+| BlueZ | `5.88` | Same pin patch, plus `board/my355/patches/bluez5_utils/0001-keep-runtime-state-link.patch` |
 | Linux | `7.3.7` | `BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE` in `configs/zlyme_my355_defconfig` |
 | U-Boot | `2026.10`, board defconfig `quartz64-a-rk3566` | `BR2_TARGET_UBOOT_CUSTOM_VERSION_VALUE` in the defconfig |
 | BL31 | `rk3568_bl31_v1.44.elf` | `BR2_PACKAGE_ROCKCHIP_RKBIN_BL31_FILENAME` in the defconfig |
 | TPL | `rk3566_ddr_1056MHz_v1.23.bin` | `BR2_PACKAGE_ROCKCHIP_RKBIN_TPL_FILENAME` in the defconfig |
+
+`build.sh` applies `board/my355/buildroot-pins/phase-20d6-platforms.patch` after the Buildroot tag checkout. The clone is gitignored, so the pin is not a commit inside that tree. Drop the patch when the tag carries those versions.
 
 U-Boot 2026.10 is downloaded from `https://git.u-boot-project.org/u-boot/u-boot/-/releases/v2026.10/downloads`. Buildroot 2026.08.2 still names `ftp.denx.de`. `board/my355/board.mk` replaces that site only when the resolved version is 2026.10, and the archive name stays `u-boot-2026.10.tar.bz2`.
 
