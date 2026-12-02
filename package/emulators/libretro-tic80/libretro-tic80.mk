@@ -3,8 +3,8 @@
 #
 # libretro-tic80
 ################################################################################
-# Version: Commits on May 16, 2024
-LIBRETRO_TIC80_VERSION = 765b092744162358246cb5cade712ba7bf32d679
+# ROCKNIX pin, reviewed 2026-12-02. The zip patch keeps stat64 with its own stat call.
+LIBRETRO_TIC80_VERSION = 6b07ce21ce2cd270e8c93a064e67fba913b677ae
 LIBRETRO_TIC80_SITE = https://github.com/nesbox/TIC-80.git
 LIBRETRO_TIC80_SITE_METHOD=git
 LIBRETRO_TIC80_GIT_SUBMODULES=YES

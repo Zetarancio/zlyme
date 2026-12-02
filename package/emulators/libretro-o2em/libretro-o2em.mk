@@ -5,26 +5,14 @@
 ################################################################################
 # Version: Commits on Nov 3, 2021
 # Do not upgrade this commit: https://github.com/libretro/libretro-o2em/issues/57
-LIBRETRO_O2EM_VERSION = c039e83f2589cb9d21b9aa5dc211954234ab8c97
+LIBRETRO_O2EM_VERSION = 679d6fec04963f6e70a7ec217e3d0ebb1fe472fc
 LIBRETRO_O2EM_SITE = $(call github,libretro,libretro-o2em,$(LIBRETRO_O2EM_VERSION))
 LIBRETRO_O2EM_LICENSE = Artistic License
 LIBRETRO_O2EM_DEPENDENCIES += retroarch
 
 LIBRETRO_O2EM_PLATFORM = $(LIBRETRO_PLATFORM)
 
-ifeq ($(BR2_PACKAGE_FLIP_NEVER),y)
-LIBRETRO_O2EM_PLATFORM = rpi1
-else ifeq ($(BR2_PACKAGE_FLIP_NEVER),y)
-LIBRETRO_O2EM_PLATFORM = rpi2
-else ifeq ($(BR2_PACKAGE_FLIP_NEVER),y)
-LIBRETRO_O2EM_PLATFORM = rpi3_64
-else ifeq ($(BR2_PACKAGE_FLIP_NEVER),y)
-LIBRETRO_O2EM_PLATFORM = rpi4_64
-else ifeq ($(BR2_PACKAGE_FLIP_NEVER),y)
-LIBRETRO_O2EM_PLATFORM = rpi5_64
-else ifeq ($(BR2_PACKAGE_FLIP_NEVER),y)
-LIBRETRO_O2EM_PLATFORM = armv neon
-else ifeq ($(BR2_aarch64),y)
+ifeq ($(BR2_aarch64),y)
 LIBRETRO_O2EM_PLATFORM = unix
 endif
 
