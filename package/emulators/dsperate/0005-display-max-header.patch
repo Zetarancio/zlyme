@@ -1,0 +1,9 @@
+--- a/src/frontend/sdl/display.h
++++ b/src/frontend/sdl/display.h
+@@ -15,6 +15,7 @@
+ #include <SDL2/SDL.h>
+ 
+ #include <memory>
++#include <algorithm>
+ #include <string>
+ #include <vector>

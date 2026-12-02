@@ -13,7 +13,7 @@ fail() {
 }
 
 [ -f "$mk" ] || fail "recipe missing"
-grep -q 'DSPERATE_VERSION = aabc4b065afaf582cbc43c16d579de431b808d57' "$mk" \
+grep -q 'DSPERATE_VERSION = v4.2.0' "$mk" \
 	|| fail "source pin moved"
 grep -q 'https://github.com/beebono/DSperate.git' "$mk" || fail "upstream moved"
 grep -q 'DSPERATE_LICENSE = GPL-3.0-or-later, BSD-2-Clause, OFL-1.1, MIT' "$mk" \
@@ -157,8 +157,16 @@ fi
 if grep -q -- '--write-config' "$work/argv"; then
 	fail "an existing config was rewritten"
 fi
-cmp -s "$work/cfg/dsperate/dsperate.ini" - << 'EOF' || fail "the user config changed"
-user-cfg
+grep -qx 'user-cfg' "$work/cfg/dsperate/dsperate.ini" \
+	|| fail "the user config lost its own line"
+grep -qx 'cache = off' "$work/cfg/dsperate/dsperate.ini" \
+	|| fail "an unset cart cache still keeps unpacked ROMs"
+printf '%s\n' '[cart]' 'cache = keep' > "$work/cfg/dsperate/dsperate.ini"
+: > "$work/argv"
+run "$work/rom dir/Age of Empires.nds"
+cmp -s "$work/cfg/dsperate/dsperate.ini" - << 'EOF' || fail "a chosen cart cache was overwritten"
+[cart]
+cache = keep
 EOF
 cmp -s "$work/card/Saves/NDS/backup/keep.dsv" - << 'EOF' || fail "a DraStic save changed"
 drastic-save
@@ -176,8 +184,10 @@ run "$work/rom dir/Age of Empires.nds"
 grep -Fxq -- --write-config "$work/argv" || fail "a missing config was not seeded"
 grep -Fxq "$work/cfg/dsperate/dsperate.ini" "$work/argv" \
 	|| fail "the seed path was not passed"
-printf '%s\n' seeded | cmp -s - "$work/cfg/dsperate/dsperate.ini" \
+grep -qx seeded "$work/cfg/dsperate/dsperate.ini" \
 	|| fail "the seed did not write the config"
+grep -qx 'cache = off' "$work/cfg/dsperate/dsperate.ini" \
+	|| fail "a new config keeps unpacked ROMs"
 
 printf 'bios' > "$work/card/Bios/NDS/bios9.bin"
 printf 'bios' > "$work/card/Bios/NDS/bios7.bin"

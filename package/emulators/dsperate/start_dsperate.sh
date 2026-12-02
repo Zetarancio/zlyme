@@ -28,6 +28,17 @@ mkdir -p "$save_dir" "$state_dir" "$cfg_dir" || exit 1
 if [ ! -s "$cfg" ]; then
 	dsperate --write-config "$cfg" || exit 1
 fi
+# cart.cache = keep writes an unpacked ROM beside the zip. off inflates
+# into memory when it fits and deletes a fallback file on exit. A commented
+# example is not a choice, so only an active assignment is left alone.
+if ! awk '
+	BEGIN { section = "" }
+	/^\[/ { section = $0 }
+	section == "[cart]" && $0 ~ /^[[:space:]]*cache[[:space:]]*=/ { found = 1 }
+	END { exit found ? 0 : 1 }
+' "$cfg"; then
+	printf '\n[cart]\ncache = off\n' >> "$cfg"
+fi
 
 # Fullscreen is what makes the SDL window match the panel mode the KMS
 # sink scans out. --no-mic keeps capture off plughw:0,0.

@@ -1,0 +1,6 @@
+# Locally computed. A mismatch fails the Buildroot download.
+sha256  b018e2e72c83b814d99a25a3666b2064a9709691f04aa452be8323df111543d5  dsperate-v4.2.0-git4.tar.gz
+sha256  8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903  LICENSE
+sha256  1ca9306006c4a678a9e8fda49de9ef4fb9078ff616df34d964bf6f9afc9a97fe  LICENSE.freebios
+sha256  2803b3d7279daa4bee3cadacdbfd9b93a314e3ec1d530ac297281d38d10baa11  LICENSE-NotoSans-OFL-1.1.txt
+sha256  661257840d54ac024ac94432b495f2fd2228d70fdb62acbbfca10033c3b8cef0  LICENSE-WenQuanYi-MicroHei.txt
