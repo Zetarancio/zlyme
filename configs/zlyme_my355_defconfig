@@ -199,7 +199,8 @@ BR2_PACKAGE_KMSCUBE=y
 BR2_PACKAGE_VULKAN_HEADERS=y
 BR2_PACKAGE_VULKAN_LOADER=y
 
-# Audio: PipeWire 1.6.6 and WirePlumber 0.5.14 in front of ALSA.
+# Audio: PipeWire and WirePlumber in front of ALSA.
+# The versions are the selected Buildroot pin.
 # libpulse stays for native clients and for pipewire-pulse. The PulseAudio
 # daemon does not start. BlueZ A2DP belongs to PipeWire, not BlueALSA.
 # The minimal defconfig selects this same block.

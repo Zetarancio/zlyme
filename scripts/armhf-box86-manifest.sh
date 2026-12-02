@@ -41,7 +41,11 @@ for needed in $(readelf -d "$binary" | awk '
 		die "private runtime is missing $needed"
 done
 
-buildroot=$(awk -F\" '/^readonly BUILDROOT_VERSION=/ { print $2; exit }' "$ROOT/build.sh")
+# shellcheck source=read-buildroot-selection.sh
+. "$ROOT/scripts/read-buildroot-selection.sh"
+read_buildroot_selection "$ROOT/board/my355/buildroot-pins/selection" \
+	|| die "Buildroot selection is incomplete"
+buildroot=$BUILDROOT_TAG
 version=$(awk '/^BOX86_ARMHF_VERSION = / { print $3; exit }' \
 	"$ROOT/package/system/box86-armhf/box86-armhf.mk")
 def_hash=$(sha256sum "$ROOT/configs/zlyme_my355_armhf_defconfig" |

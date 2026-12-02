@@ -12,7 +12,7 @@ Phase 18 is closed, 2026-11-21, after `zlyme44.5` was published and this documen
 
 ## Next action
 
-Phase 20F is ready to start and is not frozen. The source refresh, the NextUI comparison, and the maintenance pass are on main. NextUI stays at `3aff9c42777bf69ff476601b7011b05f753ba8cd`. Linux 7.3.7, U-Boot 2026.10, and InputPlumber v0.82.0 are in source. DSperate is v4.2.0, Hypseus is v3.0.2 on SDL3, and GameCube and Wii use the Dolphin libretro core. SDL2 stays 2.32.10. SDL3 is 3.4.22, PipeWire is 1.6.12, WirePlumber is 0.5.19, and BlueZ is 5.88. Mesa stays 26.1.8. libiio is not selected. The ARMHF runtime was not rebuilt. Wine, Box64, Box86, and PortMaster stay on their recorded pins. The reduced high-frequency CPU voltages remain a candidate, and the spare-card check uses undervolt Off. The one hardware campaign is in `docs/MAINTENANCE.md`. `ZLYME_VERSION` stays `zlyme44.5`.
+Phase 20F is the freeze and the one hardware campaign. The source audit is recorded in `docs/research/phase-20-plan.md`. Published `zlyme44.5` is `803664a98875b0c128f16726b8d117e2b1b41e25`. The implemented source changes, the retained selections, and the AetherSX2 provenance limit are in that plan. Those selections are the current baseline, not a permanent version ban. Linux 7.3.7 and U-Boot 2026.10 are in source and are not hardware-accepted. The reduced high-frequency CPU voltages remain a candidate. libiio is not selected. The ARMHF runtime was not rebuilt. `ZLYME_VERSION` stays `zlyme44.5` until the freeze. No Phase 20 candidate has been installed.
 
 ## Blockers and deferred work
 

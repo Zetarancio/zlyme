@@ -14,8 +14,8 @@ config BR2_PACKAGE_AETHERSX2
 	select BR2_PACKAGE_QT6BASE_OPENGL
 	select BR2_PACKAGE_QT6BASE_OPENGL_ES2
 	help
-	  AetherSX2 (ARM PS2). Prebuilt tarball from ROCKNIX/packages,
-	  Qt6 EGLFS. BIOS in /storage/Bios/PS2.
+	  AetherSX2 (ARM PS2). Prebuilt tarball from one ROCKNIX/packages
+	  commit, Qt6 EGLFS. BIOS in /storage/Bios/PS2.
 
 comment "aethersx2 needs aarch64, GLES, and Qt6 EGLFS"
 	depends on !BR2_aarch64 || !BR2_PACKAGE_HAS_LIBGLES

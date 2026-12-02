@@ -166,7 +166,9 @@ def _fixture():
     )
     _write(
         root / "configs/zlyme_my355_defconfig",
-        "BR2_PACKAGE_RELEASEPKG=y\n",
+        "BR2_PACKAGE_RELEASEPKG=y\n"
+        'BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="9.9.1"\n'
+        'BR2_TARGET_UBOOT_CUSTOM_VERSION_VALUE="1999.01"\n',
     )
     _write(root / "configs/zlyme_my355_minimal_defconfig", "")
     _write(
@@ -281,6 +283,30 @@ class FixtureTests(unittest.TestCase):
         self.assertEqual(item["version"]["kind"], "floating-branch")
         self.assertEqual(item["version_authority"], "floating-branch")
 
+    def test_defconfig_literals_use_the_fixture_values(self):
+        literals = {
+            (item["source"], item["key"]): item["value"]
+            for item in self.data["defconfig_literals"]
+        }
+        self.assertEqual(
+            literals[
+                (
+                    "configs/zlyme_my355_defconfig",
+                    "BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE",
+                )
+            ],
+            "9.9.1",
+        )
+        self.assertEqual(
+            literals[
+                (
+                    "configs/zlyme_my355_defconfig",
+                    "BR2_TARGET_UBOOT_CUSTOM_VERSION_VALUE",
+                )
+            ],
+            "1999.01",
+        )
+
     def test_output_is_sorted_and_stable(self):
         names = [item["name"] for item in self.data["packages"]]
         self.assertEqual(names, sorted(names))
@@ -288,6 +314,44 @@ class FixtureTests(unittest.TestCase):
         self.assertEqual(self.data, again)
         encoded = json.dumps(self.data, indent=2, sort_keys=True)
         self.assertEqual(encoded, json.dumps(again, indent=2, sort_keys=True))
+
+
+def _selection(key):
+    text = (ROOT / "board/my355/buildroot-pins/selection").read_text(encoding="utf-8")
+    for line in text.splitlines():
+        if not line or line.lstrip().startswith("#"):
+            continue
+        parts = line.split()
+        if parts and parts[0] == key:
+            return parts[1]
+    raise AssertionError(key)
+
+
+def _mk_value(relative, name):
+    text = (ROOT / relative).read_text(encoding="utf-8")
+    prefix = name + " = "
+    for line in text.splitlines():
+        if line.startswith(prefix):
+            return line[len(prefix):].strip()
+    raise AssertionError(name)
+
+
+def _hash_digest(relative, filename):
+    text = (ROOT / relative).read_text(encoding="utf-8")
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) == 3 and parts[2] == filename:
+            return parts[1]
+    raise AssertionError(filename)
+
+
+def _defconfig_value(relative, key):
+    prefix = key + '="'
+    text = (ROOT / relative).read_text(encoding="utf-8")
+    for line in text.splitlines():
+        if line.startswith(prefix) and line.endswith('"'):
+            return line[len(prefix):-1]
+    raise AssertionError(key)
 
 
 class RepositoryTests(unittest.TestCase):
@@ -300,7 +364,7 @@ class RepositoryTests(unittest.TestCase):
         info = self.data["buildroot"]["show_info"]
         self.assertFalse(info["invoked"])
         self.assertTrue(info["target_present"])
-        self.assertEqual(self.data["buildroot"]["pinned_version"], "2026.08.2")
+        self.assertEqual(self.data["buildroot"]["pinned_version"], _selection("tag"))
 
     def test_recipe_count_matches_the_tree(self):
         count = 0
@@ -315,14 +379,23 @@ class RepositoryTests(unittest.TestCase):
 
     def test_installer_commit_and_archive_hash(self):
         item = self.by_name["my355-fw-installer"]
-        self.assertEqual(
-            item["version"]["value"],
-            "e09d37bb0f03c34e564d61bd02164f332d8515a8",
+        version = _mk_value(
+            "package/boot/my355-fw-installer/my355-fw-installer.mk",
+            "MY355_FW_INSTALLER_VERSION",
         )
+        site = _mk_value(
+            "package/boot/my355-fw-installer/my355-fw-installer.mk",
+            "MY355_FW_INSTALLER_SITE",
+        )
+        self.assertEqual(item["version"]["value"], version)
         self.assertEqual(item["version"]["kind"], "git-commit")
-        self.assertEqual(item["site"]["value"], "https://github.com/apommel/FlipBase/archive")
-        digest = "49d103c5f6ff8c56d234f51553bad00c5b204ed74f3044e36f56b3c5b9b0871e"
-        self.assertIn(digest, [row["value"] for row in item["hashes"]])
+        self.assertEqual(len(version), 40)
+        self.assertNotIn("/raw/main", site)
+        self.assertEqual(item["site"]["value"], site)
+        digest = _hash_digest(
+            "package/boot/my355-fw-installer/my355-fw-installer.hash",
+            version + ".tar.gz",
+        )
         self.assertEqual(
             [row["role"] for row in item["hashes"] if row["value"] == digest],
             ["source-archive"],
@@ -336,11 +409,10 @@ class RepositoryTests(unittest.TestCase):
 
     def test_nextui_commit_and_patch(self):
         item = self.by_name["nextui"]
+        version = _mk_value("package/system/nextui/nextui.mk", "NEXTUI_VERSION")
         self.assertEqual(item["version"]["kind"], "git-commit")
-        self.assertEqual(
-            item["version"]["value"],
-            "3aff9c42777bf69ff476601b7011b05f753ba8cd",
-        )
+        self.assertEqual(item["version"]["value"], version)
+        self.assertEqual(len(version), 40)
         self.assertIn("0001-logs-take-effect-on-next-boot.patch", item["patches"])
         self.assertEqual(item["dependency_closure"], "not-computed")
 
@@ -368,10 +440,25 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(box["site"]["status"], "unresolved")
         self.assertIn("$(call github", box["site"]["value"])
         self.assertEqual(box["direct_defconfig_selection"], ["armhf"])
-        self.assertEqual(self.by_name["aethersx2"]["version"]["value"], "1.0.0")
-        self.assertEqual(self.by_name["aethersx2"]["site_pin"], "floating-branch")
+        aether = self.by_name["aethersx2"]
         self.assertEqual(
-            self.by_name["aethersx2"]["version_authority"], "floating-branch"
+            aether["version"]["value"],
+            _mk_value("package/emulators/aethersx2/aethersx2.mk", "AETHERSX2_VERSION"),
+        )
+        self.assertEqual(
+            aether["site"]["value"],
+            _mk_value("package/emulators/aethersx2/aethersx2.mk", "AETHERSX2_SITE"),
+        )
+        self.assertNotIn("/raw/main", aether["site"]["value"])
+        self.assertNotIn("/refs/heads/", aether["site"]["value"])
+        self.assertEqual(aether["site_pin"], "literal")
+        self.assertNotEqual(aether["version_authority"], "floating-branch")
+        aether_digest = _hash_digest(
+            "package/emulators/aethersx2/aethersx2.hash", "aethersx2.tar.gz"
+        )
+        self.assertEqual(
+            [row["role"] for row in aether["hashes"] if row["value"] == aether_digest],
+            ["source-archive"],
         )
         theora = self.by_name["portmaster-theora-compat"]
         theora_roles = {row["filename"]: row["role"] for row in theora["hashes"]}
@@ -386,8 +473,15 @@ class RepositoryTests(unittest.TestCase):
                 if row["role"] == "source-archive"
             ),
         )
+        box_version = _mk_value(
+            "package/system/box86-armhf/box86-armhf.mk", "BOX86_ARMHF_VERSION"
+        )
+        box_digest = _hash_digest(
+            "package/system/box86-armhf/box86-armhf.hash",
+            "box86-armhf-%s.tar.gz" % box_version,
+        )
         self.assertIn(
-            "474bf47f4f03d40f0c664578c9eee90f29eaf3d25f5d86ffe4e50c603a44eaa6",
+            box_digest,
             [
                 row["value"]
                 for row in box["hashes"]
@@ -424,14 +518,20 @@ class RepositoryTests(unittest.TestCase):
             (item["source"], item["key"]): item["value"]
             for item in self.data["defconfig_literals"]
         }
-        self.assertEqual(
-            literals[("configs/zlyme_my355_defconfig", "BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE")],
-            "7.3.7",
+        keys = (
+            "BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE",
+            "BR2_TARGET_UBOOT_CUSTOM_VERSION_VALUE",
         )
-        self.assertEqual(
-            literals[("configs/zlyme_my355_defconfig", "BR2_TARGET_UBOOT_CUSTOM_VERSION_VALUE")],
-            "2026.10",
-        )
+        for key in keys:
+            product = _defconfig_value("configs/zlyme_my355_defconfig", key)
+            minimal = _defconfig_value("configs/zlyme_my355_minimal_defconfig", key)
+            self.assertEqual(product, minimal)
+            self.assertEqual(
+                literals[("configs/zlyme_my355_defconfig", key)], product
+            )
+            self.assertEqual(
+                literals[("configs/zlyme_my355_minimal_defconfig", key)], minimal
+            )
 
     def test_cli_is_deterministic(self):
         command = [sys.executable, str(ROOT / "scripts/inventory-packages.py")]

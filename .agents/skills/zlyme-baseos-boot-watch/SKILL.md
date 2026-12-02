@@ -7,7 +7,7 @@ description: Check apommel BaseOS for new U-Boot commits, boot-chain fixes, and 
 
 This procedure is optional. Follow `AGENTS.md`. It does not replace `docs/UPSTREAMS.md`, `docs/DEVELOPMENT.md`, `docs/DEVICE_PORTING.md`, or `docs/OPERATIONS.md`. The device wiki is the primary documented Flip reference. A measurement, an original dump, or upstream driver semantics can supersede an earlier interpretation.
 
-The default operation is read-only. Do not edit source, compile U-Boot, build an image, write NAND or storage, enter MASKROM, make an OTA, or run a hardware test. A newer BaseOS commit does not move Zlyme's U-Boot version. Discovery is not implementation.
+The default operation is read-only. Do not edit source, compile U-Boot, build an image, write NAND or storage, enter MASKROM, make an OTA, or run a hardware test. A newer BaseOS commit does not move Zlyme's U-Boot version. Discovery is not implementation. The current U-Boot and installer pins are the selected source. They are not a permanent ban on a later authorized boot-chain change, and that change keeps the stronger evidence bar in `docs/ENGINEERING_PRINCIPLES.md`.
 
 These identities are different. Read each one. Do not move one because another distribution moved another. A host build does not show which bootloader ran. Bootloader acceptance needs a boot from media that contains that bootloader, and a log or banner that identifies it. An ordinary OTA does not install U-Boot.
 

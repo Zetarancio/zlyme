@@ -23,8 +23,11 @@ stamp=$(tr -d '[:space:]' < "$OUT/.zlyme-defconfig")
 for need in libc.so.6 libm.so.6 libgcc_s.so.1; do
 	[ -f "$libdir/$need" ] || die "$need is missing"
 done
-buildroot=$(awk -F\" '/^readonly BUILDROOT_VERSION=/ { print $2; exit }' "$ROOT/build.sh")
-[ -n "$buildroot" ] || die "Buildroot version is not in build.sh"
+# shellcheck source=read-buildroot-selection.sh
+. "$ROOT/scripts/read-buildroot-selection.sh"
+read_buildroot_selection "$ROOT/board/my355/buildroot-pins/selection" \
+	|| die "Buildroot selection is incomplete"
+buildroot=$BUILDROOT_TAG
 def_hash=$(sha256sum "$ROOT/configs/zlyme_my355_armhf_defconfig" | awk '{print $1}')
 manifest=$OUT/zlyme-armhf-runtime.manifest
 tmp=$(mktemp "$OUT/.armhf-manifest.XXXXXX")

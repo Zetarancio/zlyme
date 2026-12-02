@@ -4,6 +4,42 @@
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 fail() { echo "pipewire-service: $*" >&2; exit 1; }
+
+# The selected WirePlumber tree is the version the pin patch sets.
+# An older output/build/wireplumber-* directory is not that tree.
+# A source-only run has no build directory and skips the source check.
+# ZLYME_REQUIRE_WP_SOURCE=1 requires the selected tree to exist.
+selected_wireplumber() {
+	sel=$ROOT/board/my355/buildroot-pins/selection
+	name=$(awk '$1 == "patch" { print $2; exit }' "$sel")
+	[ -n "$name" ] || fail "Buildroot selection has no patch"
+	ver=
+	if [ "$name" != none ]; then
+		patch=$ROOT/board/my355/buildroot-pins/$name
+		[ -f "$patch" ] || fail "selected pin patch is missing"
+		ver=$(awk '/^\+WIREPLUMBER_VERSION = / { print $3; exit }' "$patch")
+	fi
+	if [ -z "$ver" ] && [ -f "$ROOT/buildroot/package/wireplumber/wireplumber.mk" ]; then
+		ver=$(awk '/^WIREPLUMBER_VERSION = / { print $3; exit }' \
+			"$ROOT/buildroot/package/wireplumber/wireplumber.mk")
+	fi
+	[ -n "$ver" ] || return 0
+	dir=$ROOT/output/build/wireplumber-$ver
+	if [ -d "$dir" ]; then
+		printf '%s\n' "$dir"
+		return 0
+	fi
+	other=
+	if [ -d "$ROOT/output/build" ]; then
+		other=$(find "$ROOT/output/build" -maxdepth 1 -type d -name 'wireplumber-*' -print 2>/dev/null | head -1 || true)
+	fi
+	if [ -n "$other" ]; then
+		fail "output has $(basename "$other") but the selected WirePlumber is $ver"
+	fi
+	if [ "${ZLYME_REQUIRE_WP_SOURCE:-}" = 1 ]; then
+		fail "selected WirePlumber $ver source is absent"
+	fi
+}
 LAUNCH=$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-pipewire-launch
 AUDIO=$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-audio
 work=$(mktemp -d)
@@ -335,8 +371,10 @@ EOF
 if sh "$AUDIO" node-id codec >/dev/null 2>&1; then
 	fail "api.alsa.card.id was treated as the card id"
 fi
-pinned=$ROOT/output/build/wireplumber-0.5.19/src/scripts/monitors/alsa.lua
-if [ -f "$pinned" ]; then
+wp_root=$(selected_wireplumber)
+if [ -n "$wp_root" ]; then
+	pinned=$wp_root/src/scripts/monitors/alsa.lua
+	[ -f "$pinned" ] || fail "selected WirePlumber source has no alsa monitor"
 	grep -q 'add api.alsa.card.\* and alsa.\* properties for rule matching' "$pinned" || fail "pinned monitor no longer copies alsa.* before rules"
 fi
 grep -q 'XDG_RUNTIME_DIR' "$ROOT/package/system/nextui/nextui-session" || fail "session env"
@@ -715,8 +753,10 @@ hdmi')" = codec ] || fail "explicit HDMI gone"
 hdmi')" = hdmi ] || fail "pending modeset left HDMI"
 [ "$(choose auto pending - 'codec
 hdmi')" = codec ] || fail "pending entered HDMI"
-wp=$ROOT/output/build/wireplumber-0.5.19/src/scripts/linking/rescan.lua
-if [ -f "$wp" ]; then
+wp_root=$(selected_wireplumber)
+if [ -n "$wp_root" ]; then
+	wp=$wp_root/src/scripts/linking/rescan.lua
+	[ -f "$wp" ] || fail "selected WirePlumber source has no linking rescan"
 	grep -q 'default.audio.sink' "$wp" || fail "linking rescan ignores the default sink"
 	grep -q 'bluez-session-item-removed' "$wp" || fail "bluetooth removal pause missing"
 fi

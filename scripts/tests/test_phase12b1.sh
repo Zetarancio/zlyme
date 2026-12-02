@@ -9,8 +9,20 @@ fail() {
 	exit 1
 }
 
-grep -q '^readonly BUILDROOT_VERSION="2026.08.2"$' "$ROOT/build.sh" \
-	|| fail "build.sh is not pinned to 2026.08.2"
+# shellcheck source=scripts/read-buildroot-selection.sh
+. "$ROOT/scripts/read-buildroot-selection.sh"
+read_buildroot_selection "$ROOT/board/my355/buildroot-pins/selection" \
+	|| fail "Buildroot selection is incomplete"
+grep -q 'read_buildroot_selection' "$ROOT/build.sh" \
+	|| fail "build.sh does not read the Buildroot selection"
+grep -q -- '--selection' "$ROOT/build.sh" \
+	|| fail "build.sh does not pass the Buildroot selection"
+printf '%s\n' "$BUILDROOT_COMMIT" | grep -Eq '^[0-9a-f]{40}$' \
+	|| fail "Buildroot base is not a commit"
+if [ "$BUILDROOT_PIN_PATCH" != none ]; then
+	[ -f "$ROOT/board/my355/buildroot-pins/$BUILDROOT_PIN_PATCH" ] \
+		|| fail "selected Buildroot patch is missing"
+fi
 
 prod=$ROOT/configs/zlyme_my355_defconfig
 mini=$ROOT/configs/zlyme_my355_minimal_defconfig

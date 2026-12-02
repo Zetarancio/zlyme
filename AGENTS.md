@@ -377,7 +377,7 @@ Do not guess repository behavior when source can answer it.
 
 Search before adding a new implementation.
 
-Do not silently upgrade dependencies.
+Do not silently upgrade dependencies. An exact pin makes that build reproducible. It is the current selection, and a later authorized refresh can replace it. `docs/ENGINEERING_PRINCIPLES.md` owns that distinction.
 
 Do not silently change kernel, bootloader, init, graphics, audio, update, storage, or package architecture.
 
