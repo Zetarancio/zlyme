@@ -35,7 +35,7 @@ The source column is authoritative. Update this table when a pin changes.
 | SDL3 | `3.4.22` | `board/my355/buildroot-pins/phase-20d6-platforms.patch`. SDL2 stays `2.32.10` with its three KMSDRM patches |
 | PipeWire | `1.6.12` | Same pin patch |
 | WirePlumber | `0.5.19` | Same pin patch. `zlyme-policy.lua` still chooses the sink after the stock default-node finder |
-| BlueZ | `5.88` | Same pin patch, plus `board/my355/patches/bluez5_utils/0001-keep-runtime-state-link.patch` |
+| BlueZ | `5.88` | Same pin patch, plus `board/my355/product-patches/bluez5_utils/0001-keep-runtime-state-link.patch`. That directory is on the product and minimal patch paths. ARMHF stays on `board/my355/patches`, which holds the SDL2 patches. |
 | Linux | `7.3.7` | `BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE` in `configs/zlyme_my355_defconfig` |
 | U-Boot | `2026.10`, board defconfig `quartz64-a-rk3566` | `BR2_TARGET_UBOOT_CUSTOM_VERSION_VALUE` in the defconfig |
 | BL31 | `rk3568_bl31_v1.44.elf` | `BR2_PACKAGE_ROCKCHIP_RKBIN_BL31_FILENAME` in the defconfig |
