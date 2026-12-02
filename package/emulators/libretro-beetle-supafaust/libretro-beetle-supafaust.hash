@@ -1,0 +1,2 @@
+# Locally computed. A mismatch fails the Buildroot download.
+sha256  6636b082fd1b72e40908cf4ed3358f0ce5af988a6242cc109e96a8869d66e246  libretro-beetle-supafaust-642d1d1b6684aa7e306a02a89885f3f5456a5157-git4.tar.gz

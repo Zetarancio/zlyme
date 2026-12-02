@@ -1,0 +1,2 @@
+# Locally computed. A mismatch fails the Buildroot download.
+sha256  6a6846f6d3b25d5883b23a80b78ea968127b306c36e21c9499a3b5be00f6831a  libretro-beetle-pce-fast-2de1ce1c3f237b161c126c54ba407990bb86d1e9.tar.gz

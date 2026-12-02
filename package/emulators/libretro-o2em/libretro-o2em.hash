@@ -1,0 +1,2 @@
+# Locally computed. A mismatch fails the Buildroot download.
+sha256  d69453c179d1a4b63d3f937060bb255c3f02db904e7b2d22ae79042bce3997f1  libretro-o2em-679d6fec04963f6e70a7ec217e3d0ebb1fe472fc.tar.gz

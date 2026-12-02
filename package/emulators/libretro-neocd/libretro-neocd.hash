@@ -1,0 +1,2 @@
+# Locally computed. A mismatch fails the Buildroot download.
+sha256  8e2de80d034e2a02e19a2d928c1e57052d388f2a6b0a9231da65332f967ca147  libretro-neocd-b1e04c738cb48a1dae0574b8877f6a116d270ca1-git4.tar.gz
