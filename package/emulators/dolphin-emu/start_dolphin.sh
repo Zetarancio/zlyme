@@ -1,5 +1,5 @@
 #!/bin/sh
-# Dolphin nogui on KMS/DRM. IPL is /storage/Bios/GC/{USA,EUR,JAP}/IPL.bin
+# Dolphin libretro. RetroArch owns KMS. IPL is /storage/Bios/GC/{USA,EUR,JAP}/IPL.bin.
 ROM="$1"
 SDCARD="${SDCARD_PATH:-/storage}"
 BIOS="${BIOS_PATH:-$SDCARD/Bios}"
@@ -24,9 +24,7 @@ if [ -r /usr/share/zlyme/pak-input.sh ]; then
 	. /usr/share/zlyme/pak-input.sh
 fi
 export EGL_PLATFORM="${EGL_PLATFORM:-drm}"
-# Dolphin opens the first connected connector and can index that
-# connector's mode list from a file under /var/run. The panel is first
-# when HDMI is also connected, so that index is not the HDMI policy.
+# RetroArch owns the KMS context. This does not write a mode index.
 mkdir -p "$XDG_DATA_HOME/dolphin-emu" "$XDG_CONFIG_HOME/dolphin-emu" \
 	"$XDG_DATA_HOME/dolphin-emu/GC" "$XDG_DATA_HOME/dolphin-emu/Wii" \
 	"${SAVES_PATH:-$SDCARD/Saves}/GC" "${SAVES_PATH:-$SDCARD/Saves}/WII"
@@ -105,5 +103,12 @@ then
 fi
 unset _dolphin_binds
 
-[ -x /usr/bin/zlyme-drm-release ] && /usr/bin/zlyme-drm-release
-exec dolphin-emu-nogui -p drm -v OGL -C Dolphin.Core.GFXBackend=OGL -e "$ROM"
+# The core leaves its user directory unset, so Dolphin's XDG split applies.
+# Config stays in $XDG_CONFIG_HOME/dolphin-emu. GC and Wii stay on the binds
+# under $XDG_DATA_HOME/dolphin-emu. Do not export DOLPHIN_EMU_USERPATH: that
+# variable replaces the split with one directory and misses these files.
+if [ ! -e "$BIOS/dolphin-emu/Sys" ]; then
+	mkdir -p "$BIOS/dolphin-emu" 2>/dev/null || true
+	ln -s /usr/share/dolphin-emu/Sys "$BIOS/dolphin-emu/Sys" 2>/dev/null || true
+fi
+exec ra-run -L "${CORES_PATH:-/usr/lib/libretro}/dolphin_libretro.so" "$ROM"

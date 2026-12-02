@@ -1,0 +1,3 @@
+# Locally computed. A mismatch fails the Buildroot download.
+sha256  dd29fc5d66e99d1b913cdd83aa8b767090dc21f7ee145d7acfd5be890c3d47a2  libretro-dolphin-09b3ef04d08adc0b57ddc8a52e6366f95cf9de06-git4.tar.gz
+sha256  695114256e306a5e1ca407bc6e2a11877b112328dbe990253b52f59726e01b4b  COPYING

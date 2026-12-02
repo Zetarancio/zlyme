@@ -157,11 +157,11 @@ mkdir -p "$work/bin" "$SAVES_PATH"
 cat > "$work/binds-stub.sh" << 'EOF'
 dolphin_prepare() { return 0; }
 EOF
-cat > "$work/bin/dolphin-emu-nogui" << 'EOF'
+cat > "$work/bin/ra-run" << 'EOF'
 #!/bin/sh
 exit 0
 EOF
-chmod 0755 "$work/bin/dolphin-emu-nogui"
+chmod 0755 "$work/bin/ra-run"
 set +e
 PATH="$work/bin:$PATH" sh "$DOL" "$work/rom.iso" >/dev/null 2>&1
 st=$?

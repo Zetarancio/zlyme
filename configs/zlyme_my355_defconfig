@@ -238,8 +238,6 @@ BR2_PACKAGE_SDL3_WAYLAND=y
 BR2_PACKAGE_SDL3_IMAGE=y
 BR2_PACKAGE_SDL3_TTF=y
 BR2_PACKAGE_SDL3_MIXER=y
-BR2_PACKAGE_SDL3_TTF=y
-BR2_PACKAGE_SDL3_MIXER=y
 # AetherSX2 (ROCKNIX binary) needs libaio. PortMaster games often need cairo.
 BR2_PACKAGE_LIBAIO=y
 BR2_PACKAGE_CAIRO=y
@@ -392,7 +390,10 @@ BR2_PACKAGE_QT6BASE_OPENGL_ES2=y
 BR2_PACKAGE_QT6BASE_NETWORK=y
 BR2_PACKAGE_QT6BASE_DEFAULT_QPA="eglfs"
 BR2_PACKAGE_AETHERSX2=y
-BR2_PACKAGE_DOLPHIN_EMU=y
+# GameCube and Wii use the libretro core. The standalone nogui package stays
+# in the tree and is not installed.
+# BR2_PACKAGE_DOLPHIN_EMU is not set
+BR2_PACKAGE_LIBRETRO_DOLPHIN=y
 
 # Temporary DRM Weston for clients that cannot use KMSDRM.
 # Not a boot service. No Xwayland: PortMaster's WestonPack brings its own.
