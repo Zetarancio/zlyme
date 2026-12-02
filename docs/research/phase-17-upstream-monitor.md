@@ -28,6 +28,8 @@ A failed or partial scan does not move "Reviewed through". A rewritten upstream 
 | apommel `FlipBase` branch `main` | `5667a0c176eb3533f0dcee2ff09967866e72029f` | 2026-12-01T22:04:06Z | Unknown | | 90 commits after `a5c0a03af843afa93d05a601ab0154fe57befb5d`. Boot-chain diffs read. Other commits classified from subject and path. History before the installer pin was not reviewed. | U-Boot 2026.10 context was adapted. TF-A, the 1560 MHz DDR binary, the charge command, and the installer were not imported. |
 | Selected Linux | Tag `v7.2.15`, peeled `497791a0a96b866d90add64041c47acdff49cae6`. Not a branch | 2026-11-04T09:10:56Z | Unknown | | This row compared pin 7.2.10 with v7.2.15. The product pin is now 7.3.7. That comparison is in the phase-20 plan, not in this row. The commits between v7.2.10 and v7.2.15 were not fully reviewed. | The 7.2.15 comparison stays deferred. It does not select the pin. |
 
+Update, 2026-12-02. PPSSPP v1.20.4 is the product pin. The emulator and compatibility dispositions are in [phase-20-plan.md](phase-20-plan.md). None of the cursors in the table above moved.
+
 `f2148e8061e38a44d1b71bac3efeddb0c9385084` is the start of the ROCKNIX interval. Its subject is a DuckStation AppImage change, committed 2026-09-30T01:47:46Z. History before that SHA was not reviewed. The reviewed-through cursor for ROCKNIX is `1f458414f03e0ae6ce946c742f1580d1421c93b8`, recorded in the checkpoint row and in the closing section below. The other sources in this table still have no reviewed-through cursor.
 
 ## ROCKNIX observation, 2026-11-03

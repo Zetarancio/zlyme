@@ -37,3 +37,14 @@ The final recommendation keeps these facts apart. One does not fill in another. 
 - The package build, and the hardware acceptance still required.
 
 Reading this skill does not authorize the update. Implementation starts only when the maintainer asks for that package.
+
+## Selection
+
+These points apply after the maintainer asks for the update. They do not lower the evidence bar for a bootloader, a raw storage write, hardware topology, CPU or GPU voltage, filesystem integrity, or a persistent user-data migration.
+
+- The inventory is every package the product defconfig and its companion defconfig select. The supported-system count is a launcher count. It is not the package count.
+- Prefer a recent compatible maintained release. A rolling project takes a reviewed immutable commit. A missing stable tag, a missing Flip run, or the lack of a reference-distribution pin does not by itself keep the old version. A successful compile is not hardware acceptance.
+- A changed content, graphics, or save contract is investigated and adapted. A missing standard library may be added under `BR2_EXTERNAL` when the selected Buildroot release does not carry it. A large interval gets a proportionate review.
+- A reference distribution's pin is useful evidence. Record whether that tree is a released distribution or a development snapshot.
+- PortMaster's application archive, its catalog, and a port runtime are different releases. The channel is the release text. GitHub's prerelease flag does not decide it. Keep a compatibility library an installed port needs. Do not reinstall a user's ports, and do not move saves, a Wine prefix, or port data because the seed version changed.
+- Do not copy another distribution's unused platform branches. A genuine compatibility blocker, an upstream regression, an unsupportable dependency, or a disproportionate maintenance burden is a reason to retain a version.
