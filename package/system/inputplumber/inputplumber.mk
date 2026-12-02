@@ -11,8 +11,8 @@ INPUTPLUMBER_LICENSE = GPL-3.0-or-later
 INPUTPLUMBER_LICENSE_FILES = LICENSE
 
 # uhid-virt runs bindgen, which loads host libclang.
-# v0.82.0 links libudev. It no longer depends on libiio. The product
-# defconfig still selects libiio for the image. The hidapi crate's
+# v0.82.0 links libudev. It does not depend on libiio, and the product
+# defconfig does not select libiio. The hidapi crate's
 # default linux-static-hidraw backend compiles its own C archive and
 # probes libudev. It does not use Buildroot's hidapi package.
 INPUTPLUMBER_DEPENDENCIES = eudev host-clang
