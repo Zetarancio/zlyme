@@ -24,20 +24,11 @@ bios=${BIOS_PATH:-$card/Bios}/NDS
 
 mkdir -p "$save_dir" "$state_dir" "$cfg_dir" || exit 1
 
-# An existing file is the user's. This seeds the upstream defaults once.
+# An existing file is the user's, including a spaced section, a CRLF
+# line, or an explicit cache value. A missing file is seeded once.
+# The packaged default when cart.cache is absent is off.
 if [ ! -s "$cfg" ]; then
 	dsperate --write-config "$cfg" || exit 1
-fi
-# cart.cache = keep writes an unpacked ROM beside the zip. off inflates
-# into memory when it fits and deletes a fallback file on exit. A commented
-# example is not a choice, so only an active assignment is left alone.
-if ! awk '
-	BEGIN { section = "" }
-	/^\[/ { section = $0 }
-	section == "[cart]" && $0 ~ /^[[:space:]]*cache[[:space:]]*=/ { found = 1 }
-	END { exit found ? 0 : 1 }
-' "$cfg"; then
-	printf '\n[cart]\ncache = off\n' >> "$cfg"
 fi
 
 # Fullscreen is what makes the SDL window match the panel mode the KMS

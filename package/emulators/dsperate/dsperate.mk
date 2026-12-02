@@ -13,14 +13,15 @@ DSPERATE_SITE_METHOD = git
 # The emulator is GPL-3.0-or-later. FreeBIOS is the BSD-2-Clause notice in
 # src/core/bios/LICENSE.freebios. The DSi stand-in fonts keep the OFL for
 # the Noto glyphs and the GPL-3.0-or-later font exception for WenQuanYi.
-# Zip inflation is the vendored MIT miniz, src/core/cart/miniz/LICENSE.
-# That file's basename collides with the top-level LICENSE, so the hash
-# file records the top-level text. 0001 does not link usrcheat-analog.dat.
+# Zip inflation is the vendored MIT miniz. Its notice is hashed as
+# src/core/cart/miniz/LICENSE, which is the path legal-info passes to
+# check-hash. 0001 does not link usrcheat-analog.dat.
 # Upstream says that file is not GPL.
 DSPERATE_LICENSE = GPL-3.0-or-later, BSD-2-Clause, OFL-1.1, MIT
 DSPERATE_LICENSE_FILES = \
 	LICENSE \
 	src/core/bios/LICENSE.freebios \
+	src/core/cart/miniz/LICENSE \
 	src/core/io/dsi_font/LICENSE-NotoSans-OFL-1.1.txt \
 	src/core/io/dsi_font/LICENSE-WenQuanYi-MicroHei.txt
 DSPERATE_DEPENDENCIES = sdl2 alsa-lib

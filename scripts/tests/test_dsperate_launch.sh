@@ -159,15 +159,22 @@ if grep -q -- '--write-config' "$work/argv"; then
 fi
 grep -qx 'user-cfg' "$work/cfg/dsperate/dsperate.ini" \
 	|| fail "the user config lost its own line"
-grep -qx 'cache = off' "$work/cfg/dsperate/dsperate.ini" \
-	|| fail "an unset cart cache still keeps unpacked ROMs"
-printf '%s\n' '[cart]' 'cache = keep' > "$work/cfg/dsperate/dsperate.ini"
+if grep -q 'cache' "$work/cfg/dsperate/dsperate.ini"; then
+	fail "a launch appended a cache line"
+fi
+# A spaced section and a CRLF file are valid upstream and must stay.
+printf '[ cart ]\r\ncache = keep\r\n' > "$work/cfg/dsperate/dsperate.ini"
+cp "$work/cfg/dsperate/dsperate.ini" "$work/cart-before"
 : > "$work/argv"
 run "$work/rom dir/Age of Empires.nds"
-cmp -s "$work/cfg/dsperate/dsperate.ini" - << 'EOF' || fail "a chosen cart cache was overwritten"
-[cart]
-cache = keep
-EOF
+cmp -s "$work/cart-before" "$work/cfg/dsperate/dsperate.ini" \
+	|| fail "a spaced CRLF cart section was rewritten"
+printf '%s\n' '# cache = keep' 'other = 1' > "$work/cfg/dsperate/dsperate.ini"
+cp "$work/cfg/dsperate/dsperate.ini" "$work/cart-before"
+: > "$work/argv"
+run "$work/rom dir/Age of Empires.nds"
+cmp -s "$work/cart-before" "$work/cfg/dsperate/dsperate.ini" \
+	|| fail "a commented cache example was rewritten"
 cmp -s "$work/card/Saves/NDS/backup/keep.dsv" - << 'EOF' || fail "a DraStic save changed"
 drastic-save
 EOF
@@ -186,8 +193,12 @@ grep -Fxq "$work/cfg/dsperate/dsperate.ini" "$work/argv" \
 	|| fail "the seed path was not passed"
 grep -qx seeded "$work/cfg/dsperate/dsperate.ini" \
 	|| fail "the seed did not write the config"
-grep -qx 'cache = off' "$work/cfg/dsperate/dsperate.ini" \
-	|| fail "a new config keeps unpacked ROMs"
+if grep -q 'cache' "$work/cfg/dsperate/dsperate.ini"; then
+	fail "seeding a missing config appended a cache line"
+fi
+grep -F -q 'cfg.str("cart.cache", "off")' \
+	"$ROOT/package/emulators/dsperate/0006-cart-cache-default.patch" \
+	|| fail "the packaged default is not off"
 
 printf 'bios' > "$work/card/Bios/NDS/bios9.bin"
 printf 'bios' > "$work/card/Bios/NDS/bios7.bin"
