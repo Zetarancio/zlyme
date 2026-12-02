@@ -120,9 +120,10 @@ fetch_buildroot() {
     fi
 }
 
-# The pin script checks the base commit and the whole patch. Version
-# strings are not the check. An older build.sh cannot undo a pin this
-# script applied. The recovery is in docs/DEVELOPMENT.md.
+# The pin script checks the base commit and the bytes of every file
+# the patch names. Its lock does not cover the compile. A candidate
+# build sets ZLYME_BUILDROOT to its own checkout. The recovery is in
+# docs/DEVELOPMENT.md.
 apply_buildroot_pins() {
     local patch="${REPO}/board/my355/buildroot-pins/phase-20d6-platforms.patch"
     [ -f "${patch}" ] || die "Buildroot pin patch is missing: ${patch}"

@@ -213,6 +213,45 @@ grep -qx 'custom pad' "$work/cfg/dolphin-emu/GCPadNew.ini" \
 grep -q 'Device = SDL/0/Xbox 360 Controller' \
 	"$work/cfg/dolphin-emu/GCPadNew.ini.standalone" \
 	|| fail "a later non-SDL pad replaced the standalone copy"
+# Whitespace around the Device assignment is still the legacy pad.
+rm -f "$work/cfg/dolphin-emu/WiimoteNew.ini.standalone"
+printf '%s\n' '  Device  =  SDL/0/Xbox 360 Controller' \
+	> "$work/cfg/dolphin-emu/WiimoteNew.ini"
+saved=$(cat "$work/cfg/dolphin-emu/WiimoteNew.ini")
+set +e
+PATH="$work/bin:$PATH" sh "$DOL" "$work/rom.iso" >/dev/null 2>&1
+st=$?
+set -e
+[ "$st" = 0 ] || fail "a spaced SDL device line did not launch ($st)"
+[ "$saved" = "$(cat "$work/cfg/dolphin-emu/WiimoteNew.ini")" ] \
+	|| fail "the spaced SDL pad was rewritten before launch"
+cmp -s "$work/cfg/dolphin-emu/WiimoteNew.ini" \
+	"$work/cfg/dolphin-emu/WiimoteNew.ini.standalone" \
+	|| fail "the spaced SDL pad was not copied aside"
+# A backup that cannot be completed stops the launch and leaves the original.
+rm -f "$work/cfg/dolphin-emu/WiimoteNew.ini.standalone"
+mkdir "$work/cfg/dolphin-emu/WiimoteNew.ini.standalone"
+: > "$work/ra-argv"
+set +e
+PATH="$work/bin:$PATH" sh "$DOL" "$work/rom.iso" >/dev/null 2>&1
+st=$?
+set -e
+[ "$st" != 0 ] || fail "a directory backup was accepted"
+[ ! -s "$work/ra-argv" ] || fail "the core started after a backup failure"
+[ "$saved" = "$(cat "$work/cfg/dolphin-emu/WiimoteNew.ini")" ] \
+	|| fail "a failed backup changed the original pad"
+rmdir "$work/cfg/dolphin-emu/WiimoteNew.ini.standalone"
+: > "$work/cfg/dolphin-emu/WiimoteNew.ini.standalone"
+set +e
+PATH="$work/bin:$PATH" sh "$DOL" "$work/rom.iso" >/dev/null 2>&1
+st=$?
+set -e
+[ "$st" != 0 ] || fail "an empty backup was accepted"
+[ ! -s "$work/ra-argv" ] || fail "the core started after an empty backup"
+[ ! -s "$work/cfg/dolphin-emu/WiimoteNew.ini.standalone" ] \
+	|| fail "an empty backup was replaced"
+[ "$saved" = "$(cat "$work/cfg/dolphin-emu/WiimoteNew.ini")" ] \
+	|| fail "an empty backup changed the original pad"
 if mount | grep -q "$work"; then
 	fail "the dolphin launcher mounted a test path"
 fi

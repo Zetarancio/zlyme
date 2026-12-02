@@ -12,7 +12,7 @@ Phase 18 is closed, 2026-11-21, after `zlyme44.5` was published and this documen
 
 ## Next action
 
-Phase 20D remains open. Linux 7.3.7, U-Boot 2026.10, and InputPlumber v0.82.0 are in source. The 2026-12-02 refresh moves DSperate to v4.2.0, Hypseus to v3.0.2 on SDL3, and GameCube and Wii to the libretro core. The same pass moves the deferred libretro cores onto reviewed commits and pins SDL3 3.4.22, PipeWire 1.6.12, WirePlumber 0.5.19, and BlueZ 5.88. Mesa stays 26.1.8. Wine, Box64, Box86, and PortMaster stay on their recorded pins. The higher CPU voltages are a development candidate, and the spare-card check uses undervolt Off. NextUI remains the remaining frontend integration. Phase 20F in `docs/MAINTENANCE.md` is the one hardware campaign.
+Phase 20F is ready to start and is not frozen. The source refresh, the NextUI comparison, and the maintenance pass are on main. NextUI stays at `3aff9c42777bf69ff476601b7011b05f753ba8cd`. Linux 7.3.7, U-Boot 2026.10, and InputPlumber v0.82.0 are in source. DSperate is v4.2.0, Hypseus is v3.0.2 on SDL3, and GameCube and Wii use the Dolphin libretro core. SDL2 stays 2.32.10. SDL3 is 3.4.22, PipeWire is 1.6.12, WirePlumber is 0.5.19, and BlueZ is 5.88. Mesa stays 26.1.8. libiio is not selected. The ARMHF runtime was not rebuilt. Wine, Box64, Box86, and PortMaster stay on their recorded pins. The reduced high-frequency CPU voltages remain a candidate, and the spare-card check uses undervolt Off. The one hardware campaign is in `docs/MAINTENANCE.md`. `ZLYME_VERSION` stays `zlyme44.5`.
 
 ## Blockers and deferred work
 
