@@ -143,7 +143,7 @@ The Phase 20F campaign still has to launch a known Lynx ROM from NextUI and chec
 
 ## Phase 20D decision, 2026-11-30
 
-20D has not started. Upstream tips in the table above were read on 2026-11-29 and were not fetched again. Current pins were read from this tree. A recommendation to keep a version is the decision. It is not a claim that a newer upstream was compared today.
+20D has not started. Upstream tips in the table above were read on 2026-11-29 and were not fetched again. Current pins were read from this tree. A recommendation to keep a version is the decision. It is not a claim that a newer upstream was compared today. Current record, 2026-12-02: the dated sections from 2026-12-01 are the pins. This table is the morning record.
 
 | Candidate | Current pin | Recorded upstream or reference | Benefit and risk | Recommendation |
 | --- | --- | --- | --- | --- |
@@ -196,7 +196,7 @@ Facts rechecked the same evening, not taken from the morning table:
 - U-Boot tags on GitHub include `v2026.10` and no later final tag. The current pin remains `2026.01`. No reference recipe was read, and no patch was rebased. An OTA does not install U-Boot. This is not an implementation. FlipBase `main` is still `5667a0c176eb3533f0dcee2ff09967866e72029f`. The installer pin is still `e09d37bb0f03c34e564d61bd02164f332d8515a8`.
 - LoveRetro NextUI `main` is still `b6ec1343c0a2636ddaf2502fde52cff237c67377`. The Zlyme pin `3aff9c42777bf69ff476601b7011b05f753ba8cd` was not diffed against it. KNULLI `knulli-main` is still `57afa662009641d181f57241bcc480119b131530`. Batocera `master` moved to `02a58f1982d0f460863907fdd9fcdc96fa16bbd3`. That revision is a development branch, not a release image.
 
-Correction, 2026-12-01: Linux `7.3.7` is the selected next kernel integration. The `7.3.5` sentence above records the ROCKNIX recipe that was read. It does not select the kernel.
+Correction, 2026-12-01: Linux `7.3.7` is the selected kernel. The `7.3.5` sentence above records the ROCKNIX recipe that was read. It does not select the kernel. Buildroot `2026.08.2` and U-Boot `2026.10` are also in source. The "not started", "pin remains 2026.01", and "do not delete either tree" sentences above are the 2026-11-30 reading.
 
 ### Already at the stable tag that was read
 
@@ -252,7 +252,7 @@ The comparison stopped before a target was chosen. Reviewed-through does not adv
 - Dolphin is `805307f432dba079caf7339122a07de5b90c4b47`, dated 2025-04-25. Batocera carries `32a2b828e20612807531592002da4e7296fd2207` and calls it `2609.293`. That is not a stable tag. The interval was not reviewed.
 - Batocera `master` `02a58f1982d0f460863907fdd9fcdc96fa16bbd3` carries the same pin for dosbox-pure `0.9.9`, FreeIntv, gpSP, Handy, MAME 2003-Plus, mupen64plus-next, PokeMini, and ProSystem. It carries a different commit for Atari800, beetle-ngp, beetle-pce-fast, beetle-supergrafx, beetle-vb, beetle-wswan, blueMSX, fake-08, FBNeo, Gambatte, Genesis Plus GX, Hatari, NeoCD, Nestopia, O2EM, Opera, PCSX ReARMed, PicoDrive, Stella, TIC-80, vecx, and Yabause. Gearcoleco there is tag `1.7.0`. EasyRPG there is `0.8.1.1`, which is also the latest Player tag read from upstream. Those intervals were not diffed, so none of them is selected. Supafaust and a5200 were not in that libretro directory. Ruffle on Batocera is a nightly, and a nightly is not a stable target.
 - NextUI against LoveRetro `main`, Wine `11.6`, PortMaster `2026.06.23-0015`, libmali, the out-of-tree Wi-Fi driver, and the ARMHF sysroot were not compared with a newer reference commit in this pass.
-- U-Boot `2026.01` against `v2026.10`, and the seven board patches. Not started.
+- U-Boot `2026.10` is in source. The comparison is the section below. It is not boot acceptance.
 
 ### U-Boot 2026.10, 2026-12-01
 
@@ -268,12 +268,13 @@ The official archive `u-boot-2026.10.tar.bz2` was fetched from `https://git.u-bo
 
 kernel.org at 2026-12-01T12:28:56Z listed stable 7.3.7, published 2026-11-30. The 7.3 series was not end of life. Tag `v7.3.7` is annotated object `e1447e1265ee1fd287d6caa579bc766627ff8123` and peels to `c75c928bb4af01748aa107d9fb254e7ac79c49a9`. `linux-7.3.7.tar.xz` SHA-256 is `c4cbb90c12f90d59e49320b9ab0b5e7b7de0c15dd56ede5bc0c81ba16b30e59d`. The local download matches. This pass compared the files the Zlyme patches touch. It is not a line-by-line review of every commit from 7.2.10 to 7.3.7.
 
-The 15 kernel patches that stay in the tree apply with Buildroot's zero-fuzz procedure. The SD resume retry was built once and then removed. Dispositions:
+The 15 retained patches and the CPU voltage candidate apply with Buildroot's zero-fuzz procedure. The SD resume retry was built once and then removed. Dispositions:
 
 | Patch | Disposition |
 | --- | --- |
 | `0005` RTL8733BU | Adapted. `btrtl.c` is unchanged. The USB id moved from `btusb.c` to `btusb_main.c`. `0x0bda:0xb733` is still absent upstream. |
 | `0001` 1992 MHz OPP | Retained. `rk3566.dtsi` has no 1992 MHz OPP. |
+| `0001a` higher-OPP voltages | Development candidate, not production policy. RK3566-only adaptation of sydarn `a3fee4fde64e`, carried by ROCKNIX `1598dcb6ed71`. 1.416 GHz is 0.900 V, 1.608 GHz is 0.975 V, and 1.800 GHz is 1.050 V. The 1992 MHz OPP stays 1.150 V. No other OPP, regulator limit, or latency changes. |
 | `0002` RK817 supply names | Retained. |
 | `0003` RK817 NVRAM SoC | Retained. The 7.3.7 charger change is the IRQ error path, not the NVRAM bound. |
 | `0007` `SYS_CAN_SD` | Retained. The bit is still not cleared upstream. |
@@ -299,7 +300,19 @@ The AArch64 sysroot received the 7.3.7 headers because the linux-headers package
 ### Order
 
 1. Buildroot `2026.08.2` is the pin. The local image from `395fcd35231e9e03a3eb82a72466f62a3e24b7f7` is the compilation record. The old output trees were removed.
-2. Linux `7.3.7` is the pin. The host kernel and module build is recorded below. The next product image starts from a clean AArch64 output so the headers follow the kernel. It is not combined with a U-Boot or Buildroot pin change.
-3. Graphics and audio versions that the maintenance release owns, inside that Buildroot change. A hand bump of Mesa, SDL, PipeWire, or BlueZ waits until that release is shown not to carry it.
-4. Emulators and the frontend, one dependency boundary at a time. Amiga uses the Amiberry v8.5.0 libretro core. Hypseus, ScummVM, and Dolphin wait on the unfinished rows above. NextUI waits on a fork diff.
-5. Maintenance reduction and the OTA gates stay 20E. The version string changes in 20F.
+2. Linux `7.3.7` is the pin. The host kernel and module build is recorded above. The next product image starts from a clean AArch64 output so the headers follow the kernel. It is not Flip acceptance.
+3. U-Boot `2026.10` is the pin. The TPL and BL31 filenames are unchanged. The host build is not boot acceptance.
+4. The three higher CPU voltages are a development candidate. The spare-card check uses undervolt Off. It is not production policy.
+5. Graphics, audio, and input are the next comparison. A hand bump waits until the Buildroot `2026.08.2` recipe is shown not to carry the fix.
+6. Emulators and the frontend, one dependency boundary at a time. Amiga uses the Amiberry v8.5.0 libretro core. Hypseus, ScummVM, and Dolphin wait on the unfinished rows above. NextUI waits on a fork diff.
+7. Maintenance reduction and the OTA gates stay 20E. 20F sets the version string and, after acceptance, finalizes the `zlyme44.6` changelog. `Unreleased` stays empty until that acceptance.
+
+### CPU voltage candidate, 2026-12-01
+
+The maintainer requested the ROCKNIX voltages from `1598dcb6ed71efcb3cbe52bed7e4aa5648e895f8`. The original patch is sydarn `a3fee4fde64eb3c1e6e4e215875a61d4e902696b`. Zlyme keeps the RK3566 hunk only.
+
+Linux 7.3.7 `rk3566.dtsi` has one CPU OPP table and no `opp-supported-hw` entry. `cpufreq-dt` uses that table for every core. There is no runtime silicon-bin selection to implement, and none was added. The October 2024 upstream change raised 1.416, 1.608, and 1.800 GHz to the highest vendor-kernel typical voltage so the one table covers a worse bin. The candidate restores the earlier typical values: 0.900 V, 0.975 V, and 1.050 V. The maximum of each triple stays 1.150 V. The 1992 MHz OPP stays 1.150 V.
+
+The Flip RK8600 `vdd_cpu` limits are 0.7125 V to 1.390 V, so the regulator can supply these requests. That range is not evidence the CPU is stable there. The stock Flip L3 table is 25 mV above the candidate at 1.416 GHz and 1.608 GHz, and equal at 1.800 GHz. The candidate is therefore below the stock worst-bin typical at two points. It is not claimed safe on every Flip.
+
+Before a public release, one check on a backed-up spare card covers all three points, transitions, normal load, and suspend/resume, with the existing cpufreq controls and undervolt Off. L1, L2, and L3 replace the firmware table, so they do not exercise these three voltages. Instability reverts the patch. If that check is unavailable, the release keeps the upstream voltages. U-Boot source work does not wait on this check.

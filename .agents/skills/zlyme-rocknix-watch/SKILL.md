@@ -12,7 +12,7 @@ The default operation is read-only. Do not apply a patch, change a kernel versio
 Before a comparison:
 
 1. Read `docs/UPSTREAMS.md` for the source hierarchy, the upstream-first procedure, and the patch classes.
-2. Read the hardware wiki when a device fact is required. Official ROCKNIX is comparison evidence, not the hardware authority.
+2. Read the hardware wiki when a device fact is required. It is the primary documented reference, and a measurement, an original dump, or upstream driver semantics can supersede an earlier interpretation. Official ROCKNIX is comparison evidence, not the hardware authority. A regulator range does not prove an OPP voltage is stable.
 3. Use `ROCKNIX/distribution` branch `next`. Do not treat archived `Zetarancio/distribution` as live upstream state.
 4. Read Zlyme's current kernel version, configuration, modules, graphics choice, and board files before judging a commit.
 5. Read [phase-17-upstream-monitor.md](../../../docs/research/phase-17-upstream-monitor.md). An observed HEAD is not a reviewed SHA. A source pin is not a scan checkpoint.

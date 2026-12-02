@@ -21,7 +21,7 @@ A failed or partial scan does not move "Reviewed through". A rewritten upstream 
 
 | Source | Last observed HEAD | Observed at | Reviewed through | Triage date | Scope | Outstanding |
 | --- | --- | --- | --- | --- | --- | --- |
-| ROCKNIX `ROCKNIX/distribution` branch `next` | `1f458414f03e0ae6ce946c742f1580d1421c93b8` | 2026-12-01T20:25:47Z | `1f458414f03e0ae6ce946c742f1580d1421c93b8` | 2026-12-01 | `f2148e8061e38a44d1b71bac3efeddb0c9385084` through that tip. 637 commits. History before the start was not reviewed. | Deferred: OPP voltages, CMA size, GPU genpd clocks, watermark boost, `RT_GROUP_SCHED`, InputPlumber 0.82.0, WirePlumber 0.5.15, upstream ATF. SD resume retry removed from the kernel integration. |
+| ROCKNIX `ROCKNIX/distribution` branch `next` | `1f458414f03e0ae6ce946c742f1580d1421c93b8` | 2026-12-01T20:25:47Z | `1f458414f03e0ae6ce946c742f1580d1421c93b8` | 2026-12-01 | `f2148e8061e38a44d1b71bac3efeddb0c9385084` through that tip. 637 commits. History before the start was not reviewed. | CPU OPP voltages are a development candidate in the kernel tree, not accepted policy. Still deferred: CMA size, GPU genpd clocks, watermark boost, `RT_GROUP_SCHED`, InputPlumber 0.82.0, WirePlumber 0.5.15, upstream ATF. SD resume retry removed from the kernel integration. |
 | KNULLI `knulli-cfw/knulli-linux` branch `knulli-main` | `57afa662009641d181f57241bcc480119b131530` | 2026-11-03T01:09:51Z | Unknown | | PPSSPP and standalone Yabasanshiro recipes at that tip. Not a repository interval. | No PPSSPP version change. Standalone Saturn patches do not transfer. |
 | Batocera `batocera-linux/batocera.linux` branch `master` | `a89288d0979cdf578b2ce69d686a823c06c29d32` | 2026-11-03T01:09:51Z | Unknown | | PPSSPP and libretro Yabasanshiro recipes at that tip. Not a repository interval. | PPSSPP v1.20.4 is unverified. The libretro pin is a proposal. |
 | LoveRetro `NextUI` branch `main` | `5291344b3aceae5fa197437a70824afb41e2d338` | 2026-11-03T01:58:45Z | Unknown | | Equals the `UPSTREAM` file in pin `f595d7862d8f5dac722aaa9960307609be903db8`. Zero commits after that base. History before the base was not audited. | No upstream import. |
@@ -68,7 +68,7 @@ The patch is inside `mmc_sd_init_card`. A failed CID read, and a later failure t
 
 ### `1598dcb6ed71efcb3cbe52bed7e4aa5648e895f8`
 
-2026-10-21T17:47:07Z. [Commit](https://github.com/ROCKNIX/distribution/commit/1598dcb6ed71efcb3cbe52bed7e4aa5648e895f8). Lowers the typical voltages in `rk3566.dtsi` and `rk3568.dtsi` for 1.416, 1.608, and 1.800 GHz toward the named 6.12 levels. The maximum stays 1.150 V. No later OPP commit in the range reverts it. Needs more evidence. Zlyme's board DTS does not carry this patch. No voltage experiment and no Flip test are proposed until the current opp table is compared in source. Rollback is not shipping the patch.
+2026-10-21T17:47:07Z. [Commit](https://github.com/ROCKNIX/distribution/commit/1598dcb6ed71efcb3cbe52bed7e4aa5648e895f8). Lowers the typical voltages in `rk3566.dtsi` and `rk3568.dtsi` for 1.416, 1.608, and 1.800 GHz toward the named 6.12 levels. The maximum stays 1.150 V. No later OPP commit in the range reverts it. The 2026-12-01 candidate note is the disposition.
 
 ### `cd5d66e44e6bd29928b69300c45fddf3dcaaff25`
 
@@ -138,7 +138,7 @@ Reviewed-through stays unknown. A zero-commit comparison does not audit LoveRetr
 
 `git ls-remote` at 2026-11-04T08:47:43Z returned `apommel/baseos-my355` `main` as `a5c0a03af843afa93d05a601ab0154fe57befb5d`. The GitHub compare from installer pin `e09d37bb0f03c34e564d61bd02164f332d8515a8` is 20 commits ahead and zero behind. The earlier observation `e4504495057e21d2a63883ad6f8420a4963ccd32` is inside that range, not the tip. Two commits follow it. `docs/boot-chain.md` exists at the tip and was not in the diff. History before the installer pin was not reviewed. This scan does not close the open general BaseOS comparison in `docs/UPSTREAMS.md`. No source was edited. Recommendations use: investigate, adapt later, already present, or do not import.
 
-Zlyme's U-Boot pin remains 2026.01. `board/my355/uboot/patches/uboot/006-cmd-add-my355-boot-helpers.patch` has `my355 mark`, `log`, `cpu`, and `fg`. It has no `my355 charge` command. The DDR/TPL and BL31 filenames in `configs/zlyme_my355_defconfig` were not compared with BaseOS and were not changed.
+Zlyme's U-Boot pin remains 2026.01. `board/my355/uboot/patches/uboot/006-cmd-add-my355-boot-helpers.patch` has `my355 mark`, `log`, `cpu`, and `fg`. It has no `my355 charge` command. The DDR/TPL and BL31 filenames in `configs/zlyme_my355_defconfig` were not compared with BaseOS and were not changed. Current pin, 2026-12-02: U-Boot is 2026.10. This paragraph is the 2026-11-04 observation.
 
 ### U-Boot and boot image
 
@@ -193,7 +193,7 @@ The SD resume patch is byte-for-byte the Jacob Cook patch from `142df62157b2aa0a
 
 The 256 MiB `linux,cma` node is the default CMA region. `CONFIG_CMA_SIZE_MBYTES=128` applies when that node is absent. ROCKNIX deleted its node and then set the config to 32, 48, and finally 0 (`84cdb9c1f92e`). Zlyme keeps the node. The zero setting was not imported.
 
-`1598dcb6ed71efcb3cbe52bed7e4aa5648e895f8` lowers the 1.416, 1.608, and 1.800 GHz typical voltages. Deferred. It is not a `zlyme44.6` test.
+`1598dcb6ed71efcb3cbe52bed7e4aa5648e895f8` lowers the 1.416, 1.608, and 1.800 GHz typical voltages. The candidate note below is the later disposition.
 
 `89967541de84a444b269e802cebafad58cb78358` sets `vm.watermark_boost_factor=0` for a 1 GiB RK3566 image. Zlyme has no matching sysctl and no measured kswapd fault. Deferred. It is not a performance run.
 
@@ -205,4 +205,8 @@ The InputPlumber series from `a1ea79474bb44b2cda7a0445ba7bc55db2941dcc` is devic
 
 `bc4758ccb52a` added the dw_mmc CIU clock patch and `35484bc7ca69` removed the file. It is not at the tip. Rejected. `8cc216390df7` remains the RK817 OCV fallback on the 6.12 stack for uncalibrated RK3326 counters. Inapplicable.
 
-`5dfbed851b0b` switches RK3566 to upstream ARM Trusted Firmware, and `ab72083f7549` bumps rkbin. Zlyme's U-Boot pin stays `2026.01` with the current rkbin pair. Those two commits are the next bootloader comparison. An OTA does not install U-Boot, so that comparison needs its own boot-medium check when it is done.
+`5dfbed851b0b` switches RK3566 to upstream ARM Trusted Firmware, and `ab72083f7549` bumps rkbin. Zlyme's U-Boot pin stays `2026.01` with the current rkbin pair. Those two commits are the next bootloader comparison. An OTA does not install U-Boot, so that comparison needs its own boot-medium check when it is done. Current pin, 2026-12-02: U-Boot is 2026.10 with the same TPL and BL31. That comparison is recorded in `docs/research/phase-20-plan.md`. It is not boot acceptance.
+
+## CPU OPP candidate, 2026-12-01
+
+The maintainer requested the RK3566 half of `1598dcb6ed71`. Linux 7.3.7 has one CPU OPP table and no `opp-supported-hw` selector, so the three typical voltages apply to every bin. The RK8600 limits can supply 0.900 V, 0.975 V, and 1.050 V. That is not a stability result. The patch is a development candidate. The public release keeps the upstream voltages if the spare-card check in `docs/MAINTENANCE.md` is not done. The RK3568 hunk was not imported.

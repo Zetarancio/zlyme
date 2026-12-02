@@ -57,7 +57,7 @@ Hardware validation follows the change.
 - An exceptional path that was not observed is an open limitation. It is not a failed test.
 - Compilation is not hardware acceptance.
 
-Phase 20F is one integrated product OTA, in four groups. Prefer the existing SSH diagnostics. Use the controls, the cable, or the display when the behavior is only visible that way.
+Phase 20F is one integrated product OTA, in four groups. After acceptance it finalizes the `zlyme44.6` changelog. `CHANGELOG.md` keeps an empty `Unreleased` heading until that acceptance. Prefer the existing SSH diagnostics. Use the controls, the cable, or the display when the behavior is only visible that way.
 
 1. Update, boot, storage, and power: the orderly OTA, the kernel identity, both SD cards, battery reporting, charging, and suspend/resume.
 2. Graphics, display, and audio: one Mali workload, one Panfrost workload, a BCSH change, HDMI connect and disconnect, and the normal audio route.
@@ -66,12 +66,15 @@ Phase 20F is one integrated product OTA, in four groups. Prefer the existing SSH
 
 The SD resume retry is not in the kernel. Do not force a failed SD resume. If a later tree contains that retry and ordinary suspend does not enter it, record that limit. A U-Boot change is outside this OTA. The bootloader integration names its own boot-medium check, because an OTA does not write the bootloader. Confirm the bootloader that actually ran. A stock or previously installed bootloader that loads a new kernel is not acceptance of the new U-Boot. U-Boot, the TPL, BL31, and the DDR binary are separate identities. Do not move one because another distribution moved another. Orderly OTA compatibility and recovery from an interrupted write stay separate gates.
 
+A CPU OPP voltage candidate is not production policy. Before a public release that includes it, one check on a backed-up spare card covers the changed operating points, the transitions between them, normal load, and suspend/resume. Use the existing cpufreq controls with undervolt Off, so the three candidate voltages are the ones that run. L1, L2, and L3 replace that table. Instability, a wrong result, a hang, an unexpected reset, or a storage error reverts that candidate. If the check is not available, the release keeps the upstream voltages. The check joins this campaign. It is not a separate optimization run. A regulator that can supply the voltage is not that check.
+
+
 ## Kernel and board patches
 
 1. Name the Linux version this tree builds before comparing anything else (`docs/DEVELOPMENT.md`, Pinned baseline).
 2. Check upstream Linux for that behavior.
 3. Then look at official ROCKNIX `next` RK3566 work at a pinned commit.
-4. Hardware facts come from `Zetarancio/Miyoo-Flip-Mainline-Linux-Reverse-Engineering`.
+4. The device wiki, `Zetarancio/Miyoo-Flip-Mainline-Linux-Reverse-Engineering`, is the primary documented reference. `docs/UPSTREAMS.md` says when a measurement or a dump supersedes an earlier interpretation.
 5. `Zetarancio/distribution` is archived ROCKNIX evidence. Do not treat it as the current tree.
 
 Classify every local or borrowed patch as upstream, backport, board-specific, still required, or obsolete. Keep provenance and authorship. A hardware-facing change needs hardware revalidation. `docs/UPSTREAMS.md` and `docs/DEVICE_PORTING.md` own the rest.

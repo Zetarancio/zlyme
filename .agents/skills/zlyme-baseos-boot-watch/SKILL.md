@@ -5,7 +5,7 @@ description: Check apommel BaseOS for new U-Boot commits, boot-chain fixes, and 
 
 # BaseOS boot watch
 
-This procedure is optional. Follow `AGENTS.md`. It does not replace `docs/UPSTREAMS.md`, `docs/DEVELOPMENT.md`, `docs/DEVICE_PORTING.md`, or `docs/OPERATIONS.md`. Hardware facts come from the device wiki.
+This procedure is optional. Follow `AGENTS.md`. It does not replace `docs/UPSTREAMS.md`, `docs/DEVELOPMENT.md`, `docs/DEVICE_PORTING.md`, or `docs/OPERATIONS.md`. The device wiki is the primary documented Flip reference. A measurement, an original dump, or upstream driver semantics can supersede an earlier interpretation.
 
 The default operation is read-only. Do not edit source, compile U-Boot, build an image, write NAND or storage, enter MASKROM, make an OTA, or run a hardware test. A newer BaseOS commit does not move Zlyme's U-Boot version. Discovery is not implementation.
 
