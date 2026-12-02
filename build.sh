@@ -115,6 +115,25 @@ fetch_buildroot() {
     fi
 }
 
+# Buildroot 2026.08.2 is cloned, not committed. These pins are the same
+# recipes with newer stable versions: SDL 3.4.22, PipeWire 1.6.12,
+# WirePlumber 0.5.19, and BlueZ 5.88. A checkout of the tag removes them,
+# so each build puts them back. Drop the patch when the tag carries them.
+apply_buildroot_pins() {
+    local patch="${REPO}/board/my355/buildroot-pins/phase-20d6-platforms.patch"
+    [ -f "${patch}" ] || return 0
+    if grep -q 'SDL3_VERSION = 3.4.22' "${ZLYME_BUILDROOT}/package/sdl3/sdl3.mk" \
+        && grep -q 'PIPEWIRE_VERSION = 1.6.12' "${ZLYME_BUILDROOT}/package/pipewire/pipewire.mk" \
+        && grep -q 'WIREPLUMBER_VERSION = 0.5.19' "${ZLYME_BUILDROOT}/package/wireplumber/wireplumber.mk" \
+        && grep -q 'BLUEZ5_UTILS_VERSION = 5.88' "${ZLYME_BUILDROOT}/package/bluez5_utils/bluez5_utils.mk"
+    then
+        return 0
+    fi
+    say "applying Buildroot package pins"
+    patch -d "${ZLYME_BUILDROOT}" -p1 --forward < "${patch}" \
+        || die "Buildroot pin patch failed. Reconcile board/my355/buildroot-pins with ${BUILDROOT_VERSION}."
+}
+
 # Cursor and other non-TTY hosts cannot prompt on the docker socket.
 # If this user cannot talk to the daemon, pkexec pops a graphical polkit
 # password. docker-group users never see it.
@@ -255,6 +274,7 @@ if [ "${ZLYME_FINGERPRINT_CHECK:-}" != 1 ]; then
     assert_no_raw_device_writes
     mkdir -p "${ZLYME_OUTPUT}" "${ZLYME_DL}" "${ZLYME_CCACHE}"
     fetch_buildroot
+    apply_buildroot_pins
     ensure_docker
     build_container
 fi
