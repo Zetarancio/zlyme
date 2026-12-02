@@ -52,16 +52,16 @@ endif
 
 LIBRETRO_DOLPHIN_CONF_ENV += LDFLAGS="-Wl,--copy-dt-needed-entries"
 
-# The GC and Wii paks exec start_dolphin. Those files live next to the
-# unselected standalone recipe so there is one copy of the launcher.
+# The GC and Wii paks exec start_dolphin. The launcher and the save
+# binds live in this package. There is no second Dolphin backend.
 define LIBRETRO_DOLPHIN_INSTALL_TARGET_CMDS
 	$(INSTALL) -D $(@D)/buildroot-build/dolphin_libretro.so \
 		$(TARGET_DIR)/usr/lib/libretro/dolphin_libretro.so
 	mkdir -p $(TARGET_DIR)/usr/share/dolphin-emu
 	cp -a $(@D)/Data/Sys $(TARGET_DIR)/usr/share/dolphin-emu/
-	$(INSTALL) -D -m 0755 $(LIBRETRO_DOLPHIN_PKGDIR)/../dolphin-emu/start_dolphin.sh \
+	$(INSTALL) -D -m 0755 $(LIBRETRO_DOLPHIN_PKGDIR)/start_dolphin.sh \
 		$(TARGET_DIR)/usr/bin/start_dolphin
-	$(INSTALL) -D -m 0644 $(LIBRETRO_DOLPHIN_PKGDIR)/../dolphin-emu/dolphin-binds.sh \
+	$(INSTALL) -D -m 0644 $(LIBRETRO_DOLPHIN_PKGDIR)/dolphin-binds.sh \
 		$(TARGET_DIR)/usr/share/zlyme/dolphin-binds.sh
 endef
 

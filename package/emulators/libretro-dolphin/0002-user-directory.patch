@@ -1,6 +1,6 @@
 --- a/Source/Core/DolphinLibretro/Boot.cpp
 +++ b/Source/Core/DolphinLibretro/Boot.cpp
-@@ -276,10 +276,10 @@
+@@ -276,12 +276,16 @@
    Libretro::environ_cb(RETRO_ENVIRONMENT_GET_CORE_ASSETS_DIRECTORY, &core_assets_dir);
    Libretro::InitDiskControlInterface();
  
@@ -13,5 +13,12 @@
 +  // and GC/Wii stay under $XDG_DATA_HOME/dolphin-emu, where the save binds
 +  // point. A save-directory User folder would split the two systems.
  
-   if (system_dir && *system_dir)
+-  if (system_dir && *system_dir)
++  // Firmware Sys is the installed tree. A symlink under the BIOS union
++  // is not required, and that view is not a place to create one.
++  if (File::IsDirectory("/usr/share/dolphin-emu/Sys"))
++    sys_dir = "/usr/share/dolphin-emu/Sys";
++  else if (system_dir && *system_dir)
      sys_dir = std::string(system_dir) + DIR_SEP "dolphin-emu" DIR_SEP "Sys";
+   else if (core_assets_dir && *core_assets_dir)
+     sys_dir = std::string(core_assets_dir) + DIR_SEP "dolphin-emu" DIR_SEP "Sys";

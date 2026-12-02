@@ -390,9 +390,7 @@ BR2_PACKAGE_QT6BASE_OPENGL_ES2=y
 BR2_PACKAGE_QT6BASE_NETWORK=y
 BR2_PACKAGE_QT6BASE_DEFAULT_QPA="eglfs"
 BR2_PACKAGE_AETHERSX2=y
-# GameCube and Wii use the libretro core. The standalone nogui package stays
-# in the tree and is not installed.
-# BR2_PACKAGE_DOLPHIN_EMU is not set
+# GameCube and Wii use the libretro core.
 BR2_PACKAGE_LIBRETRO_DOLPHIN=y
 
 # Temporary DRM Weston for clients that cannot use KMSDRM.

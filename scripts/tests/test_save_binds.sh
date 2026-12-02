@@ -7,8 +7,8 @@ fail() {
 	echo "save-binds: $*" >&2
 	exit 1
 }
-dol=$ROOT/package/emulators/dolphin-emu/start_dolphin.sh
-dbinds=$ROOT/package/emulators/dolphin-emu/dolphin-binds.sh
+dol=$ROOT/package/emulators/libretro-dolphin/start_dolphin.sh
+dbinds=$ROOT/package/emulators/libretro-dolphin/dolphin-binds.sh
 dc=$ROOT/package/system/nextui/paks/Emus/DC.pak/launch.sh
 fbinds=$ROOT/package/system/nextui/zlyme/flycast-binds.sh
 pak=$ROOT/package/system/nextui/zlyme/pak-launch.sh
@@ -18,7 +18,8 @@ mounts_lib=$ROOT/board/my355/fsoverlay/usr/share/zlyme/mounts.sh
 if grep -E '^[[:space:]]*trap[[:space:]]' "$dol" "$dc"; then
 	fail "a launcher still unmounts from an EXIT trap"
 fi
-grep -q 'exec dolphin-emu-nogui' "$dol" || fail "dolphin no longer execs"
+grep -q 'exec ra-run' "$dol" || fail "dolphin no longer execs ra-run"
+grep -q 'dolphin_libretro.so' "$dol" || fail "dolphin no longer names its core"
 grep -q 'exec flycast' "$dc" || fail "flycast no longer execs"
 awk '
 	/^run_pak_cmd\(\)/ { on = 1 }
@@ -116,12 +117,16 @@ tmp=$(mktemp)
 awk -v p="$target" '$2 != p { print }' "$ZLYME_PM_MOUNTS" > "$tmp"
 mv -f "$tmp" "$ZLYME_PM_MOUNTS"
 EOF
-cat > "$work/bin/dolphin-emu-nogui" << 'EOF'
+cat > "$work/bin/ra-run" << 'EOF'
 #!/bin/sh
 if [ -s "$ZLYME_FAKE_UMOUNT_LOG" ]; then
 	echo unmounted-during-play > "$ZLYME_TEST_MARK"
 	exit 3
 fi
+printf '%s\n' "$@" > "$ZLYME_RA_ARGV"
+printf '%s\n' "${EMU_TAG-}" > "$ZLYME_RA_TAG"
+printf '%s\n' "${BIOS_PATH-}" > "$ZLYME_RA_BIOS"
+printf '%s\n' "${SAVES_PATH-}" > "$ZLYME_RA_SAVES"
 echo played > "$ZLYME_TEST_MARK"
 exit 0
 EOF
@@ -135,7 +140,7 @@ echo played > "$ZLYME_TEST_MARK"
 exit 0
 EOF
 chmod 0755 "$work/bin/mount" "$work/bin/umount" \
-	"$work/bin/dolphin-emu-nogui" "$work/bin/flycast"
+	"$work/bin/ra-run" "$work/bin/flycast"
 # shellcheck disable=SC1090
 . "$dbinds"
 # shellcheck disable=SC1090
@@ -177,7 +182,12 @@ run_dolphin() {
 		XDG_CONFIG_HOME=$work/cfg \
 		XDG_DATA_HOME=$work/home/.local/share \
 		SAVES_PATH=$1 \
+		EMU_TAG=${2:-GC} \
 		ZLYME_TEST_MARK=$work/mark \
+		ZLYME_RA_ARGV=$work/ra-argv \
+		ZLYME_RA_TAG=$work/ra-tag \
+		ZLYME_RA_BIOS=$work/ra-bios \
+		ZLYME_RA_SAVES=$work/ra-saves \
 		sh "$dol" "$work/rom.iso"
 }
 run_flycast() {
@@ -198,6 +208,10 @@ st=$?
 set -e
 [ "$st" = 0 ] || fail "dolphin did not start ($st)"
 grep -qx played "$work/mark" || fail "dolphin did not run"
+grep -q dolphin_libretro.so "$work/ra-argv" || fail "ra-run did not receive the core"
+grep -qx GC "$work/ra-tag" || fail "ra-run did not receive the GameCube tag"
+grep -qx "$work/bios" "$work/ra-bios" || fail "ra-run did not receive the BIOS path"
+grep -qx "$work/sd2" "$work/ra-saves" || fail "ra-run did not receive the save path"
 [ "$(id_count "$gc")" = 1 ] || fail "GC was not one mount"
 [ "$(id_count "$wii")" = 1 ] || fail "Wii was not one mount"
 [ "$(source_of "$gc")" = "$work/sd2/GC" ] || fail "GC source is wrong"
