@@ -53,6 +53,7 @@ jobs:
           sh scripts/tests/test_release_tag_target.sh
           sh scripts/tests/test_armhf_defconfig.sh
           sh scripts/tests/test_dsperate_launch.sh
+          sh scripts/tests/test_buildroot_pins.sh
           python3 scripts/tests/test_package_inventory.py
           python3 scripts/tests/test_configured_inventory.py
           python3 scripts/tests/test_cyclonedx_export.py

@@ -3,27 +3,15 @@
 #
 # libretro-hatari
 ################################################################################
-# Version: Commits on Sep 30, 2023
-LIBRETRO_HATARI_VERSION = a4c9eb0bb79e47a2870c12b04566c1f8d25e4bf3
+# ROCKNIX pin, reviewed 2026-12-02. Same history as the previous pin, 38 commits later.
+LIBRETRO_HATARI_VERSION = 24e7bd744f24f20b464385f365a3850c269bd140
 LIBRETRO_HATARI_SITE = $(call github,libretro,hatari,$(LIBRETRO_HATARI_VERSION))
 LIBRETRO_HATARI_DEPENDENCIES = zlib retroarch
 LIBRETRO_HATARI_LICENSE = GPLv2
 
 LIBRETRO_HATARI_PLATFORM = $(LIBRETRO_PLATFORM)
 
-ifeq ($(BR2_PACKAGE_FLIP_NEVER),y)
-LIBRETRO_HATARI_PLATFORM = rpi1
-else ifeq ($(BR2_PACKAGE_FLIP_NEVER),y)
-LIBRETRO_HATARI_PLATFORM = rpi2
-else ifeq ($(BR2_PACKAGE_FLIP_NEVER),y)
-LIBRETRO_HATARI_PLATFORM = rpi3_64
-else ifeq ($(BR2_PACKAGE_FLIP_NEVER),y)
-LIBRETRO_HATARI_PLATFORM = rpi4
-else ifeq ($(BR2_PACKAGE_FLIP_NEVER),y)
-LIBRETRO_HATARI_PLATFORM = rpi5
-else ifeq ($(BR2_PACKAGE_FLIP_NEVER),y)
-LIBRETRO_HATARI_PLATFORM = armv
-else ifeq ($(BR2_aarch64),y)
+ifeq ($(BR2_aarch64),y)
 LIBRETRO_HATARI_PLATFORM = unix
 endif
 

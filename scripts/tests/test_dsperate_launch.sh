@@ -13,7 +13,7 @@ fail() {
 }
 
 [ -f "$mk" ] || fail "recipe missing"
-grep -q 'DSPERATE_VERSION = aabc4b065afaf582cbc43c16d579de431b808d57' "$mk" \
+grep -q 'DSPERATE_VERSION = v4.2.0' "$mk" \
 	|| fail "source pin moved"
 grep -q 'https://github.com/beebono/DSperate.git' "$mk" || fail "upstream moved"
 grep -q 'DSPERATE_LICENSE = GPL-3.0-or-later, BSD-2-Clause, OFL-1.1, MIT' "$mk" \
@@ -157,9 +157,24 @@ fi
 if grep -q -- '--write-config' "$work/argv"; then
 	fail "an existing config was rewritten"
 fi
-cmp -s "$work/cfg/dsperate/dsperate.ini" - << 'EOF' || fail "the user config changed"
-user-cfg
-EOF
+grep -qx 'user-cfg' "$work/cfg/dsperate/dsperate.ini" \
+	|| fail "the user config lost its own line"
+if grep -q 'cache' "$work/cfg/dsperate/dsperate.ini"; then
+	fail "a launch appended a cache line"
+fi
+# A spaced section and a CRLF file are valid upstream and must stay.
+printf '[ cart ]\r\ncache = keep\r\n' > "$work/cfg/dsperate/dsperate.ini"
+cp "$work/cfg/dsperate/dsperate.ini" "$work/cart-before"
+: > "$work/argv"
+run "$work/rom dir/Age of Empires.nds"
+cmp -s "$work/cart-before" "$work/cfg/dsperate/dsperate.ini" \
+	|| fail "a spaced CRLF cart section was rewritten"
+printf '%s\n' '# cache = keep' 'other = 1' > "$work/cfg/dsperate/dsperate.ini"
+cp "$work/cfg/dsperate/dsperate.ini" "$work/cart-before"
+: > "$work/argv"
+run "$work/rom dir/Age of Empires.nds"
+cmp -s "$work/cart-before" "$work/cfg/dsperate/dsperate.ini" \
+	|| fail "a commented cache example was rewritten"
 cmp -s "$work/card/Saves/NDS/backup/keep.dsv" - << 'EOF' || fail "a DraStic save changed"
 drastic-save
 EOF
@@ -176,8 +191,14 @@ run "$work/rom dir/Age of Empires.nds"
 grep -Fxq -- --write-config "$work/argv" || fail "a missing config was not seeded"
 grep -Fxq "$work/cfg/dsperate/dsperate.ini" "$work/argv" \
 	|| fail "the seed path was not passed"
-printf '%s\n' seeded | cmp -s - "$work/cfg/dsperate/dsperate.ini" \
+grep -qx seeded "$work/cfg/dsperate/dsperate.ini" \
 	|| fail "the seed did not write the config"
+if grep -q 'cache' "$work/cfg/dsperate/dsperate.ini"; then
+	fail "seeding a missing config appended a cache line"
+fi
+grep -F -q 'cfg.str("cart.cache", "off")' \
+	"$ROOT/package/emulators/dsperate/0006-cart-cache-default.patch" \
+	|| fail "the packaged default is not off"
 
 printf 'bios' > "$work/card/Bios/NDS/bios9.bin"
 printf 'bios' > "$work/card/Bios/NDS/bios7.bin"

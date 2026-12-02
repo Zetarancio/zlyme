@@ -113,7 +113,7 @@ grep -q 'WESTON_CFG' "$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-weston-run" \
 	|| fail "Weston has no gated mode file"
 grep -q 'QT_QPA_EGLFS_KMS_CONFIG' "$ROOT/package/emulators/aethersx2/start_aethersx2.sh" \
 	|| fail "AetherSX2 has no gated KMS config"
-grep -q '/var/run/drmMode' "$ROOT/package/emulators/dolphin-emu/start_dolphin.sh" \
+grep -q '/var/run/drmMode' "$ROOT/package/emulators/libretro-dolphin/start_dolphin.sh" \
 	&& fail "Dolphin's launcher writes a raw mode index"
 cc_probe=$ROOT/output/host/bin/aarch64-buildroot-linux-gnu-gcc
 if [ -x "$cc_probe" ]; then

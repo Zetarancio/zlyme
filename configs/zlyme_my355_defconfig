@@ -22,7 +22,7 @@ BR2_PACKAGE_HOST_LINUX_HEADERS_CUSTOM_7_1=y
 BR2_CCACHE=y
 
 # Kernel/u-boot patches, in order. Later dirs build on earlier ones.
-BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_ZLYME_PATH)/board/my355/linux/patches/10-mainline $(BR2_EXTERNAL_ZLYME_PATH)/board/my355/linux/patches/20-rk3566 $(BR2_EXTERNAL_ZLYME_PATH)/board/my355/linux/patches/30-default $(BR2_EXTERNAL_ZLYME_PATH)/board/my355/uboot/patches $(BR2_EXTERNAL_ZLYME_PATH)/board/my355/patches"
+BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_ZLYME_PATH)/board/my355/linux/patches/10-mainline $(BR2_EXTERNAL_ZLYME_PATH)/board/my355/linux/patches/20-rk3566 $(BR2_EXTERNAL_ZLYME_PATH)/board/my355/linux/patches/30-default $(BR2_EXTERNAL_ZLYME_PATH)/board/my355/uboot/patches $(BR2_EXTERNAL_ZLYME_PATH)/board/my355/patches $(BR2_EXTERNAL_ZLYME_PATH)/board/my355/product-patches"
 
 BR2_TARGET_GENERIC_HOSTNAME="zlyme"
 BR2_TARGET_GENERIC_ISSUE="Zlyme"
@@ -236,6 +236,8 @@ BR2_PACKAGE_SDL3_KMSDRM=y
 BR2_PACKAGE_SDL3_WAYLAND=y
 # Amiberry 8 loads images through SDL3_image.
 BR2_PACKAGE_SDL3_IMAGE=y
+BR2_PACKAGE_SDL3_TTF=y
+BR2_PACKAGE_SDL3_MIXER=y
 # AetherSX2 (ROCKNIX binary) needs libaio. PortMaster games often need cairo.
 BR2_PACKAGE_LIBAIO=y
 BR2_PACKAGE_CAIRO=y
@@ -388,7 +390,8 @@ BR2_PACKAGE_QT6BASE_OPENGL_ES2=y
 BR2_PACKAGE_QT6BASE_NETWORK=y
 BR2_PACKAGE_QT6BASE_DEFAULT_QPA="eglfs"
 BR2_PACKAGE_AETHERSX2=y
-BR2_PACKAGE_DOLPHIN_EMU=y
+# GameCube and Wii use the libretro core.
+BR2_PACKAGE_LIBRETRO_DOLPHIN=y
 
 # Temporary DRM Weston for clients that cannot use KMSDRM.
 # Not a boot service. No Xwayland: PortMaster's WestonPack brings its own.

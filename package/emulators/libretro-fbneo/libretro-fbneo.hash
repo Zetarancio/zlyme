@@ -1,0 +1,2 @@
+# Locally computed. A mismatch fails the Buildroot download.
+sha256  0cb4116f31b3320dda5d6ade26ab2f9043b4c8266856dc15912ec2b0d39314e6  libretro-fbneo-e5d22930f772b8baff514ec57e5786ea50c1c72e.tar.gz

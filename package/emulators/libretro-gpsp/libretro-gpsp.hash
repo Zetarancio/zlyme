@@ -1,0 +1,2 @@
+# Locally computed. A mismatch fails the Buildroot download.
+sha256  1dfc919966cd58ce1d8f2580041d9bffe2e313d9442260c713ed0286a048a733  libretro-gpsp-5819380c2ffb0900219d700a382ee68c464ebb99.tar.gz

@@ -24,7 +24,9 @@ bios=${BIOS_PATH:-$card/Bios}/NDS
 
 mkdir -p "$save_dir" "$state_dir" "$cfg_dir" || exit 1
 
-# An existing file is the user's. This seeds the upstream defaults once.
+# An existing file is the user's, including a spaced section, a CRLF
+# line, or an explicit cache value. A missing file is seeded once.
+# The packaged default when cart.cache is absent is off.
 if [ ! -s "$cfg" ]; then
 	dsperate --write-config "$cfg" || exit 1
 fi

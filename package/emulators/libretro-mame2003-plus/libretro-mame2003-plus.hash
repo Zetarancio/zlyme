@@ -1,0 +1,2 @@
+# Locally computed. A mismatch fails the Buildroot download.
+sha256  438739be3b90ff77389463bec4d0772029d7a5a760ae72579e9049209449ff5a  libretro-mame2003-plus-e455f1783a9a3a3cd00d334e39ae35aaf33b1128.tar.gz

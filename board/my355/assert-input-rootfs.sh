@@ -125,7 +125,7 @@ check_copy package/system/nextui/zlyme/gamecontrollerdb.txt usr/lib/gamecontroll
 check_copy package/system/nextui/zlyme/ra-run.sh usr/bin/ra-run
 check_copy package/emulators/pico8/start_pico8.sh usr/bin/pico8
 check_copy package/emulators/dsperate/start_dsperate.sh usr/bin/start_dsperate
-check_copy package/emulators/dolphin-emu/start_dolphin.sh usr/bin/start_dolphin
+check_copy package/emulators/libretro-dolphin/start_dolphin.sh usr/bin/start_dolphin
 check_copy package/emulators/aethersx2/start_aethersx2.sh usr/bin/aethersx2
 check_copy package/system/nextui/paks/Emus/NDS.pak/launch.sh usr/share/nextui/paks/Emus/NDS.pak/launch.sh
 check_copy board/my355/fsoverlay/usr/share/zlyme/emu-defaults/ppsspp.ini usr/share/zlyme/emu-defaults/ppsspp.ini

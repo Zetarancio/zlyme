@@ -1,0 +1,40 @@
+--- a/Source/Core/Core/Config/MainSettings.cpp
++++ b/Source/Core/Core/Config/MainSettings.cpp
+@@ -4,6 +4,7 @@
+ #include "Core/Config/MainSettings.h"
+ 
+ #include <sstream>
++#include <cstdlib>
+ 
+ #include <fmt/format.h>
+ #include <fmt/ranges.h>
+@@ -760,11 +761,24 @@
+ 
+ std::string GetBootROMPath(const std::string& region_directory)
+ {
+-  const std::string path =
+-      File::GetUserPath(D_GCUSER_IDX) + DIR_SEP + region_directory + DIR_SEP GC_IPL;
+-  if (!File::Exists(path))
+-    return File::GetSysDirectory() + GC_SYS_DIR + DIR_SEP + region_directory + DIR_SEP GC_IPL;
+-  return path;
++  // BIOS_PATH is the library union from the launcher. Regional IPL, then
++  // the GC/IPL.bin and Bios/IPL.bin aliases. The installed Sys tree is
++  // the fallback and does not hold a user BIOS.
++  if (const char* bios = std::getenv("BIOS_PATH"); bios && *bios)
++  {
++    const std::string root(bios);
++    const std::string regional =
++        root + DIR_SEP "GC" DIR_SEP + region_directory + DIR_SEP GC_IPL;
++    if (File::Exists(regional))
++      return regional;
++    const std::string flat = root + DIR_SEP "GC" DIR_SEP GC_IPL;
++    if (File::Exists(flat))
++      return flat;
++    const std::string alias = root + DIR_SEP GC_IPL;
++    if (File::Exists(alias))
++      return alias;
++  }
++  return File::GetSysDirectory() + GC_SYS_DIR + DIR_SEP + region_directory + DIR_SEP GC_IPL;
+ }
+ 
+ std::string GetMemcardPath(ExpansionInterface::Slot slot, std::optional<DiscIO::Region> region,

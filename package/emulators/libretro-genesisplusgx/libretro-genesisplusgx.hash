@@ -1,0 +1,2 @@
+# Locally computed. A mismatch fails the Buildroot download.
+sha256  4720dce8f219994951fe5d021e433f3b107ad7c3c64b6295a6a12928f31a73ea  libretro-genesisplusgx-f27655b592ef43f317272d79883bcaa10d3ac8ad.tar.gz

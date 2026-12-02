@@ -1,0 +1,2 @@
+# Locally computed. A mismatch fails the Buildroot download.
+sha256  88645ca40cea25f13317076336b184a9febf755aec6f71581cbee21098782df2  libretro-fake08-814991a2571ad3970e386cef48f3b148aa1c27b9-git4.tar.gz

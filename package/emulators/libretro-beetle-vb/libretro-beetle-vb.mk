@@ -4,7 +4,7 @@
 # libretro-beetle-vb
 ################################################################################
 # Version: Commits on Oct 22, 2024
-LIBRETRO_BEETLE_VB_VERSION = 8f837ebc077afdd6652efb2827fd8308a07113ca
+LIBRETRO_BEETLE_VB_VERSION = d5ae54c8e23b573a3b34e888b2d48a588027e92c
 LIBRETRO_BEETLE_VB_SITE = \
     $(call github,libretro,beetle-vb-libretro,$(LIBRETRO_BEETLE_VB_VERSION))
 LIBRETRO_BEETLE_VB_LICENSE = GPLv2
@@ -12,17 +12,7 @@ LIBRETRO_BEETLE_VB_DEPENDENCIES += retroarch
 
 LIBRETRO_BEETLE_VB_PLATFORM = $(LIBRETRO_PLATFORM)
 
-ifeq ($(BR2_PACKAGE_FLIP_NEVER),y)
-LIBRETRO_BEETLE_VB_PLATFORM = rpi1
-else ifeq ($(BR2_PACKAGE_FLIP_NEVER),y)
-LIBRETRO_BEETLE_VB_PLATFORM = rpi2
-else ifeq ($(BR2_PACKAGE_FLIP_NEVER),y)
-LIBRETRO_BEETLE_VB_PLATFORM = rpi3_64
-else ifeq ($(BR2_PACKAGE_FLIP_NEVER),y)
-LIBRETRO_BEETLE_VB_PLATFORM = rpi4_64
-else ifeq ($(BR2_PACKAGE_FLIP_NEVER),y)
-LIBRETRO_BEETLE_VB_PLATFORM = rpi5_64
-else ifeq ($(BR2_aarch64),y)
+ifeq ($(BR2_aarch64),y)
 LIBRETRO_BEETLE_VB_PLATFORM = unix
 endif
 

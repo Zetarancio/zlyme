@@ -10,7 +10,7 @@ RA=$ROOT/board/my355/fsoverlay/usr/share/zlyme/retroarch/retroarch.cfg
 AUTO=$ROOT/package/emulators/retroarch/zlyme/autoconfig/sdl2/Microsoft\ X-Box\ 360\ pad.cfg
 PP=$ROOT/board/my355/fsoverlay/usr/share/zlyme/emu-defaults/ppsspp.ini
 CTRL=$ROOT/board/my355/fsoverlay/usr/share/zlyme/emu-defaults/controls.ini
-DOL=$ROOT/package/emulators/dolphin-emu/start_dolphin.sh
+DOL=$ROOT/package/emulators/libretro-dolphin/start_dolphin.sh
 AE=$ROOT/package/emulators/aethersx2/start_aethersx2.sh
 SEED=$ROOT/package/system/nextui/zlyme/zlyme-stock-seed
 CLEAN=$ROOT/package/system/nextui/zlyme/zlyme-game-cleanup.sh
@@ -53,12 +53,15 @@ grep -q 'Triangle = 10-191' "$CTRL" || fail "PPSSPP Triangle is not the north bu
 if grep -q 'Cross = 10-189' "$CTRL"; then
 	fail "PPSSPP Cross is still the east button"
 fi
-grep -q 'Buttons/A = `Button E`' "$DOL" || fail "GameCube A is not south"
-grep -q 'Buttons/B = `Button N`' "$DOL" || fail "GameCube B is not west"
-grep -q 'Buttons/X = `Button S`' "$DOL" || fail "GameCube X is not east"
-grep -q 'Buttons/Y = `Button W`' "$DOL" || fail "GameCube Y is not north"
-if grep -q 'Buttons/A = `Button S`' "$DOL"; then
-	fail "GameCube A is still Button S"
+grep -q 'GameCube buttons are RetroPad A/B/X/Y' "$DOL" \
+	|| fail "GameCube faces are not RetroPad faces"
+grep -q 'Z is RetroPad R' "$DOL" || fail "GameCube Z is not RetroPad R"
+grep -q 'Full L/R are' "$DOL" || fail "GameCube L and R are not the triggers"
+if grep -q 'Device = SDL/0/Xbox 360 Controller' "$DOL"; then
+	fail "the launcher still seeds an SDL controller"
+fi
+if grep -q 'Buttons/A' "$DOL"; then
+	fail "the launcher still writes a Dolphin pad expression"
 fi
 grep -c 'Cross = SDL-0/B' "$AE" | grep -qx 2 || fail "AetherSX2 Cross is not south in both templates"
 grep -c 'Circle = SDL-0/A' "$AE" | grep -qx 2 || fail "AetherSX2 Circle is not east in both templates"
@@ -151,36 +154,65 @@ export BIOS_PATH="$work/card/Bios"
 export USERDATA_PATH="$work/home"
 export XDG_CONFIG_HOME="$work/cfg"
 export SAVES_PATH="$work/saves"
+export EMU_TAG=GC
 export ZLYME_DOLPHIN_BINDS_SH="$work/binds-stub.sh"
+export ZLYME_RA_ARGV="$work/ra-argv"
+export ZLYME_RA_TAG="$work/ra-tag"
+export ZLYME_RA_BIOS="$work/ra-bios"
+export ZLYME_RA_SAVES="$work/ra-saves"
 mkdir -p "$work/bin" "$SAVES_PATH"
 : > "$work/rom.iso"
 cat > "$work/binds-stub.sh" << 'EOF'
 dolphin_prepare() { return 0; }
 EOF
-cat > "$work/bin/dolphin-emu-nogui" << 'EOF'
+cat > "$work/bin/ra-run" << 'EOF'
 #!/bin/sh
+printf '%s\n' "$@" > "$ZLYME_RA_ARGV"
+printf '%s\n' "${EMU_TAG-}" > "$ZLYME_RA_TAG"
+printf '%s\n' "${BIOS_PATH-}" > "$ZLYME_RA_BIOS"
+printf '%s\n' "${SAVES_PATH-}" > "$ZLYME_RA_SAVES"
 exit 0
 EOF
-chmod 0755 "$work/bin/dolphin-emu-nogui"
+chmod 0755 "$work/bin/ra-run"
 set +e
 PATH="$work/bin:$PATH" sh "$DOL" "$work/rom.iso" >/dev/null 2>&1
 st=$?
 set -e
 [ "$st" = 0 ] || fail "dolphin launcher did not reach the program ($st)"
-grep -q 'Buttons/A = `Button E`' "$work/cfg/dolphin-emu/GCPadNew.ini" \
-	|| fail "the first Dolphin pad is not the stock south A"
-printf '%s\n' 'Buttons/A = `Button S`' > "$work/cfg/dolphin-emu/GCPadNew.ini"
+grep -q dolphin_libretro.so "$work/ra-argv" || fail "the core was not passed to ra-run"
+grep -qx GC "$work/ra-tag" || fail "the GameCube tag did not reach ra-run"
+grep -qx "$work/card/Bios" "$work/ra-bios" || fail "the BIOS union did not reach ra-run"
+grep -qx "$work/saves" "$work/ra-saves" || fail "the save path did not reach ra-run"
+[ ! -e "$work/cfg/dolphin-emu/GCPadNew.ini" ] || fail "the launcher wrote a pad file"
+printf '%s\n' 'Device = SDL/0/Xbox 360 Controller' \
+	'Buttons/A = `Button E`' > "$work/cfg/dolphin-emu/GCPadNew.ini"
 set +e
 PATH="$work/bin:$PATH" sh "$DOL" "$work/rom.iso" >/dev/null 2>&1
 set -e
-grep -q 'Buttons/A = `Button S`' "$work/cfg/dolphin-emu/GCPadNew.ini" \
-	|| fail "a second launch rewrote the saved Dolphin pad"
-rm -f "$work/cfg/dolphin-emu/GCPadNew.ini"
+grep -q 'Device = SDL/0/Xbox 360 Controller' "$work/cfg/dolphin-emu/GCPadNew.ini" \
+	|| fail "the launcher rewrote the standalone pad"
+cmp -s "$work/cfg/dolphin-emu/GCPadNew.ini" "$work/cfg/dolphin-emu/GCPadNew.ini.standalone" \
+	|| fail "the standalone pad was not copied aside"
+printf '%s\n' 'kept' >> "$work/cfg/dolphin-emu/GCPadNew.ini.standalone"
 set +e
 PATH="$work/bin:$PATH" sh "$DOL" "$work/rom.iso" >/dev/null 2>&1
 set -e
-grep -q 'Buttons/A = `Button E`' "$work/cfg/dolphin-emu/GCPadNew.ini" \
-	|| fail "removing the Dolphin pad did not restore the stock file"
+grep -qx kept "$work/cfg/dolphin-emu/GCPadNew.ini.standalone" \
+	|| fail "a second launch replaced the saved standalone pad"
+printf '%s\n' 'custom pad' > "$work/cfg/dolphin-emu/GCPadNew.ini"
+rm -f "$work/cfg/dolphin-emu/WiimoteNew.ini.standalone"
+set +e
+PATH="$work/bin:$PATH" sh "$DOL" "$work/rom.iso" >/dev/null 2>&1
+set -e
+grep -qx 'custom pad' "$work/cfg/dolphin-emu/GCPadNew.ini" \
+	|| fail "a pad without an SDL device was rewritten"
+[ ! -e "$work/cfg/dolphin-emu/GCPadNew.ini.standalone" ] \
+	|| [ -s "$work/cfg/dolphin-emu/GCPadNew.ini.standalone" ] \
+	|| fail "removing the SDL pad created an empty sidecar"
+# The sidecar from the SDL file must still be the earlier copy.
+grep -q 'Device = SDL/0/Xbox 360 Controller' \
+	"$work/cfg/dolphin-emu/GCPadNew.ini.standalone" \
+	|| fail "a later non-SDL pad replaced the standalone copy"
 if mount | grep -q "$work"; then
 	fail "the dolphin launcher mounted a test path"
 fi

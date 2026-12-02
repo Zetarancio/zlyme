@@ -1,0 +1,2 @@
+# Locally computed. A mismatch fails the Buildroot download.
+sha256  8a1221f45668effab37a0d1cf70585e8eb5b0402637c1dafbed9b6893f0c3533  libretro-mupen64plus-next-8623e490a8773fcb6c10f424cebbdb0ac44e88ea.tar.gz

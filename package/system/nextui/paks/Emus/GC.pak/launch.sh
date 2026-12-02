@@ -1,5 +1,6 @@
 #!/bin/sh
 EMU_TAG=$(basename "$(dirname "$0")" .pak)
+export EMU_TAG
 ROM="$1"
 # Comment out to skip this pak's log (About → System logs).
 [ -r /usr/share/nextui/bin/pak-log.sh ] && . /usr/share/nextui/bin/pak-log.sh

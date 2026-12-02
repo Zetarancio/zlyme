@@ -335,7 +335,7 @@ EOF
 if sh "$AUDIO" node-id codec >/dev/null 2>&1; then
 	fail "api.alsa.card.id was treated as the card id"
 fi
-pinned=$ROOT/output/build/wireplumber-0.5.14/src/scripts/monitors/alsa.lua
+pinned=$ROOT/output/build/wireplumber-0.5.19/src/scripts/monitors/alsa.lua
 if [ -f "$pinned" ]; then
 	grep -q 'add api.alsa.card.\* and alsa.\* properties for rule matching' "$pinned" || fail "pinned monitor no longer copies alsa.* before rules"
 fi
@@ -715,7 +715,7 @@ hdmi')" = codec ] || fail "explicit HDMI gone"
 hdmi')" = hdmi ] || fail "pending modeset left HDMI"
 [ "$(choose auto pending - 'codec
 hdmi')" = codec ] || fail "pending entered HDMI"
-wp=$ROOT/output/build/wireplumber-0.5.14/src/scripts/linking/rescan.lua
+wp=$ROOT/output/build/wireplumber-0.5.19/src/scripts/linking/rescan.lua
 if [ -f "$wp" ]; then
 	grep -q 'default.audio.sink' "$wp" || fail "linking rescan ignores the default sink"
 	grep -q 'bluez-session-item-removed' "$wp" || fail "bluetooth removal pause missing"

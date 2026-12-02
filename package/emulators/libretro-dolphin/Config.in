@@ -1,0 +1,28 @@
+config BR2_PACKAGE_LIBRETRO_DOLPHIN
+	bool "libretro-dolphin"
+	depends on BR2_aarch64
+	depends on BR2_PACKAGE_HAS_LIBGLES
+	depends on BR2_INSTALL_LIBSTDCPP
+	select BR2_PACKAGE_LIBEVDEV
+	select BR2_PACKAGE_FFMPEG
+	select BR2_PACKAGE_ZLIB
+	select BR2_PACKAGE_XZ
+	select BR2_PACKAGE_LIBPNG
+	select BR2_PACKAGE_LZO
+	select BR2_PACKAGE_LIBUSB
+	select BR2_PACKAGE_LIBCURL
+	select BR2_PACKAGE_LIBDRM
+	select BR2_PACKAGE_RETROARCH
+	select BR2_PACKAGE_BLUEZ5_UTILS
+	select BR2_PACKAGE_HIDAPI
+	select BR2_PACKAGE_BZIP2
+	select BR2_PACKAGE_ENET
+	select BR2_PACKAGE_ZSTD
+	help
+	  GameCube and Wii through the libretro core. RetroArch owns
+	  the KMS display. The core is the 2609b libretro tree.
+
+	  https://github.com/libretro/dolphin
+
+comment "libretro-dolphin needs aarch64, GLES, and C++"
+	depends on !BR2_aarch64 || !BR2_PACKAGE_HAS_LIBGLES || !BR2_INSTALL_LIBSTDCPP

@@ -1,0 +1,17 @@
+--- a/Source/Core/Core/BootManager.cpp
++++ b/Source/Core/Core/BootManager.cpp
+@@ -215,10 +215,10 @@
+     bool skip_ipl = ipl_path.empty();
+     if (!skip_ipl)
+     {
+-      // Check for "<system_dir>/dolphin-emu/Sys/GC/<region>/IPL.bin"
+-      // and "<save_dir>/User/GC/<region>/IPL.bin" respectively
+-      skip_ipl = !(File::Exists(File::GetSysDirectory() + GC_SYS_DIR DIR_SEP + ipl_path) ||
+-                   File::Exists(File::GetUserPath(D_GCUSER_IDX) + ipl_path));
++      // Same file GetBootROMPath will load: the BIOS union, then Sys.
++      // A copy under the save directory is not the IPL.
++      const std::string region_dir = ipl_path.substr(0, ipl_path.rfind(DIR_SEP));
++      skip_ipl = !File::Exists(Config::GetBootROMPath(region_dir));
+     }
+ 
+     // If the file is missing or if the returned region is unknown we set Config::MAIN_SKIP_IPL

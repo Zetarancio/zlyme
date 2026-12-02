@@ -12,7 +12,7 @@ Phase 18 is closed, 2026-11-21, after `zlyme44.5` was published and this documen
 
 ## Next action
 
-Phase 20D remains open. Linux 7.3.7, U-Boot 2026.10, and InputPlumber v0.82.0 are in source. The emulator and compatibility dispositions are in the phase 20 plan. That pass updates Hypseus to v2.12.1, ScummVM to v2026.4.0, EasyRPG to 0.8.1.1, Gearcoleco to 1.8.2, and Ruffle Handheld to v6.0. Dolphin, DSperate, Wine, Box64, Box86, and PortMaster stay on their recorded pins. The higher CPU voltages are a development candidate, and the spare-card check uses undervolt Off. Audio and graphics stay on the Buildroot 2026.08.2 pins. NextUI remains the remaining frontend integration. Phase 20F in `docs/MAINTENANCE.md` is the one hardware campaign.
+Phase 20D remains open. Linux 7.3.7, U-Boot 2026.10, and InputPlumber v0.82.0 are in source. The 2026-12-02 refresh moves DSperate to v4.2.0, Hypseus to v3.0.2 on SDL3, and GameCube and Wii to the libretro core. The same pass moves the deferred libretro cores onto reviewed commits and pins SDL3 3.4.22, PipeWire 1.6.12, WirePlumber 0.5.19, and BlueZ 5.88. Mesa stays 26.1.8. Wine, Box64, Box86, and PortMaster stay on their recorded pins. The higher CPU voltages are a development candidate, and the spare-card check uses undervolt Off. NextUI remains the remaining frontend integration. Phase 20F in `docs/MAINTENANCE.md` is the one hardware campaign.
 
 ## Blockers and deferred work
 

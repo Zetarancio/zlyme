@@ -1,0 +1,2 @@
+# Locally computed. A mismatch fails the Buildroot download.
+sha256  1034d58acb38cd9fcb08da6d90980edd6a0439aaa9d47735f1c85d8e6143122b  libretro-opera-54fe4f3754e9b69c83ff50b5def5d6c60fef06ce.tar.gz

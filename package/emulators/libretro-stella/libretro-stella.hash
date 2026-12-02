@@ -1,0 +1,2 @@
+# Locally computed. A mismatch fails the Buildroot download.
+sha256  0708fe92cd2301c0b8fe8785601c2a1ab6f3e480516a0343c38ee9791fd6a753  libretro-stella-514efcfea1216d43b0ed9068669a5d456e011c26.tar.gz

@@ -1,0 +1,2 @@
+# Locally computed. A mismatch fails the Buildroot download.
+sha256  55d7f4feed17592d2c726469b00ec239cb4b8f2093a29b912931f25035838b9b  libretro-bluemsx-e3086eb5d36d77fa11704cf53dc176686e70127d.tar.gz

@@ -1,0 +1,2 @@
+# Locally computed. A mismatch fails the Buildroot download.
+sha256  7fbe720bd6173bac54e76b1f772b11179a3c5aae0f2d6e14f040df71311e2976  libretro-beetle-supergrafx-9c11dcd213a79d57d2c86313971631af801f2cdc.tar.gz

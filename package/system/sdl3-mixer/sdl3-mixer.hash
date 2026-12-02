@@ -1,0 +1,3 @@
+# Locally computed. A mismatch fails the Buildroot download.
+sha256  65a693f49ca5fde663bff01484b717590879c9971e4b08a6ca86828d8138d77b  sdl3-mixer-release-3.2.6.tar.gz
+sha256  e36997fe492c48e7ed873065cc3a694f38e8189a328d3709099ffdc9a8843f4c  LICENSE.txt

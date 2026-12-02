@@ -4,7 +4,7 @@
 # libretro-vecx
 ################################################################################
 # Version.: Commits on Feb 10, 2024
-LIBRETRO_VECX_VERSION = 56a99fa08a7601b304d752188ca573febf26faeb
+LIBRETRO_VECX_VERSION = dccff5402a16d1ea7c112095a8e42632bf149506
 LIBRETRO_VECX_SITE = $(call github,libretro,libretro-vecx,$(LIBRETRO_VECX_VERSION))
 LIBRETRO_VECX_LICENSE = GPLv2|LGPLv2.1
 LIBRETRO_VECX_DEPENDENCIES += retroarch
@@ -23,18 +23,8 @@ endif
 
 LIBRETRO_VECX_PLATFORM = $(LIBRETRO_PLATFORM)
 
-ifeq ($(BR2_PACKAGE_BATOCERA_RPI_VCORE),y)
-LIBRETRO_VECX_PLATFORM = rpi
-
-else ifeq ($(BR2_PACKAGE_BATOCERA_RPI_MESA3D)$(BR2_PACKAGE_BATOCERA_RPI4_MESA3D),y)
-LIBRETRO_VECX_PLATFORM = rpi-mesa
-
-else ifeq ($(BR2_aarch64),y)
+ifeq ($(BR2_aarch64),y)
 LIBRETRO_VECX_PLATFORM = unix
-
-else ifeq ($(BR2_PACKAGE_FLIP_NEVER),y)
-LIBRETRO_VECX_PLATFORM = armv
-
 else ifeq ($(BR2_PACKAGE_HAS_LIBMALI),y)
 LIBRETRO_VECX_PLATFORM = unix
 endif
