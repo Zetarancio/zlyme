@@ -11,13 +11,7 @@
 set -euo pipefail
 
 readonly REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-
-# Pin to an official release tag, not master. The commit is the
-# identity of that tag. The pin script refuses a different checkout.
-readonly BUILDROOT_VERSION="2026.08.2"
-readonly BUILDROOT_COMMIT="cd8011d7c9965e1bcfc9c18d4272943f9c333b68"
 readonly BUILDROOT_URL="https://gitlab.com/buildroot.org/buildroot.git"
-
 readonly IMAGE="zlyme-build"
 
 ZLYME_BUILDROOT="${ZLYME_BUILDROOT:-${REPO}/buildroot}"
@@ -31,6 +25,14 @@ ZLYME_DEFCONFIG="${ZLYME_DEFCONFIG:-zlyme_my355_minimal_defconfig}"
 say()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m==>\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[1;31m==>\033[0m %s\n' "$*" >&2; exit 1; }
+
+# The tag, commit, and optional patch are board/my355/buildroot-pins/selection.
+# shellcheck source=scripts/read-buildroot-selection.sh
+. "${REPO}/scripts/read-buildroot-selection.sh"
+read_buildroot_selection "${REPO}/board/my355/buildroot-pins/selection" \
+    || die "Buildroot selection is incomplete"
+readonly BUILDROOT_VERSION="${BUILDROOT_TAG}"
+readonly BUILDROOT_COMMIT
 
 usage() {
     cat <<'EOF'
@@ -121,17 +123,14 @@ fetch_buildroot() {
 }
 
 # The pin script checks the base commit and the bytes of every file
-# the patch names. Its lock does not cover the compile. A candidate
+# the selected patch names. patch none reverses a recorded pin when
+# that is safe. Its lock does not cover the compile. A candidate
 # build sets ZLYME_BUILDROOT to its own checkout. The recovery is in
 # docs/DEVELOPMENT.md.
 apply_buildroot_pins() {
-    local patch="${REPO}/board/my355/buildroot-pins/phase-20d6-platforms.patch"
-    [ -f "${patch}" ] || die "Buildroot pin patch is missing: ${patch}"
     "${REPO}/scripts/apply-buildroot-pins.sh" \
         --buildroot "${ZLYME_BUILDROOT}" \
-        --base "${BUILDROOT_COMMIT}" \
-        --tag "${BUILDROOT_VERSION}" \
-        --patch "${patch}"
+        --selection "${REPO}/board/my355/buildroot-pins/selection"
 }
 
 # Cursor and other non-TTY hosts cannot prompt on the docker socket.

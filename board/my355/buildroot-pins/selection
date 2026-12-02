@@ -1,0 +1,7 @@
+# Selected Buildroot base and optional local pin patch.
+# tag is the exact release tag. commit is that tag's peeled commit.
+# patch is a file in this directory, or the word none.
+# none means the base commit itself is the managed state.
+tag 2026.08.2
+commit cd8011d7c9965e1bcfc9c18d4272943f9c333b68
+patch phase-20d6-platforms.patch

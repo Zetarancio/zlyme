@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Apply or roll back the Buildroot pin patch on a checkout of the
-# recorded base commit. The whole patch is the state, not the version
+# Apply or roll back the selected Buildroot pin on a checkout of the
+# recorded base commit. The selection names the tag, the commit, and
+# one optional patch. The whole patch is the state, not the version
 # strings inside it. A stamp and a copy of the applied patch live in
 # the Buildroot tree so a later selection can reverse that exact diff.
 # Unrelated dirty files are left alone. This never resets or cleans.
@@ -9,10 +10,14 @@ set -euo pipefail
 say() { printf 'buildroot-pins: %s\n' "$*" >&2; }
 die() { say "$*"; exit 1; }
 
+# shellcheck source=read-buildroot-selection.sh
+. "$(CDPATH= cd -- "$(dirname "$0")" && pwd)/read-buildroot-selection.sh"
+
 br=
 base=
 tag=
 patch=
+selection=
 unpin=0
 while [ "$#" -gt 0 ]; do
 	case "$1" in
@@ -20,10 +25,33 @@ while [ "$#" -gt 0 ]; do
 	--base) base=$2; shift 2 ;;
 	--tag) tag=$2; shift 2 ;;
 	--patch) patch=$2; shift 2 ;;
+	--selection) selection=$2; shift 2 ;;
 	--unpin) unpin=1; shift ;;
 	*) die "unknown argument $1" ;;
 	esac
 done
+if [ -n "$selection" ]; then
+	if [ -n "$base" ] || [ -n "$tag" ] || [ -n "$patch" ] || [ "$unpin" -eq 1 ]; then
+		die "a selection replaces the base, the tag, and the patch"
+	fi
+	if ! read_buildroot_selection "$selection"; then
+		die "Buildroot selection is incomplete"
+	fi
+	base=$BUILDROOT_COMMIT
+	tag=$BUILDROOT_TAG
+	case $BUILDROOT_PIN_PATCH in
+	none)
+		unpin=1
+		;;
+	*[!A-Za-z0-9._-]*)
+		die "selected pin patch must be a file name, or none"
+		;;
+	*)
+		patch="$(CDPATH= cd -- "$(dirname "$selection")" && pwd)/$BUILDROOT_PIN_PATCH"
+		[ -f "$patch" ] || die "selected pin patch is missing: $patch"
+		;;
+	esac
+fi
 [ -n "$br" ] && [ -d "$br/.git" ] || die "Buildroot checkout is missing"
 [ -n "$base" ] && [ -n "$tag" ] || die "base commit and tag are required"
 if [ "$unpin" -eq 1 ] && [ -n "$patch" ]; then
@@ -118,6 +146,23 @@ $(patch_paths "$patch")
 EOF
 }
 
+# 0 when the patch applies to HEAD. The worktree may still hold an
+# older pin. This check uses a temporary index so a refusal does not
+# have to reverse that pin first.
+applies_to_base() {
+	local patch=$1 tmp index
+	tmp=$(mktemp -d)
+	index=$tmp/index
+	if GIT_INDEX_FILE=$index git -C "$br" read-tree HEAD \
+		&& GIT_INDEX_FILE=$index git -C "$br" apply --cached --check "$patch" >/dev/null 2>&1
+	then
+		rm -rf "$tmp"
+		return 0
+	fi
+	rm -rf "$tmp"
+	return 1
+}
+
 remember() {
 	# $1 is the source patch. The stamp is written after the copy.
 	cp -f "$1" "$stored"
@@ -139,6 +184,7 @@ if [ "$recorded" = "$selected" ]; then
 	die "managed files do not match the recorded pin. Refusing to reset them."
 fi
 
+pending_reverse=0
 if [ "$recorded" != none ]; then
 	[ -f "$stored" ] || die "the pin stamp has no saved patch. Refusing to reset."
 	got=$(sha256sum "$stored" | awk '{print $1}')
@@ -149,27 +195,50 @@ if [ "$recorded" != none ]; then
 	if ! apply_check --reverse "$stored"; then
 		die "the recorded pin cannot be reversed. Managed files were left as they are."
 	fi
-	apply_now --reverse "$stored"
-	forget
+	pending_reverse=1
 fi
 
+# Put a reversed recorded pin back. The stamp is still the old patch
+# until a new selection is remembered.
+restore_recorded() {
+	[ "$pending_reverse" -eq 1 ] || return 0
+	if apply_check "" "$stored"; then
+		apply_now "" "$stored"
+		return 0
+	fi
+	die "the selected pin was not applied, and the recorded pin could not be restored."
+}
+
 if [ "$selected" = none ]; then
+	if [ "$pending_reverse" -eq 1 ]; then
+		apply_now --reverse "$stored"
+		forget
+	fi
 	exit 0
 fi
 
+# A patch that does not apply to the base must not reverse the pin
+# that is already there. Matching only the selected paths is not
+# enough: the recorded pin may still change a path this patch omits.
+if ! applies_to_base "$patch"; then
+	die "the selected pin is neither applied nor applicable. Refusing to reset."
+fi
+if [ "$pending_reverse" -eq 1 ]; then
+	apply_now --reverse "$stored"
+fi
 if managed_match "$patch"; then
 	remember "$patch"
 	exit 0
 fi
 if managed_at_base "$patch" && apply_check "" "$patch"; then
 	apply_now "" "$patch"
-	if ! managed_match "$patch"; then
-		if apply_check --reverse "$patch"; then
-			apply_now --reverse "$patch"
-		fi
-		die "the pin apply did not produce the managed files."
+	if managed_match "$patch"; then
+		remember "$patch"
+		exit 0
 	fi
-	remember "$patch"
-	exit 0
+	if apply_check --reverse "$patch"; then
+		apply_now --reverse "$patch"
+	fi
 fi
+restore_recorded
 die "the selected pin is neither applied nor applicable. Refusing to reset."

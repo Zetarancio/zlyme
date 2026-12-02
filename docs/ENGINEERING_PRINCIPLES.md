@@ -22,6 +22,14 @@ No principle overrides a device-safety requirement or a documented architecture 
 
 This order resolves conflicts among the principles in this file. It does not replace the product order in `AGENTS.md`. Hardware safety, data integrity, and correctness stay first. Reproducibility, predictable frame time, low latency, boot time, and runtime footprint remain product requirements. A marginal gain in one of them does not justify disproportionate permanent complexity. Documented architecture is the current implementation. Changing it still requires the evidence and approval process. This paragraph is not permission to ignore that architecture, and it does not authorize another device.
 
+## Source identity and later maintenance
+
+A published release records one immutable source identity. That identity is what makes that release reproducible. The tree in front of a maintainer also selects exact versions, commits, archives, and patches. Those selections are the baseline a later investigation starts from. An authorized maintenance change can replace them.
+
+A review checkpoint names the interval that was observed or investigated, and how complete that investigation was. A deferred or rejected candidate records the decision and the evidence from that investigation. Later relevant evidence can supersede the decision. Advance a checkpoint only after the corresponding investigation is actually finished.
+
+Permanent requirements are safety, required behavior, reproducibility, architecture, and maintenance cost. A package version is not permanent because a release, a test, a checkpoint, or a dated decision recorded it. Firmware, voltage, hardware topology, storage integrity, and persistent user-data migration keep their stronger evidence bar. `docs/UPSTREAMS.md` owns the investigation procedure. `docs/MAINTENANCE.md` owns an authorized distribution refresh.
+
 ## 1. Complexity is the primary design cost
 
 Minimize the amount of system state and special knowledge a developer must hold in their head.

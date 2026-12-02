@@ -50,7 +50,11 @@ stamp=$(tr -d '[:space:]' < "$out/.zlyme-defconfig")
 [ "$stamp" = "$defconfig" ] || die "sysroot stamp is $stamp"
 want=$(sha256sum "$ROOT/configs/$defconfig" | awk '{print $1}')
 [ "$def_hash" = "$want" ] || die "manifest does not match configs/$defconfig"
-repo_br=$(awk -F\" '/^readonly BUILDROOT_VERSION=/ { print $2; exit }' "$ROOT/build.sh")
+# shellcheck source=scripts/read-buildroot-selection.sh
+. "$ROOT/scripts/read-buildroot-selection.sh"
+read_buildroot_selection "$ROOT/board/my355/buildroot-pins/selection" \
+	|| die "Buildroot selection is incomplete"
+repo_br=$BUILDROOT_TAG
 [ "$buildroot" = "$repo_br" ] || die "manifest Buildroot $buildroot is not $repo_br"
 [ "$loader_search" = "/usr/lib/zlyme-armhf/" ] || die "loader search is $loader_search"
 [ "$interpreter" = "/lib/ld-linux-armhf.so.3" ] || die "interpreter is $interpreter"

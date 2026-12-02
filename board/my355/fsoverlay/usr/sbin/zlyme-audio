@@ -188,7 +188,7 @@ PY
 
 _nodes_from_wpctl() {
 	command -v "${ZLYME_WPCTL:-wpctl}" >/dev/null 2>&1 || return 1
-	# wpctl 0.5.14 prints " │  *   56. name" under Audio → Sinks.
+	# wpctl prints " │  *   56. name" under Audio → Sinks.
 	# The first number-dot on that line is the node id. The volume
 	# "0.09" is later on the same line. Video has its own Sinks heading.
 	ids=$("${ZLYME_WPCTL:-wpctl}" status 2>/dev/null | awk '

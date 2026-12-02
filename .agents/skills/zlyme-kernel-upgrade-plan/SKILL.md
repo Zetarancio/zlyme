@@ -7,7 +7,7 @@ description: Plan a Zlyme Linux kernel upgrade, compare a newer kernel with the 
 
 This procedure is optional. Follow `AGENTS.md`. It does not replace `docs/UPSTREAMS.md`, `docs/MAINTENANCE.md`, `docs/DEVELOPMENT.md`, `docs/DEVICE_PORTING.md`, or `docs/OPERATIONS.md`. The device wiki is the primary documented Flip reference. A measurement, an original dump, or upstream driver semantics can supersede an earlier interpretation. `docs/UPSTREAMS.md` owns that rule. The repository is the implementation.
 
-The default operation is read-only planning. Invoking this skill does not authorize a pin change, a compile, an image, an OTA, or a hardware test. Read the active defconfig. Do not treat a version written in an old note as the current pin.
+The default operation is read-only planning. Invoking this skill does not authorize a pin change, a compile, an image, an OTA, or a hardware test. Read the active defconfig. Do not treat a version written in an old note as the current pin. A selected kernel version is not a permanent requirement. `docs/ENGINEERING_PRINCIPLES.md` owns that distinction. Voltage, storage, and boot-chain changes keep the stronger evidence bar.
 
 Before a plan, read those documents and [phase-17-upstream-monitor.md](../../../docs/research/phase-17-upstream-monitor.md). Separate the kernel version, the tarball hash, the upstream tag, the header configuration, the config and fragments, the board DTS, the patch order, in-tree drivers, out-of-tree modules, firmware, userspace interfaces, and the U-Boot pin. They are not one identity.
 

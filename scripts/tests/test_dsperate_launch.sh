@@ -13,8 +13,10 @@ fail() {
 }
 
 [ -f "$mk" ] || fail "recipe missing"
-grep -q 'DSPERATE_VERSION = v4.2.0' "$mk" \
-	|| fail "source pin moved"
+ver=$(sed -n 's/^DSPERATE_VERSION = //p' "$mk")
+[ -n "$ver" ] || fail "version is empty"
+grep -q -- "-DDSPERATE_VERSION=$ver" "$mk" \
+	|| fail "the build version does not match the recipe"
 grep -q 'https://github.com/beebono/DSperate.git' "$mk" || fail "upstream moved"
 grep -q 'DSPERATE_LICENSE = GPL-3.0-or-later, BSD-2-Clause, OFL-1.1, MIT' "$mk" \
 	|| fail "license changed"

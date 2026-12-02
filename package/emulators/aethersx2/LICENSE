@@ -2,9 +2,12 @@ aethersx2
 =========
 
 This directory is a Buildroot recipe. It does not relicense upstream.
-Software built by this recipe: prebuilt binary from ROCKNIX/packages
+Software installed by this recipe: prebuilt binary from one ROCKNIX/packages commit.
+The commit and the archive hash are in aethersx2.mk and aethersx2.hash.
 Declared SPDX / license field: LGPL-3.0
-Upstream / origin: https://github.com/ROCKNIX/packages
+The archive contains no license text. That field is not a verified grant.
+This file is not a redistribution exception. docs/UPSTREAMS.md records the limit.
 
 Recipe files (.mk, Config.in, start_aethersx2.sh) are packaging for Zlyme.
 The tarball is a PCSX2/AetherSX2 build. Qt6 on this image is EGLFS.
+patches.zip and qt.conf are files in this recipe directory.

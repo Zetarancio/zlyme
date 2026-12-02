@@ -18,6 +18,7 @@ printf '%s\n' 'SDL3_VERSION = 3.2.0' 'pad 1' 'pad 2' 'pad 3' \
 printf '%s\n' 'BLUEZ5_UTILS_VERSION = 5.80' > "$br/package/bluez5_utils/bluez5_utils.mk"
 printf '%s\n' 'header 5.80' > "$br/package/bluez5_utils-headers/bluez5_utils-headers.mk"
 printf '%s\n' 'unrelated' > "$br/package/other/README"
+printf '%s\n' clean > "$br/package/other/extra.mk"
 git -C "$br" init -q
 git -C "$br" add package
 git -c user.email=test@example.com -c user.name=test \
@@ -136,6 +137,92 @@ run --patch "$pin"
 grep -q 'SDL3_HASH = bbbb' "$br/package/sdl3/sdl3.mk" || fail "reapply missed the hash"
 grep -q 'local note' "$br/package/other/README" || fail "reapply dropped an unrelated edit"
 [ "$(git -C "$br" rev-parse HEAD)" = "$base" ] || fail "the checkout moved"
+
+# A named patch that is not in the selection directory fails before any edit.
+stamp=$(cat "$br/.zlyme-pin-stamp")
+printf 'tag fixture-base\ncommit %s\npatch gone.patch\n' "$base" > "$work/missing.selection"
+set +e
+"$tool" --buildroot "$br" --selection "$work/missing.selection" >/dev/null 2>&1
+st=$?
+set -e
+[ "$st" != 0 ] || fail "a missing selected patch was accepted"
+grep -q 'SDL3_HASH = bbbb' "$br/package/sdl3/sdl3.mk" || fail "the missing patch changed the hash"
+grep -q 'local note' "$br/package/other/README" || fail "the missing patch changed an unrelated file"
+[ "$(cat "$br/.zlyme-pin-stamp")" = "$stamp" ] || fail "the missing patch rewrote the stamp"
+
+# A patch that does not apply to the base must leave the recorded pin.
+sed 's/pad 1/pad NO/' "$pin" > "$work/bad.patch"
+printf 'tag fixture-base\ncommit %s\npatch bad.patch\n' "$base" > "$work/bad.selection"
+set +e
+"$tool" --buildroot "$br" --selection "$work/bad.selection" >/dev/null 2>&1
+st=$?
+set -e
+[ "$st" != 0 ] || fail "an inapplicable patch was accepted"
+grep -q 'SDL3_HASH = bbbb' "$br/package/sdl3/sdl3.mk" || fail "the inapplicable patch reversed the hash"
+grep -q 'local note' "$br/package/other/README" || fail "the inapplicable patch changed an unrelated file"
+[ "$(cat "$br/.zlyme-pin-stamp")" = "$stamp" ] || fail "the inapplicable patch removed the stamp"
+[ -f "$br/.zlyme-pin.patch" ] || fail "the inapplicable patch removed the saved patch"
+
+# A patch that applies to the base but meets a dirty managed file
+# must not leave the recorded pin reversed.
+printf '%s\n' 'EXTRA = 2' > "$br/package/other/extra.mk"
+git -C "$br" diff -- package/other/extra.mk > "$work/extra.patch"
+printf '%s\n' 'EXTRA = DIRTY' > "$br/package/other/extra.mk"
+printf 'tag fixture-base\ncommit %s\npatch extra.patch\n' "$base" > "$work/extra.selection"
+set +e
+"$tool" --buildroot "$br" --selection "$work/extra.selection" >/dev/null 2>&1
+st=$?
+set -e
+[ "$st" != 0 ] || fail "a dirty managed file was patched"
+grep -qx 'EXTRA = DIRTY' "$br/package/other/extra.mk" || fail "the rejected patch rewrote the dirty file"
+grep -q 'SDL3_HASH = bbbb' "$br/package/sdl3/sdl3.mk" || fail "the dirty file reversed the recorded hash"
+[ "$(cat "$br/.zlyme-pin-stamp")" = "$stamp" ] || fail "the dirty file removed the stamp"
+printf '%s\n' clean > "$br/package/other/extra.mk"
+
+# A later selected patch replaces the recorded one. The base stays put.
+printf '%s\n' 'SDL3_VERSION = 3.4.22' 'pad 1' 'pad 2' 'pad 3' \
+	'SDL3_HASH = dddd' 'pad 4' 'pad 5' 'pad 6' 'pad 7' 'tail' \
+	> "$br/package/sdl3/sdl3.mk"
+git -C "$br" diff -- package/sdl3 package/bluez5_utils package/bluez5_utils-headers \
+	> "$work/pin2.patch"
+printf '%s\n' 'SDL3_VERSION = 3.4.22' 'pad 1' 'pad 2' 'pad 3' \
+	'SDL3_HASH = bbbb' 'pad 4' 'pad 5' 'pad 6' 'pad 7' 'tail' \
+	> "$br/package/sdl3/sdl3.mk"
+printf 'tag fixture-base\ncommit %s\npatch pin2.patch\n' "$base" > "$work/selection"
+"$tool" --buildroot "$br" --selection "$work/selection"
+grep -q 'SDL3_HASH = dddd' "$br/package/sdl3/sdl3.mk" || fail "the next patch missed the hash"
+grep -q 'header 5.88' "$br/package/bluez5_utils-headers/bluez5_utils-headers.mk" \
+	|| fail "the next patch dropped the headers"
+grep -q 'local note' "$br/package/other/README" || fail "the next patch dropped an unrelated edit"
+[ "$(git -C "$br" rev-parse HEAD)" = "$base" ] || fail "the next patch moved the checkout"
+
+# An explicit unpatched selection reverses that recorded patch.
+printf 'tag fixture-base\ncommit %s\npatch none\n' "$base" > "$work/none.selection"
+"$tool" --buildroot "$br" --selection "$work/none.selection"
+grep -q 'SDL3_HASH = aaaa' "$br/package/sdl3/sdl3.mk" || fail "the unpatched selection left the new hash"
+grep -q 'header 5.80' "$br/package/bluez5_utils-headers/bluez5_utils-headers.mk" \
+	|| fail "the unpatched selection left the new headers"
+grep -q 'local note' "$br/package/other/README" || fail "the unpatched selection dropped an unrelated edit"
+[ ! -e "$br/.zlyme-pin-stamp" ] || fail "the unpatched selection left the stamp"
+"$tool" --buildroot "$br" --selection "$work/none.selection"
+grep -q 'local note' "$br/package/other/README" || fail "a second unpatched run dropped an unrelated edit"
+
+# A selected patch whose paths already match must still drop the other
+# files of the recorded pin. Otherwise a later unpin cannot reverse them.
+run --patch "$pin"
+git -C "$br" diff -- package/sdl3/sdl3.mk > "$work/subset.patch"
+printf 'tag fixture-base\ncommit %s\npatch subset.patch\n' "$base" > "$work/subset.selection"
+"$tool" --buildroot "$br" --selection "$work/subset.selection"
+grep -q 'SDL3_HASH = bbbb' "$br/package/sdl3/sdl3.mk" || fail "the subset patch dropped its own hash"
+grep -q 'header 5.80' "$br/package/bluez5_utils-headers/bluez5_utils-headers.mk" \
+	|| fail "the subset patch left the recorded headers"
+grep -q 'BLUEZ5_UTILS_VERSION = 5.80' "$br/package/bluez5_utils/bluez5_utils.mk" \
+	|| fail "the subset patch left the recorded BlueZ version"
+printf 'tag fixture-base\ncommit %s\npatch none\n' "$base" > "$work/subset-none.selection"
+"$tool" --buildroot "$br" --selection "$work/subset-none.selection"
+grep -q 'SDL3_HASH = aaaa' "$br/package/sdl3/sdl3.mk" || fail "unpin after a subset left the hash"
+grep -q 'header 5.80' "$br/package/bluez5_utils-headers/bluez5_utils-headers.mk" \
+	|| fail "unpin after a subset changed the headers"
 
 # A deletion patch is not recorded while a different file is still there.
 del=$work/del

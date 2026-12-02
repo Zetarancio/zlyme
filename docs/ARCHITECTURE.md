@@ -48,7 +48,7 @@ PAK / RetroArch / standalone / PortMaster application
 
 Zlyme is a `BR2_EXTERNAL` tree named `ZLYME` (`external.desc`).
 
-Upstream Buildroot is not modified. `build.sh` pins Buildroot `2026.08.2` (a shallow clone of that git tag) and runs Buildroot inside the `zlyme-build` Docker image built from `Dockerfile`. Zlyme adds packages through `Config.in` and `external.mk`, target configurations through `configs/`, and board integration through `board/`.
+Upstream Buildroot is not modified. `build.sh` clones the Buildroot tag named in `board/my355/buildroot-pins/selection` and can apply the optional patch named there. The selected tag is `2026.08.2`. The build runs inside the `zlyme-build` Docker image built from `Dockerfile`. Zlyme adds packages through `Config.in` and `external.mk`, target configurations through `configs/`, and board integration through `board/`.
 
 `Config.in` offers one device choice, `BR2_ZLYME_DEVICE_MY355`. That choice sets `BR2_PACKAGE_NEXTUI_PLATFORM="my355"`.
 

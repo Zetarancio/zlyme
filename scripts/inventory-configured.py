@@ -514,11 +514,16 @@ def buildroot_identity(buildroot, pinned):
 
 
 def _pinned_version(root):
-    text = (Path(root) / "build.sh").read_text(encoding="utf-8")
-    for line in text.splitlines():
-        if line.startswith('readonly BUILDROOT_VERSION="'):
-            return line.split('"', 2)[1]
-    raise IncompatibleBuildroot("build.sh does not pin BUILDROOT_VERSION")
+    path = Path(__file__).with_name("inventory-packages.py")
+    spec = importlib.util.spec_from_file_location(
+        "zlyme_inventory_packages_selection", path
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    pinned = module.selection_value(root, "tag")
+    if not pinned:
+        raise IncompatibleBuildroot("Buildroot selection has no tag")
+    return pinned
 
 
 def collect_graphs(root, buildroot):

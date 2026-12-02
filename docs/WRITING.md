@@ -26,7 +26,7 @@ The README is for users and potential contributors. It says what Zlyme is, why i
 The canonical technical docs are listed in `AGENTS.md`. `docs/README.md` is only the map: one line for what each document owns, with a link. Do not copy a contract into that map. The technical docs are calmer and more literal than the README.
 
 - Present tense for current behavior. Name the owner of each mechanism (a file, a package, a command).
-- Give exact versions or SHAs when state depends on them. Don't write "latest", "current" or "now" without a subject.
+- Give exact versions or SHAs when state depends on them. Don't write "latest", "current" or "now" without a subject. A version in a current contract is the selected source. A dated research row keeps the version it recorded. Neither one is a ban on later maintenance. `docs/ENGINEERING_PRINCIPLES.md` owns that distinction.
 - Keep the source-of-truth model. Source is the authority for what Zlyme ships, and the hardware wiki for hardware facts. `docs/ROADMAP.md` is the current sequence. An active phase plan is temporary sequencing, not architecture. Closed research, `docs/LOGBOOK.md`, and `docs/archive/` are history.
 - Link to the owning document instead of copying its content. When an exact value has to be repeated, `scripts/tests/test_doc_contracts.py` can check it against source.
 - A new current-state document needs one ongoing reader and one fact that no current owner holds. Otherwise change the owner. A one-off hardware, licensing, provenance, destructive-test, or recovery record can still be KEEP ON DEMAND under Documentation retention.

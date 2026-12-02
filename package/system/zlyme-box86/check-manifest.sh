@@ -51,7 +51,11 @@ done < "$manifest"
 	die "defconfig stamp changed"
 [ "$def_hash" = "$(sha256sum "$ROOT/configs/$defconfig" | awk '{print $1}')" ] ||
 	die "defconfig hash changed"
-repo_br=$(awk -F\" '/^readonly BUILDROOT_VERSION=/ { print $2; exit }' "$ROOT/build.sh")
+# shellcheck source=scripts/read-buildroot-selection.sh
+. "$ROOT/scripts/read-buildroot-selection.sh"
+read_buildroot_selection "$ROOT/board/my355/buildroot-pins/selection" \
+	|| die "Buildroot selection is incomplete"
+repo_br=$BUILDROOT_TAG
 [ "$buildroot" = "$repo_br" ] || die "Buildroot version changed"
 recipe_version=$(awk '/^BOX86_ARMHF_VERSION = / { print $3; exit }' \
 	"$ROOT/package/system/box86-armhf/box86-armhf.mk")

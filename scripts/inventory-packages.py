@@ -33,9 +33,21 @@ EVAL = re.compile(r"\$\(eval \$\((host-)?([a-z0-9]+)-package\)\)")
 SYMBOL = re.compile(r"^config (BR2_PACKAGE_[A-Z0-9_]+)\s*$")
 SELECTED = re.compile(r"^(BR2_PACKAGE_[A-Z0-9_]+)=y\s*$")
 LITERAL = re.compile(r'^([A-Z0-9_]+)="(.*)"\s*$')
-VERSION_PIN = re.compile(
-    r'^readonly BUILDROOT_VERSION="([^"]+)"\s*$', re.M
-)
+def selection_value(root, key):
+    """Read one key from the Buildroot selection file.
+
+    The file is the same contract scripts/read-buildroot-selection.sh reads.
+    """
+    path = Path(root) / "board/my355/buildroot-pins/selection"
+    if not path.is_file():
+        return None
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line or line.lstrip().startswith("#"):
+            continue
+        parts = line.split()
+        if parts and parts[0] == key:
+            return parts[1]
+    return None
 LIMITATIONS = (
     "External recipes only. Buildroot's own package directory is not enumerated.",
     "show-info is not run. Dependency closure and the installed rootfs are not computed.",
@@ -359,12 +371,7 @@ def _packages(root):
 
 
 def _buildroot(root):
-    script = root / "build.sh"
-    pinned = None
-    if script.is_file():
-        match = VERSION_PIN.search(script.read_text(encoding="utf-8"))
-        if match:
-            pinned = match.group(1)
+    pinned = selection_value(root, "tag")
     makefile = root / "buildroot" / "Makefile"
     present = "not-established"
     if makefile.is_file():

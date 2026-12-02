@@ -36,11 +36,11 @@ The final recommendation keeps these facts apart. One does not fill in another. 
 - Dependency and patch changes.
 - The package build, and the hardware acceptance still required.
 
-Reading this skill does not authorize the update. Implementation starts only when the maintainer asks for that package.
+Reading this skill does not authorize an update. Implementation starts when the maintainer authorizes that package or a distribution refresh that includes it. An authorized refresh may select a newer maintained version for an ordinary package inside its scope. It does not authorize a bootloader, a voltage change, a storage write, or a user-data migration. `docs/ENGINEERING_PRINCIPLES.md` owns that distinction. A recorded pin is the current selection, not a ban on the next authorized refresh.
 
 ## Selection
 
-These points apply after the maintainer asks for the update. They do not lower the evidence bar for a bootloader, a raw storage write, hardware topology, CPU or GPU voltage, filesystem integrity, or a persistent user-data migration.
+These points apply after that authorization. They do not lower the evidence bar for a bootloader, a raw storage write, hardware topology, CPU or GPU voltage, filesystem integrity, or a persistent user-data migration. An ordinary pin inside an authorized refresh does not need its own authorization.
 
 - The inventory is every package the product defconfig and its companion defconfig select. The supported-system count is a launcher count. It is not the package count.
 - Prefer a recent compatible maintained release. A rolling project takes a reviewed immutable commit. A missing stable tag, a missing Flip run, or the lack of a reference-distribution pin does not by itself keep the old version. A successful compile is not hardware acceptance.

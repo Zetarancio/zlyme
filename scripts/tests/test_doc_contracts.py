@@ -68,7 +68,9 @@ def main():
         "BL31": r'^BR2_PACKAGE_ROCKCHIP_RKBIN_BL31_FILENAME="bin/rk35/([^"]+)\.elf"',
         "TPL": r'^BR2_PACKAGE_ROCKCHIP_RKBIN_TPL_FILENAME="bin/rk35/([^"]+)\.bin"',
     }
-    pins = {"Buildroot": source("build.sh", r'^readonly BUILDROOT_VERSION="([^"]+)"')}
+    pins = {"Buildroot": source(
+        "board/my355/buildroot-pins/selection", r"^tag (\S+)$"
+    )}
     for name, pattern in keys.items():
         pins[name] = source(PRODUCT, pattern)
         if source(MINIMAL, pattern) != pins[name]:
