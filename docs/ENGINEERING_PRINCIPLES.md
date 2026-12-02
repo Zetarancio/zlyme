@@ -199,7 +199,7 @@ Choose the interface that exposes the least implementation detail while remainin
 
 ## 14. Prefer reversible decisions when uncertainty is high
 
-When hardware behavior is uncertain, make the experiment easy to back out.
+When hardware behavior is uncertain, make the experiment easy to back out. That bar covers a bootloader, storage write, voltage change, and user-data migration. An ordinary package update is reversible source and does not wait for the same evidence.
 
 Examples:
 - keeping the old joypad module selectable while the new one was proven;

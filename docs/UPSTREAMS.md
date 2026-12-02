@@ -118,7 +118,7 @@ Use this procedure for a nontrivial bug fix or a design choice. A typo, a commen
 
 ## Package update workflow
 
-A package update follows the procedure above and then these version-specific steps.
+A package update follows the procedure above and then these version-specific steps. A bootloader, raw storage write, hardware topology change, CPU or GPU voltage change, filesystem-integrity change, or persistent user-data migration keeps the stronger evidence bar. An ordinary emulator or library update prefers a recent compatible maintained release, or a reviewed immutable commit when the project does not tag stable releases. A missing tag, a missing Flip run, or a missing reference pin does not by itself keep the old version. A changed content, graphics, or save contract is adapted. A missing standard library may be packaged under `BR2_EXTERNAL`. A compile is not hardware acceptance.
 
 When asked to update an emulator/core/package:
 
