@@ -254,6 +254,8 @@ The comparison stopped before a target was chosen. Reviewed-through does not adv
 - NextUI against LoveRetro `main`, Wine `11.6`, PortMaster `2026.06.23-0015`, libmali, the out-of-tree Wi-Fi driver, and the ARMHF sysroot were not compared with a newer reference commit in this pass.
 - U-Boot `2026.10` is in source. The comparison is the section below. It is not boot acceptance.
 
+Correction, 2026-12-02: the emulator rows in that list are decided in the inventory section below. Hypseus, ScummVM, EasyRPG, Gearcoleco, and Ruffle Handheld moved. Dolphin stayed. The sentences above remain the record of what this preflight had not read.
+
 ### U-Boot 2026.10, 2026-12-01
 
 Tag `v2026.10` is annotated object `a58e2b7af42c179ace2c6210de0a219fa3f3cf3c`, message "Prepare v2026.10", and peels to `5508406582f6f7120dce0c4b3059819a41788db2`. No `v2027.01` final tag was selected. The seven patches apply with zero fuzz. `001`, `003`, `006`, and `007` were adapted to moved context. `003` also keys the zstd `CFLAGS_REMOVE` on the object path, which is what kbuild matches. Its `image_decomp` hunk clears `SCTLR.A`. The hunk header has to count every context line, or `patch` accepts the include and drops that clear. `002`, `004`, and `005` are unchanged. The SPL boot order stays `sdmmc0`. The idbloader offset stays 32 KiB and the FIT sector stays `0x4000`.
@@ -305,6 +307,9 @@ The AArch64 sysroot received the 7.3.7 headers because the linux-headers package
 4. The three higher CPU voltages are a development candidate. The spare-card check uses undervolt Off. It is not production policy.
 5. Graphics, audio, and input were compared on 2026-12-02. InputPlumber is v0.82.0. Audio and graphics stay on the Buildroot `2026.08.2` pins. The section below is the record.
 6. Emulators and the frontend, one dependency boundary at a time. Amiga uses the Amiberry v8.5.0 libretro core. Hypseus, ScummVM, and Dolphin wait on the unfinished rows above. NextUI waits on a fork diff.
+
+Update, 2026-12-02. The wait named in item 6 is closed by the inventory section below. Hypseus is v2.12.1, ScummVM is v2026.4.0, and Dolphin stays `805307f432dba079caf7339122a07de5b90c4b47`. NextUI still waits on a fork diff. That diff is the remaining Phase 20D frontend work and was not started.
+
 7. Maintenance reduction and the OTA gates stay 20E. 20F sets the version string and, after acceptance, finalizes the `zlyme44.6` changelog. `Unreleased` stays empty until that acceptance.
 
 ### CPU voltage candidate, 2026-12-01
@@ -336,8 +341,85 @@ Buildroot stays `2026.08.2`. No package below got a private copy of its Buildroo
 | Vulkan headers and loader | 1.4.317 | Current. They stay with the Mesa pin. Buildroot master matches. |
 | SDL2 | 2.32.10, three KMSDRM patches | Current. Buildroot master matches. The patches stay on this source. |
 | SDL2_image, SDL2_ttf, SDL2_net | 2.8.12, 2.24.0, 2.2.0 | Current. Buildroot owns them. |
-| SDL3 and SDL3_image | 3.4.12 and 3.4.6 | Defer. Upstream SDL 3.4.22 and Buildroot master 3.4.20 are later point releases. A private recipe would leave the selected Buildroot release. Revisit with the emulator that needs a named fix. |
+| SDL3 and SDL3_image | 3.4.12 and 3.4.6 | Defer. Upstream SDL 3.4.22 and Buildroot master 3.4.20 are later point releases. A private recipe would leave the selected Buildroot release. Revisit with the emulator that needs a named fix. Hypseus 3.0.2 needs SDL3_mixer. Buildroot 2026.08.2 does not package it, and Buildroot master's `package/sdl3_mixer/sdl3_mixer.mk` returned HTTP 404 on 2026-12-02. |
 | Weston | 15.0.1, DRM kiosk | Defer the 16.0 series on Buildroot master. Weston stays the per-application kiosk. It is not an always-running compositor, and X11 stays off. |
 | eudev, libevdev, libinput | 3.2.14, 1.13.5, 1.31.3 | Current for libevdev and libinput. eudev 3.2.15 is on Buildroot master and waits for that release. |
 | wpa_supplicant | 2.12 | Current. Buildroot master matches. iwd is not selected. |
 | RTL8733BU and RTL8723FU firmware | driver `c46aa25e237cb43f33390cf58eee5c69d9b32883`, local Bluetooth blobs | Current. `linux-firmware` is not selected. The driver pin is the 7.3 adaptation, not a newer tip. |
+
+### Emulator and compatibility inventory, 2026-12-02
+
+The product defconfig selects 36 `BR2_PACKAGE_LIBRETRO_*` packages and 16 other emulator or compatibility packages: RetroArch, Ruffle Handheld, PPSSPP, Flycast, Box64, PortMaster, its Theora, libxml2, and ROCKNIX compatibility packages, ScummVM, Hypseus Singe, OpenBOR, GZDoom, Wine, DSperate, and Dolphin. That is 52 packages. The ARMHF defconfig adds Box86, GL4ES, and OpenAL. The supported-system count stays 54. Those counts are different facts.
+
+Batocera `master` `02a58f1982d0f460863907fdd9fcdc96fa16bbd3` is a development snapshot, not a released device image. It carries the same pin for dosbox-pure `0.9.9`, FreeIntv, gpSP, Handy, MAME 2003-Plus, mupen64plus-next, PokeMini, and ProSystem. ROCKNIX reviewed-through stays `1f458414f03e0ae6ce946c742f1580d1421c93b8`. SpruceOS was not the version authority for this pass. Default-branch distances below were read on 2026-12-02 with the GitHub compare API. A distance is not a selection.
+
+The host check was `env -u ZLYME_OUTPUT ./build.sh --config zlyme_my355_defconfig hypseus-singe scummvm libretro-easyrpg libretro-gearcoleco ruffle-handheld` on the existing AArch64 output. That output still mixes kernel headers and the userspace toolchain. The next product image starts from a clean AArch64 output. The preserved OTA stays `output/images/zlyme-my355-20261201-archive-pre-phase-19-docs-117-g395fcd35231e.tar`, SHA-256 `1756e0f7d8569664056d0bd9e6e74309e4a7f4614f8a15ed83dbcaabf59afb42`. No ARMHF package changed, so the ARMHF tree was not rebuilt. The AArch64 kernel pin is not a reason to rebuild it.
+
+Buildroot's `support/download/check-hash` accepted the archive line for each of the five, and the license line for Hypseus, ScummVM, EasyRPG, and Gearcoleco. The package build had already printed the same Ruffle OK. No new Buildroot package was downloaded for these five.
+
+| Package | Pin | Disposition | Why |
+| --- | --- | --- | --- |
+| hypseus-singe | v2.12.1, annotated tag `08ef45c93a58f81ea2bd57fd6c8f043b8f1f45eb`, commit `4cfd20d834ee6cf42c1c347ffd2627d87aaf8e2f`. Archive SHA-256 `d4a1c5a7425c5957c15aaf3f78b1de4e45e4ba8f6208fbab3945b0d0b120d989`. `LICENSE` SHA-256 `c61f12da7cdad526bdcbed47a4c0a603e60dbbfdaf8b66933cd088e9132c303f` | Updated | v3.0.2 is rejected. It requires SDL3_mixer, and that library is absent as recorded in the platform table. v2.12.1 is the last SDL2 release, dated 2026-07-04. The recipe still links SDL2, SDL2_image, SDL2_mixer, SDL2_ttf, and libmpeg2. Patches `001` and `002` applied. The installed `hypseus` is AArch64 and needs those libraries. `DAPHNE.pak` still passes `-framefile`, `-fullscreen`, and `-gamepad`. |
+| scummvm | v2026.4.0, annotated tag `3441393a24dbacefb831473eda728fc596bb86a3`, commit `7d2709da5136866589f7602f5f5a7b17de03420e`, dated 2026-10-10. Archive SHA-256 `e9615bad3794121be740aef7270fe3bec75e9b372fbaadaf8a07bb8fe2aa016a`. `COPYING` SHA-256 `3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986` | Updated | The maintained configure script still accepts `--opengl-mode=gles`, `--enable-vkeybd`, and the existing engine flags. Configure found SDL 2.32.10. The installed binary is AArch64 and needs the same libraries as the v2.9.1 binary, including SDL2. `--fullscreen`, `--joystick`, `--auto-detect`, and `--savepath` remain in the launcher. |
+| libretro-easyrpg | 0.8.1.1, annotated tag `409a0bff37f0049f93286ee2019d851301eb7506`, commit `78328fa29f465315291e161130e6682f69410370`, dated 2025-06-02. Git archive SHA-256 `2bd6f83413df3ddff26c8ffc7460bd44252d3e8648530987d8e8ae1c87092878`. `COPYING` SHA-256 `8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903` | Updated | Latest Player tag. CMake still builds the libretro target. The installed `easyrpg_libretro.so` is AArch64, exports `retro_init` and `retro_load_game`, advertises `ldb\|zip\|lzh\|easyrpg`, and sets `need_fullpath`. The launcher still uses the ordinary `ra-run` path. |
+| libretro-gearcoleco | 1.8.2, annotated tag object `1f5a140f3a5ae40b7ba64a56fecc8fd272b6fabc`, commit `cc4bea36410d185f97a706f78caf0a96b2d59095`, dated 2026-11-29. Archive SHA-256 `18a2bd230824e39b9cb094c4cfce894ae9925fd5080354b32821b6687a6090cf`. `LICENSE` SHA-256 `3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986` | Updated | Latest stable tag. `platform=unix` still produces `gearcoleco_libretro.so`. The installed core is AArch64 and needs only the C and C++ runtime. It exports the libretro entry points. BIOS names still include `colecovision.rom` and `coleco.rom`, and also `os7.u2`. Advertised extensions moved from `col\|cv\|bin\|rom` to `col\|cv\|bin\|rom\|zip\|ddp\|dsk\|m3u`. The user guide already names `.col`, `.bin`, `.rom`, `.zip`, and `.7z`. `.ddp`, `.dsk`, `.m3u`, and `os7.u2` stay out of the guide until a device check. The release text names global key mappings. ColecoVision input is one Phase 20F launch, not a new gate. |
+| ruffle-handheld | v6.0, published 2026-11-17, asset `rufflehandheld.zip`, 9643301 bytes. SHA-256 `58a737e715ff6df7868d8bf60282efaa900980c6d8c1044c03690b314918bd94` | Updated | v6.0 is the maintained handheld release. v5.x were prereleases, and a desktop nightly was not used. The zip's native binary is a stripped AArch64 executable and needs `libSDL2-2.0.so.0`. `0001-save-under-data-dir.patch` applied. Saves stay under `RUFFLE_DATA_DIR` when that variable is set. `setup.sh` and `core-install.sh` are removed. `FLASH.pak` still executes `runtime/entrypoint.sh`. |
+| retroarch | v1.22.2 | Already current | That tag was the latest GitHub release on 2026-12-02. |
+| ppsspp | v1.20.4, commit `fa50bb1976065c4f8b1b47af227d367fe9771555` | Already current | That tag was the latest GitHub release. The Phase 20C record stands. |
+| flycast | `5aa091fde632fb332c8d8c34e280d62dc951954c`, tag v2.7 | Already current | The pin is the v2.7 commit, and v2.7 was the latest GitHub release. |
+| gzdoom | g4.14.2 | Already current | That tag was the latest GitHub release. |
+| libretro-handy | `bc55d462f0b2d6b073ea93dc552ebd73cec60fd1` | Already current | Identical to `master`. Phase 20C. |
+| libretro-pokemini | `132111b76343559860532a1ccc094f93f1ed5650` | Already current | Identical to `master`. Phase 20C. |
+| libretro-prosystem | `8a88014287c7a01cd568067e5a557d0a2b2a051f` | Already current | Identical to `master`. Phase 20C. |
+| libretro-freeintv | `ef3e0fe322bec62a7f916c0bb0834c08c348d0b4` | Already current | `master` is one commit ahead, and that commit adds Switch 2 CI. The core this image builds is unchanged. Phase 20C. |
+| box64 | `2f130fab1d6e1a4ee8a71dc60cfdfcc839ad192a` | Already current | That commit is tag v0.4.4, published 2026-08-02, and it was the newest release. `BOX32` stays off. |
+| box86-armhf | `bb716a2a6576cc06da811bf55e31e2f6f03b7596` | Already current | That commit was still the `master` tip, dated 2026-10-20. Tag v0.3.8 is older. GL4ES ARMHF `2037865590d410bcd7b8d1f22b841472ed6d39ac` and OpenAL Soft 1.24.3 stay. The ARMHF tree was not rebuilt. |
+| dolphin-emu | `805307f432dba079caf7339122a07de5b90c4b47`, recipe series 2503a | Retained for compatibility | Stable tag 2609b peels to `3a5b3743b18da3e8f04cbc44f20dc50fbd3a9ef3`, dated 2026-11-07. Annotated tag object `847cc451c687f759f788d12f02a82e0c49252038`. Its `GLInterface` directory has EGL, EGLAndroid, and EGLX11, and it has no EGL DRM source. The no-GUI DRM path is the local patch stack, including `1000-egldrm.patch`. Rebasing that stack onto 2609b is a separate frontend. Batocera `32a2b828e20612807531592002da4e7296fd2207` is a development commit. `master` was 2954 commits ahead. The pin stays. Qt, X11, and Wayland stay off. |
+| dsperate | v3.4.0, `aabc4b065afaf582cbc43c16d579de431b808d57` | Retained for compatibility | v4.2.0 was published 2026-11-30. It adds WiiLink DNS and zip play that does not write the game to the card. The accepted touch-screen, firmware, save, and return-to-menu behavior stays on v3.4.0. `main` was 196 commits ahead. DraStic stays unused. |
+| wine-amd64 | 11.6, `wine-11.6-amd64-wow64.tar.xz`, SHA-256 `045549657b513c2fb191734b0434c81000b36ba4d482d1688bf99f80a8ee07a5` | Retained for compatibility | Kron4ek 11.23, read on 2026-12-02, is a later development build. `proton-11.0-3` is a different build. 11.6 stays the vanilla amd64-wow64 archive. The Phase 18C non-ASCII path result is unchanged. The prefix stays `/storage/.config/nextui/my355/wine-prefix`. |
+| portmaster | `2026.06.23-0015`, SHA-256 `772f2d56fc1abfbf79a3404ca78f240776c81c5a5b92786a0a748ae554339b7b` | Retained for compatibility | In a 100-release read, this was the newest body whose text says stable. Newer tags say beta or alpha in the text, including when GitHub leaves the prerelease flag unset. The GUI archive, the catalog, and port runtimes stay separate. Installed ports are not reinstalled. |
+| portmaster-theora-compat | libtheora 1.1.1 | Retained for compatibility | `libtheoradec.so.1` stays for ports built against that SONAME. The PortMaster launcher not linking it is not a reason to remove it. |
+| portmaster-xml2-compat | libxml2 2.13.9 | Retained for compatibility | `libxml2.so.2` stays. The system libxml2 SONAME stays `libxml2.so.16`. |
+| portmaster-rocknix-compat | `691f24bceb72228f20d41ddb4a1e76ed76a1b0b8` | Retained for compatibility | The allowlisted ELF files stay. The archive's SDL2 objects stay excluded. The provenance record stays the license record. |
+| libretro-mkxp-z | `650cb0888a07d0b5044e131160ddfa53feaf595b` | Retained for compatibility | This commit is the tip of `white-axe/mkxp-z` branch `libretro`. The official `mkxp-z/mkxp-z` tree, default branch `dev`, has no libretro build. The fork's `dev` branch has diverged. The WASI, Ruby, and Meson build stays. No prebuilt core was vendored. |
+| libretro-amiberry | v8.5.0 | Retained for compatibility | Official libretro backend. `master` was 185 commits ahead and was not reopened. |
+| libretro-dosbox-pure | 0.9.9, tag commit `6108e45e5f1c4ba7d66f32aa109027afa67d74a9` | Retained for compatibility | GitHub `main` says the project moved to `https://codeberg.org/schellingb/dosbox-pure` and has no common ancestor with this tag. The 1.0 tags are previews. The Codeberg releases API returned HTTP 404 on 2026-12-02. Batocera carries this pin. |
+| libretro-yabasanshiro | `39535a6abcad5abf9f71c8b2a7975f005ee12ed6` | Deferred | Branch `yabasanshiro` is 26 commits ahead, tip `10f50efbbfed` on 2026-11-25. That interval enables an AArch64 SH2 dynarec for `platform=unix`, checks the BIOS through the frontend VFS, and changes sprite colour. The recipe's effective platform is `odroid-c4` because `unix` selected desktop GL. The BIOS and save path commits change the content contract. `master` has no useful compare: the pin diverges from it. The recipe's 11 `BR2_PACKAGE_FLIP_NEVER` branches stay for Phase 20E. |
+| libretro-gpsp | `8d268a6bb2cd799f8f2791ebb544a7ef550cfc6f` | Deferred | `master` is 5 commits ahead: dynarec execution from VRAM, GBA I/O reads, and PSG status. Batocera `02a58f19` still carries this pin. There is no stable tag. |
+| libretro-a5200 | `526404072821bb2021fab16f8c5dbbca300512c8` | Deferred | `master` is 14 commits ahead. The interval ports savestate to a new memstream API and changes RGB565 packing. |
+| libretro-atari800 | `6a18cb23cc4a7cecabd9b16143d2d7332ae8d44b` | Deferred | `master` is 33 commits ahead and moves the bundled Atari800 core from 3.1.0 through 7.0.0, including savestate and VFS changes. |
+| libretro-beetle-ngp | `139fe34c8dfc5585d6ee1793a7902bca79d544de` | Deferred | `master` is 4 commits ahead: CI, core-option categories, and 16 KiB Android pages. No RK3566 defect was named. |
+| libretro-beetle-pce-fast | `cfbb0946f79de33bc615d0a079e1a92f1454c3e3` | Deferred | `master` is 84 commits ahead. The interval was not reviewed commit by commit, and there is no stable tag. |
+| libretro-beetle-supafaust | `e25f66765938d33f9ad5850e8d6cd597e55b7299` | Deferred | `master` is 10 commits ahead. One commit changes `library_name`. The launcher contract was not rechecked on a device. |
+| libretro-beetle-supergrafx | `a776133c34ae8da5daf7d9ccb43e3e292e2b07b0` | Deferred | `master` is 7 commits ahead. One commit reads CHD images through libretro-common, which changes the content contract. |
+| libretro-beetle-vb | `8f837ebc077afdd6652efb2827fd8308a07113ca` | Deferred | `master` is 25 commits ahead, including VR support and savestate sanitizing. |
+| libretro-beetle-wswan | `2aeb47d3a58bf0360c686f842d9bb5bd201306fe` | Deferred | `master` is 21 commits ahead. The interval changes savestate layout and adds WonderWitch flash persistence. |
+| libretro-bluemsx | `572c91856a5288b7433c619af651e31f00f3ce7e` | Deferred | `master` is 110 commits ahead. No stable tag was selected. |
+| libretro-fake08 | `0d26fd59103941e5f95e0ee665c6e0fb8c6b6f03` | Deferred | `master` is 120 commits ahead. No stable tag was selected. |
+| libretro-fbneo | `ae41c16e10a1996e71ac7dd9a5484b725b8d1a51` | Deferred | `master` is 2957 commits ahead. No stable tag was selected. |
+| libretro-gambatte | `4041d5a6c474d2d01b4cb1e81324b06b51d0147b` | Deferred | `master` is 90 commits ahead. No stable tag was selected. |
+| libretro-genesisplusgx | `302fe82fccbe2e036c3e13891db6513982a497ac` | Deferred | `master` is 128 commits ahead. No stable tag was selected. |
+| libretro-hatari | `a4c9eb0bb79e47a2870c12b04566c1f8d25e4bf3`, dated 2023-09-29 | Deferred | `main` and `main-old` have no common ancestor with this pin. `main` tip `97182f749090`, dated 2026-11-29, is a rewritten libretro history. The Nov 2026 input and FPU fixes were not cherry-picked. |
+| libretro-mame2003-plus | `5da0428c7f9536577febfa092543c98d3b5767b4` | Deferred | `master` is 314 commits ahead. Batocera `02a58f19` carries this pin. |
+| libretro-mupen64plus-next | `6752836de8b224febfd5708444755b77712ac939` | Deferred | Default branch `develop` is 8 commits ahead. That interval replaces the `mupen64plus-core` subrepo and bumps the core to 3.0. It also contains an EGL display-ownership fix that was not split out. Batocera carries this pin. |
+| libretro-neocd | `5eca2c8fd567b5261251c65ecafa8cf5b179d1d2` | Deferred | `master` is 118 commits ahead. No stable tag was selected. |
+| libretro-nestopia | `2cef539e0df9ae5c8e6adf830a37f5d122bf5f05` | Deferred | `master` is 142 commits ahead. No stable tag was selected. |
+| libretro-o2em | `c039e83f2589cb9d21b9aa5dc211954234ab8c97` | Deferred | `master` is 52 commits ahead. No stable tag was selected. |
+| libretro-opera | `35e16483be900ea8aa20e87d2710b677437f73ce` | Deferred | `master` is 112 commits ahead. No stable tag was selected. |
+| libretro-pcsx | `9aefd427e47e1cdf94578e1913054bc14a44bab6` | Deferred | `master` is 1259 commits ahead. No stable tag was selected. |
+| libretro-picodrive | `ad93670449a28825d4b2cebf2eeff72cf03377a9` | Deferred | `master` is 338 commits ahead. No stable tag was selected. |
+| libretro-stella | `4557099e5d7a0c0b02424ea85d2a4b093911e048`, dated 2024-02-02 | Deferred | Tag 7.0, dated 2024-10-05, contains `src/os/libretro`. This pin has no ancestor relationship with `master` (3960 commits ahead, 2763 behind), so 7.0 is not a reviewed fast-forward. |
+| libretro-tic80 | `765b092744162358246cb5cade712ba7bf32d679` | Deferred | Default branch `main` is 447 commits ahead. No stable tag was selected. |
+| libretro-vecx | `56a99fa08a7601b304d752188ca573febf26faeb` | Deferred | `master` is 12 commits ahead. The interval replaces PSG audio and requests a hardware GL context when a game loads. |
+| openbor | v7533 | Deferred | Newest tag on 2026-12-02. `master` is 495 commits ahead. The directory-override patch stays. |
+
+Phase 20D7 is the NextUI fork diff against LoveRetro `main`, then the frontend integration that diff justifies. It was not started. The current NextUI pin stays `3aff9c42777bf69ff476601b7011b05f753ba8cd`.
+
+Phase 20E, from this pass:
+
+- `BR2_PACKAGE_LIBIIO` stays selected in `configs/zlyme_my355_defconfig`. InputPlumber v0.82.0 no longer links it. The XML, network, USB, serial, and iiod backends are already off. Remove libiio only after any other configured consumer is identified.
+- `libretro-yabasanshiro.mk` has 11 `BR2_PACKAGE_FLIP_NEVER` branches. Remove those dead branches in a later cleanup that preserves `platform=odroid-c4` and the libraries that platform adds. Do that with the deferred 26-commit interval, or without it. This pass did not edit the recipe.
+- The deferred core intervals above stay deferred until a stable revision or a named defect is reviewed. They are not a sweep.
+- The existing 20E record still owns a superseded patch, wrapper, duplicated sentence, or redundant test, and the OTA compatibility and interruption-recovery limits. This inventory does not close that work.
+
+`CHANGELOG.md` keeps an empty `Unreleased` heading. The `zlyme44.6` notes wait for Phase 20F acceptance. `ZLYME_VERSION` stays `zlyme44.5`.

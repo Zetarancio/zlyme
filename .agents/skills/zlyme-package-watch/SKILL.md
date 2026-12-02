@@ -37,3 +37,14 @@ The final recommendation keeps these facts apart. One does not fill in another. 
 - The package build, and the hardware acceptance still required.
 
 Reading this skill does not authorize the update. Implementation starts only when the maintainer asks for that package.
+
+## Selection limits
+
+These limits apply after the maintainer asks for the update.
+
+- The inventory is every package the product defconfig and its companion defconfig select. The supported-system count is a launcher count. It is not the package count.
+- A libretro project without a meaningful stable tag stays on an immutable revision a reference distribution has adopted, after that interval is read. The default-branch tip is not that revision. Leave the pin when the interval changes the shared-object name, the advertised content extensions, the BIOS or save path, the savestate format, or the graphics context, until that contract is checked.
+- A reference distribution's development commit is evidence. It is not a stable release. Record which of the two it is.
+- PortMaster's application archive, its catalog, and a port runtime are different releases. The channel is the release text. GitHub's prerelease flag does not decide it. Keep a compatibility library the launcher does not link when an installed port needs that SONAME. Do not reinstall a user's ports, and do not move saves, a Wine prefix, or port data because the seed version changed.
+- Do not copy another distribution's unused platform branches into a Zlyme recipe. A permanently false option is a later cleanup, recorded with the package. It is not a reason to import the rest of that recipe.
+- A newer major version that needs a library the selected Buildroot release does not package stays on the last release that version's dependencies can build. Do not add a private Buildroot recipe to supply the missing library.
