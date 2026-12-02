@@ -25,6 +25,6 @@ Then:
 1. Read the pin and the `UPSTREAM` file at that commit.
 2. Verify the live LoveRetro `main` tip. List only the commits after the embedded base. Confirm ancestry before calling that range new.
 3. Read subjects, paths, and the diffs that can affect the frontend, SDL, layout, launch, RetroArch, hotkeys, Settings, or input. Include a later correction or revert.
-4. Compare a portable fix with Zlyme's fork changes and with the my355 platform. Another device's implementation does not transfer by itself.
+4. Compare a portable fix with Zlyme's fork changes and with the my355 platform. Another device's implementation does not transfer by itself. If the pin already has the same behavior, record that and do not import the commit.
 5. Classify with the classes in `docs/UPSTREAMS.md`. Name the fork files, the smallest integration, the host build, and a Flip check only when runtime behavior changes. State the failure and rollback test. A host build is not Miyoo Flip acceptance.
 6. Record the observed tip and the review coverage separately. Do not advance the reviewed-through cursor for a partial scan.
