@@ -1,0 +1,14 @@
+config BR2_PACKAGE_SDL3_MIXER
+	bool "sdl3_mixer"
+	depends on BR2_PACKAGE_SDL3
+	select BR2_PACKAGE_LIBOGG
+	select BR2_PACKAGE_FLAC
+	select BR2_PACKAGE_LIBVORBIS
+	select BR2_PACKAGE_MPG123
+	select BR2_PACKAGE_OPUS
+	select BR2_PACKAGE_OPUSFILE
+	help
+	  SDL3_mixer, release 3.2.6. System libraries provide FLAC,
+	  Vorbis, MP3, Opus, and FluidSynth. Vendored decoders stay off.
+
+	  https://github.com/libsdl-org/SDL_mixer

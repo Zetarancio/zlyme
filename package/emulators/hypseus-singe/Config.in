@@ -1,18 +1,19 @@
 config BR2_PACKAGE_HYPSEUS_SINGE
 	bool "hypseus-singe"
 	depends on BR2_INSTALL_LIBSTDCPP
-	select BR2_PACKAGE_SDL2
-	select BR2_PACKAGE_SDL2_IMAGE
-	select BR2_PACKAGE_SDL2_TTF
-	select BR2_PACKAGE_SDL2_MIXER
+	select BR2_PACKAGE_SDL3
+	select BR2_PACKAGE_SDL3_IMAGE
+	select BR2_PACKAGE_SDL3_TTF
+	select BR2_PACKAGE_SDL3_MIXER
 	select BR2_PACKAGE_ZLIB
 	select BR2_PACKAGE_LIBOGG
 	select BR2_PACKAGE_LIBVORBIS
 	select BR2_PACKAGE_LIBMPEG2
 	select BR2_PACKAGE_LIBZIP
+	select BR2_PACKAGE_FLUIDSYNTH
 	help
 	  Laserdisc arcade (Dragon's Lair, Space Ace, Singe).
-	  SDL2 + GLES. Replaces libretro-daphne.
+	  SDL3. Replaces libretro-daphne.
 
 	  https://github.com/DirtBagXon/hypseus-singe
 

@@ -4,12 +4,12 @@
 #
 ################################################################################
 
-HYPSEUS_SINGE_VERSION = v2.12.1
+HYPSEUS_SINGE_VERSION = v3.0.2
 HYPSEUS_SINGE_SITE = $(call github,DirtBagXon,hypseus-singe,$(HYPSEUS_SINGE_VERSION))
 HYPSEUS_SINGE_LICENSE = GPL-3.0
 HYPSEUS_SINGE_LICENSE_FILES = LICENSE
 HYPSEUS_SINGE_DEPENDENCIES = \
-	libmpeg2 libogg libvorbis libzip sdl2 sdl2_image sdl2_mixer sdl2_ttf zlib
+	libmpeg2 libogg libvorbis libzip sdl3 sdl3_image sdl3-mixer sdl3_ttf zlib
 HYPSEUS_SINGE_SUBDIR = src
 HYPSEUS_SINGE_SUPPORTS_IN_SOURCE_BUILD = NO
 
