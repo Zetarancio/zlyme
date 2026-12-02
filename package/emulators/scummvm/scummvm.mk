@@ -4,7 +4,7 @@
 #
 ################################################################################
 
-SCUMMVM_VERSION = v2.9.1
+SCUMMVM_VERSION = v2026.4.0
 SCUMMVM_SITE = $(call github,scummvm,scummvm,$(SCUMMVM_VERSION))
 SCUMMVM_LICENSE = GPL-3.0
 SCUMMVM_LICENSE_FILES = COPYING
