@@ -37,14 +37,46 @@ mkdir -p "$XDG_DATA_HOME/dolphin-emu" "$XDG_CONFIG_HOME/dolphin-emu" \
 	"$SAVES/GC" "$SAVES/WII"
 
 # Keep a standalone controller file. The core replaces the live ini.
+# Dolphin trims space around the key and the value. A symlink is not
+# followed and is not a backup. A failed copy stops the launch.
+dolphin_fail() {
+	echo "dolphin: $*" >&2
+	exit 1
+}
+
+dolphin_is_sdl_pad() {
+	grep -Eq '^[[:space:]]*Device[[:space:]]*=[[:space:]]*SDL/' "$1"
+}
+
 dolphin_keep_standalone() {
 	src=$1
-	[ -f "$src" ] || return 0
-	[ ! -L "$src" ] || return 0
 	side=$src.standalone
-	[ -e "$side" ] && return 0
-	grep -q 'Device = SDL/' "$src" || return 0
-	cp -p "$src" "$side"
+	if [ -L "$src" ]; then
+		dolphin_fail "refusing to follow a controller configuration symlink"
+	fi
+	[ -e "$src" ] || return 0
+	[ -f "$src" ] || dolphin_fail "controller configuration is not a regular file"
+	dolphin_is_sdl_pad "$src"
+	st=$?
+	if [ "$st" -gt 1 ]; then
+		dolphin_fail "controller configuration could not be read"
+	fi
+	[ "$st" -eq 0 ] || return 0
+	if [ -L "$side" ] || [ -d "$side" ]; then
+		dolphin_fail "controller backup is not a regular file"
+	fi
+	if [ -e "$side" ]; then
+		[ -f "$side" ] && [ -s "$side" ] || dolphin_fail "controller backup is incomplete"
+		return 0
+	fi
+	if ! cp -p "$src" "$side"; then
+		[ -f "$side" ] && [ ! -L "$side" ] && rm -f "$side"
+		dolphin_fail "controller backup failed"
+	fi
+	if [ -L "$side" ] || [ ! -f "$side" ] || [ ! -s "$side" ] || ! cmp -s "$src" "$side"; then
+		[ -f "$side" ] && [ ! -L "$side" ] && rm -f "$side"
+		dolphin_fail "controller backup is incomplete"
+	fi
 }
 cfgdir=$XDG_CONFIG_HOME/dolphin-emu
 dolphin_keep_standalone "$cfgdir/GCPadNew.ini"
