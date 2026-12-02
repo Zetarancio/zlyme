@@ -12,8 +12,10 @@ set -euo pipefail
 
 readonly REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# Pin to an official release tag, not master.
+# Pin to an official release tag, not master. The commit is the
+# identity of that tag. The pin script refuses a different checkout.
 readonly BUILDROOT_VERSION="2026.08.2"
+readonly BUILDROOT_COMMIT="cd8011d7c9965e1bcfc9c18d4272943f9c333b68"
 readonly BUILDROOT_URL="https://gitlab.com/buildroot.org/buildroot.git"
 
 readonly IMAGE="zlyme-build"
@@ -109,29 +111,26 @@ fetch_buildroot() {
     local have
     have="$(git -C "${ZLYME_BUILDROOT}" describe --tags --exact-match 2>/dev/null || echo none)"
     if [ "${have}" != "${BUILDROOT_VERSION}" ]; then
+        if [ -n "$(git -C "${ZLYME_BUILDROOT}" status --porcelain)" ]; then
+            die "Buildroot ${have} has local changes. Refusing to check out ${BUILDROOT_VERSION}."
+        fi
         say "moving Buildroot ${have} -> ${BUILDROOT_VERSION}"
         git -C "${ZLYME_BUILDROOT}" fetch --depth 1 origin "refs/tags/${BUILDROOT_VERSION}:refs/tags/${BUILDROOT_VERSION}"
         git -C "${ZLYME_BUILDROOT}" checkout -q "${BUILDROOT_VERSION}"
     fi
 }
 
-# Buildroot 2026.08.2 is cloned, not committed. These pins are the same
-# recipes with newer stable versions: SDL 3.4.22, PipeWire 1.6.12,
-# WirePlumber 0.5.19, and BlueZ 5.88. A checkout of the tag removes them,
-# so each build puts them back. Drop the patch when the tag carries them.
+# The pin script checks the base commit and the whole patch. Version
+# strings are not the check. An older build.sh cannot undo a pin this
+# script applied. The recovery is in docs/DEVELOPMENT.md.
 apply_buildroot_pins() {
     local patch="${REPO}/board/my355/buildroot-pins/phase-20d6-platforms.patch"
-    [ -f "${patch}" ] || return 0
-    if grep -q 'SDL3_VERSION = 3.4.22' "${ZLYME_BUILDROOT}/package/sdl3/sdl3.mk" \
-        && grep -q 'PIPEWIRE_VERSION = 1.6.12' "${ZLYME_BUILDROOT}/package/pipewire/pipewire.mk" \
-        && grep -q 'WIREPLUMBER_VERSION = 0.5.19' "${ZLYME_BUILDROOT}/package/wireplumber/wireplumber.mk" \
-        && grep -q 'BLUEZ5_UTILS_VERSION = 5.88' "${ZLYME_BUILDROOT}/package/bluez5_utils/bluez5_utils.mk"
-    then
-        return 0
-    fi
-    say "applying Buildroot package pins"
-    patch -d "${ZLYME_BUILDROOT}" -p1 --forward < "${patch}" \
-        || die "Buildroot pin patch failed. Reconcile board/my355/buildroot-pins with ${BUILDROOT_VERSION}."
+    [ -f "${patch}" ] || die "Buildroot pin patch is missing: ${patch}"
+    "${REPO}/scripts/apply-buildroot-pins.sh" \
+        --buildroot "${ZLYME_BUILDROOT}" \
+        --base "${BUILDROOT_COMMIT}" \
+        --tag "${BUILDROOT_VERSION}" \
+        --patch "${patch}"
 }
 
 # Cursor and other non-TTY hosts cannot prompt on the docker socket.
