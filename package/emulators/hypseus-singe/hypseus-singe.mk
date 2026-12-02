@@ -4,7 +4,7 @@
 #
 ################################################################################
 
-HYPSEUS_SINGE_VERSION = v2.11.5
+HYPSEUS_SINGE_VERSION = v2.12.1
 HYPSEUS_SINGE_SITE = $(call github,DirtBagXon,hypseus-singe,$(HYPSEUS_SINGE_VERSION))
 HYPSEUS_SINGE_LICENSE = GPL-3.0
 HYPSEUS_SINGE_LICENSE_FILES = LICENSE
