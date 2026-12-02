@@ -2,7 +2,7 @@ config BR2_PACKAGE_RUFFLE_HANDHELD
 	bool "ruffle-handheld"
 	depends on BR2_aarch64
 	help
-	  Ruffle Handheld v4.2, pinned release zip. No SWF games.
+	  Ruffle Handheld v6.0, pinned release zip. No SWF games.
 	  Launch glue is FLASH.pak. The runtime is not forked.
 
 	  https://github.com/SilverPsychoo/Ruffle-Handheld

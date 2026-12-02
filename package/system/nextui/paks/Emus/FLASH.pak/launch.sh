@@ -1,5 +1,5 @@
 #!/bin/sh
-# Ruffle Handheld v4.2. The runtime stays on the read-only image.
+# Ruffle Handheld v6.0. The runtime stays on the read-only image.
 # The ROM root is the library that holds the SWF, the same root the
 # accepted launcher used. Companion data is the runtime's flash_data
 # tree, stored with the library's other saves. The flash directory is

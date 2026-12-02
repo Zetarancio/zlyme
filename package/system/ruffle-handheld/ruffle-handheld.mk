@@ -2,16 +2,15 @@
 #
 # ruffle-handheld
 #
-# SilverPsychoo/Ruffle-Handheld v4.2
-# (d6e6e4527e97e6d25ba034de29754086a3eb5a9b).
+# SilverPsychoo/Ruffle-Handheld v6.0.
 # Upstream appliance. The emulator binary is not patched.
 # MIT, plus bundled Ruffle MIT OR Apache-2.0.
 #
 ################################################################################
 
-RUFFLE_HANDHELD_VERSION = 4.2
+RUFFLE_HANDHELD_VERSION = 6.0
 RUFFLE_HANDHELD_SITE = https://github.com/SilverPsychoo/Ruffle-Handheld/releases/download/v$(RUFFLE_HANDHELD_VERSION)
-RUFFLE_HANDHELD_SOURCE = Ruffle-Handheld.zip
+RUFFLE_HANDHELD_SOURCE = rufflehandheld.zip
 RUFFLE_HANDHELD_LICENSE = MIT, MIT OR Apache-2.0
 RUFFLE_HANDHELD_LICENSE_FILES = \
 	rufflehandheld/licenses/LICENSE.Ruffle-Handheld.txt \
