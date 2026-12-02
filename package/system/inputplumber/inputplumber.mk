@@ -4,17 +4,18 @@
 #
 ################################################################################
 
-INPUTPLUMBER_VERSION = ea60d873cca17edd1cb655ede26f557108135252
+INPUTPLUMBER_VERSION = d951ef9df713a3ad3a88645a8c07b79ea5592274
 INPUTPLUMBER_SITE = https://github.com/ShadowBlip/InputPlumber
 INPUTPLUMBER_SITE_METHOD = git
 INPUTPLUMBER_LICENSE = GPL-3.0-or-later
 INPUTPLUMBER_LICENSE_FILES = LICENSE
 
-# uhidrs-sys runs bindgen, which loads host libclang.
-# The binary links libudev (eudev) and libiio. The hidapi crate's
+# uhid-virt runs bindgen, which loads host libclang.
+# v0.82.0 links libudev. It no longer depends on libiio. The product
+# defconfig still selects libiio for the image. The hidapi crate's
 # default linux-static-hidraw backend compiles its own C archive and
 # probes libudev. It does not use Buildroot's hidapi package.
-INPUTPLUMBER_DEPENDENCIES = eudev libiio host-clang
+INPUTPLUMBER_DEPENDENCIES = eudev host-clang
 
 INPUTPLUMBER_CARGO_ENV = LIBCLANG_PATH=$(HOST_DIR)/lib
 
