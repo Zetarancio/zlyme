@@ -51,6 +51,6 @@ SCUMMVM	scummvm	bin
 OPENBOR	OpenBOR	bin
 DAPHNE	hypseus	bin
 WINE	wine	bin
-PS2	aethersx2	bin
+PS2	start_armsx2	bin
 GC	start_dolphin	bin
 WII	start_dolphin	bin

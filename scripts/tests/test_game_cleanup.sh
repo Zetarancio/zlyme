@@ -70,7 +70,10 @@ mkdir -p "$pico/carts" "$pico/cdata" "$pico/bbs" "$pico/data" "$pico/config" \
 	"$os/.config/drastic" \
 	"$os/.config/dsperate" \
 	"$os/.config/aethersx2/inis" \
-	"$os/.config/aethersx2/cache"
+	"$os/.config/aethersx2/cache" \
+	"$os/.config/armsx2/inis" \
+	"$os/.config/armsx2/cache" \
+	"$os/Saves/PS2"
 printf 'cart\n' >"$pico/carts/user.p8"
 printf 'cdata\n' >"$pico/cdata/keep"
 printf 'bbs\n' >"$pico/bbs/keep"
@@ -96,6 +99,9 @@ printf 'cfg\n' >"$os/.config/drastic/drastic.cfg"
 printf 'cfg\n' >"$os/.config/dsperate/dsperate.ini"
 printf 'ini\n' >"$os/.config/aethersx2/inis/PCSX2.ini"
 printf 'cache\n' >"$os/.config/aethersx2/cache/keep"
+printf 'ini\n' >"$os/.config/armsx2/inis/armsx2-libretro.ini"
+printf 'cache\n' >"$os/.config/armsx2/cache/keep"
+printf 'card\n' >"$os/Saves/PS2/Mcd001.ps2"
 
 dry=$(run standalones --dry-run)
 printf '%s\n' "$dry" | awk -F= '/^COUNT=/{if ($2+0 < 1) exit 1}'
@@ -128,6 +134,9 @@ test -f "$os/.config/drastic/drastic.cfg"
 test ! -e "$os/.config/dsperate"
 test ! -e "$os/.config/aethersx2/inis"
 test -f "$os/.config/aethersx2/cache/keep"
+test ! -e "$os/.config/armsx2/inis"
+test -f "$os/.config/armsx2/cache/keep"
+test -f "$os/Saves/PS2/Mcd001.ps2"
 
 # A failing rm must not look like success.
 bindir=$work/bin

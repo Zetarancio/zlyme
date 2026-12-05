@@ -11,7 +11,7 @@ AUTO=$ROOT/package/emulators/retroarch/zlyme/autoconfig/sdl2/Microsoft\ X-Box\ 3
 PP=$ROOT/board/my355/fsoverlay/usr/share/zlyme/emu-defaults/ppsspp.ini
 CTRL=$ROOT/board/my355/fsoverlay/usr/share/zlyme/emu-defaults/controls.ini
 DOL=$ROOT/package/emulators/libretro-dolphin/start_dolphin.sh
-AE=$ROOT/package/emulators/aethersx2/start_aethersx2.sh
+AE=$ROOT/package/emulators/libretro-armsx2/start_armsx2.sh
 SEED=$ROOT/package/system/nextui/zlyme/zlyme-stock-seed
 CLEAN=$ROOT/package/system/nextui/zlyme/zlyme-game-cleanup.sh
 
@@ -63,12 +63,12 @@ fi
 if grep -q 'Buttons/A' "$DOL"; then
 	fail "the launcher still writes a Dolphin pad expression"
 fi
-grep -c 'Cross = SDL-0/B' "$AE" | grep -qx 2 || fail "AetherSX2 Cross is not south in both templates"
-grep -c 'Circle = SDL-0/A' "$AE" | grep -qx 2 || fail "AetherSX2 Circle is not east in both templates"
-grep -c 'Square = SDL-0/Y' "$AE" | grep -qx 2 || fail "AetherSX2 Square is not west in both templates"
-grep -c 'Triangle = SDL-0/X' "$AE" | grep -qx 2 || fail "AetherSX2 Triangle is not north in both templates"
-if grep -q 'Cross = SDL-0/A' "$AE"; then
-	fail "AetherSX2 Cross is still SDL A"
+grep -q 'Cross is RetroPad B' "$AE" || fail "PS2 Cross is not RetroPad B"
+grep -q 'Circle is A' "$AE" || fail "PS2 Circle is not RetroPad A"
+grep -q 'Square is Y' "$AE" || fail "PS2 Square is not RetroPad Y"
+grep -q 'Triangle is X' "$AE" || fail "PS2 Triangle is not RetroPad X"
+if grep -q 'SDL-0/' "$AE"; then
+	fail "PS2 launcher still binds SDL buttons"
 fi
 
 work=$(mktemp -d)
