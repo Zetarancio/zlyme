@@ -21,6 +21,7 @@ storage.sh
 # Optional local ScreenScraper developer credentials for zcrapegoat.
 /package/system/zcrapegoat/credentials.local
 /.ccache/
+/.ccache-armhf/
 
 *.log
 *.code-workspace
