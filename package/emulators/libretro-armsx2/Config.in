@@ -1,0 +1,33 @@
+config BR2_PACKAGE_LIBRETRO_ARMSX2
+	bool "libretro-armsx2"
+	depends on BR2_aarch64
+	depends on BR2_PACKAGE_HAS_LIBGLES
+	depends on BR2_INSTALL_LIBSTDCPP
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	select BR2_PACKAGE_SDL3
+	select BR2_PACKAGE_LIBPNG
+	select BR2_PACKAGE_JPEG
+	select BR2_PACKAGE_ZLIB
+	select BR2_PACKAGE_ZSTD
+	select BR2_PACKAGE_LZ4
+	select BR2_PACKAGE_WEBP
+	select BR2_PACKAGE_FREETYPE
+	select BR2_PACKAGE_FONTCONFIG
+	select BR2_PACKAGE_PLUTOVG
+	select BR2_PACKAGE_PLUTOSVG
+	select BR2_PACKAGE_LIBCURL
+	select BR2_PACKAGE_LIBPCAP
+	select BR2_PACKAGE_DBUS
+	select BR2_PACKAGE_EUDEV
+	select BR2_PACKAGE_RETROARCH
+	help
+	  PlayStation 2 through ARMSX2 3.0.2's libretro core. RetroArch
+	  owns the KMS display. The core is built with OpenGL ES.
+	  BIOS is the active library Bios/PS2. Memory cards stay in
+	  Saves/PS2. Savestates stay in Saves/PS2/armsx2.
+
+	  https://github.com/ARMSX2/ARMSX2
+
+comment "libretro-armsx2 needs aarch64, GLES, C++, and threads"
+	depends on !BR2_aarch64 || !BR2_PACKAGE_HAS_LIBGLES || \
+		!BR2_INSTALL_LIBSTDCPP || !BR2_TOOLCHAIN_HAS_THREADS

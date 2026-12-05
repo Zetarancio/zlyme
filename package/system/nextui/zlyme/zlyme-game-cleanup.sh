@@ -297,6 +297,7 @@ standalone_targets() {
 		"$STORAGE/.config/dolphin-emu" \
 		"$STORAGE/.config/dsperate" \
 		"$STORAGE/.config/aethersx2/inis" \
+		"$STORAGE/.config/armsx2/inis" \
 		"$STORAGE/.config/gzdoom/gzdoom.ini" \
 		"$STORAGE/.config/nextui/shared/Pico-8-native/config" \
 		"$STORAGE/.config/nextui/shared/Pico-8-native/sdl_controllers.txt"

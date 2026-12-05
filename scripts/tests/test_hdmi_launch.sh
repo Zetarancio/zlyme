@@ -111,8 +111,11 @@ grep -q 'zlyme_hdmi_apply' "$ROOT/package/system/nextui/nextui-session" \
 	|| fail "the frontend session does not apply the policy"
 grep -q 'WESTON_CFG' "$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-weston-run" \
 	|| fail "Weston has no gated mode file"
-grep -q 'QT_QPA_EGLFS_KMS_CONFIG' "$ROOT/package/emulators/aethersx2/start_aethersx2.sh" \
-	|| fail "AetherSX2 has no gated KMS config"
+grep -q 'exec ra-run' "$ROOT/package/emulators/libretro-armsx2/start_armsx2.sh" \
+	|| fail "PS2 does not launch through RetroArch"
+if grep -q 'QT_QPA_EGLFS_KMS_CONFIG' "$ROOT/package/emulators/libretro-armsx2/start_armsx2.sh"; then
+	fail "PS2 launcher writes a Qt KMS config"
+fi
 grep -q '/var/run/drmMode' "$ROOT/package/emulators/libretro-dolphin/start_dolphin.sh" \
 	&& fail "Dolphin's launcher writes a raw mode index"
 cc_probe=$ROOT/output/host/bin/aarch64-buildroot-linux-gnu-gcc
