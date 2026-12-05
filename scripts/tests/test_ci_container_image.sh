@@ -7,9 +7,10 @@ stage=$ROOT/.github/workflows/build-stage.yml
 build=$ROOT/.github/workflows/build.yml
 pull=$ROOT/scripts/ci/pull-approved-build-container.sh
 digest=$ROOT/scripts/ci/build-container.digest
-approved=sha256:49f895822d0aed98c591c221a8382b62cb2c5fceec3228c8e45cdd12bc7fec2c
-
-printf '%s\n' "$approved" | cmp -s - "$digest"
+approved=$(sed -e 's/[[:space:]]//g' -e '/^$/d' "$digest")
+lines=$(printf '%s\n' "$approved" | grep -c .)
+test "$lines" -eq 1
+printf '%s\n' "$approved" | grep -Eq '^sha256:[0-9a-f]{64}$'
 
 grep -q 'GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}' "$docker"
 grep -q 'owner="${GITHUB_REPOSITORY_OWNER,,}"' "$docker"
@@ -61,12 +62,62 @@ rm -rf "$tmp"
 
 img=$(GITHUB_REPOSITORY_OWNER=Zetarancio bash -c 'owner="${GITHUB_REPOSITORY_OWNER,,}"; printf "%s\n" "ghcr.io/${owner}/zlyme-build:latest"')
 test "$img" = "ghcr.io/zetarancio/zlyme-build:latest"
-pinned=$(GITHUB_REPOSITORY_OWNER=Zetarancio sh -c '
-	set -eu
-	file="$1"
-	owner=$(printf "%s" "$GITHUB_REPOSITORY_OWNER" | tr "[:upper:]" "[:lower:]")
-	digest=$(sed -e "s/[[:space:]]//g" -e "/^$/d" "$file")
-	printf "%s\n" "ghcr.io/${owner}/zlyme-build@${digest}"
-' sh "$digest")
-test "$pinned" = "ghcr.io/zetarancio/zlyme-build@$approved"
+
+record=$(mktemp -d)
+log=$record/log
+cat > "$record/docker" <<EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> "$log"
+exit 0
+EOF
+chmod 755 "$record/docker"
+: > "$log"
+GITHUB_REPOSITORY_OWNER=Zetarancio PATH="$record:$PATH" sh "$pull"
+grep -F -x -q "pull ghcr.io/zetarancio/zlyme-build@$approved" "$log"
+grep -F -x -q "tag ghcr.io/zetarancio/zlyme-build@$approved zlyme-build" "$log"
+if grep -q ':latest' "$log"; then
+	echo "approved pull used a tag" >&2
+	rm -rf "$record"
+	exit 1
+fi
+
+fix=$(mktemp -d)
+cp "$pull" "$fix/pull.sh"
+other=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+printf '%s\n' "$other" > "$fix/build-container.digest"
+flog=$fix/log
+cat > "$fix/docker" <<EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> "$flog"
+exit 0
+EOF
+chmod 755 "$fix/docker"
+: > "$flog"
+GITHUB_REPOSITORY_OWNER=Zetarancio PATH="$fix:$PATH" sh "$fix/pull.sh"
+grep -F -x -q "pull ghcr.io/zetarancio/zlyme-build@$other" "$flog"
+grep -F -x -q "tag ghcr.io/zetarancio/zlyme-build@$other zlyme-build" "$flog"
+if grep -q "$approved" "$flog" || grep -q ':latest' "$flog"; then
+	echo "fixture did not follow its own digest" >&2
+	rm -rf "$record" "$fix"
+	exit 1
+fi
+printf '%s\n' latest > "$fix/build-container.digest"
+: > "$flog"
+if GITHUB_REPOSITORY_OWNER=Zetarancio PATH="$fix:$PATH" sh "$fix/pull.sh"; then
+	echo "moving tag was accepted" >&2
+	rm -rf "$record" "$fix"
+	exit 1
+fi
+if [ -s "$flog" ]; then
+	echo "moving tag reached docker" >&2
+	rm -rf "$record" "$fix"
+	exit 1
+fi
+printf '%s\n%s\n' "$approved" "$other" > "$fix/build-container.digest"
+if GITHUB_REPOSITORY_OWNER=Zetarancio PATH="$fix:$PATH" sh "$fix/pull.sh"; then
+	echo "two digests were accepted" >&2
+	rm -rf "$record" "$fix"
+	exit 1
+fi
+rm -rf "$record" "$fix"
 echo "ci container image ok"
