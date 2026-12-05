@@ -2,6 +2,8 @@
 
 Status: active, 2026-11-30. Phase 20B is accepted. Phase 20C is closed. Phase 20D is active. Temporary. It is not a contract. The phase summary is [docs/phases/phase-20.md](../phases/phase-20.md). Phase 19 is closed with limitations. Current behavior stays in the owning technical document. The watch skills stay read-only. The maintainer's 20D instruction authorizes the refresh below. It does not authorize a bootloader or device write.
 
+Update, 2026-12-05. A local `zlyme44.6` candidate was built from `436d2d36a056d28bc4deec4accbb294267697b97` and was not installed. The acceptance matrix and the artifact identities are the last section of this file. Hosted Builds still use the previously approved container digest. The rebuilt image's registry digest is recorded in an open pull request and is not the approved pin.
+
 Update, 2026-12-02, pre-freeze. The morning rows stay as that day's evidence. The second-pass table and the Phase 20E result are the pins read that morning. The configured-inventory section at the end of this file is the later disposition. The product selects 37 libretro packages, including Dolphin, and 54 launchers. That launcher count is not the configured package inventory. SDL2 is 2.32.10 and SDL3 is 3.4.22 in this tree. libiio is not selected. The ARMHF runtime was not rebuilt. This is not hardware acceptance. A sentence below that says a package stays on a version is that investigation's decision. It is not a permanent restriction. `docs/ENGINEERING_PRINCIPLES.md` owns that distinction.
 
 Update, 2026-11-30. OpenCode loaded all six skills and stayed read-only. `agent` and `cursor-agent` are not installed, and `cursor` is the editor, so `cursor agent` does not start a skill session. The skill files were not changed in that check. Standalone PPSSPP is `v1.20.4`, commit `fa50bb1976065c4f8b1b47af227d367fe9771555`. The other observed tips were not reviewed. No hardware acceptance is recorded.
@@ -536,3 +538,40 @@ User-supplied software. Native PICO-8 is the launcher in this tree. The propriet
 Local implementation. Board scripts, `zlyme-*` commands, and the NextUI PAK packaging are Zlyme's. The frontend source is the immutable `NEXTUI_VERSION` pin, not a moving branch.
 
 Unresolved provenance. AetherSX2 was selected and missing from the earlier emulator table. The archive identity is now the ROCKNIX/packages commit and hash in `docs/UPSTREAMS.md`. The archive has no license text. `LGPL-3.0` remains the recipe field and is not a verified grant. `patches.zip` in the recipe is a local set of `.pnach` files, SHA-256 `a31953ead6441821691563cefc6d48428296e3eb894cc3df68fffd1bec7aa511`, with no separate upstream grant recorded. The package stays. Public release needs the maintainer to accept those exact bytes or to name a grant that covers them. This note does not add that exception.
+
+## Local candidate, 2026-12-05
+
+The source is `436d2d36a056d28bc4deec4accbb294267697b97` on `main`. `ZLYME_VERSION` is `zlyme44.6`. The product build exited 0. The OTA is `zlyme-my355-20261205-archive-pre-phase-19-docs-180-g436d2d36a056.tar`, 741027840 bytes, SHA-256 `e8acc79d254dfca8eebf66c52e766cf697012a40773acfefaff55cc29f9020b2`. The root is `rootfs.squashfs`, 687403008 bytes, SHA-256 `f21421e2efd6a6ddc58db41bc65fa0f975bdd7f1fd179a91d2a3cfa98db9165e`. The card image is `zlyme.img`, 1409306624 bytes, SHA-256 `45d2f40896219223694310a5963851e152270b3b59f3851de2d87dd9d6b9c1b3`. The earlier candidate hashes stay the evidence of their own builds. This image is a new compilation. It was not installed.
+
+The AArch64 tree was configured with `BR2_KERNEL_HEADERS_AS_KERNEL` before GCC final. `linux-headers-7.3.7` installed at 03:15 and `host-gcc-final-15.3.0` at 03:23, both on 2026-12-05. The cross compiler is `aarch64-buildroot-linux-gnu-gcc` 15.3.0. The packed libc is AArch64. The kernel release file is `7.3.7`. The image contains `rk3566-miyoo-flip.dtb`, the six current overlays, `u-boot.itb`, and `idbloader.img`. ARMHF stayed on `BR2_KERNEL_HEADERS_7_1`. Its runtime and Box86 manifests matched the built tree. Box86 in the product root is an ARM EABI hard-float executable. Standalone `dolphin`, `dolphin-emu`, and `amiberry` binaries are absent. `libiio` is absent. `dolphin_libretro.so` and `amiberry_libretro.so` are present. No image SBOM was written.
+
+The build container's Debian base is the digest merged from pull request 27. The local image label matches that Dockerfile. The Docker publication workflow published `ghcr.io/zetarancio/zlyme-build@sha256:a851c6d53970b4cf70ccdbdbf61360eeb20efde5c4a8f1f2e1270522a297078d`. `scripts/ci/build-container.digest` on `main` is still `sha256:49f895822d0aed98c591c221a8382b62cb2c5fceec3228c8e45cdd12bc7fec2c`. Pull request 59 records the new digest and stays open. A nonpublishing hosted firmware Build is still required before that digest can replace the approved pin. Pull request 28 moved `maximize-github-runner-space` to `bbaad53e5c844645ef54d9309adf96be46ab159e` and kept `skip-components: docker-engine`.
+
+ScreenScraper credentials were not present. The build contract allows that, and ZcrapeGoat compiled without them. AetherSX2 stays at ROCKNIX/packages `0b61d2a472751b127b1806207d9c459c7d6e334d`, archive SHA-256 `b44fe609f2914627c2f9d9dba2513e8f6b72d5679e47b2dadabcd28aa05b8b43`. The recipe field `LGPL-3.0` is not a verified redistribution grant. A decision to ship the same bytes in another distribution is not that grant.
+
+## Phase 20F acceptance matrix, 2026-12-05
+
+One campaign covers the rows below. It does not launch every supported system and it does not repeat a destructive failure to close an old limitation. SSH was not available on the restored workstation, so none of these rows were run on the Flip. A host build does not check a row.
+
+| Check | What closes it | 2026-12-05 |
+| --- | --- | --- |
+| Orderly OTA from published `zlyme44.5` to this candidate | The device boots the new root after the normal updater. The published source is `803664a98875b0c128f16726b8d117e2b1b41e25`. | Not run |
+| Boot, storage, both cards, charging, battery, suspend | One ordinary session. Do not force a failed SD resume. | Not run |
+| Mali, Panfrost, BCSH, HDMI | One workload or connect for each. | Not run |
+| Speaker, HDMI audio, Bluetooth audio | One route each. | Not run |
+| Wi-Fi, Bluetooth, a controller, USB host, MTP | One successful use each. | Not run |
+| USB cable removal and replug | One unplug and one replug. | Not run |
+| PortMaster mount cleanup | One port exit leaves no stale mount. | Not run |
+| Representative emulators and saves | A few systems through the ordinary launcher, including a save and the return to NextUI. | Not run |
+| DSperate controls and touch | One DS launch: picture, controls, touch, audio, a save. | Not run |
+| SDL3 Hypseus | One launch through the ordinary launcher. | Not run |
+| Amiberry and Dolphin libretro | One Amiga launch and one GameCube or Wii launch. No comparative benchmark. | Not run |
+| Flycast controls | One Dreamcast launch. The face-button map stays the deferred item in `docs/MAINTENANCE.md`. A launch does not close that map. | Not run |
+| NextUI, Quickswitcher, timezone, governor | The frontend, one Quickswitcher use, a zone that survives Settings, and the `smart` governor. | Not run |
+| Logs, process cleanup, launcher lifecycle | Logs on and off, and one launch that returns without a leftover emulator process. | Not run |
+| Phase 18F4 reaping | One observation of the helper reaping its shell. An exceptional `setpgid()` failure stays an open integration item. | Not run |
+| Phase 19F inventory and SBOM | A candidate inventory and an image SBOM. This build did not write an SBOM. | Not produced |
+| U-Boot 2026.10 on boot media | Read the bootloader that actually ran. An OTA does not write it. Stock or an older loader that boots this kernel is not acceptance of this U-Boot. | Not run |
+| Reduced CPU OPP voltages | One spare-card pass of the changed points, the transitions, normal load, and suspend, with undervolt Off. L1, L2, and L3 are a different table. Instability restores the upstream voltages before publication. | Not run |
+
+These stay open after a successful ordinary campaign: the Wine non-ASCII filename failure, the unexplained Wine-probe freeze, the exceptional shutdown and status-125 paths, and a power loss during the initramfs root copy. `CHANGELOG.md` `Unreleased` stays empty until the accepted user-visible behavior is written there. Phase 20 stays open. Phase 21 is not started.
