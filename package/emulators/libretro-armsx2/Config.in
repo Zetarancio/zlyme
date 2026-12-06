@@ -4,6 +4,7 @@ config BR2_PACKAGE_LIBRETRO_ARMSX2
 	depends on BR2_PACKAGE_HAS_LIBGLES
 	depends on BR2_INSTALL_LIBSTDCPP
 	depends on BR2_TOOLCHAIN_HAS_THREADS
+	depends on BR2_PACKAGE_HAS_UDEV
 	select BR2_PACKAGE_SDL3
 	select BR2_PACKAGE_LIBPNG
 	select BR2_PACKAGE_JPEG
@@ -18,7 +19,6 @@ config BR2_PACKAGE_LIBRETRO_ARMSX2
 	select BR2_PACKAGE_LIBCURL
 	select BR2_PACKAGE_LIBPCAP
 	select BR2_PACKAGE_DBUS
-	select BR2_PACKAGE_EUDEV
 	select BR2_PACKAGE_RETROARCH
 	help
 	  PlayStation 2 through ARMSX2 3.0.2's libretro core. RetroArch
@@ -28,6 +28,7 @@ config BR2_PACKAGE_LIBRETRO_ARMSX2
 
 	  https://github.com/ARMSX2/ARMSX2
 
-comment "libretro-armsx2 needs aarch64, GLES, C++, and threads"
+comment "libretro-armsx2 needs aarch64, GLES, C++, threads, and udev"
 	depends on !BR2_aarch64 || !BR2_PACKAGE_HAS_LIBGLES || \
-		!BR2_INSTALL_LIBSTDCPP || !BR2_TOOLCHAIN_HAS_THREADS
+		!BR2_INSTALL_LIBSTDCPP || !BR2_TOOLCHAIN_HAS_THREADS || \
+		!BR2_PACKAGE_HAS_UDEV
