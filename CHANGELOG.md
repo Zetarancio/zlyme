@@ -6,6 +6,27 @@ Earlier development builds were published as GitHub prereleases. Their history i
 
 ## [Unreleased]
 
+### Changed
+
+- The system runs on Linux 7.3.7. An ordinary update does not write a new bootloader. The download includes U-Boot 2026.10, and that bootloader is not applied until you choose to install it.
+- PSP games use PPSSPP 1.20.4. Saves you already have stay on the card.
+- Nintendo DS uses DSperate 4.2.0. Saves and settings already written for DSperate stay.
+- Laserdisc games use Hypseus 3.0.2.
+- ScummVM games use the 2026.4.0 release. Point ScummVM at the same game folders as before.
+- RPG Maker 2000 and 2003 games use EasyRPG 0.8.1.1.
+- ColecoVision uses Gearcoleco 1.8.2.
+- Flash games use Ruffle Handheld 6.0.
+- The other cartridge and disc cores were rebuilt from newer source. This does not by itself mean a game that failed before will start, or that a game that worked will be faster.
+- Controllers still use the on-screen PlayStation and Xbox positions already described in the [user guide](https://github.com/Zetarancio/zlyme/blob/main/docs/USER_GUIDE.md). The controller service itself was updated.
+- Speaker, headphone, HDMI, and Bluetooth headphone audio still share one volume. The audio and Bluetooth components were updated. A connected headset is used for sound. A Bluetooth controller is not. HDMI sound is still used only when the display says it can play audio.
+
+### Known limitations
+
+- PlayStation 2, GameCube, Wii, and Amiga use new programs in this update. Picture, sound, and controls for those programs have not been confirmed on a device. Existing game saves and PlayStation 2 memory cards are left where they are. Memory-card compatibility has not been checked. Savestates from the previous PlayStation 2, GameCube, Wii, and Amiga programs are not loaded. PlayStation 2 BIOS files stay in `Bios/PS2`. PlayStation 2 memory cards stay in `Saves/PS2`. Old settings are not copied into the new programs. See the [user guide](https://github.com/Zetarancio/zlyme/blob/main/docs/USER_GUIDE.md).
+- Panfrost graphics, turning system logs off, updating from the published previous release, and writing the new bootloader are still to be checked.
+- The Game Boy Advance ZIP games that were tried still start. Some Chinese characters may not appear in the game list, and a name stored in an older character encoding may be shown incorrectly.
+- A Windows program whose filename contains a non-ASCII character may fail to start. A folder name with those characters may fail too. An ordinary ASCII path continues to work.
+
 ## [zlyme44.5] - 2026-11-21
 
 ### Added
@@ -182,7 +203,8 @@ The first stable release.
 - Replacement Switch-style sticks have not been tried.
 - CPU undervolt stays off unless you turn it on.
 
-[Unreleased]: https://github.com/Zetarancio/zlyme/compare/zlyme-40439819817...HEAD
+[Unreleased]: https://github.com/Zetarancio/zlyme/compare/zlyme-44857224770...HEAD
+[zlyme44.5]: https://github.com/Zetarancio/zlyme/releases/tag/zlyme-44857224770
 [zlyme44.4]: https://github.com/Zetarancio/zlyme/releases/tag/zlyme-40439819817
 [zlyme44.3]: https://github.com/Zetarancio/zlyme/compare/zlyme-38098037074...zlyme-38828679802
 [zlyme44.2]: https://github.com/Zetarancio/zlyme/compare/zlyme-37164297221...zlyme-38098037074
