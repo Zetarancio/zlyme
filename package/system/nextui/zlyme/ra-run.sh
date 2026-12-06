@@ -183,13 +183,24 @@ if [ -z "$_ra_tag" ] && [ -n "$_ra_rom" ]; then
 	_ra_tag=${tr%%	*}
 fi
 if [ -n "$_ra_tag" ]; then
-	mkdir -p "${SAVES_PATH:-/storage/Saves}/$_ra_tag"
+	# PS2 memory cards stay in Saves/PS2. RetroArch's own serialized
+	# states go beside them, not into the AetherSX2 state files.
+	_ra_state_rel=$_ra_tag
+	if [ "$_ra_tag" = PS2 ]; then
+		_ra_state_rel=PS2/armsx2
+	fi
+	_ra_save_root=${SAVES_PATH:-/storage/Saves}
+	if ! mkdir -p "$_ra_save_root/$_ra_tag" "$_ra_save_root/$_ra_state_rel"; then
+		echo "ra-run: could not create $_ra_save_root/$_ra_state_rel" >&2
+		exit 1
+	fi
 	RA_SAVES=${ZLYME_RA_SAVES:-/tmp/zlyme-ra-saves.cfg}
 	{
-		printf 'savefile_directory = "%s/%s"\n' "${SAVES_PATH:-/storage/Saves}" "$_ra_tag"
-		printf 'savestate_directory = "%s/%s"\n' "${SAVES_PATH:-/storage/Saves}" "$_ra_tag"
+		printf 'savefile_directory = "%s/%s"\n' "$_ra_save_root" "$_ra_tag"
+		printf 'savestate_directory = "%s/%s"\n' "$_ra_save_root" "$_ra_state_rel"
 		printf 'system_directory = "%s"\n' "${BIOS_PATH:-/storage/Bios}"
 	} > "$RA_SAVES"
+	unset _ra_state_rel _ra_save_root
 fi
 
 # Packaged cores are copied to the writable directory by zlyme-core-sync.

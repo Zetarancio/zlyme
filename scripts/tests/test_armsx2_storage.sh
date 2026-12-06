@@ -13,6 +13,9 @@ if grep -q '^BR2_PACKAGE_AETHERSX2=y' "$ROOT/configs/zlyme_my355_defconfig"; the
 fi
 grep -q 'exec start_armsx2' "$ROOT/package/system/nextui/paks/Emus/PS2.pak/launch.sh" \
 	|| fail "PS2 pak does not own the session"
+if grep -q 'BIOS_PATH' "$ROOT/package/system/nextui/paks/Emus/PS2.pak/launch.sh"; then
+	fail "PS2 pak still creates a BIOS directory"
+fi
 grep -q 'PS2	start_armsx2	bin' "$ROOT/package/system/nextui/emu-paks.txt" \
 	|| fail "PS2 pak entry changed"
 grep -q 'PS2 start_armsx2' "$ROOT/package/system/nextui/emu-defaults.txt" \
@@ -29,7 +32,8 @@ if grep -q 'patches.zip' "$START"; then
 fi
 grep -q 'ZLYME_PS2_RESOURCES=/usr/share/armsx2/resources' "$START" \
 	|| fail "resources are not the firmware path"
-grep -q 'config/armsx2' "$START" || fail "configuration is not under .config"
+grep -q '/storage/.config' "$START" || fail "configuration default is not the OS card"
+grep -q 'OS_CONFIG/armsx2' "$START" || fail "configuration is not under .config"
 grep -q 'JOYPAD_B, PadDualshock2::Inputs::PAD_CROSS' \
 	"$ROOT/package/emulators/libretro-armsx2/0001-zlyme-storage.patch" \
 	&& fail "storage patch rewrites the pad map"
@@ -49,12 +53,13 @@ run_lib() {
 		SDCARD_PATH="$lib" \
 		BIOS_PATH="$lib/Bios" \
 		SAVES_PATH="$lib/Saves" \
-		USERDATA_PATH="$lib/.config/nextui/my355" \
+		XDG_CONFIG_HOME="$work/os-config" \
 		sh "$START" "$rom") || fail "launcher failed for $lib"
 	printf '%s\n' "$out" | grep -qx "bios=$lib/Bios/PS2" || fail "bios path: $out"
 	printf '%s\n' "$out" | grep -qx "saves=$lib/Saves/PS2" || fail "card path: $out"
 	printf '%s\n' "$out" | grep -qx "states=$lib/Saves/PS2/armsx2" || fail "state path: $out"
-	printf '%s\n' "$out" | grep -qx "config=$lib/.config/armsx2" || fail "config path: $out"
+	printf '%s\n' "$out" | grep -qx "config=$work/os-config/armsx2" || fail "config path: $out"
+	[ ! -d "$lib/.config/armsx2" ] || fail "configuration followed the content card"
 	printf '%s\n' "$out" | grep -qx "resources=/usr/share/armsx2/resources" || fail "resource path: $out"
 	[ "$(cksum "$lib/Saves/PS2/Mcd001.ps2")" = "$card_before" ] || fail "memory card was rewritten"
 	[ ! -e "$lib/Bios/PS2/patches.zip" ] || fail "a patch archive was created"
@@ -64,6 +69,7 @@ run_lib() {
 		SDCARD_PATH="$lib" \
 		BIOS_PATH="$lib/Bios" \
 		SAVES_PATH="$lib/Saves" \
+		XDG_CONFIG_HOME="$work/os-config" \
 		sh "$START" "$rom" >/dev/null || fail "missing bios file aborted the launcher"
 	[ ! -e "$lib/Bios/PS2/scph10000.bin" ] || fail "launcher invented a BIOS"
 }
@@ -94,5 +100,119 @@ if ZLYME_ARMSX2_DRY=1 SDCARD_PATH="$missing" sh "$START" "$missing/no-game.iso" 
 	fail "missing ROM was accepted"
 fi
 [ ! -d "$missing/Bios" ] || fail "missing ROM created a BIOS directory"
+
+# The BIOS union is not a place to create a BIOS. A missing directory stays missing.
+empty=$work/empty-bios
+mkdir -p "$empty" "$work/saves-only/PS2"
+ZLYME_ARMSX2_DRY=1 \
+	BIOS_PATH="$empty" \
+	SAVES_PATH="$work/saves-only" \
+	XDG_CONFIG_HOME="$work/os-config" \
+	sh "$START" "$rom" >/dev/null || fail "missing BIOS directory aborted the launcher"
+[ ! -e "$empty/PS2" ] || fail "launcher created a BIOS directory"
+
+# A save directory that cannot be created stops the launch.
+blocked=$work/blocked-saves
+mkdir -p "$blocked"
+printf 'not a directory\n' >"$blocked/PS2"
+if ZLYME_ARMSX2_DRY=1 \
+	BIOS_PATH="$work/storage/Bios" \
+	SAVES_PATH="$blocked" \
+	XDG_CONFIG_HOME="$work/os-config" \
+	sh "$START" "$rom" >/dev/null 2>"$work/blocked.err"
+then
+	fail "blocked save directory was accepted"
+fi
+grep -q 'could not create' "$work/blocked.err" || fail "blocked save directory had no error"
+
+# Two libraries. The ROM card wins a BIOS collision. An existing save
+# folder on the other card wins when the ROM card has none. Configuration
+# stays on the OS card, including when the path contains a space.
+card_a=$work/cardA
+card_b=$work/"SD Card"
+mkdir -p "$card_a/Bios/PS2" "$card_a/Saves/PS2" \
+	"$card_b/Bios/PS2" "$card_b/Roms/Sony PlayStation 2 (PS2)"
+printf 'bios-a\n' >"$card_a/Bios/PS2/scph10000.bin"
+printf 'bios-b\n' >"$card_b/Bios/PS2/scph10000.bin"
+printf 'card\n' >"$card_a/Saves/PS2/Mcd001.ps2"
+spaced=$card_b/Roms/"Sony PlayStation 2 (PS2)"/"My Game.iso"
+printf 'rom\n' >"$spaced"
+printf '%s\n%s\n' "$card_a" "$card_b" >"$work/libraries"
+run=$work/run
+mkdir -p "$run"
+out=$(ZLYME_ARMSX2_DRY=1 \
+	ZLYME_LIBRARY_SH="$ROOT/package/system/nextui/zlyme/zlyme-library.sh" \
+	ZLYME_LIBRARIES_FILE="$work/libraries" \
+	ZLYME_RUN_DIR="$run" \
+	ZLYME_BIOS_PY="$ROOT/board/my355/fsoverlay/usr/share/zlyme/bios-union.py" \
+	ZLYME_PREFS=/dev/null \
+	SDCARD_PATH="$card_b" \
+	XDG_CONFIG_HOME="$work/os-config" \
+	sh "$START" "$spaced") || fail "two-library launch failed: $out"
+bios_line=$(printf '%s\n' "$out" | awk -F= '/^bios=/{print substr($0, 6)}')
+saves_line=$(printf '%s\n' "$out" | awk -F= '/^saves=/{print substr($0, 7)}')
+config_line=$(printf '%s\n' "$out" | awk -F= '/^config=/{print substr($0, 8)}')
+[ "$config_line" = "$work/os-config/armsx2" ] || fail "config left the OS card: $config_line"
+[ "$saves_line" = "$card_a/Saves/PS2" ] || fail "save root ignored the existing card: $saves_line"
+cmp -s "$bios_line/scph10000.bin" "$card_b/Bios/PS2/scph10000.bin" \
+	|| fail "BIOS collision did not prefer the ROM library"
+[ ! -d "$card_b/.config" ] || fail "SD card received OS configuration"
+[ -f "$card_a/Saves/PS2/Mcd001.ps2" ] || fail "existing memory card disappeared"
+
+# RetroArch's session file, not the core environment, chooses its state directory.
+RA="$ROOT/package/system/nextui/zlyme/ra-run.sh"
+sys=$work/sys
+mkdir -p "$sys" "$work/ra-cfg/retroarch" "$work/ra-bios" "$work/Game Saves/PS2" \
+	"$work/Game Saves/GBA"
+printf 'core\n' >"$sys/armsx2_libretro.so"
+printf 'core\n' >"$sys/mgba_libretro.so"
+: >"$work/ra-bios/.zlyme-ready"
+printf 'video_fullscreen_x = "1920"\nkeep\n' >"$work/ra-cfg/retroarch/retroarch.cfg"
+user_before=$(cksum "$work/ra-cfg/retroarch/retroarch.cfg")
+ra_out=$(
+	XDG_CONFIG_HOME=$work/ra-cfg \
+	BIOS_PATH=$work/ra-bios \
+	SAVES_PATH="$work/Game Saves" \
+	EMU_TAG=PS2 \
+	ZLYME_RA_DRY_RUN=1 \
+	ZLYME_RA_SYSTEM_CORES=$sys \
+	ZLYME_RA_USER_CORES=$sys \
+	ZLYME_RA_MINUI=$work/minui.cfg \
+	ZLYME_RA_SAVES=$work/ps2-saves.cfg \
+	ZLYME_EMU_CORE=aethersx2 \
+	sh "$RA" -L "$sys/armsx2_libretro.so" "$rom"
+) || fail "PS2 RetroArch dry run failed"
+grep -q 'savefile_directory = "'"$work/Game Saves"'/PS2"' "$work/ps2-saves.cfg" \
+	|| fail "PS2 savefile directory moved"
+grep -q 'savestate_directory = "'"$work/Game Saves"'/PS2/armsx2"' "$work/ps2-saves.cfg" \
+	|| fail "PS2 RetroArch states are not isolated"
+printf '%s\n' "$ra_out" | grep -q 'CORE='"$sys/armsx2_libretro.so" \
+	|| fail "a saved AetherSX2 core name replaced ARMSX2: $ra_out"
+[ "$(cksum "$work/ra-cfg/retroarch/retroarch.cfg")" = "$user_before" ] \
+	|| fail "RetroArch user configuration was rewritten"
+# The content overlay is appended after the save file, so a per-game
+# file can replace the session directory. This checks that order.
+awk '
+	/\[ -s "\$\{RA_SAVES:-/ { saves = NR }
+	/zlyme-overlay for-rom/ { overlay = NR }
+	END { exit (saves && overlay && saves < overlay) ? 0 : 1 }
+' "$RA" || fail "a content overlay no longer follows the save directory"
+ra_out=$(
+	XDG_CONFIG_HOME=$work/ra-cfg \
+	BIOS_PATH=$work/ra-bios \
+	SAVES_PATH="$work/Game Saves" \
+	EMU_TAG=GBA \
+	ZLYME_RA_DRY_RUN=1 \
+	ZLYME_RA_SYSTEM_CORES=$sys \
+	ZLYME_RA_USER_CORES=$sys \
+	ZLYME_RA_MINUI=$work/minui.cfg \
+	ZLYME_RA_SAVES=$work/gba-saves.cfg \
+	sh "$RA" -L "$sys/mgba_libretro.so" "$work/game.gb"
+) || fail "GBA RetroArch dry run failed"
+grep -q 'savestate_directory = "'"$work/Game Saves"'/GBA"' "$work/gba-saves.cfg" \
+	|| fail "another system lost its savestate directory"
+if grep -q '/armsx2' "$work/gba-saves.cfg"; then
+	fail "the PS2 state directory leaked into another system"
+fi
 
 echo "armsx2-storage: ok"

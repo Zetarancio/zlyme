@@ -20,7 +20,8 @@ LIBRETRO_ARMSX2_LICENSE_FILES = \
 	COPYING.GPLv3 \
 	bin/resources/fonts/Roboto-Regular-copyright \
 	bin/resources/fonts/Twemoji.Mozilla-license \
-	bin/resources/fonts/promptfont-license
+	bin/resources/fonts/promptfont-license \
+	bin/resources/fonts/Font-Awesome-OFL-1.1.txt
 LIBRETRO_ARMSX2_SUPPORTS_IN_SOURCE_BUILD = NO
 
 LIBRETRO_ARMSX2_DEPENDENCIES = host-clang \
@@ -62,8 +63,18 @@ LIBRETRO_ARMSX2_CONF_OPTS += -DCMAKE_CXX_COMPILER_TARGET=aarch64-buildroot-linux
 LIBRETRO_ARMSX2_CONF_OPTS += -DCMAKE_AR=$(HOST_DIR)/bin/llvm-ar
 LIBRETRO_ARMSX2_CONF_OPTS += -DCMAKE_RANLIB=$(HOST_DIR)/bin/llvm-ranlib
 # Clang's shared link line does not pull the GCC C++ runtime on its own.
-# The core imports those symbols, so they have to be named.
-LIBRETRO_ARMSX2_CONF_OPTS += -DCMAKE_SHARED_LINKER_FLAGS="-lstdc++ -lgcc_s"
+# --no-undefined fails the link if a required symbol is still missing.
+LIBRETRO_ARMSX2_CONF_OPTS += \
+	-DCMAKE_SHARED_LINKER_FLAGS="-Wl,--no-undefined -lstdc++ -lgcc_s -lm"
+
+# fa-solid-900.ttf identifies itself as Font Awesome 7 Free Solid 7.2.0.
+# The OFL text is Font Awesome's 7.2.0 LICENSE.txt. The TTF is the copy
+# shipped in the ARMSX2 tree, not a second download of the font.
+define LIBRETRO_ARMSX2_ADD_FONT_LICENSE
+	$(INSTALL) -D -m 0644 $(LIBRETRO_ARMSX2_PKGDIR)/Font-Awesome-OFL-1.1.txt \
+		$(@D)/bin/resources/fonts/Font-Awesome-OFL-1.1.txt
+endef
+LIBRETRO_ARMSX2_POST_PATCH_HOOKS += LIBRETRO_ARMSX2_ADD_FONT_LICENSE
 
 define LIBRETRO_ARMSX2_INSTALL_TARGET_CMDS
 	so=$$(find $(@D)/buildroot-build -name armsx2_libretro.so -type f); \
@@ -75,6 +86,8 @@ define LIBRETRO_ARMSX2_INSTALL_TARGET_CMDS
 	cp -a $(@D)/bin/resources/. $(TARGET_DIR)/usr/share/armsx2/resources/
 	$(INSTALL) -D -m 0644 $(@D)/bin/resources-overlay/armsx2_overrides.yaml \
 		$(TARGET_DIR)/usr/share/armsx2/resources/armsx2_overrides.yaml
+	$(INSTALL) -D -m 0644 $(LIBRETRO_ARMSX2_PKGDIR)/Font-Awesome-OFL-1.1.txt \
+		$(TARGET_DIR)/usr/share/armsx2/resources/fonts/Font-Awesome-OFL-1.1.txt
 	$(INSTALL) -D -m 0755 $(LIBRETRO_ARMSX2_PKGDIR)/start_armsx2.sh \
 		$(TARGET_DIR)/usr/bin/start_armsx2
 endef
