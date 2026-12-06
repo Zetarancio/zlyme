@@ -188,15 +188,109 @@ grep -q 'savestate_directory = "'"$work/Game Saves"'/PS2/armsx2"' "$work/ps2-sav
 	|| fail "PS2 RetroArch states are not isolated"
 printf '%s\n' "$ra_out" | grep -q 'CORE='"$sys/armsx2_libretro.so" \
 	|| fail "a saved AetherSX2 core name replaced ARMSX2: $ra_out"
+# The retired name still loses when that file is actually present.
+printf 'stale\n' >"$sys/aethersx2_libretro.so"
+ra_out=$(
+	XDG_CONFIG_HOME=$work/ra-cfg \
+	BIOS_PATH=$work/ra-bios \
+	SAVES_PATH="$work/Game Saves" \
+	EMU_TAG=PS2 \
+	ZLYME_RA_DRY_RUN=1 \
+	ZLYME_RA_SYSTEM_CORES=$sys \
+	ZLYME_RA_USER_CORES=$sys \
+	ZLYME_RA_MINUI=$work/minui.cfg \
+	ZLYME_RA_SAVES=$work/ps2-saves.cfg \
+	ZLYME_EMU_CORE=aethersx2 \
+	sh "$RA" -L "$sys/armsx2_libretro.so" "$rom"
+) || fail "present AetherSX2 core was not ignored"
+printf '%s\n' "$ra_out" | grep -q 'CORE='"$sys/armsx2_libretro.so" \
+	|| fail "a present AetherSX2 core replaced ARMSX2: $ra_out"
+printf 'custom\n' >"$sys/custom_libretro.so"
+ra_out=$(
+	XDG_CONFIG_HOME=$work/ra-cfg \
+	BIOS_PATH=$work/ra-bios \
+	SAVES_PATH="$work/Game Saves" \
+	EMU_TAG=PS2 \
+	ZLYME_RA_DRY_RUN=1 \
+	ZLYME_RA_SYSTEM_CORES=$sys \
+	ZLYME_RA_USER_CORES=$sys \
+	ZLYME_RA_MINUI=$work/minui.cfg \
+	ZLYME_RA_SAVES=$work/ps2-saves.cfg \
+	ZLYME_EMU_CORE=custom \
+	sh "$RA" -L "$sys/armsx2_libretro.so" "$rom"
+) || fail "custom core dry run failed"
+printf '%s\n' "$ra_out" | grep -q 'CORE='"$sys/custom_libretro.so" \
+	|| fail "a supported custom core was ignored: $ra_out"
+# An overlay that keeps storage keys must not move the PS2 directories.
+ov=$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-overlay
+ovcfg=$work/overlay.cfg
+ovdb=$work/overlays.tsv
+romdir=$(dirname "$rom")
+ZLYME_OVERLAY_DB=$ovdb "$ov" write-cfg "$ovcfg" "$work/frame.png"
+printf '%s\n' \
+	'savestate_directory = "/tmp/wrong-states"' \
+	'savefile_directory = "/tmp/wrong-saves"' \
+	'system_directory = "/tmp/wrong-bios"' \
+	'video_smooth = "false"' >> "$ovcfg"
+ZLYME_OVERLAY_DB=$ovdb "$ov" assign "$romdir" "$ovcfg"
+ra_out=$(
+	XDG_CONFIG_HOME=$work/ra-cfg \
+	BIOS_PATH=$work/ra-bios \
+	SAVES_PATH="$work/Game Saves" \
+	EMU_TAG=PS2 \
+	ZLYME_RA_DRY_RUN=1 \
+	ZLYME_RA_SYSTEM_CORES=$sys \
+	ZLYME_RA_USER_CORES=$sys \
+	ZLYME_RA_MINUI=$work/minui.cfg \
+	ZLYME_RA_SAVES=$work/ps2-saves.cfg \
+	ZLYME_OVERLAY_BIN=$ov \
+	ZLYME_OVERLAY_DB=$ovdb \
+	sh "$RA" -L "$sys/armsx2_libretro.so" "$rom"
+) || fail "overlay dry run failed"
+# Last matching line in the appended files wins.
+last_state=
+last_save=
+last_bios=
+rest=${ra_out#APPEND=}
+rest=${rest%%CORE=*}
+oldifs=$IFS
+IFS='|'
+set -f
+for piece in $rest; do
+	set +f
+	piece=${piece#"${piece%%[![:space:]]*}"}
+	piece=${piece%"${piece##*[![:space:]]}"}
+	[ -f "$piece" ] || continue
+	while IFS= read -r line; do
+		case "$line" in
+			savestate_directory\ =*) last_state=$line ;;
+			savefile_directory\ =*) last_save=$line ;;
+			system_directory\ =*) last_bios=$line ;;
+		esac
+	done < "$piece"
+done
+set +f
+IFS=$oldifs
+[ "$last_state" = "savestate_directory = \"$work/Game Saves/PS2/armsx2\"" ] \
+	|| fail "overlay moved PS2 states: $last_state"
+[ "$last_save" = "savefile_directory = \"$work/Game Saves/PS2\"" ] \
+	|| fail "overlay moved PS2 saves: $last_save"
+[ "$last_bios" = "system_directory = \"$work/ra-bios\"" ] \
+	|| fail "overlay moved the BIOS directory: $last_bios"
+grep -q 'video_smooth = "false"' "$ovcfg" || fail "overlay lost an unrelated setting"
+grep -q 'input_overlay ' "$ovcfg" || fail "overlay lost its picture"
 [ "$(cksum "$work/ra-cfg/retroarch/retroarch.cfg")" = "$user_before" ] \
 	|| fail "RetroArch user configuration was rewritten"
 # The content overlay is appended after the save file, so a per-game
 # file can replace the session directory. This checks that order.
 awk '
-	/\[ -s "\$\{RA_SAVES:-/ { saves = NR }
-	/zlyme-overlay for-rom/ { overlay = NR }
-	END { exit (saves && overlay && saves < overlay) ? 0 : 1 }
-' "$RA" || fail "a content overlay no longer follows the save directory"
+	index($0, "APPEND=\"$APPEND|$RA_SAVES\"") {
+		if (!first) first = NR
+		last = NR
+	}
+	index($0, "for-rom") { overlay = NR }
+	END { exit (first && overlay && last && first < overlay && overlay < last) ? 0 : 1 }
+' "$RA" || fail "PS2 paths are not enforced after the content overlay"
 ra_out=$(
 	XDG_CONFIG_HOME=$work/ra-cfg \
 	BIOS_PATH=$work/ra-bios \
