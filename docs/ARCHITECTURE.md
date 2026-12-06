@@ -590,7 +590,7 @@ FinalBurn Neo and MAME 2003-Plus look up BIOS archives themselves. The order is 
 
 RetroArch 1.22.2 draws RGUI into a 320×240 buffer and scales that buffer. The scale options in that version do not enlarge the glyphs. That limit stays open.
 
-PlayStation 2 is the ARMSX2 3.0.2 libretro core. `start_armsx2` launches it through RetroArch. Firmware resources stay in `/usr/share/armsx2/resources`. Configuration and cache stay in `/storage/.config/armsx2`. BIOS is the active library's `Bios/PS2`. Memory cards stay in that library's `Saves/PS2`. Savestates stay in `Saves/PS2/armsx2`, so an older AetherSX2 state is not loaded. The launcher does not copy memory cards or a patch archive.
+PlayStation 2 is the ARMSX2 3.0.2 libretro core. `start_armsx2` launches it through RetroArch. Firmware resources stay in `/usr/share/armsx2/resources`. Configuration and cache stay in `/storage/.config/armsx2` on the OS card. BIOS is the runtime union of every mounted library, with the ROM library winning a duplicate path, and the core reads `Bios/PS2` inside that view. Memory cards follow the existing save-root policy under `Saves/PS2`. ARMSX2's own savestates and RetroArch's serialized states both use `Saves/PS2/armsx2`, so an older AetherSX2 state in `Saves/PS2` is not loaded. The launcher does not copy memory cards, create a BIOS, or copy a patch archive. A content overlay appended after the session save file can still replace the RetroArch state directory for that launch. The user RetroArch configuration is not rewritten.
 
 ## 13. Services
 

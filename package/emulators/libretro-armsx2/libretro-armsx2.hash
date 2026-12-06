@@ -1,3 +1,7 @@
 # Locally computed
 sha256  e914ca69b33ae0d8bf0a003f54a1a278021e40810746ac951005b1df18835a4f  libretro-armsx2-bcfb7fdd66f31248555e01a447b8b63795b059b2.tar.gz
 sha256  8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903  COPYING.GPLv3
+sha256  8fb8f30f9898fcecec3620dba5847de9b56fa1c111760873ed40c6d466839549  bin/resources/fonts/Roboto-Regular-copyright
+sha256  0b6a48b98dd4c1dcccf54510735749b9c3c2007157afe6c56467247b338c6072  bin/resources/fonts/Twemoji.Mozilla-license
+sha256  9019d15ccd7a175946a326812b70c3603d074f3016edfe0fc7b261006643f934  bin/resources/fonts/promptfont-license
+sha256  20c6f40715a567c97b80f6944beb8bb325835cab47ea7dcab89ee3b8e077eced  bin/resources/fonts/Font-Awesome-OFL-1.1.txt

@@ -63,13 +63,52 @@ fi
 if grep -q 'Buttons/A' "$DOL"; then
 	fail "the launcher still writes a Dolphin pad expression"
 fi
-grep -q 'Cross is RetroPad B' "$AE" || fail "PS2 Cross is not RetroPad B"
-grep -q 'Circle is A' "$AE" || fail "PS2 Circle is not RetroPad A"
-grep -q 'Square is Y' "$AE" || fail "PS2 Square is not RetroPad Y"
-grep -q 'Triangle is X' "$AE" || fail "PS2 Triangle is not RetroPad X"
 if grep -q 'SDL-0/' "$AE"; then
 	fail "PS2 launcher still binds SDL buttons"
 fi
+# The launcher comment is not the mapping. Read the pinned source.
+armsx2_main=
+for candidate in \
+	"$ROOT"/output/build/libretro-armsx2-*/pcsx2-libretro/Main.cpp \
+	"$ROOT"/dl/libretro-armsx2/libretro-armsx2-bcfb7fdd66f31248555e01a447b8b63795b059b2.tar.gz
+do
+	# The glob stays literal when the build tree is absent.
+	[ -e "$candidate" ] || continue
+	armsx2_main=$candidate
+	break
+done
+[ -n "$armsx2_main" ] || fail "pinned ARMSX2 source is not available"
+mapdir=$(mktemp -d)
+if [ "${armsx2_main%.tar.gz}" != "$armsx2_main" ]; then
+	tar -xOf "$armsx2_main" \
+		ARMSX2-bcfb7fdd66f31248555e01a447b8b63795b059b2/pcsx2-libretro/Main.cpp \
+		> "$mapdir/Main.cpp"
+	armsx2_main=$mapdir/Main.cpp
+fi
+for pair in \
+	'JOYPAD_B, PadDualshock2::Inputs::PAD_CROSS' \
+	'JOYPAD_A, PadDualshock2::Inputs::PAD_CIRCLE' \
+	'JOYPAD_Y, PadDualshock2::Inputs::PAD_SQUARE' \
+	'JOYPAD_X, PadDualshock2::Inputs::PAD_TRIANGLE' \
+	'JOYPAD_L, PadDualshock2::Inputs::PAD_L1' \
+	'JOYPAD_L2, PadDualshock2::Inputs::PAD_L2' \
+	'JOYPAD_R, PadDualshock2::Inputs::PAD_R1' \
+	'JOYPAD_R2, PadDualshock2::Inputs::PAD_R2' \
+	'JOYPAD_L3, PadDualshock2::Inputs::PAD_L3' \
+	'JOYPAD_R3, PadDualshock2::Inputs::PAD_R3' \
+	'JOYPAD_SELECT, PadDualshock2::Inputs::PAD_SELECT' \
+	'JOYPAD_START, PadDualshock2::Inputs::PAD_START' \
+	'JOYPAD_UP, PadDualshock2::Inputs::PAD_UP' \
+	'JOYPAD_DOWN, PadDualshock2::Inputs::PAD_DOWN' \
+	'JOYPAD_LEFT, PadDualshock2::Inputs::PAD_LEFT' \
+	'JOYPAD_RIGHT, PadDualshock2::Inputs::PAD_RIGHT'
+do
+	grep -q "$pair" "$armsx2_main" || fail "PS2 map missing $pair"
+done
+if grep -q 'JOYPAD_B, PadDualshock2::Inputs::PAD_CIRCLE' "$armsx2_main"; then
+	fail "PS2 Cross is still RetroPad A"
+fi
+rm -rf "$mapdir"
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

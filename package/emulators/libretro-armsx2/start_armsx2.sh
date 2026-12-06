@@ -1,29 +1,54 @@
 #!/bin/sh
 # ARMSX2 libretro. RetroArch owns KMS and the virtual pad.
-# Cross is RetroPad B, Circle is A, Square is Y, Triangle is X.
-# BIOS and memory cards follow the active library. Savestates are a
-# separate directory under Saves/PS2 so an AetherSX2 state is not
-# loaded. This script does not copy memory cards or a patch archive.
+# The core maps RetroPad B to Cross, A to Circle, Y to Square, and X
+# to Triangle. BIOS is the runtime union. Saves follow the save-root
+# policy. Configuration stays on the OS card. This script does not
+# copy memory cards or a patch archive, and it does not create a BIOS.
 ROM="$1"
-SDCARD="${SDCARD_PATH:-/storage}"
-BIOS="${BIOS_PATH:-$SDCARD/Bios}"
-SAVES="${SAVES_PATH:-$SDCARD/Saves}"
-CFG="${SDCARD}/.config/armsx2"
+OS_CONFIG="${XDG_CONFIG_HOME:-${ZLYME_OS_CONFIG:-/storage/.config}}"
+CFG="$OS_CONFIG/armsx2"
 
 if [ -z "$ROM" ] || [ ! -e "$ROM" ]; then
 	echo "armsx2: missing ROM" >&2
 	exit 1
 fi
 
-mkdir -p "$BIOS/PS2" "$SAVES/PS2/armsx2" "$CFG/inis" "$CFG/cache"
+_lib=${ZLYME_LIBRARY_SH:-/usr/share/nextui/bin/zlyme-library.sh}
+if [ -r "$_lib" ]; then
+	# shellcheck disable=SC1090
+	. "$_lib"
+	if [ "${ZLYME_RESOLVED_ROM:-}" != "$ROM" ] || [ -z "${BIOS_PATH:-}" ] \
+		|| [ -z "${SAVES_PATH:-}" ]; then
+		zlyme_library_for "$ROM" || exit 1
+	fi
+fi
+unset _lib
 
-export ZLYME_PS2_BIOS="$BIOS/PS2"
-export ZLYME_PS2_SAVES="$SAVES/PS2"
-export ZLYME_PS2_STATES="$SAVES/PS2/armsx2"
+if [ -z "${BIOS_PATH:-}" ] || [ -z "${SAVES_PATH:-}" ]; then
+	echo "armsx2: BIOS and save paths are not resolved" >&2
+	exit 1
+fi
+
+armsx2_need_dir() {
+	if ! mkdir -p "$1"; then
+		echo "armsx2: could not create $1" >&2
+		exit 1
+	fi
+}
+
+armsx2_need_dir "$SAVES_PATH/PS2"
+armsx2_need_dir "$SAVES_PATH/PS2/armsx2"
+armsx2_need_dir "$CFG/inis"
+armsx2_need_dir "$CFG/cache"
+
+export EMU_TAG="${EMU_TAG:-PS2}"
+export ZLYME_PS2_BIOS="$BIOS_PATH/PS2"
+export ZLYME_PS2_SAVES="$SAVES_PATH/PS2"
+export ZLYME_PS2_STATES="$SAVES_PATH/PS2/armsx2"
 export ZLYME_PS2_CONFIG="$CFG"
 export ZLYME_PS2_RESOURCES=/usr/share/armsx2/resources
-export HOME="${USERDATA_PATH:-$SDCARD/.config/nextui/${PLATFORM:-my355}}"
-export XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$SDCARD/.config}"
+export HOME="${USERDATA_PATH:-$OS_CONFIG/nextui/${PLATFORM:-my355}}"
+export XDG_CONFIG_HOME="$OS_CONFIG"
 export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-kmsdrm}"
 if [ -r /usr/share/zlyme/pak-input.sh ]; then
 	# shellcheck disable=SC1091
