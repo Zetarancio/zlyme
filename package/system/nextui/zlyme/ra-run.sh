@@ -234,6 +234,10 @@ if [ "${1:-}" = "-L" ] && [ -n "${2:-}" ]; then
 	_base=$(basename "$_req")
 	if [ -n "${ZLYME_EMU_CORE:-}" ]; then
 		_alt=${ZLYME_EMU_CORE}_libretro.so
+		# A saved AetherSX2 choice is not a supported custom core.
+		if [ "$_ra_tag" = PS2 ] && [ "$_alt" = aethersx2_libretro.so ]; then
+			_alt=
+		fi
 		if core_name_ok "$_alt"; then
 			_base=$_alt
 		fi
@@ -420,12 +424,20 @@ APPEND=$RA_AC
 [ -s "$MINUI_RA" ] && APPEND="$MINUI_RA|$APPEND"
 [ -s "${HDMI_RA:-}" ] && APPEND="$APPEND|$HDMI_RA"
 [ -s "${RA_SAVES:-}" ] && APPEND="$APPEND|$RA_SAVES"
-if [ -n "${_ra_rom:-}" ] && [ -x /usr/sbin/zlyme-overlay ]; then
-	_ov=$(/usr/sbin/zlyme-overlay for-rom "$_ra_rom" 2>/dev/null || true)
+_ovbin=${ZLYME_OVERLAY_BIN:-/usr/sbin/zlyme-overlay}
+if [ -n "${_ra_rom:-}" ] && [ -x "$_ovbin" ]; then
+	_ov=$("$_ovbin" for-rom "$_ra_rom" 2>/dev/null || true)
 	if [ -n "$_ov" ] && [ -f "$_ov" ]; then
 		APPEND="$APPEND|$_ov"
 	fi
 	unset _ov
+fi
+unset _ovbin
+# A content overlay may keep a savestate or BIOS line. For PS2 that
+# line must not win. The session file is appended again and is not
+# written into the overlay or the user configuration.
+if [ "$_ra_tag" = PS2 ] && [ -s "${RA_SAVES:-}" ]; then
+	APPEND="$APPEND|$RA_SAVES"
 fi
 
 if [ -n "$ZLYME_RA_DRY_RUN" ]; then
