@@ -11,7 +11,7 @@ AUTO=$ROOT/package/emulators/retroarch/zlyme/autoconfig/sdl2/Microsoft\ X-Box\ 3
 PP=$ROOT/board/my355/fsoverlay/usr/share/zlyme/emu-defaults/ppsspp.ini
 CTRL=$ROOT/board/my355/fsoverlay/usr/share/zlyme/emu-defaults/controls.ini
 DOL=$ROOT/package/emulators/libretro-dolphin/start_dolphin.sh
-AE=$ROOT/package/emulators/aethersx2/start_aethersx2.sh
+AE=$ROOT/package/emulators/libretro-armsx2/start_armsx2.sh
 SEED=$ROOT/package/system/nextui/zlyme/zlyme-stock-seed
 CLEAN=$ROOT/package/system/nextui/zlyme/zlyme-game-cleanup.sh
 
@@ -63,13 +63,52 @@ fi
 if grep -q 'Buttons/A' "$DOL"; then
 	fail "the launcher still writes a Dolphin pad expression"
 fi
-grep -c 'Cross = SDL-0/B' "$AE" | grep -qx 2 || fail "AetherSX2 Cross is not south in both templates"
-grep -c 'Circle = SDL-0/A' "$AE" | grep -qx 2 || fail "AetherSX2 Circle is not east in both templates"
-grep -c 'Square = SDL-0/Y' "$AE" | grep -qx 2 || fail "AetherSX2 Square is not west in both templates"
-grep -c 'Triangle = SDL-0/X' "$AE" | grep -qx 2 || fail "AetherSX2 Triangle is not north in both templates"
-if grep -q 'Cross = SDL-0/A' "$AE"; then
-	fail "AetherSX2 Cross is still SDL A"
+if grep -q 'SDL-0/' "$AE"; then
+	fail "PS2 launcher still binds SDL buttons"
 fi
+# The launcher comment is not the mapping. Read the pinned source.
+armsx2_main=
+for candidate in \
+	"$ROOT"/output/build/libretro-armsx2-*/pcsx2-libretro/Main.cpp \
+	"$ROOT"/dl/libretro-armsx2/libretro-armsx2-bcfb7fdd66f31248555e01a447b8b63795b059b2.tar.gz
+do
+	# The glob stays literal when the build tree is absent.
+	[ -e "$candidate" ] || continue
+	armsx2_main=$candidate
+	break
+done
+[ -n "$armsx2_main" ] || fail "pinned ARMSX2 source is not available"
+mapdir=$(mktemp -d)
+if [ "${armsx2_main%.tar.gz}" != "$armsx2_main" ]; then
+	tar -xOf "$armsx2_main" \
+		ARMSX2-bcfb7fdd66f31248555e01a447b8b63795b059b2/pcsx2-libretro/Main.cpp \
+		> "$mapdir/Main.cpp"
+	armsx2_main=$mapdir/Main.cpp
+fi
+for pair in \
+	'JOYPAD_B, PadDualshock2::Inputs::PAD_CROSS' \
+	'JOYPAD_A, PadDualshock2::Inputs::PAD_CIRCLE' \
+	'JOYPAD_Y, PadDualshock2::Inputs::PAD_SQUARE' \
+	'JOYPAD_X, PadDualshock2::Inputs::PAD_TRIANGLE' \
+	'JOYPAD_L, PadDualshock2::Inputs::PAD_L1' \
+	'JOYPAD_L2, PadDualshock2::Inputs::PAD_L2' \
+	'JOYPAD_R, PadDualshock2::Inputs::PAD_R1' \
+	'JOYPAD_R2, PadDualshock2::Inputs::PAD_R2' \
+	'JOYPAD_L3, PadDualshock2::Inputs::PAD_L3' \
+	'JOYPAD_R3, PadDualshock2::Inputs::PAD_R3' \
+	'JOYPAD_SELECT, PadDualshock2::Inputs::PAD_SELECT' \
+	'JOYPAD_START, PadDualshock2::Inputs::PAD_START' \
+	'JOYPAD_UP, PadDualshock2::Inputs::PAD_UP' \
+	'JOYPAD_DOWN, PadDualshock2::Inputs::PAD_DOWN' \
+	'JOYPAD_LEFT, PadDualshock2::Inputs::PAD_LEFT' \
+	'JOYPAD_RIGHT, PadDualshock2::Inputs::PAD_RIGHT'
+do
+	grep -q "$pair" "$armsx2_main" || fail "PS2 map missing $pair"
+done
+if grep -q 'JOYPAD_B, PadDualshock2::Inputs::PAD_CIRCLE' "$armsx2_main"; then
+	fail "PS2 Cross is still RetroPad A"
+fi
+rm -rf "$mapdir"
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

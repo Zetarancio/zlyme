@@ -1,0 +1,61 @@
+--- a/pcsx2-libretro/Main.cpp
++++ b/pcsx2-libretro/Main.cpp
+@@ -201,9 +201,8 @@
+ 
+ bool LibretroCore::InitializeConfig()
+ {
+-	// Everything (resources, bios, memcards, cache, ini) lives under
+-	// <retro system dir>/pcsx2 so the core is self-contained and shares BIOS
+-	// files with other PS2 cores' conventions.
++	// Firmware resources, configuration, and the active library stay apart.
++	// Unset variables keep the upstream system directory.
+ 	const char* system_base = nullptr;
+ 	if (!environ_cb(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &system_base) || !system_base)
+ 	{
+@@ -211,9 +210,16 @@
+ 		return false;
+ 	}
+ 
++	auto zlyme_path = [](const char* name) -> const char* {
++		const char* value = std::getenv(name);
++		return (value && value[0]) ? value : nullptr;
++	};
++	const char* zres = zlyme_path("ZLYME_PS2_RESOURCES");
++	const char* zcfg = zlyme_path("ZLYME_PS2_CONFIG");
++
+ 	EmuFolders::AppRoot = Path::Combine(system_base, "pcsx2");
+-	EmuFolders::Resources = Path::Combine(EmuFolders::AppRoot, "resources");
+-	EmuFolders::DataRoot = EmuFolders::AppRoot;
++	EmuFolders::Resources = zres ? zres : Path::Combine(EmuFolders::AppRoot, "resources");
++	EmuFolders::DataRoot = zcfg ? zcfg : EmuFolders::AppRoot;
+ 	// Normally derived inside SetDataDirectory(), which the libretro path
+ 	// bypasses (the frontend dictates the root) -- set it explicitly or the
+ 	// INI lands in the process cwd.
+@@ -269,9 +275,27 @@
+ 	// input/audio replaced by the libretro paths.
+ 	{
+ 		auto lock = Host::GetSettingsLock();
++#ifdef ENABLE_VULKAN
+ 		s_base_settings->SetIntValue("EmuCore/GS", "Renderer",
+ 			static_cast<int>(GSRendererType::VK));
++#else
++		s_base_settings->SetIntValue("EmuCore/GS", "Renderer",
++			static_cast<int>(GSRendererType::OGL));
++#endif
+ 		s_base_settings->SetBoolValue("InputSources", "SDL", false);
++		// Absolute paths. A relative folder would land under DataRoot.
++		if (const char* bios = zlyme_path("ZLYME_PS2_BIOS"))
++			s_base_settings->SetStringValue("Folders", "Bios", bios);
++		if (const char* cards = zlyme_path("ZLYME_PS2_SAVES"))
++			s_base_settings->SetStringValue("Folders", "MemoryCards", cards);
++		if (const char* states = zlyme_path("ZLYME_PS2_STATES"))
++			s_base_settings->SetStringValue("Folders", "Savestates", states);
++		if (zcfg)
++		{
++			const std::string cache = Path::Combine(zcfg, "cache");
++			s_base_settings->SetStringValue("Folders", "Cache", cache.c_str());
++			s_base_settings->SetStringValue("Folders", "Logs", "/tmp");
++		}
+ 		// Audio goes out through retro_run pulling the stream ring; the Null
+ 		// backend keeps SPU2 mixing into the ring with no device thread.
+ 		s_base_settings->SetStringValue("SPU2/Output", "Backend", "Null");

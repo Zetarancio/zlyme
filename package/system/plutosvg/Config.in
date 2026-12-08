@@ -1,0 +1,13 @@
+config BR2_PACKAGE_PLUTOSVG
+	bool "plutosvg"
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	select BR2_PACKAGE_PLUTOVG
+	select BR2_PACKAGE_FREETYPE
+	help
+	  PlutoSVG 0.0.8. FreeType integration is enabled. ARMSX2
+	  uses it for vector overlays. Examples are not installed.
+
+	  https://github.com/sammycage/plutosvg
+
+comment "plutosvg needs a toolchain with threads"
+	depends on !BR2_TOOLCHAIN_HAS_THREADS

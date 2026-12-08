@@ -40,7 +40,7 @@ PICO native
 PKM pokemini
 PORTS port
 PS pcsx_rearmed
-PS2 aethersx2
+PS2 start_armsx2
 PSP ppsspp
 SATURN yabasanshiro
 SCUMMVM scummvm
