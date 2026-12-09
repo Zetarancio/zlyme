@@ -57,7 +57,7 @@ Hardware validation follows the change.
 - An exceptional path that was not observed is an open limitation. It is not a failed test.
 - Compilation is not hardware acceptance.
 
-Phase 20F is one integrated product OTA, in four groups. After acceptance it finalizes the `zlyme44.6` changelog. `CHANGELOG.md` keeps an empty `Unreleased` heading until that acceptance. Prefer the existing SSH diagnostics. Use the controls, the cable, or the display when the behavior is only visible that way.
+Phase 20F is one integrated product OTA, in four groups. After acceptance it finalizes the `zlyme44.6` changelog. `CHANGELOG.md` carries the draft `Unreleased` entry, distinguishing selected software from unaccepted behavior; finalize it after the relevant acceptance and disposition decisions. Prefer the existing SSH diagnostics. Use the controls, the cable, or the display when the behavior is only visible that way.
 
 1. Update, boot, storage, and power: the orderly OTA, the kernel identity, both SD cards, battery reporting, charging, and suspend/resume.
 2. Graphics, display, and audio: one Mali workload, one Panfrost workload, a BCSH change, HDMI connect and disconnect, and the normal audio route.
@@ -171,7 +171,7 @@ Accepted, with the limits recorded here:
 
 Still deferred:
 
-- The ARMSX2 3.0.2 libretro core is selected and host-built. No product image contains it, and it has not been run on the Flip. The December 5 installed root still has AetherSX2. `docs/research/phase-20-plan.md`.
+- Build 48173580461 produced the December 9 product candidate with ARMSX2, Amiberry and Dolphin libretro packages installed to the target. PR #59's hosted container gate is accepted. Independent SquashFS inspection, removal of retired proprietary payloads, corresponding-source and notice checks, and the remaining hardware acceptance are open. The December 5 installed root still has AetherSX2. Published 44.5 OTA compatibility, executed U-Boot, base voltages, Panfrost GLES and logs off remain release gates. See `docs/research/phase-20-plan.md`.
 
 - `commit_update` in `package/boot/zlyme-initramfs/init` copies the pending root onto the only `/boot/zlyme`. The initramfs BusyBox has `CONFIG_FEATURE_NON_POSIX_CP` enabled, so `cp -f` unlinks that file before writing the new one. A failed copy logs that the previous root was not verified and leaves the pending file in place. `cp -f` may already have unlinked the only root. The caller logs the failure and continues. The shell runs only when `do_root` itself fails, including when the root is missing or will not mount after that unlink. Kernel, DTB, and overlays are written before the reboot. `docs/ARCHITECTURE.md` already records that the copy is not atomic and that recovery of a partial root is not established. A machine that can no longer mount that root cannot apply another OTA. Restoring the boot files is a copy from external media, and `docs/OPERATIONS.md` owns that procedure. No replacement update algorithm is authorized. A later OTA test does not treat this path as crash-safe.
 - `board/my355/fsoverlay/usr/sbin/zlyme-audio` `save` and `drop_key` follow `mv -f` with `rmdir` of the lock, and the `rmdir` failure is ignored. Callers that check `save` can treat a failed move as success. A lock directory left by a killed process was not observed on hardware and is not confirmed. Do not change the audio path for this note.

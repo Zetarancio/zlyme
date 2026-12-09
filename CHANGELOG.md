@@ -8,24 +8,20 @@ Earlier development builds were published as GitHub prereleases. Their history i
 
 ### Changed
 
-- The system runs on Linux 7.3.7. An ordinary update does not write a new bootloader. The download includes U-Boot 2026.10, and that bootloader is not applied until you choose to install it.
-- PSP games use PPSSPP 1.20.4. Saves you already have stay on the card.
-- Nintendo DS uses DSperate 4.2.0. Saves and settings already written for DSperate stay.
-- Laserdisc games use Hypseus 3.0.2.
-- ScummVM games use the 2026.4.0 release. Point ScummVM at the same game folders as before.
-- RPG Maker 2000 and 2003 games use EasyRPG 0.8.1.1.
-- ColecoVision uses Gearcoleco 1.8.2.
-- Flash games use Ruffle Handheld 6.0.
-- The other cartridge and disc cores were rebuilt from newer source. This does not by itself mean a game that failed before will start, or that a game that worked will be faster.
-- Controllers still use the on-screen PlayStation and Xbox positions already described in the [user guide](https://github.com/Zetarancio/zlyme/blob/main/docs/USER_GUIDE.md). The controller service itself was updated.
-- Speaker, headphone, HDMI, and Bluetooth headphone audio still share one volume. The audio and Bluetooth components were updated. A connected headset is used for sound. A Bluetooth controller is not. HDMI sound is still used only when the display says it can play audio.
+- Linux is updated to 7.3.7. The card image and OTA also include U-Boot 2026.10, but an ordinary OTA does not install the bootloader. The new bootloader has not yet been accepted on the Flip.
+- Nintendo DS games use DSperate 4.2.0. Existing DSperate saves and settings stay on the card. PSP games use PPSSPP 1.20.4, Flash games use Ruffle Handheld 6.0, and RPG Maker 2000 and 2003 games use EasyRPG 0.8.1.1.
+- Laserdisc games use Hypseus 3.0.2 with SDL3, ScummVM is updated to 2026.4.0, and ColecoVision uses Gearcoleco 1.8.2. Many of the other libretro cores are updated too. The supported system list stays the same.
+- PlayStation 2 moves from AetherSX2 to the ARMSX2 3.0.2 libretro core. Keep your BIOS files in `Bios/PS2` and memory cards in `Saves/PS2`. New savestates go in `Saves/PS2/armsx2`; the previous emulator's states and settings are not imported. Back up your memory cards before trying the new emulator. Compatibility with existing cards has not yet been confirmed.
+- Amiga moves to the Amiberry 8.5.0 libretro core, and GameCube and Wii use the Dolphin libretro core instead of the standalone emulator. Existing saves stay on the card; don't assume old savestates or settings work with the new cores. Amiga kickstarts and any required WHDLoad files or IPF plugin are described in the [user guide](https://github.com/Zetarancio/zlyme/blob/main/docs/USER_GUIDE.md#bios).
+- The controller service is updated to InputPlumber 0.82.0. The virtual Xbox 360 pad and physical button positions stay the same.
+- The audio and Bluetooth stack moves to PipeWire 1.6.12, WirePlumber 0.5.19 and BlueZ 5.88. Speaker, wired headphones, HDMI and Bluetooth headsets still share the same mixer and volume controls. SDL 3.4.22 is available to games and ports alongside SDL 2.
 
 ### Known limitations
 
-- PlayStation 2, GameCube, Wii, and Amiga use new programs in this update. Picture, sound, and controls for those programs have not been confirmed on a device. Existing game saves and PlayStation 2 memory cards are left where they are. Memory-card compatibility has not been checked. Savestates from the previous PlayStation 2, GameCube, Wii, and Amiga programs are not loaded. PlayStation 2 BIOS files stay in `Bios/PS2`. PlayStation 2 memory cards stay in `Saves/PS2`. Old settings are not copied into the new programs. See the [user guide](https://github.com/Zetarancio/zlyme/blob/main/docs/USER_GUIDE.md).
-- Panfrost graphics, turning system logs off, updating from the published previous release, and writing the new bootloader are still to be checked.
-- The Game Boy Advance ZIP games that were tried still start. Some Chinese characters may not appear in the game list, and a name stored in an older character encoding may be shown incorrectly.
-- A Windows program whose filename contains a non-ASCII character may fail to start. A folder name with those characters may fail too. An ordinary ASCII path continues to work.
+- The new PS2, Amiga, GameCube and Wii backends are built into the candidate, but gameplay on the Flip is not yet accepted. PS2 uses OpenGL ES, not Vulkan. Performance and compatibility improvements are not established. Laserdisc, ScummVM and ColecoVision also still need representative game checks.
+- Panfrost OpenGL ES, turning system logs off, and updating from published zlyme44.5 still need acceptance. PanVK remains experimental.
+- Some Chinese characters may not appear in the game list, and a filename stored in an older character encoding may be shown incorrectly.
+- A Windows program whose filename contains a non-ASCII character may fail to start. An ordinary ASCII path continues to work.
 
 ## [zlyme44.5] - 2026-11-21
 

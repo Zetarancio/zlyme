@@ -93,6 +93,7 @@ Folders sit under `Roms/` on any library. BIOS names are inside `Bios/` on any m
 | WonderSwan              | Beetle WonderSwan (libretro)                | `Roms/WonderSwan (WS)/`                           | `.ws` `.wsc` `.zip` `.7z`                                                    | —                                                                                           |
 
 
+- **PlayStation 2:** ARMSX2 uses OpenGL ES. Keep BIOS dumps in `Bios/PS2` and memory cards in `Saves/PS2`. Back up existing memory cards before trying the new core; compatibility has not yet been confirmed. New savestates use `Saves/PS2/armsx2`. Old AetherSX2 states and settings are not imported. Gameplay on the December 9 candidate is not yet accepted.
 - **PSP:** PPSSPP renders with OpenGL. Vulkan is available when the Mali driver is active and you pick it in PPSSPP. The **Panfrost** setting is Mesa OpenGL ES only. The separate experimental **PanVK** setting enables Mesa's Vulkan driver; PPSSPP on that driver did not attach the display, so a PSP game was not shown that way.
 - **Dreamcast:** a new Flycast setup writes a savestate when you quit and loads it the next time that game starts. A Flycast configuration you already have is left as it is, including a setup that does not resume. Hardcore achievements, when that mode is on, leave the savestate unloaded. MENU+START does not write that savestate.
 
@@ -186,7 +187,7 @@ Game Name/Game Name (Disc 1).chd
 Game Name/Game Name (Disc 2).chd
 ```
 
-Open the `.m3u`, not a CHD inside the folder, so RetroArch Disk Control can swap discs. A playlist works only on systems whose Files column in the systems table lists `.m3u`, such as PC Engine, DOS, Dreamcast, and PlayStation. Saturn and Amiga do not use `.m3u` on this image.
+Open the `.m3u`, not a CHD inside the folder, so RetroArch Disk Control can swap discs. A playlist works only on systems whose Files column in the systems table lists `.m3u`, such as PC Engine, DOS, Dreamcast, and PlayStation. Amiga now lists `.m3u` and `.m3u8` with the libretro core; Saturn does not list `.m3u`. Amiga playlist behavior has not yet been checked on a Flip.
 
 ## PICO-8 and Splore
 
