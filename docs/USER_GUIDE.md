@@ -188,7 +188,7 @@ Game Name/Game Name (Disc 1).chd
 Game Name/Game Name (Disc 2).chd
 ```
 
-Open the `.m3u`, not a CHD inside the folder, so RetroArch Disk Control can swap discs. A playlist works only on systems whose Files column in the systems table lists `.m3u`, such as PC Engine, DOS, Dreamcast, and PlayStation. Saturn and Amiga do not use `.m3u` on this image.
+Open the `.m3u`, not a CHD inside the folder, so RetroArch Disk Control can swap discs. A playlist works only on systems whose Files column in the systems table lists `.m3u`, such as PC Engine, DOS, Dreamcast, and PlayStation. Amiga also lists `.m3u` and `.m3u8` with the libretro core; Saturn does not list `.m3u`. Amiga playlist behavior has not yet been checked on a Flip.
 
 ## PICO-8 and Splore
 
