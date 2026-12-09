@@ -94,6 +94,8 @@ Folders sit under `Roms/` on any library. BIOS names are inside `Bios/` on any m
 
 
 - **PSP:** PPSSPP renders with OpenGL. Vulkan is available when the Mali driver is active and you pick it in PPSSPP. The **Panfrost** setting is Mesa OpenGL ES only. The separate experimental **PanVK** setting enables Mesa's Vulkan driver; PPSSPP on that driver did not attach the display, so a PSP game was not shown that way.
+- **PlayStation 2:** ARMSX2 is the selected libretro core. Put your own PS2 BIOS dumps in `Bios/PS2/`. Memory cards stay in `Saves/PS2/` under the existing save-library policy; keep a backup before trying the new emulator, because compatibility with existing AetherSX2 cards is not established. RetroArch and ARMSX2 use `Saves/PS2/armsx2/` for new states. Old AetherSX2 states and settings are not imported. This build uses OpenGL ES, and gameplay on the Flip is not yet verified.
+- **Amiga, GameCube and Wii:** the selected backends are now libretro. Keep backups of existing saves and settings. Do not assume old standalone savestates will load. These replacements still need a device launch.
 - **Dreamcast:** a new Flycast setup writes a savestate when you quit and loads it the next time that game starts. A Flycast configuration you already have is left as it is, including a setup that does not resume. Hardcore achievements, when that mode is on, leave the savestate unloaded. MENU+START does not write that savestate.
 
 

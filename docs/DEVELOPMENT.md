@@ -266,6 +266,8 @@ A hosted Build pulls the digest in `scripts/ci/build-container.digest` through `
 
 Advancing `scripts/ci/build-container.digest` is a reviewed change. Build and publish the candidate container, verify its registry digest and `zlyme.dockerfile` label, and verify the required build tools. Update the digest file in a pull request and validate that pull request. Run one separately authorized candidate firmware Build with `publish_release` false. Merge only after that Build is accepted. The new digest misses the ARMHF export cache. The Docker publication workflow does not write the digest file.
 
+The 2026-12-09 nonpublishing product Build validated the replacement container in PR #59, including the rebuilt ARMHF runtime and stage B image. Its evidence is in the [Phase 20 candidate record](research/phase-20-plan.md#hosted-product-candidate-2026-12-09). A candidate artifact can expire before hardware testing; download and retain the image, OTA and their checksum files before the run's artifact expiry. Do not treat the ZIP digest as the checksum of its individual payloads.
+
 ## Package layout
 
 Top-level package categories:
