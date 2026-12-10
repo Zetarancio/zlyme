@@ -1,0 +1,30 @@
+Subject: [PATCH] SDL3: restore direct-display Vulkan on KMSDRM
+
+The SDL2 frontend in v1.20.4 maps SDL_SYSWM_KMSDRM to
+WINDOWSYSTEM_DISPLAY. The SDL3 conversion lost this branch even though
+VK_USE_PLATFORM_DISPLAY_KHR still enables the direct-display backend.
+Use SDL3's actual video driver, not a desktop window-system fallback.
+
+Upstream: not submitted; local compatibility correction for v2.0.
+---
+ SDL/SDLUtil.cpp | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+--- a/SDL/SDLUtil.cpp
++++ b/SDL/SDLUtil.cpp
+@@ -59,6 +59,15 @@ bool DetermineVulkanWindowSystem(SDL_Window *window, WindowDesc *desc, std::string *errorMessage) {
+ 	}
+ #endif
+ #endif  // VK_USE_PLATFORM_METAL_EXT
++#if defined(VK_USE_PLATFORM_DISPLAY_KHR)
++	const char *driver = SDL_GetCurrentVideoDriver();
++	if (driver && SDL_strcasecmp(driver, "kmsdrm") == 0) {
++		desc->winsys = WINDOWSYSTEM_DISPLAY;
++		desc->data1 = nullptr;
++		desc->data2 = nullptr;
++		return true;
++	}
++#endif
+ 	if (errorMessage) {
+ 		*errorMessage = "Unable to determine Vulkan window system from SDL3 window properties";
+ 	}

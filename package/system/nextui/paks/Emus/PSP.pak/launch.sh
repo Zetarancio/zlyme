@@ -1,6 +1,6 @@
 #!/bin/sh
-# PPSSPP SDL has no --memstick. Config is $XDG_CONFIG_HOME/ppsspp
-# (Knulli). Passing --memstick made PPSSPP treat the config dir as a ROM.
+# PPSSPP 2.0 still defaults to $XDG_CONFIG_HOME/ppsspp. Keep the
+# existing memory-stick and save-bind contract across the upgrade.
 EMU_TAG=$(basename "$(dirname "$0")" .pak)
 ROM="$1"
 # Comment out to skip this pak's log (About → System logs).
@@ -10,6 +10,8 @@ SDCARD_PATH="${SDCARD_PATH:-/storage}"
 USERDATA_PATH="${USERDATA_PATH:-$SDCARD_PATH/.config/nextui/${PLATFORM:-my355}}"
 XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$SDCARD_PATH/.config}"
 export USERDATA_PATH XDG_CONFIG_HOME
+# SDL3 names the video-driver hint SDL_VIDEO_DRIVER. Direct KMS only.
+export SDL_VIDEO_DRIVER=kmsdrm
 mkdir -p "$BIOS_PATH/$EMU_TAG" "$SAVES_PATH/$EMU_TAG"
 HOME="$USERDATA_PATH"
 export HOME
