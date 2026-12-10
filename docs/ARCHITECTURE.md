@@ -737,7 +737,7 @@ The Phase 6 hardware acceptance record is in `docs/research/phase-06-deep-suspen
 
 ### DDR frequency scaling (DMC)
 
-DDR devfreq is the out-of-tree module `rk3568_dmc.ko` from `package/drivers/rk3568-dmc`, installed by Buildroot's kernel-module package under `/lib/modules/<running release>/updates/`. The release is the Linux pin in `docs/DEVELOPMENT.md`, currently 7.2.10, so the file is `updates/rk3568_dmc.ko` in that directory. It is not a kernel patch. Its Device Tree contract is that package's `README.md`. It needs BL31's DDR SIP API version `0x101` or newer, the in-tree Rockchip DFI devfreq-event driver for load, and `center-supply = <&vdd_logic>`. Kernel patch `1010` adds suspend/resume to that DFI driver. The Flip OPPs are 324, 528, 780, and 1056 MHz, all at 900 mV. The driver's default governor is `simple_ondemand`.
+DDR devfreq is the out-of-tree module `rk3568_dmc.ko` from `package/drivers/rk3568-dmc`, installed by Buildroot's kernel-module package under `/lib/modules/<running release>/updates/`. The release follows the Linux pin in `docs/DEVELOPMENT.md`; the file is `updates/rk3568_dmc.ko` in that directory. It is not a kernel patch. Its Device Tree contract is that package's `README.md`. It needs BL31's DDR SIP API version `0x101` or newer, the in-tree Rockchip DFI devfreq-event driver for load, and `center-supply = <&vdd_logic>`. Kernel patch `1010` adds suspend/resume to that DFI driver. The Flip OPPs are 324, 528, 780, and 1056 MHz, all at 900 mV. The driver's default governor is `simple_ondemand`.
 
 There is no `modules-load.d` entry or init script for it. It loads from the `rockchip,rk3568-dmc` modalias during the deferred udev coldplug in `rc.late`. Before suspend it returns DDR to the boot rate.
 
