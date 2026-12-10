@@ -160,6 +160,114 @@ test -d "$sdlive/libs"
 # The storage install is left where it was. This prepare did not replace it.
 grep -q 'newer-pugwash' "$live/pugwash"
 
+# A single selected engine, but each game uses its own library.
+# Exercise the real PAK, resolver, root helper and prepare. Only the
+# privileged bind/cleanup and unrelated BIOS/save setup are mocked.
+usb="$work/usb disk"
+mkdir -p "$usb" "$storage/Roms/Ports (PORTS)" "$sd2/Roms/Ports (PORTS)" \
+	"$usb/Roms/Ports (PORTS)" "$sd2/Roms/ports"
+printf '%s\n' "$storage" "$sd2" "$usb" > "$work/libraries"
+usb_mount=$(printf '%s' "$usb" | sed 's/ /\\040/g')
+printf '/dev/fake %s fake rw 0 0\n' "$sd2" "$usb_mount" > "$work/mounts"
+export ZLYME_TEST_LIBRARY=$ROOT/package/system/nextui/zlyme/zlyme-library.sh
+export ZLYME_TEST_BIND=$work/bind.log
+export ZLYME_TEST_LAUNCHED=$work/port-launched
+export ZLYME_PM_PREPARE=$PREPARE
+export ZLYME_LIBRARY_SH=$work/port-library.sh
+cat > "$ZLYME_LIBRARY_SH" << 'EOF'
+. "$ZLYME_TEST_LIBRARY"
+zlyme_library_for() {
+	library=$(zlyme_library_root "$1")
+	export library
+}
+zlyme_ports_unbind() { :; }
+mkdir() {
+	case "$*" in
+		"-p /roms"|"-p /roms/ports") return 0 ;;
+		*) command mkdir "$@" ;;
+	esac
+}
+mount() {
+	[ "$#" -eq 3 ] && [ "$1" = --bind ] && [ "$3" = /roms/ports ] || return 1
+	[ "${ZLYME_TEST_BIND_FAIL:-0}" = 0 ] || return 1
+	printf '%s\n' "$2" > "$ZLYME_TEST_BIND"
+}
+EOF
+pak=$ROOT/package/system/nextui/paks/Emus/PORTS.pak/launch.sh
+cat > "$work/port.sh" << 'EOF'
+#!/bin/sh
+set -eu
+test "$HM_TOOLS_DIR" = "$ZLYME_TEST_ENGINE/Roms/.portmaster"
+test "$HM_PORTS_DIR" = "$ZLYME_TEST_GAME_DIR"
+test "$HM_SCRIPTS_DIR" = "$ZLYME_TEST_GAME_DIR"
+test "$controlfolder" = /opt/system/Tools/PortMaster
+test "$(cat "$ZLYME_TEST_BIND")" = "$ZLYME_TEST_GAME_DIR"
+test "$(readlink "$ZLYME_PM_RUN/PortMaster")" = "$HM_TOOLS_DIR/PortMaster"
+: > "$ZLYME_TEST_LAUNCHED"
+EOF
+for dir in "$storage/Roms/Ports (PORTS)" "$sd2/Roms/Ports (PORTS)" \
+	"$usb/Roms/Ports (PORTS)" "$sd2/Roms/ports"; do
+	cp "$work/port.sh" "$dir/fixture.sh"
+done
+for engine in "$storage" "$sd2" "$usb"; do
+	"$ROOTBIN" set "$engine"
+	hm=$("$ROOTBIN" export)
+	eval "$hm"
+	test "$HM_TOOLS_DIR" = "$engine/Roms/.portmaster"
+	test "$HM_PORTS_DIR" = "$engine/Roms/Ports (PORTS)"
+	test "$HM_SCRIPTS_DIR" = "$HM_PORTS_DIR"
+	for dir in "$storage/Roms/Ports (PORTS)" "$sd2/Roms/Ports (PORTS)" \
+		"$usb/Roms/Ports (PORTS)" "$sd2/Roms/ports"; do
+		rm -f "$ZLYME_TEST_BIND" "$ZLYME_TEST_LAUNCHED"
+		ZLYME_TEST_ENGINE="$engine" ZLYME_TEST_GAME_DIR="$dir" \
+			sh "$pak" "$dir/fixture.sh"
+		test -f "$ZLYME_TEST_LAUNCHED"
+	done
+done
+# Switching did not delete or merge the other engines.
+grep -q 'newer-pugwash' "$live/pugwash"
+test -f "$sdlive/pugwash"
+test -f "$usb/Roms/.portmaster/PortMaster/pugwash"
+
+# A failed selected-root export must not be masked by an empty eval.
+rm -f "$ZLYME_TEST_BIND" "$ZLYME_TEST_LAUNCHED"
+if ZLYME_PM_PREPARE=/bin/true ZLYME_PM_ROOT_BIN=/bin/false \
+	sh "$pak" "$storage/Roms/Ports (PORTS)/fixture.sh"; then
+	fail "failed root export launched a port"
+fi
+test ! -e "$ZLYME_TEST_BIND"
+test ! -e "$ZLYME_TEST_LAUNCHED"
+
+# Refuse stale library entries and failed binds, even when a file remains.
+"$ROOTBIN" set "$storage"
+printf '/dev/fake %s fake rw 0 0\n' "$sd2" > "$work/mounts"
+if sh "$pak" "$usb/Roms/Ports (PORTS)/fixture.sh"; then
+	fail "unmounted game library launched"
+fi
+test ! -e "$ZLYME_TEST_BIND"
+test ! -e "$ZLYME_TEST_LAUNCHED"
+if ZLYME_TEST_BIND_FAIL=1 sh "$pak" "$sd2/Roms/Ports (PORTS)/fixture.sh"; then
+	fail "failed bind launched a port"
+fi
+test ! -e "$ZLYME_TEST_LAUNCHED"
+
+# A selected engine that is absent must not fall back to another engine.
+"$ROOTBIN" set "$sd2"
+: > "$work/mounts"
+if sh "$pak" "$storage/Roms/Ports (PORTS)/fixture.sh"; then
+	fail "missing selected engine launched a port"
+fi
+test ! -e "$ZLYME_TEST_LAUNCHED"
+test ! -e "$ZLYME_TEST_BIND"
+grep -q 'newer-pugwash' "$live/pugwash"
+# Restore the original fixture state for the remainder of this test.
+printf '/dev/fake %s fake rw 0 0\n' "$sd2" > "$work/mounts"
+printf '%s\n' "$storage" "$sd2" > "$work/libraries"
+"$ROOTBIN" set "$sd2"
+unset HM_TOOLS_DIR HM_PORTS_DIR HM_SCRIPTS_DIR ZLYME_LIBRARY_SH ZLYME_PM_PREPARE
+unset ZLYME_TEST_LIBRARY ZLYME_TEST_BIND ZLYME_TEST_LAUNCHED
+echo "portmaster cross-library launch matrix ok"
+
 # The mountpoint directory remains. The card is not in the registry.
 test -d "$sd2"
 printf '%s\n' "$storage" > "$work/libraries"
