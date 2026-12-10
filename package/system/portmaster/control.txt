@@ -17,7 +17,8 @@ if [ -z "${controlfolder:-}" ] || [ ! -d "$controlfolder" ]; then
 	if [ -d /opt/system/Tools/PortMaster ]; then
 		controlfolder=/opt/system/Tools/PortMaster
 	elif [ -x /usr/sbin/zlyme-portmaster-prepare ]; then
-		eval "$(/usr/sbin/zlyme-portmaster-prepare export)" || exit 1
+		hm=$(/usr/sbin/zlyme-portmaster-prepare export) || exit 1
+		eval "$hm" || exit 1
 		controlfolder="${HM_TOOLS_DIR}/PortMaster"
 	fi
 fi
@@ -26,7 +27,8 @@ export controlfolder
 # Same library zlyme-portmaster-root selected. Do not invent a fallback disk.
 if [ -z "${HM_TOOLS_DIR:-}" ] || [ -z "${HM_PORTS_DIR:-}" ]; then
 	if [ -x /usr/sbin/zlyme-portmaster-prepare ]; then
-		eval "$(/usr/sbin/zlyme-portmaster-prepare export)" || exit 1
+		hm=$(/usr/sbin/zlyme-portmaster-prepare export) || exit 1
+		eval "$hm" || exit 1
 	else
 		echo "PortMaster is not ready" >&2
 		exit 1

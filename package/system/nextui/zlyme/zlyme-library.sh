@@ -421,31 +421,39 @@ zlyme_ports_unbind() {
 
 zlyme_ports_bind() {
 	rom=$1
-	zlyme_library_for "$rom"
+	library=$(zlyme_library_root "$rom") || return 1
+	# The ROM resolver also has legacy mountpoint fallbacks. Those do
+	# not prove that a removable library is currently mounted.
+	if [ "$library" != "${ZLYME_PM_STORAGE:-/storage}" ]; then
+		grep -Fxq -- "$library" "${ZLYME_LIBRARIES_FILE:-/run/zlyme/libraries}" || return 1
+		zlyme_path_mounted "$library" || return 1
+	fi
 	ports=
-	if [ -d "$library/Roms/Ports (PORTS)" ]; then
-		ports="$library/Roms/Ports (PORTS)"
-	elif [ -d "$library/Roms/ports" ]; then
-		ports="$library/Roms/ports"
-	elif [ -d "$library/roms/ports" ]; then
-		ports="$library/roms/ports"
-	fi
-	[ -n "$ports" ] || return 0
+	# Match the launched path, not the first Ports directory that exists.
+	for dir in "$library/Roms/Ports (PORTS)" "$library/Roms/ports" \
+		"$library/roms/Ports (PORTS)" "$library/roms/ports" \
+		"$library/ROMS/Ports (PORTS)" "$library/ROMS/ports"; do
+		case "$rom" in
+			"$dir"/*) ports=$dir; break ;;
+		esac
+	done
+	[ -n "$ports" ] && [ -d "$ports" ] && [ -f "$rom" ] || return 1
+	zlyme_library_for "$rom" || return 1
 	zlyme_ports_unbind
-	mkdir -p /roms
-	if [ -L /roms/ports ]; then
-		mkdir -p /run/zlyme/roms/ports
-		if mount --bind /run/zlyme/roms /roms 2>/dev/null; then
-			: >/run/zlyme/roms-covered
-		fi
+	# Do not stack another bind on a target that cleanup did not release.
+	if zlyme_path_mounted /roms/ports; then
+		return 1
 	fi
-	mkdir -p /roms/ports
+	mkdir -p /roms || return 1
 	if [ -L /roms/ports ]; then
-		# Still a symlink (cover failed). Do not bind onto OS Roms.
-		export HM_PORTS_DIR="$ports"
-		return 0
+		mkdir -p /run/zlyme/roms/ports || return 1
+		mount --bind /run/zlyme/roms /roms 2>/dev/null || return 1
+		: >/run/zlyme/roms-covered || return 1
 	fi
-	mount --bind "$ports" /roms/ports 2>/dev/null || true
+	mkdir -p /roms/ports || return 1
+	# A failed cover or bind must not run a port against another card.
+	[ ! -L /roms/ports ] || return 1
+	mount --bind "$ports" /roms/ports 2>/dev/null || return 1
 	export HM_PORTS_DIR="$ports"
 }
 
