@@ -310,7 +310,7 @@ ZcrapeGoat is [ScrapeGoat](https://github.com/Helaas/nextui-scrapegoat-pak) by K
 
 Open PortMaster from Tools. Browse the list there and install a port. The catalogue, and the fuller instructions, are at [PortMaster](https://portmaster.games/).
 
-Settings → System → Storage → PortMaster location chooses the library for new installs. A port stays on the library where it was installed, and that card has to be in the Flip.
+Settings → System → Storage → PortMaster location chooses both where PortMaster itself and its downloaded runtimes are stored, and where new ports are installed. Select SD card 1, SD card 2, or a mounted USB library. Existing games stay on their original library; NextUI can launch games from any mounted library using the selected PortMaster installation. That selected card must remain inserted, and the active installation must have the runtime the game needs. Changing the setting reuses a valid PortMaster installation at the destination or installs a fresh one. It does not copy or delete older installations, runtimes or games. The PortMaster tool manages the selected game library. This cross-library launch change still needs a device check.
 
 Some ports need the commercial game's own files. When a port needs a runtime, PortMaster can download it.
 

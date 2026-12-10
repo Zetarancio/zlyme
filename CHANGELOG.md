@@ -16,6 +16,10 @@ Earlier development builds were published as GitHub prereleases. Their history i
 - InputPlumber 0.82.0 retains the virtual Xbox 360 controller layout. PipeWire 1.6.12, WirePlumber 0.5.19 and BlueZ 5.88 update the existing audio and Bluetooth stack. Speaker, headphones, HDMI and Bluetooth audio still share one mixer and saved volume; a Bluetooth controller is not an audio device.
 - SDL 3.4.22 is available to games and ports. SDL 2 remains available.
 
+### Fixed
+
+- PortMaster's location setting selects both its own installation and the destination for new ports. Launching a port from another mounted library now uses that game's own directory rather than the installation destination. Older games and PortMaster installations stay where they are. Cross-library launches still need a Flip check; keep the selected PortMaster card inserted and install any required runtimes there.
+
 ### Known limitations
 
 - PPSSPP 2.0 changes the PSP JIT and SDL frontend. Back up PSP saves and states; old-state compatibility and Flip graphics/input performance still need a device check. Optional XMB and expanded firmware emulation require user-supplied PSP firmware.
