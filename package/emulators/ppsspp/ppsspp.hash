@@ -1,4 +1,6 @@
-# Locally computed. A mismatch fails the Buildroot download.
-# ppsspp-v1.20.4-git4.tar.gz is Buildroot's git4 archive of tag v1.20.4, submodules included.
-sha256  9a7f72709530d472d2a4a04c7c1171faa10fed85fb543e60ffab687945f8a3fb  ppsspp-v1.20.4-git4.tar.gz
+# Official v2.0 source asset digest from GitHub Releases (includes submodules).
+# License digests computed from the exact v2.0 source blobs.
+sha256  c0950f209c62284e7c2429d8668a42ab0c3d2a65c9402440a76475499d40d2da  ppsspp-2.0.tar.xz
 sha256  ff265754cbb2e0d3b674f90a79ef5bbaa1f7f1075aec9f5e241524520e5049fa  LICENSE.TXT
+sha256  b634ab5640e258563c536e658cad87080553df6f34f62269a21d554844e58bfe  ext/ffmpeg/COPYING.LGPLv2.1
+sha256  2e06d5375e3ec10363d38f4ba0680d311ff4f2024ee7f9ddb1c7a2e2bb8a5585  ext/ffmpeg/LICENSE.md

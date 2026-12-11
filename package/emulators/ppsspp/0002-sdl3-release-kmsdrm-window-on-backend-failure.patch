@@ -1,0 +1,49 @@
+Subject: [PATCH] SDL3: release a failed KMSDRM window before the other backend
+
+SDL3's KMSDRM driver sets vulkan_mode when a window is created with
+SDL_WINDOW_VULKAN, and a later OpenGL window skips GBM setup while that
+flag remains. A failed Vulkan init used to return with the window still
+alive, so the OpenGL fallback could not take the display. Destroy that
+window, and the graphics context allocated for the attempt, before
+returning. The success path is unchanged.
+
+Upstream: not submitted; local compatibility correction for v2.0.
+---
+ SDL/SDLMain.cpp | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+--- a/SDL/SDLMain.cpp
++++ b/SDL/SDLMain.cpp
+@@ -2395,6 +2395,8 @@
+ 
+ 			// Overwrite the surface init params with what we need for Vulkan..
+ 			if (!DetermineVulkanWindowSystem(window, &windowDesc, errorMessage)) {
++				SDL_DestroyWindow(window);
++				window = nullptr;
+ 				return false;
+ 			}
+ 			// NOTE : This should match the lines below in the Vulkan case.
+@@ -2403,6 +2405,11 @@
+ 
+ 		if (!ctx->InitAPI(nullptr, &g_Config.sVulkanDevice, errorMessage)) {
+ 			fprintf(stderr, "Graphics initialization failed: %s\n", errorMessage->c_str());
++			delete ctx;
++			if (window) {
++				SDL_DestroyWindow(window);
++				window = nullptr;
++			}
+ 			return false;
+ 		}
+ 
+@@ -2419,6 +2426,11 @@
+ 
+ 		if (!ctx->InitSurface(windowDesc.winsys, windowDesc.data1, windowDesc.data2, errorMessage)) {
+ 			fprintf(stderr, "Surface creation failed: %s\n", errorMessage->c_str());
++			delete ctx;
++			if (window) {
++				SDL_DestroyWindow(window);
++				window = nullptr;
++			}
+ 			return false;
+ 		}
+ 

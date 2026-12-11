@@ -3,11 +3,16 @@ config BR2_PACKAGE_PPSSPP
 	depends on BR2_PACKAGE_HAS_LIBGLES
 	depends on BR2_INSTALL_LIBSTDCPP
 	select BR2_PACKAGE_LIBZIP
-	select BR2_PACKAGE_SDL2
+	depends on !BR2_STATIC_LIBS
+	depends on BR2_USE_WCHAR
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	select BR2_PACKAGE_SDL3
+	select BR2_PACKAGE_SDL3_TTF
 	select BR2_PACKAGE_ZLIB
 	select BR2_PACKAGE_LIBPNG
 	help
-	  PPSSPP standalone 1.20.4. GLES, no Qt.
+	  PPSSPP standalone 2.0. SDL3, GLES, no desktop compositor.
 
-comment "ppsspp needs GLES and C++"
-	depends on !BR2_PACKAGE_HAS_LIBGLES || !BR2_INSTALL_LIBSTDCPP
+comment "ppsspp needs GLES, C++, dynamic libraries, wchar and threads"
+	depends on !BR2_PACKAGE_HAS_LIBGLES || !BR2_INSTALL_LIBSTDCPP || \
+		BR2_STATIC_LIBS || !BR2_USE_WCHAR || !BR2_TOOLCHAIN_HAS_THREADS
