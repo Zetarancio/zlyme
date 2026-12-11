@@ -32,7 +32,7 @@ The source column is authoritative. Update this table when a pin changes.
 | --- | --- | --- |
 | Buildroot | `2026.08.2` | `tag` and `commit` in `board/my355/buildroot-pins/selection` |
 | Mesa | `26.1.8` | Mesa package in the pinned Buildroot release. The product defconfig selects `BR2_PACKAGE_MESA3D_VULKAN_DRIVER_PANFROST`. The minimal defconfig keeps Panfrost GLES and does not select PanVK |
-| SDL3 | `3.4.22` | `board/my355/buildroot-pins/phase-20d6-platforms.patch`. SDL2 stays `2.32.10` with its three KMSDRM patches |
+| SDL3 | `3.4.22` | `board/my355/buildroot-pins/phase-20d6-platforms.patch`. Its Vulkan backend is built when the Vulkan loader and headers are selected. SDL2 stays `2.32.10` with its three KMSDRM patches |
 | PipeWire | `1.6.12` | Same pin patch |
 | WirePlumber | `0.5.19` | Same pin patch. `zlyme-policy.lua` still chooses the sink after the stock default-node finder |
 | BlueZ | `5.88` | Same pin patch, plus `board/my355/product-patches/bluez5_utils/0001-keep-runtime-state-link.patch`. That directory is on the product and minimal patch paths. ARMHF stays on `board/my355/patches`, which holds the SDL2 patches. |

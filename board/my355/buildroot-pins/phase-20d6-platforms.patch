@@ -84,7 +84,16 @@ index ddd2e2d0..5bf78f56 100644
  SDL3_SOURCE = SDL3-$(SDL3_VERSION).tar.gz
  SDL3_SITE = http://www.libsdl.org/release
  SDL3_LICENSE = Zlib
-@@ -36,7 +36,7 @@ SDL3_CONF_ENV += CFLAGS="$(TARGET_CFLAGS) -marm"
+@@ -29,7 +29,6 @@ SDL3_CONF_OPTS = \
+ 	-DSDL_STATIC=ON \
+ 	-DSDL_UNIX_CONSOLE_BUILD=ON \
+-	-DSDL_VIVANTE=OFF \
+-	-DSDL_VULKAN=OFF
++	-DSDL_VIVANTE=OFF
+ 
+ # SDL3 fails to build in Thumb mode on some ARM architectures
+ ifeq ($(BR2_ARM_INSTRUCTIONS_THUMB),y)
+@@ -36,7 +35,7 @@ SDL3_CONF_ENV += CFLAGS="$(TARGET_CFLAGS) -marm"
  endif
  
  # SDL3 needs <fenv.h> when Arm Neon is enabled.
@@ -93,6 +102,23 @@ index ddd2e2d0..5bf78f56 100644
  # The <fenv.h> header is not available by default in uClibc, so we
  # disable Neon in that specific case.
  ifeq ($(BR2_TOOLCHAIN_USES_UCLIBC)$(BR2_ARM_CPU_HAS_NEON),yy)
+@@ -136,6 +135,16 @@ else
+ else
+ SDL3_CONF_OPTS += -DSDL_KMSDRM=OFF
+ endif
+ 
++# Vulkan windows need this backend. PPSSPP creates a KMSDRM Vulkan
++# window and presents with VK_KHR_display. SDL rejects that window
++# flag when the backend was not built.
++ifeq ($(BR2_PACKAGE_VULKAN_LOADER)$(BR2_PACKAGE_VULKAN_HEADERS),yy)
++SDL3_DEPENDENCIES += vulkan-loader vulkan-headers
++SDL3_CONF_OPTS += -DSDL_VULKAN=ON
++else
++SDL3_CONF_OPTS += -DSDL_VULKAN=OFF
++endif
++
+ # SDL3 installs a copy of its license on the target, drop it
+ define SDL3_REMOVE_LICENSES
 diff --git a/package/wireplumber/wireplumber.hash b/package/wireplumber/wireplumber.hash
 index b180d9d2..4f3bc432 100644
 --- a/package/wireplumber/wireplumber.hash
