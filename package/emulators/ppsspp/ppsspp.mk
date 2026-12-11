@@ -10,7 +10,10 @@ PPSSPP_SOURCE = ppsspp-$(patsubst v%,%,$(PPSSPP_VERSION)).tar.xz
 PPSSPP_SITE = https://github.com/hrydgard/ppsspp/releases/download/$(PPSSPP_VERSION)
 PPSSPP_LICENSE = GPL-2.0, LGPL-2.1-or-later (vendored FFmpeg)
 PPSSPP_LICENSE_FILES = LICENSE.TXT ext/ffmpeg/COPYING.LGPLv2.1 ext/ffmpeg/LICENSE.md
-PPSSPP_DEPENDENCIES = sdl3 sdl3_ttf freetype libzip zlib libpng
+# SDL3_ttf probes Fontconfig and FriBidi and links them when staging
+# already has them. Name both so that link does not follow an unrelated
+# package's build order.
+PPSSPP_DEPENDENCIES = sdl3 sdl3_ttf freetype fontconfig libfribidi libzip zlib libpng
 PPSSPP_SUPPORTS_IN_SOURCE_BUILD = NO
 
 PPSSPP_CONF_OPTS += -DCMAKE_BUILD_TYPE=Release

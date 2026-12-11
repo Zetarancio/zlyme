@@ -62,17 +62,25 @@ for button, code in pairs.items():
         sys.exit(f"{button} does not return {code}")
 print("ppsspp controls.ini contract ok")
 
-# Verify the local direct-display correction applies to the actual tagged source.
+# Verify the local SDL3 corrections apply to the actual tagged source.
 # This is a source contract, not a graphics execution test.
-patch_path = Path(MK).with_name("0001-sdl3-restore-kmsdrm-vulkan-display.patch")
+display_patch = Path(MK).with_name("0001-sdl3-restore-kmsdrm-vulkan-display.patch")
+release_patch = Path(MK).with_name("0002-sdl3-release-kmsdrm-window-on-backend-failure.patch")
 with tempfile.TemporaryDirectory() as tmp:
-    source = Path(tmp) / "SDL" / "SDLUtil.cpp"
-    source.parent.mkdir()
-    source.write_text(load("SDL/SDLUtil.cpp"), encoding="utf-8")
-    subprocess.run(["patch", "--batch", "--forward", "-p1", "-i", str(patch_path)], cwd=tmp, check=True)
-    patched = source.read_text(encoding="utf-8")
+    sdl_dir = Path(tmp) / "SDL"
+    sdl_dir.mkdir()
+    util = sdl_dir / "SDLUtil.cpp"
+    main = sdl_dir / "SDLMain.cpp"
+    util.write_text(load("SDL/SDLUtil.cpp"), encoding="utf-8")
+    main.write_text(load("SDL/SDLMain.cpp"), encoding="utf-8")
+    subprocess.run(["patch", "--batch", "--forward", "-p1", "-i", str(display_patch)], cwd=tmp, check=True)
+    subprocess.run(["patch", "--batch", "--forward", "-p1", "-i", str(release_patch)], cwd=tmp, check=True)
+    patched = util.read_text(encoding="utf-8")
     if not re.search(r'#if defined\(VK_USE_PLATFORM_DISPLAY_KHR\).*?SDL_GetCurrentVideoDriver\(\).*?"kmsdrm".*?WINDOWSYSTEM_DISPLAY.*?return true;', patched, re.S):
         sys.exit("SDL3 KMSDRM direct-display branch missing")
+    released = main.read_text(encoding="utf-8")
+    if released.count("SDL_DestroyWindow(window);") < 3:
+        sys.exit("failed KMSDRM window is not released before backend fallback")
 path_util = load("Core/Util/PathUtil.cpp")
 if 'getenv("XDG_CONFIG_HOME")' not in path_util or 'return Path(config) / "ppsspp";' not in path_util:
     sys.exit("default Linux memory stick path changed")
