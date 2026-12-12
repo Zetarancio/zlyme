@@ -27,7 +27,7 @@ diff --git a/configs/quartz64-a-rk3566_defconfig b/configs/quartz64-a-rk3566_def
 +CONFIG_ROCKCHIP_RK8XX_DISABLE_BOOT_ON_POWERON=y
 +CONFIG_BOOTDELAY=-2
 +CONFIG_USE_PREBOOT=y
-+CONFIG_PREBOOT="blkcache configure 32 32; my355 fg"
++CONFIG_PREBOOT="blkcache configure 32 32; my355 cpu 1104; my355 fg"
 +CONFIG_BOOTSTAGE=y
 +CONFIG_CMD_MY355=y
 +CONFIG_CMD_RBROM=y

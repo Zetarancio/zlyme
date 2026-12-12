@@ -9,7 +9,7 @@ This procedure is optional. Follow `AGENTS.md`. It does not replace `docs/UPSTRE
 
 The default operation is read-only planning. Invoking this skill does not authorize a pin change, a compile, an image, an OTA, or a hardware test. Read the active defconfig. Do not treat a version written in an old note as the current pin. A selected kernel version is not a permanent requirement. `docs/ENGINEERING_PRINCIPLES.md` owns that distinction. Voltage, storage, and boot-chain changes keep the stronger evidence bar.
 
-Before a plan, read those documents and [phase-17-upstream-monitor.md](../../../docs/research/phase-17-upstream-monitor.md). Separate the kernel version, the tarball hash, the upstream tag, the header configuration, the config and fragments, the board DTS, the patch order, in-tree drivers, out-of-tree modules, firmware, userspace interfaces, and the U-Boot pin. They are not one identity.
+Before a plan, read those documents and [phase-17-upstream-monitor.md](../../../docs/research/phase-17-upstream-monitor.md). A FlipBase comparison of U-Boot, early Linux, the board device tree, decompression, or the splash is [zlyme-baseos-boot-watch](../zlyme-baseos-boot-watch/SKILL.md). Do not copy that procedure here. Separate the kernel version, the tarball hash, the upstream tag, the header configuration, the config and fragments, the board DTS, the patch order, in-tree drivers, out-of-tree modules, firmware, userspace interfaces, and the U-Boot pin. They are not one identity.
 
 Then investigate. The default result is a recommendation. Implementation steps apply only after the maintainer explicitly authorizes that implementation.
 

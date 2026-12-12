@@ -144,21 +144,31 @@ mig_stamp=$root/.config/zlyme/uboot-44.6
 mig_src=$root/.update/pending/uboot-migrate-id
 mig_from=$root/.update/bootloader
 mig_keep=$root/.update/uboot-44.6
-if [ -f "$mig_src" ] && [ ! -L "$mig_src" ] && [ ! -e "$mig_stamp" ]; then
+if [ -f "$mig_src" ] && [ ! -L "$mig_src" ]; then
 	got=$(head -n 1 "$mig_src" 2>/dev/null || true)
 	if [ "$got" = "$mig_id" ] \
 		&& [ -s "$mig_from/idbloader.img" ] && [ ! -L "$mig_from/idbloader.img" ] \
 		&& [ -s "$mig_from/u-boot.itb" ] && [ ! -L "$mig_from/u-boot.itb" ]
 	then
-		mkdir -p "$mig_keep" || echo "post-update: could not schedule U-Boot" >&2
-		if cp "$mig_from/idbloader.img" "$mig_keep/idbloader.img" \
-			&& cp "$mig_from/u-boot.itb" "$mig_keep/u-boot.itb"
-		then
-			sync
-			printf '%s\n' "$mig_id" >"$mig_req" || echo "post-update: could not schedule U-Boot" >&2
+		lsum=$(sha256sum "$mig_from/idbloader.img" | awk '{print $1}')
+		fsum=$(sha256sum "$mig_from/u-boot.itb" | awk '{print $1}')
+		sl=$(sed -n '4p' "$mig_stamp" 2>/dev/null || true)
+		sf=$(sed -n '5p' "$mig_stamp" 2>/dev/null || true)
+		# A stamp for this exact pair, including a failed attempt, stays.
+		# A stamp for different bytes does not block this pair.
+		if [ -f "$mig_stamp" ] && [ "$sl" = "$lsum" ] && [ -n "$sl" ] && [ "$sf" = "$fsum" ]; then
+			:
 		else
-			rm -f "$mig_keep/idbloader.img" "$mig_keep/u-boot.itb"
-			echo "post-update: could not keep the U-Boot blobs" >&2
+			mkdir -p "$mig_keep" || echo "post-update: could not schedule U-Boot" >&2
+			if cp "$mig_from/idbloader.img" "$mig_keep/idbloader.img" \
+				&& cp "$mig_from/u-boot.itb" "$mig_keep/u-boot.itb"
+			then
+				sync
+				printf '%s\n' "$mig_id" >"$mig_req" || echo "post-update: could not schedule U-Boot" >&2
+			else
+				rm -f "$mig_keep/idbloader.img" "$mig_keep/u-boot.itb"
+				echo "post-update: could not keep the U-Boot blobs" >&2
+			fi
 		fi
 	fi
 fi
