@@ -79,47 +79,130 @@ grep -F 'idbloader.img u-boot.itb' "$UPDATE" >/dev/null || fail "delta extract d
 grep -F 'install_boot "$PENDING"' "$UPDATE" >/dev/null || fail "apply no longer installs boot files"
 grep -F 'tar -xf "$tarf" -C "$incoming"' "$UPDATE" >/dev/null || fail "full extract is gone"
 
-# The hook schedules only when the applied tar carried this id.
-post=$work/post
-mkdir -p "$post"
-ZLYME_STORAGE_ROOT=$post sh "$POST"
-if [ -e "$post/.update/uboot-migrate" ]; then
-	fail "post-update armed a tar with no migration id"
-fi
-mkdir -p "$post/.update/pending"
-printf '%s\n' zlyme44.7 >"$post/.update/pending/uboot-migrate-id"
-ZLYME_STORAGE_ROOT=$post sh "$POST"
-if [ -e "$post/.update/uboot-migrate" ]; then
-	fail "post-update armed a different release"
-fi
-printf '%s\n' zlyme44.6 >"$post/.update/pending/uboot-migrate-id"
-mkdir -p "$post/.update/bootloader"
-printf 'loader-bytes\n' >"$post/.update/bootloader/idbloader.img"
-printf 'fit-bytes\n' >"$post/.update/bootloader/u-boot.itb"
-ZLYME_STORAGE_ROOT=$post sh "$POST"
-grep -qx zlyme44.6 "$post/.update/uboot-migrate" || fail "post-update did not schedule"
-cmp "$post/.update/bootloader/idbloader.img" "$post/.update/uboot-44.6/idbloader.img" \
-	|| fail "scheduled idbloader was not kept"
-cmp "$post/.update/bootloader/u-boot.itb" "$post/.update/uboot-44.6/u-boot.itb" \
-	|| fail "scheduled FIT was not kept"
-# The hook runs in the initramfs, which has no head or sha256sum.
-# It still schedules. Userspace refuses a pair that is already recorded.
-only=$work/bin
+# Initramfs applets used by the hook: cp, mkdir, rm. No head or sha256sum.
+only=$work/applets
+rm -rf "$only"
 mkdir -p "$only"
 for cmd in cp mkdir rm; do
 	ln -s "$(command -v "$cmd")" "$only/$cmd"
 done
-PATH=$only ZLYME_STORAGE_ROOT=$post /bin/sh "$POST"
-grep -qx zlyme44.6 "$post/.update/uboot-migrate" || fail "initramfs PATH did not schedule"
-printf 'other-loader\n' >"$post/.update/bootloader/idbloader.img"
-printf 'other-fit\n' >"$post/.update/bootloader/u-boot.itb"
-PATH=$only ZLYME_STORAGE_ROOT=$post /bin/sh "$POST"
-cmp "$post/.update/bootloader/idbloader.img" "$post/.update/uboot-44.6/idbloader.img" \
-	|| fail "the new idbloader was not kept"
-grep -F 'uboot-migrate-id' "$ROOT/board/my355/make-update-tar.sh" >/dev/null \
-	|| fail "the packer does not carry the migration id"
+
+fresh_root() {
+	rm -rf "$1"
+	mkdir -p "$1/.update/bootloader"
+	printf 'loader-bytes\n' >"$1/.update/bootloader/idbloader.img"
+	printf 'fit-bytes\n' >"$1/.update/bootloader/u-boot.itb"
+}
+
+# The old hook read the id with head. That command is absent here, so
+# the read is empty and nothing is scheduled. This fixture starts empty.
+old=$work/old-hook.sh
+cat >"$old" <<'EOF'
+#!/bin/sh
+root=${ZLYME_STORAGE_ROOT:-/storage_root}
+mig_src=$root/.update/pending/uboot-migrate-id
+got=$(head -n 1 "$mig_src" 2>/dev/null || true)
+if [ "$got" = zlyme44.6 ]; then
+	printf '%s\n' zlyme44.6 >"$root/.update/uboot-migrate"
+fi
+EOF
+oldroot=$work/oldroot
+fresh_root "$oldroot"
+mkdir -p "$oldroot/.update/pending"
+printf '%s\n' zlyme44.6 >"$oldroot/.update/pending/uboot-migrate-id"
+PATH=$only ZLYME_STORAGE_ROOT=$oldroot /bin/sh "$old"
+if [ -e "$oldroot/.update/uboot-migrate" ]; then
+	fail "the head-based hook scheduled without head"
+fi
+
+# The corrected hook, on a root that has no request, stamp, or kept pair.
+newroot=$work/newroot
+fresh_root "$newroot"
+PATH=$only ZLYME_UBOOT_MIGRATE=zlyme44.6 ZLYME_STORAGE_ROOT=$newroot /bin/sh "$POST"
+grep -qx zlyme44.6 "$newroot/.update/uboot-migrate" || fail "corrected hook did not schedule"
+cmp "$newroot/.update/bootloader/idbloader.img" "$newroot/.update/uboot-44.6/idbloader.img" \
+	|| fail "scheduled idbloader was not kept"
+cmp "$newroot/.update/bootloader/u-boot.itb" "$newroot/.update/uboot-44.6/u-boot.itb" \
+	|| fail "scheduled FIT was not kept"
+
+blank=$work/blankroot
+fresh_root "$blank"
+PATH=$only ZLYME_STORAGE_ROOT=$blank /bin/sh "$POST"
+if [ -e "$blank/.update/uboot-migrate" ]; then
+	fail "an empty migration gate scheduled a write"
+fi
+other=$work/otherroot
+fresh_root "$other"
+PATH=$only ZLYME_UBOOT_MIGRATE=zlyme44.7 ZLYME_STORAGE_ROOT=$other /bin/sh "$POST"
+if [ -e "$other/.update/uboot-migrate" ]; then
+	fail "a later release scheduled a migration"
+fi
+
+# Published 44.5 delta extraction, commit 803664a9, lists these members
+# and does not list a separate migration id. The archived hook carries it.
+legacy=$work/legacy
+mkdir -p "$legacy/in"
+printf 'loader-bytes\n' >"$legacy/in/idbloader.img"
+printf 'fit-bytes\n' >"$legacy/in/u-boot.itb"
+printf 'k\n' >"$legacy/in/Image.gz"
+printf 'd\n' >"$legacy/in/rk3566-miyoo-flip.dtb"
+printf 'v\n' >"$legacy/in/VERSION"
+printf '#!/bin/sh\n' >"$legacy/in/pre-update.sh"
+sed 's/^ZLYME_UBOOT_MIGRATE=${ZLYME_UBOOT_MIGRATE-}$/ZLYME_UBOOT_MIGRATE=zlyme44.6/' \
+	"$POST" >"$legacy/in/post-update.sh"
+printf '%s\n' zlyme44.6 >"$legacy/in/uboot-migrate-id"
+tar -C "$legacy/in" -cf "$legacy/delta.tar" Image.gz rk3566-miyoo-flip.dtb \
+	idbloader.img u-boot.itb pre-update.sh post-update.sh VERSION uboot-migrate-id
+mkdir -p "$legacy/work"
+tar -xf "$legacy/delta.tar" -C "$legacy/work" Image.gz rk3566-miyoo-flip.dtb \
+	idbloader.img u-boot.itb pre-update.sh post-update.sh VERSION
+if [ -e "$legacy/work/uboot-migrate-id" ]; then
+	fail "the 44.5 extractor unpacked the separate migration id"
+fi
+legroot=$work/legroot
+rm -rf "$legroot"
+mkdir -p "$legroot/.update/bootloader" "$legroot/.update/pending"
+cp "$legacy/work/idbloader.img" "$legacy/work/u-boot.itb" "$legroot/.update/bootloader/"
+cp "$legacy/work/post-update.sh" "$legroot/.update/pending/post-update.sh"
+PATH=$only ZLYME_STORAGE_ROOT=$legroot /bin/sh "$legroot/.update/pending/post-update.sh"
+grep -qx zlyme44.6 "$legroot/.update/uboot-migrate" || fail "44.5 delta hook did not schedule"
+cmp "$legroot/.update/bootloader/idbloader.img" "$legroot/.update/uboot-44.6/idbloader.img" \
+	|| fail "44.5 delta idbloader was not kept"
+cmp "$legroot/.update/bootloader/u-boot.itb" "$legroot/.update/uboot-44.6/u-boot.itb" \
+	|| fail "44.5 delta FIT was not kept"
+
+# A full extract keeps the same archived hook.
+mkdir -p "$legacy/full"
+tar -xf "$legacy/delta.tar" -C "$legacy/full"
+grep -qx 'ZLYME_UBOOT_MIGRATE=zlyme44.6' "$legacy/full/post-update.sh" \
+	|| fail "full extract lost the baked migration gate"
+grep -F 'ZLYME_UBOOT_MIGRATE=zlyme44.6' "$ROOT/board/my355/make-update-tar.sh" >/dev/null \
+	|| fail "the packer does not bake the 44.6 gate"
 grep -F 'ZLYME_VERSION' "$ROOT/board/my355/make-update-tar.sh" >/dev/null \
-	|| fail "the packer does not gate the migration id on the version"
+	|| fail "the packer does not limit the gate to this version"
+
+# Dry-run follows the archived hook, not a separate id member.
+dry=$work/dry
+mkdir -p "$dry/in"
+printf 'k\n' >"$dry/in/Image.gz"
+printf 'd\n' >"$dry/in/rk3566-miyoo-flip.dtb"
+printf 's\n' >"$dry/in/zlyme"
+printf 'v\n' >"$dry/in/VERSION"
+cp "$legacy/in/post-update.sh" "$dry/in/post-update.sh"
+tar -C "$dry/in" -cf "$dry/yes.tar" Image.gz rk3566-miyoo-flip.dtb zlyme VERSION post-update.sh
+sed 's/^ZLYME_UBOOT_MIGRATE=zlyme44.6$/ZLYME_UBOOT_MIGRATE=${ZLYME_UBOOT_MIGRATE-}/' \
+	"$dry/in/post-update.sh" >"$dry/in/post-plain.sh"
+mv "$dry/in/post-plain.sh" "$dry/in/post-update.sh"
+tar -C "$dry/in" -cf "$dry/no.tar" Image.gz rk3566-miyoo-flip.dtb zlyme VERSION post-update.sh
+mkdir -p "$work/storage/.update"
+dry_out=$(ZLYME_DEVICE_CONF=$CONF ZLYME_STORAGE=$work/storage \
+	"$UPDATE" dry-run "$dry/yes.tar")
+printf '%s\n' "$dry_out" | grep -F 'schedules one U-Boot write' >/dev/null \
+	|| fail "dry-run missed the baked hook"
+dry_out=$(ZLYME_DEVICE_CONF=$CONF ZLYME_STORAGE=$work/storage \
+	"$UPDATE" dry-run "$dry/no.tar")
+printf '%s\n' "$dry_out" | grep -F 'not written unless you run' >/dev/null \
+	|| fail "dry-run scheduled a hook with an empty gate"
 
 # Low battery does not write and does not consume the request.
 prime
