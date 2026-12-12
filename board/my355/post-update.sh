@@ -135,35 +135,28 @@ then
 			;;
 	esac
 fi
-# Only a tar that carries pending/uboot-migrate-id with this exact id.
-# make-update-tar.sh adds that file while ZLYME_VERSION is zlyme44.6.
-# A later release does not pack it, so this hook does not arm a write.
-mig_id=zlyme44.6
+# Empty here. make-update-tar.sh rewrites this one line to zlyme44.6 in
+# the archived copy, and only while ZLYME_VERSION is that release. The
+# published 44.5 updater extracts this hook but not a separate marker
+# file. The initramfs shell can read, test, cp, mkdir, and printf. It
+# has no head, sed, awk, or sha256sum. Userspace compares the hashes.
+ZLYME_UBOOT_MIGRATE=${ZLYME_UBOOT_MIGRATE-}
 mig_req=$root/.update/uboot-migrate
-mig_stamp=$root/.config/zlyme/uboot-44.6
-mig_src=$root/.update/pending/uboot-migrate-id
 mig_from=$root/.update/bootloader
 mig_keep=$root/.update/uboot-44.6
-if [ -f "$mig_src" ] && [ ! -L "$mig_src" ]; then
-	# Initramfs BusyBox has no head, sed, awk, or sha256sum. read is a
-	# shell builtin. The userspace migration compares hashes and will
-	# not rewrite a pair that is already recorded.
-	got=
-	IFS= read -r got <"$mig_src" || true
-	if [ "$got" = "$mig_id" ] \
-		&& [ -s "$mig_from/idbloader.img" ] && [ ! -L "$mig_from/idbloader.img" ] \
-		&& [ -s "$mig_from/u-boot.itb" ] && [ ! -L "$mig_from/u-boot.itb" ]
+if [ "$ZLYME_UBOOT_MIGRATE" = zlyme44.6 ] \
+	&& [ -s "$mig_from/idbloader.img" ] && [ ! -L "$mig_from/idbloader.img" ] \
+	&& [ -s "$mig_from/u-boot.itb" ] && [ ! -L "$mig_from/u-boot.itb" ]
+then
+	mkdir -p "$mig_keep" || echo "post-update: could not schedule U-Boot" >&2
+	if cp "$mig_from/idbloader.img" "$mig_keep/idbloader.img" \
+		&& cp "$mig_from/u-boot.itb" "$mig_keep/u-boot.itb"
 	then
-		mkdir -p "$mig_keep" || echo "post-update: could not schedule U-Boot" >&2
-		if cp "$mig_from/idbloader.img" "$mig_keep/idbloader.img" \
-			&& cp "$mig_from/u-boot.itb" "$mig_keep/u-boot.itb"
-		then
-			sync >/dev/null 2>&1 || true
-			printf '%s\n' "$mig_id" >"$mig_req" || echo "post-update: could not schedule U-Boot" >&2
-		else
-			rm -f "$mig_keep/idbloader.img" "$mig_keep/u-boot.itb"
-			echo "post-update: could not keep the U-Boot blobs" >&2
-		fi
+		sync >/dev/null 2>&1 || true
+		printf '%s\n' zlyme44.6 >"$mig_req" || echo "post-update: could not schedule U-Boot" >&2
+	else
+		rm -f "$mig_keep/idbloader.img" "$mig_keep/u-boot.itb"
+		echo "post-update: could not keep the U-Boot blobs" >&2
 	fi
 fi
 

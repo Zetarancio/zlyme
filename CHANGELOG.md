@@ -8,7 +8,7 @@ Earlier development builds were published as GitHub prereleases. Their history i
 
 ### Changed
 
-- Zlyme moves to Linux 7.3.7. The fresh card image includes U-Boot 2026.10. The zlyme44.6 update writes that bootloader once after the new system is in place, then reboots again. Leave the device on power until it has started normally. Later updates do not write the bootloader. If that exact bootloader was already written, it is left alone.
+- Zlyme moves to Linux 7.3.7. The fresh card image includes U-Boot 2026.10. The zlyme44.6 update, including an update from zlyme44.5, writes that bootloader once after the new system is in place, then reboots again. Leave the device on power until it has started normally. Later updates do not write the bootloader. If that exact bootloader was already written, it is left alone.
 - PlayStation 2 changes from AetherSX2 to the open-source ARMSX2 3.0.2 libretro core. Amiga changes to Amiberry 8.5.0 libretro, and GameCube and Wii change to Dolphin libretro. These backends use RetroArch rather than their old standalone emulators. The Amiga launcher now lists `.m3u` and `.m3u8` playlists; disc switching still needs a device check. See the [user guide](https://github.com/Zetarancio/zlyme/blob/main/docs/USER_GUIDE.md#systems-and-emulators) for the save and BIOS locations. Gameplay on the new backends still needs to be checked.
 - Nintendo DS uses DSperate 4.2.0. Existing DSperate saves and settings stay on the card. PSP uses PPSSPP 2.0 with SDL3 and the new IR-based JIT, Flash uses Ruffle Handheld 6.0, and RPG Maker 2000 and 2003 use EasyRPG 0.8.1.1.
 - Laserdisc games use Hypseus 3.0.2, now on SDL3. ScummVM is updated to 2026.4.0, and ColecoVision to Gearcoleco 1.8.2. These updated emulators still need a device launch.

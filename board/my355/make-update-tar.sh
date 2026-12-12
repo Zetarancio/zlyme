@@ -80,14 +80,16 @@ if [ -d "${BINARIES_DIR}/overlays" ]; then
 	cp -a "${BINARIES_DIR}/overlays/." "$stage/overlays/"
 fi
 printf '%s\n' "$ver" "$stamp" > "$stage/VERSION"
-# zlyme44.6 is the only release that asks the new root to write U-Boot.
-# The next version file stops packing this member.
-if [ "$(tr -d ' \t\r\n' < "${ROOT}/ZLYME_VERSION")" = zlyme44.6 ]; then
-	printf '%s\n' zlyme44.6 > "$stage/uboot-migrate-id"
-	ota_files="$ota_files uboot-migrate-id"
-fi
 install -m 0755 "${BOARD_DIR}/pre-update.sh" "$stage/pre-update.sh"
 install -m 0755 "${BOARD_DIR}/post-update.sh" "$stage/post-update.sh"
+# zlyme44.6 is the only release whose archived hook schedules a bootloader
+# write. A later ZLYME_VERSION leaves the line empty.
+if [ "$(tr -d ' \t\r\n' < "${ROOT}/ZLYME_VERSION")" = zlyme44.6 ]; then
+	grep -qx 'ZLYME_UBOOT_MIGRATE=${ZLYME_UBOOT_MIGRATE-}' "$stage/post-update.sh" \
+		|| { echo "make-update-tar: post-update.sh lost the migration gate" >&2; exit 1; }
+	sed -i 's/^ZLYME_UBOOT_MIGRATE=${ZLYME_UBOOT_MIGRATE-}$/ZLYME_UBOOT_MIGRATE=zlyme44.6/' \
+		"$stage/post-update.sh"
+fi
 
 base="${ZLYME_UPDATE_PREFIX}-${stamp}-${ver}.tar"
 out="${BINARIES_DIR}/${base}"
