@@ -18,14 +18,14 @@ Earlier development builds were published as GitHub prereleases. Their history i
 
 ### Fixed
 
-- PortMaster's location setting selects both its own installation and the destination for new ports. The PortMaster screen lists the ports installed in that location. Launching a port from another mounted library now uses that game's own directory rather than the installation destination. Older games and PortMaster installations stay where they are. Cross-library launches still need a Flip check; keep the selected PortMaster card inserted and install any required runtimes there.
+- PortMaster's location setting selects both its own installation and the destination for new ports. The PortMaster screen lists the ports installed in that location. Launching a port from another SD card uses that game's own directory and the PortMaster installation you selected. Older games and PortMaster installations stay where they are. Keep the selected card inserted and install any required runtimes there. A USB library was not part of that check.
+- The zlyme44.6 update writes its bootloader once after the new system is in place, then reboots. If the bootloader is already the one in that update, it is left alone. A failed write is recorded and is not repeated on the next boot. Later updates do not write the bootloader.
 
 ### Known limitations
 
-- PPSSPP 2.0 is in ordinary use on the internal screen with OpenGL. HDMI was not rechecked with this version. The Panfrost setting stays OpenGL ES; Vulkan belongs to the Mali driver or the separate experimental PanVK option. Optional XMB and expanded firmware emulation require user-supplied PSP firmware.
+- PPSSPP 2.0 is in ordinary use with OpenGL, including on HDMI. The Panfrost setting stays OpenGL ES. Vulkan belongs to the Mali driver or the separate experimental PanVK option. Optional XMB and expanded firmware emulation require user-supplied PSP firmware.
 
-- The replacement PlayStation 2, Amiga, GameCube and Wii backends have been built but not played on a Flip. Keep backups of your saves before trying them. PlayStation 2 BIOS files still belong in `Bios/PS2/`, and memory cards in `Saves/PS2/`; compatibility with existing AetherSX2 memory cards has not been established. New PlayStation 2 savestates belong in `Saves/PS2/armsx2/`. Old standalone emulator settings are not imported, and old savestates should not be assumed compatible. PlayStation 2 uses OpenGL ES in this build, not Vulkan.
-- Updating from published zlyme44.5 and writing the new bootloader still need a device check. The L3 undervolt is the ordinary setting. The base voltage table with undervolt off is a separate check. PanVK remains experimental.
+- The replacement PlayStation 2, Amiga, GameCube and Wii backends have been built but not played on a Flip. Keep backups of your saves before trying them. PlayStation 2 BIOS files still belong in `Bios/PS2/`, and memory cards in `Saves/PS2/`; compatibility with existing AetherSX2 memory cards has not been established. New PlayStation 2 savestates belong in `Saves/PS2/armsx2/`. Old standalone emulator settings are not imported, and old savestates should not be assumed compatible. PlayStation 2 uses OpenGL ES in this build, not Vulkan. PanVK remains experimental.
 - Some Chinese characters may not appear in the game list, and a name stored in an older character encoding may be shown incorrectly.
 - A Windows program whose filename contains a non-ASCII character may fail to start. Non-ASCII folder names have not been tested separately. An ordinary ASCII path continues to work.
 

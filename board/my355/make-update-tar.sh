@@ -80,6 +80,12 @@ if [ -d "${BINARIES_DIR}/overlays" ]; then
 	cp -a "${BINARIES_DIR}/overlays/." "$stage/overlays/"
 fi
 printf '%s\n' "$ver" "$stamp" > "$stage/VERSION"
+# zlyme44.6 is the only release that asks the new root to write U-Boot.
+# The next version file stops packing this member.
+if [ "$(tr -d ' \t\r\n' < "${ROOT}/ZLYME_VERSION")" = zlyme44.6 ]; then
+	printf '%s\n' zlyme44.6 > "$stage/uboot-migrate-id"
+	ota_files="$ota_files uboot-migrate-id"
+fi
 install -m 0755 "${BOARD_DIR}/pre-update.sh" "$stage/pre-update.sh"
 install -m 0755 "${BOARD_DIR}/post-update.sh" "$stage/post-update.sh"
 

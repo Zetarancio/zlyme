@@ -27,9 +27,10 @@ fi
 lib=${ZLYME_LIBRARY_SH:-/usr/share/nextui/bin/zlyme-library.sh}
 [ -r "$lib" ] || exit 1
 . "$lib"
-# exec below replaces this shell, so the EXIT trap does not run then.
-# nextui-session unbinds /roms/ports after the port exits or is killed.
-trap zlyme_ports_unbind EXIT
+# This shell has to stay so it can drop /roms/ports after the game.
+# Replacing it with the game would leave that bind mounted.
+# Unbind is called directly. An EXIT trap would replace the game's
+# status under BusyBox ash.
 if ! zlyme_ports_bind "$ROM"; then
 	echo "Port library is not available" >&2
 	exit 1
@@ -40,12 +41,18 @@ export HM_SCRIPTS_DIR="$HM_PORTS_DIR"
 command -v zlyme-drm-release >/dev/null 2>&1 && zlyme-drm-release >/dev/null 2>&1 || true
 command -v zlyme-governor >/dev/null 2>&1 && zlyme-governor emu PORTS >/dev/null 2>&1 || true
 command -v zlyme-bcsh >/dev/null 2>&1 && zlyme-bcsh >/dev/null 2>&1 || true
+status=0
 case "$ROM" in
 	*.sh)
 		if command -v bash >/dev/null 2>&1; then
-			exec bash "$ROM"
+			bash "$ROM" || status=$?
+		else
+			sh "$ROM" || status=$?
 		fi
-		exec sh "$ROM"
 		;;
-	*) exec "$ROM" ;;
+	*)
+		"$ROM" || status=$?
+		;;
 esac
+zlyme_ports_unbind || true
+exit "$status"

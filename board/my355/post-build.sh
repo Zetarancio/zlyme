@@ -162,6 +162,7 @@ fi
 [ -e "${TARGET_DIR}/usr/sbin/zlyme-splash-progress" ] && chmod 0755 "${TARGET_DIR}/usr/sbin/zlyme-splash-progress"
 [ -e "${TARGET_DIR}/etc/init.d/S12splash" ] && chmod 0755 "${TARGET_DIR}/etc/init.d/S12splash"
 [ -e "${TARGET_DIR}/etc/init.d/S18zlymeupdate" ] && chmod 0755 "${TARGET_DIR}/etc/init.d/S18zlymeupdate"
+[ -e "${TARGET_DIR}/etc/init.d/S19ubootmigrate" ] && chmod 0755 "${TARGET_DIR}/etc/init.d/S19ubootmigrate"
 [ -e "${TARGET_DIR}/etc/init.d/S15gpudriver" ] && chmod 0755 "${TARGET_DIR}/etc/init.d/S15gpudriver"
 ln -sfn zlyme-led "${TARGET_DIR}/usr/sbin/ledcontrol"
 

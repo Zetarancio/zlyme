@@ -1,0 +1,21 @@
+#!/bin/sh
+# One-shot zlyme44.6 bootloader migration. Absent on a normal boot.
+# S18 has already returned, so a queued root update is not in progress.
+# A request left by post-update.sh is handled by zlyme-update, which
+# writes only when the regions differ and reboots through zlyme-halt.
+
+start() {
+	[ -s /storage/.update/uboot-migrate ] || return 0
+	[ -x /usr/sbin/zlyme-update ] || return 0
+	/usr/sbin/zlyme-update uboot-migrate
+}
+
+stop() {
+	return 0
+}
+
+case "$1" in
+	start) start ;;
+	stop) stop ;;
+	*) echo "usage: $0 {start|stop}"; exit 1 ;;
+esac
