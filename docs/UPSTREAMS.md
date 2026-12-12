@@ -266,6 +266,8 @@ The HDMI comparison is only display routing. At `898590462020` that tree assigns
 
 The HDMI comparison does not close the general BaseOS comparison. On 2026-12-01, `apommel/FlipBase` `main` was `5667a0c176eb3533f0dcee2ff09967866e72029f`, 90 commits after `a5c0a03af843afa93d05a601ab0154fe57befb5d`. The U-Boot 2026.10 move and the zstd flag fix in that range were read and the matching context was adapted here. The charge command, the CPU-bin driver, the extra DMC driver, the updater, and the installer were not imported. The installer pin stays `e09d37bb0f03c34e564d61bd02164f332d8515a8`. Commits in that range that are not boot-chain changes were classified from their subjects and paths, so this is not a reviewed-through cursor for the whole repository.
 
+The 2026-12-12 FlipBase boot comparison is recorded in the [upstream checkpoint](research/phase-17-upstream-monitor.md#flipbase-boot-comparison-2026-12-12). The existing `zlyme-baseos-boot-watch` skill follows release commits and the live tip, keeps scoped review cursors separate from build pins, and compares actual boot paths and measurements. The stock-installer pin is unchanged.
+
 ## Compared revisions
 
 These are recorded comparisons, not a promise to track any tree. Local clone paths are not part of the contract; the remotes are.
