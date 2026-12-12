@@ -12,7 +12,7 @@ Phase 18 is closed, 2026-11-21, after `zlyme44.5` was published and this documen
 
 ## Next action
 
-Publication waits until the automatic bootloader write has been observed on the installed candidate, or a corrected update has done it. Do not start Phase 21 before zlyme44.6 is published. The accepted gates and the FlipBase comparison stay in the Phase 20 plan.
+Publication waits until a normal install of the corrected update has written the bootloader and rebooted. That OTA is named in the Phase 20 plan and has not been installed. Do not start Phase 21 before zlyme44.6 is published. The accepted gates and the FlipBase comparison stay in the Phase 20 plan.
 
 ## Blockers and deferred work
 
