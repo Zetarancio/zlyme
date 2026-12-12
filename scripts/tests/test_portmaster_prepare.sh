@@ -172,6 +172,7 @@ printf '/dev/fake %s fake rw 0 0\n' "$sd2" "$usb_mount" > "$work/mounts"
 export ZLYME_TEST_LIBRARY=$ROOT/package/system/nextui/zlyme/zlyme-library.sh
 export ZLYME_TEST_BIND=$work/bind.log
 export ZLYME_TEST_LAUNCHED=$work/port-launched
+export ZLYME_TEST_UNBIND=$work/unbind.log
 export ZLYME_PM_PREPARE=$PREPARE
 export ZLYME_LIBRARY_SH=$work/port-library.sh
 cat > "$ZLYME_LIBRARY_SH" << 'EOF'
@@ -180,7 +181,7 @@ zlyme_library_for() {
 	library=$(zlyme_library_root "$1")
 	export library
 }
-zlyme_ports_unbind() { :; }
+zlyme_ports_unbind() { printf 'u\n' >> "$ZLYME_TEST_UNBIND"; }
 mkdir() {
 	case "$*" in
 		"-p /roms"|"-p /roms/ports") return 0 ;;
@@ -219,9 +220,11 @@ for engine in "$storage" "$sd2" "$usb"; do
 	for dir in "$storage/Roms/Ports (PORTS)" "$sd2/Roms/Ports (PORTS)" \
 		"$usb/Roms/Ports (PORTS)" "$sd2/Roms/ports"; do
 		rm -f "$ZLYME_TEST_BIND" "$ZLYME_TEST_LAUNCHED"
+		: > "$ZLYME_TEST_UNBIND"
 		ZLYME_TEST_ENGINE="$engine" ZLYME_TEST_GAME_DIR="$dir" \
 			sh "$pak" "$dir/fixture.sh"
 		test -f "$ZLYME_TEST_LAUNCHED"
+		test "$(wc -l < "$ZLYME_TEST_UNBIND" | tr -d ' ')" = 2
 	done
 done
 # Switching did not delete or merge the other engines.

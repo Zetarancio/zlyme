@@ -163,8 +163,8 @@ def main() -> None:
                 fail("PICO-8 must stay the user-supplied pico8 launcher")
             continue
         if tag == "PORTS":
-            if fields != ["port", "bin"] or 'exec bash "$ROM"' not in launch or 'exec "$ROM"' not in launch:
-                fail("PORTS must run the ROM script, not a port executable")
+            if fields != ["port", "bin"] or 'bash "$ROM"' not in launch or "zlyme_ports_unbind" not in launch:
+                fail("PORTS must run the ROM script and drop its port bind")
             continue
         alias = ALIASES.get(tag)
         if alias:
