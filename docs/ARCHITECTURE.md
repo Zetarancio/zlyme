@@ -339,10 +339,18 @@ reboot
   v
 initramfs replaces /boot/zlyme and runs pending/post-update.sh
   v
+zlyme44.6 post-update.sh writes /storage/.update/uboot-migrate and does not reboot
+  v
+initramfs removes pending
+  v
+S19ubootmigrate runs zlyme-update uboot-migrate on the new root
+  v
+a verified write reboots once through zlyme-halt; a failure is recorded and is not retried
+  v
 rc.late runs zlyme-update reapply (governor, LED, zram)
 ```
 
-Routine OTA does not rewrite U-Boot. The tar's `idbloader.img` and `u-boot.itb` are parked in `/storage/.update/bootloader/` for an explicit `zlyme-update uboot`. That command writes only when `/boot` is the primary boot partition on the primary disk, that disk's logical block size is 512 bytes, and the one `uboot` partition on that disk starts at LBA 16384 and can hold the payload. Host checks resolve the target and do not write. A Flip write is still untested.
+A later release does not rewrite U-Boot. The tar's `idbloader.img` and `u-boot.itb` are parked in `/storage/.update/bootloader/`. `zlyme-update uboot` writes them only when `/boot` is the primary boot partition on the primary disk, that disk's logical block size is 512 bytes, and the one `uboot` partition on that disk starts at LBA 16384 and can hold the payload. It reads both regions back. Host checks resolve the target and do not write a real disk. The zlyme44.6 image is the exception. `make-update-tar.sh` packs `uboot-migrate-id` only while `ZLYME_VERSION` is `zlyme44.6`. `post-update.sh` schedules the migration only when that pending file contains `zlyme44.6`, and it copies that tar's `idbloader.img` and `u-boot.itb` to `/storage/.update/uboot-44.6/`. `S19ubootmigrate` writes that saved pair, not a later tar's parked blobs, and only after initramfs has committed the new root and removed `pending`. A later version file does not pack the id, so the hook does not arm a write. The write is skipped when both regions already match. Below 25% battery, with no supply reporting `online` of 1, the request stays and the next boot tries again before any write. Once a result file exists at `/storage/.config/zlyme/uboot-44.6`, including a failed or partial write, another boot does not write. The staged blobs and that result file remain. `zlyme-update uboot` is still the manual command.
 
 A tar that fails the structural checks is deleted. A tar that fails to apply is moved to `/storage/.update/failed/`, `FAILED` records the reason, and the old root keeps running.
 

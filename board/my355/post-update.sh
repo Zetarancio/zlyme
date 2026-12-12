@@ -135,4 +135,32 @@ then
 			;;
 	esac
 fi
+# Only a tar that carries pending/uboot-migrate-id with this exact id.
+# make-update-tar.sh adds that file while ZLYME_VERSION is zlyme44.6.
+# A later release does not pack it, so this hook does not arm a write.
+mig_id=zlyme44.6
+mig_req=$root/.update/uboot-migrate
+mig_stamp=$root/.config/zlyme/uboot-44.6
+mig_src=$root/.update/pending/uboot-migrate-id
+mig_from=$root/.update/bootloader
+mig_keep=$root/.update/uboot-44.6
+if [ -f "$mig_src" ] && [ ! -L "$mig_src" ] && [ ! -e "$mig_stamp" ]; then
+	got=$(head -n 1 "$mig_src" 2>/dev/null || true)
+	if [ "$got" = "$mig_id" ] \
+		&& [ -s "$mig_from/idbloader.img" ] && [ ! -L "$mig_from/idbloader.img" ] \
+		&& [ -s "$mig_from/u-boot.itb" ] && [ ! -L "$mig_from/u-boot.itb" ]
+	then
+		mkdir -p "$mig_keep" || echo "post-update: could not schedule U-Boot" >&2
+		if cp "$mig_from/idbloader.img" "$mig_keep/idbloader.img" \
+			&& cp "$mig_from/u-boot.itb" "$mig_keep/u-boot.itb"
+		then
+			sync
+			printf '%s\n' "$mig_id" >"$mig_req" || echo "post-update: could not schedule U-Boot" >&2
+		else
+			rm -f "$mig_keep/idbloader.img" "$mig_keep/u-boot.itb"
+			echo "post-update: could not keep the U-Boot blobs" >&2
+		fi
+	fi
+fi
+
 exit 0
