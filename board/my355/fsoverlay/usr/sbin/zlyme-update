@@ -1002,19 +1002,25 @@ install_uboot() {
 	log "U-Boot written and read back. reboot to use it (this command does not reboot)"
 }
 
-# One attempt. A low battery leaves the request so the next boot can try
-# before anything is written. After the stamp is stored, another boot
-# does not write, including when the request is created again.
+# A stamp records one pair. The same hashes are not tried again. A
+# later authorized pair, with different hashes, is not blocked by it.
+uboot_recorded() {
+	lsum=$1
+	fsum=$2
+	[ -f "$UBOOT_MIGRATE_STAMP" ] || return 1
+	sl=$(sed -n '4p' "$UBOOT_MIGRATE_STAMP" 2>/dev/null || true)
+	sf=$(sed -n '5p' "$UBOOT_MIGRATE_STAMP" 2>/dev/null || true)
+	[ -n "$sl" ] && [ "$sl" = "$lsum" ] && [ "$sf" = "$fsum" ]
+}
+
+# One attempt for the saved pair. A low battery leaves the request so
+# the next boot can try before anything is written. A recorded result
+# for these exact bytes is not repeated.
 uboot_migrate() {
 	[ -f "$UBOOT_MIGRATE_REQ" ] || return 0
 	id=$(head -n 1 "$UBOOT_MIGRATE_REQ" 2>/dev/null || true)
 	if [ "$id" != "$UBOOT_MIGRATE_ID" ]; then
 		log "ignoring U-Boot migration request"
-		rm -f "$UBOOT_MIGRATE_REQ"
-		return 0
-	fi
-	if [ -f "$UBOOT_MIGRATE_STAMP" ]; then
-		log "U-Boot migration already recorded"
 		rm -f "$UBOOT_MIGRATE_REQ"
 		return 0
 	fi
@@ -1036,6 +1042,11 @@ uboot_migrate() {
 	fsz=$((fsz))
 	lsum=$(file_sha256 "$loader") || return 1
 	fsum=$(file_sha256 "$fit") || return 1
+	if uboot_recorded "$lsum" "$fsum"; then
+		log "U-Boot migration already recorded for this pair"
+		rm -f "$UBOOT_MIGRATE_REQ"
+		return 0
+	fi
 	target=$(resolve_uboot_target "$lsz" "$fsz") || {
 		uboot_stamp failed "bootloader target refused" "$lsum" "$fsum" || return 1
 		log "U-Boot migration failed: target refused"

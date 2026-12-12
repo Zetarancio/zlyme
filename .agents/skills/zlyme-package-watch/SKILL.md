@@ -13,7 +13,7 @@ Before a comparison:
 
 1. Read `docs/UPSTREAMS.md` for the source hierarchy, the package procedure, and the patch classes.
 2. Read `docs/MAINTENANCE.md` and `docs/DEVELOPMENT.md` for the update and build boundaries.
-3. Read [phase-17-upstream-monitor.md](../../../docs/research/phase-17-upstream-monitor.md).
+3. Read [phase-17-upstream-monitor.md](../../../docs/research/phase-17-upstream-monitor.md). A FlipBase boot-chain comparison is [zlyme-baseos-boot-watch](../zlyme-baseos-boot-watch/SKILL.md), not this skill.
 
 Then:
 

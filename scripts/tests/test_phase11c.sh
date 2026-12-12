@@ -871,7 +871,7 @@ if [ -f "$tarball" ]; then
 fi
 grep -q 'CONFIG_CMD_RBROM=y' "$ROOT/board/my355/uboot/patches/uboot/001-fix-defconfig.patch" || fail "uboot rbrom config"
 grep -q 'CONFIG_BOOTDELAY=-2' "$ROOT/board/my355/uboot/patches/uboot/001-fix-defconfig.patch" || fail "bootdelay changed"
-preboot='blkcache configure 32 32; my355 fg'
+preboot='blkcache configure 32 32; my355 cpu 1104; my355 fg'
 grep -q "$preboot" "$ROOT/board/my355/board.mk" || fail "board preboot"
 grep -q "$preboot" "$ROOT/board/my355/uboot/patches/uboot/001-fix-defconfig.patch" || fail "defconfig preboot"
 grep -q 'my355 fg' "$ROOT/board/my355/uboot/patches/uboot/006-cmd-add-my355-boot-helpers.patch" || fail "fuel gauge command missing"

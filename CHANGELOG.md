@@ -19,7 +19,8 @@ Earlier development builds were published as GitHub prereleases. Their history i
 ### Fixed
 
 - PortMaster's location setting selects both its own installation and the destination for new ports. The PortMaster screen lists the ports installed in that location. Launching a port from another SD card uses that game's own directory and the PortMaster installation you selected. Older games and PortMaster installations stay where they are. Keep the selected card inserted and install any required runtimes there. A USB library was not part of that check.
-- The zlyme44.6 update writes its bootloader once after the new system is in place, then reboots. If the bootloader is already the one in that update, it is left alone. A failed write is recorded and is not repeated on the next boot. Later updates do not write the bootloader.
+- The zlyme44.6 update writes its bootloader once after the new system is in place, then reboots. If that exact bootloader is already recorded, it is left alone. A later bootloader in a zlyme44.6 update is not blocked by an older record. A failed write of the same bytes is not repeated. Later updates do not write the bootloader.
+- The power-management bus runs at 400 kHz. U-Boot asks for the existing 1104 MHz CPU step before it loads Linux, and leaves the slower clock in place if the CPU regulator does not answer. These follow apommel's FlipBase measurements. Zlyme has not timed the result.
 
 ### Known limitations
 

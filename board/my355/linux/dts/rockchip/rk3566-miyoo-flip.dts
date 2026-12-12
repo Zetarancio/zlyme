@@ -556,10 +556,16 @@
 	status = "okay";
 };
 
-/* I2C0: RK817 PMIC @0x20 and RK8600 CPU regulator @0x40. 100 kHz for power. */
+/*
+	 * I2C0: RK817 PMIC @0x20 and RK8600 CPU regulator @0x40.
+	 * Fast mode. Both parts are on this bus and are rated for 400 kHz.
+	 * apommel measured the RK817 probe as register traffic and recorded
+	 * no I2C errors at 400 kHz (FlipBase docs/boot-time.md). U-Boot's
+	 * own i2c0 clock is unchanged.
+	 */
 &i2c0 {
 	status = "okay";
-	clock-frequency = <100000>;
+	clock-frequency = <400000>;
 
     /* CPU rail, RK8600 variant @0x40. fan53555 driver probes this (RK8600 shares code). Must set fcs,suspend-voltage-selector
      * so driver uses correct VSEL; wrong value can drop CPU rail and hang right after "FAN53555 Detected!". */

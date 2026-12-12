@@ -4,7 +4,8 @@
 # quartz64 defaults to 2 s and probes PCI, Ethernet, SATA, USB, and the
 # eMMC SDHCI host. The Flip boots SD via DW MMC and keeps SPI NAND on SFC.
 # olddefconfig can resurrect selected symbols; pin the result here.
-# Routine OTA does not write u-boot.itb; `zlyme-update uboot` does.
+# A later OTA does not write u-boot.itb. zlyme44.6 writes its own pair once.
+# `zlyme-update uboot` remains the manual command.
 # Control tree is board/my355/uboot/dts/rk3566-miyoo-flip.dts (not quartz64).
 define ZLYME_UBOOT_FLIP_CONFIG
 	$(SED) 's/^CONFIG_BOOTDELAY=.*/CONFIG_BOOTDELAY=-2/' $(@D)/.config
@@ -22,7 +23,7 @@ define ZLYME_UBOOT_FLIP_CONFIG
 	$(SED) '/^CONFIG_USE_PREBOOT=/d' $(@D)/.config
 	$(SED) '/^CONFIG_PREBOOT=/d' $(@D)/.config
 	echo 'CONFIG_USE_PREBOOT=y' >> $(@D)/.config
-	echo 'CONFIG_PREBOOT="blkcache configure 32 32; my355 fg"' >> $(@D)/.config
+	echo 'CONFIG_PREBOOT="blkcache configure 32 32; my355 cpu 1104; my355 fg"' >> $(@D)/.config
 	grep -qx 'CONFIG_BOOTSTAGE=y' $(@D)/.config || \
 		echo 'CONFIG_BOOTSTAGE=y' >> $(@D)/.config
 	grep -qx 'CONFIG_CMD_MY355=y' $(@D)/.config || \

@@ -103,12 +103,20 @@ cmp "$post/.update/bootloader/idbloader.img" "$post/.update/uboot-44.6/idbloader
 cmp "$post/.update/bootloader/u-boot.itb" "$post/.update/uboot-44.6/u-boot.itb" \
 	|| fail "scheduled FIT was not kept"
 mkdir -p "$post/.config/zlyme"
-printf '%s\n' done >"$post/.config/zlyme/uboot-44.6"
+lsum=$(sha256sum "$post/.update/bootloader/idbloader.img" | awk '{print $1}')
+fsum=$(sha256sum "$post/.update/bootloader/u-boot.itb" | awk '{print $1}')
+printf '%s\n' zlyme44.6 written "readback matched" "$lsum" "$fsum" >"$post/.config/zlyme/uboot-44.6"
 rm -f "$post/.update/uboot-migrate"
 ZLYME_STORAGE_ROOT=$post sh "$POST"
 if [ -e "$post/.update/uboot-migrate" ]; then
 	fail "post-update armed a second migration"
 fi
+printf 'other-loader\n' >"$post/.update/bootloader/idbloader.img"
+printf 'other-fit\n' >"$post/.update/bootloader/u-boot.itb"
+ZLYME_STORAGE_ROOT=$post sh "$POST"
+grep -qx zlyme44.6 "$post/.update/uboot-migrate" || fail "a different pair was suppressed"
+cmp "$post/.update/bootloader/idbloader.img" "$post/.update/uboot-44.6/idbloader.img" \
+	|| fail "the new idbloader was not kept"
 grep -F 'uboot-migrate-id' "$ROOT/board/my355/make-update-tar.sh" >/dev/null \
 	|| fail "the packer does not carry the migration id"
 grep -F 'ZLYME_VERSION' "$ROOT/board/my355/make-update-tar.sh" >/dev/null \
@@ -152,6 +160,17 @@ gotf=$(dd if="$work/image" bs=512 skip=16384 count=1 2>/dev/null | head -c 10 | 
 printf '%s\n' zlyme44.6 >"$work/storage/.update/uboot-migrate"
 run_migrate
 [ "$(wc -l <"$work/reboot.log" | tr -d ' ')" = 1 ] || fail "migration rebooted again"
+printf 'other-loader\n' >"$work/storage/.update/uboot-44.6/idbloader.img"
+printf 'other-fit\n' >"$work/storage/.update/uboot-44.6/u-boot.itb"
+printf '%s\n' zlyme44.6 >"$work/storage/.update/uboot-migrate"
+run_migrate
+[ "$(wc -l <"$work/reboot.log" | tr -d ' ')" = 2 ] || fail "a different pair was not written"
+ol=$(sha256sum "$work/storage/.update/uboot-44.6/idbloader.img" | awk '{print $1}')
+of=$(sha256sum "$work/storage/.update/uboot-44.6/u-boot.itb" | awk '{print $1}')
+gotl=$(dd if="$work/image" bs=512 skip=64 count=1 2>/dev/null | head -c 13 | sha256sum | awk '{print $1}')
+gotf=$(dd if="$work/image" bs=512 skip=16384 count=1 2>/dev/null | head -c 10 | sha256sum | awk '{print $1}')
+[ "$gotl" = "$ol" ] || fail "replacement idbloader was not written"
+[ "$gotf" = "$of" ] || fail "replacement FIT was not written"
 
 # Matching regions are left alone.
 prime
