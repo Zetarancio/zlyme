@@ -8,7 +8,7 @@ Earlier development builds were published as GitHub prereleases. Their history i
 
 ### Changed
 
-- Zlyme moves to Linux 7.3.7. The fresh card image includes U-Boot 2026.10. An ordinary update stages the new bootloader but does not write it to the card's bootloader regions. The separate bootloader update is not yet validated.
+- Zlyme moves to Linux 7.3.7. The fresh card image includes U-Boot 2026.10. The zlyme44.6 update writes that bootloader once after the new system is in place, then reboots again. Leave the device on power until it has started normally. Later updates do not write the bootloader. If that exact bootloader was already written, it is left alone.
 - PlayStation 2 changes from AetherSX2 to the open-source ARMSX2 3.0.2 libretro core. Amiga changes to Amiberry 8.5.0 libretro, and GameCube and Wii change to Dolphin libretro. These backends use RetroArch rather than their old standalone emulators. The Amiga launcher now lists `.m3u` and `.m3u8` playlists; disc switching still needs a device check. See the [user guide](https://github.com/Zetarancio/zlyme/blob/main/docs/USER_GUIDE.md#systems-and-emulators) for the save and BIOS locations. Gameplay on the new backends still needs to be checked.
 - Nintendo DS uses DSperate 4.2.0. Existing DSperate saves and settings stay on the card. PSP uses PPSSPP 2.0 with SDL3 and the new IR-based JIT, Flash uses Ruffle Handheld 6.0, and RPG Maker 2000 and 2003 use EasyRPG 0.8.1.1.
 - Laserdisc games use Hypseus 3.0.2, now on SDL3. ScummVM is updated to 2026.4.0, and ColecoVision to Gearcoleco 1.8.2. These updated emulators still need a device launch.
@@ -19,8 +19,7 @@ Earlier development builds were published as GitHub prereleases. Their history i
 ### Fixed
 
 - PortMaster's location setting selects both its own installation and the destination for new ports. The PortMaster screen lists the ports installed in that location. Launching a port from another SD card uses that game's own directory and the PortMaster installation you selected. Older games and PortMaster installations stay where they are. Keep the selected card inserted and install any required runtimes there. A USB library was not part of that check.
-- The zlyme44.6 update writes its bootloader once after the new system is in place, then reboots. If that exact bootloader is already recorded, it is left alone. A later bootloader in a zlyme44.6 update is not blocked by an older record. A failed write of the same bytes is not repeated. Later updates do not write the bootloader.
-- The power-management bus runs at 400 kHz. U-Boot asks for the existing 1104 MHz CPU step before it loads Linux, and leaves the slower clock in place if the CPU regulator does not answer. These follow apommel's FlipBase measurements. Zlyme has not timed the result.
+- The power-management bus runs faster. U-Boot asks for the existing 1104 MHz CPU step before it loads Linux, and leaves the slower clock in place if the CPU regulator does not answer. The choice follows measurements from [FlipBase](https://github.com/apommel/FlipBase). Zlyme has not timed the result.
 
 ### Known limitations
 

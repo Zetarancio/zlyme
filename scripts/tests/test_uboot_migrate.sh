@@ -102,19 +102,18 @@ cmp "$post/.update/bootloader/idbloader.img" "$post/.update/uboot-44.6/idbloader
 	|| fail "scheduled idbloader was not kept"
 cmp "$post/.update/bootloader/u-boot.itb" "$post/.update/uboot-44.6/u-boot.itb" \
 	|| fail "scheduled FIT was not kept"
-mkdir -p "$post/.config/zlyme"
-lsum=$(sha256sum "$post/.update/bootloader/idbloader.img" | awk '{print $1}')
-fsum=$(sha256sum "$post/.update/bootloader/u-boot.itb" | awk '{print $1}')
-printf '%s\n' zlyme44.6 written "readback matched" "$lsum" "$fsum" >"$post/.config/zlyme/uboot-44.6"
-rm -f "$post/.update/uboot-migrate"
-ZLYME_STORAGE_ROOT=$post sh "$POST"
-if [ -e "$post/.update/uboot-migrate" ]; then
-	fail "post-update armed a second migration"
-fi
+# The hook runs in the initramfs, which has no head or sha256sum.
+# It still schedules. Userspace refuses a pair that is already recorded.
+only=$work/bin
+mkdir -p "$only"
+for cmd in cp mkdir rm; do
+	ln -s "$(command -v "$cmd")" "$only/$cmd"
+done
+PATH=$only ZLYME_STORAGE_ROOT=$post /bin/sh "$POST"
+grep -qx zlyme44.6 "$post/.update/uboot-migrate" || fail "initramfs PATH did not schedule"
 printf 'other-loader\n' >"$post/.update/bootloader/idbloader.img"
 printf 'other-fit\n' >"$post/.update/bootloader/u-boot.itb"
-ZLYME_STORAGE_ROOT=$post sh "$POST"
-grep -qx zlyme44.6 "$post/.update/uboot-migrate" || fail "a different pair was suppressed"
+PATH=$only ZLYME_STORAGE_ROOT=$post /bin/sh "$POST"
 cmp "$post/.update/bootloader/idbloader.img" "$post/.update/uboot-44.6/idbloader.img" \
 	|| fail "the new idbloader was not kept"
 grep -F 'uboot-migrate-id' "$ROOT/board/my355/make-update-tar.sh" >/dev/null \
