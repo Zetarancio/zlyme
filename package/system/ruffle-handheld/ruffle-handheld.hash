@@ -1,2 +1,4 @@
 # Locally computed
 sha256  58a737e715ff6df7868d8bf60282efaa900980c6d8c1044c03690b314918bd94  rufflehandheld.zip
+sha256  98d405ac57b5ddcaa8bbeb530c548a411b95d2c407a4b437f91ebb8aaea72f1d  rufflehandheld/licenses/LICENSE.Ruffle-Handheld.txt
+sha256  10ad4e816be25ffcfbb09d1c6e9f8aeef1d28dbc14eccd32be363f6c9ca2490d  rufflehandheld/licenses/THIRD_PARTY.txt
