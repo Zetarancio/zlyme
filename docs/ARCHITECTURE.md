@@ -482,6 +482,8 @@ Kernel patch `9901` disables async suspend/resume by default. On the Flip, mem s
 
 Zlyme is the OS. NextUI is the frontend.
 
+The product defconfig also selects `zlyme-ui`, which builds `/usr/bin/zlyme-ui`. No boot script starts it, so a normal boot still has one display owner. The minimal image does not select the package. This source has not been target-compiled and has not been run on the Flip.
+
 ZcrapeGoat is the built-in artwork, manual, and cheat tool. Its tree is a vendored upstream import plus ordinary Zlyme commits, not a patch stack. It reads `/run/zlyme/libraries`. Artwork stays beside the ROM. Cheats stay on `/storage/Cheats`.
 
 NextUI writes `/tmp/next` and exits. The file is text, not a shell command:

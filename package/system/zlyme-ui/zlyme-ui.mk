@@ -1,0 +1,42 @@
+################################################################################
+#
+# zlyme-ui
+#
+# Opt-in tracer. The product defconfig selects it. The minimal image does
+# not. No init script launches it, so NextUI keeps the display.
+#
+################################################################################
+
+ZLYME_UI_VERSION = local
+ZLYME_UI_SITE = $(BR2_EXTERNAL_ZLYME_PATH)/package/system/zlyme-ui
+ZLYME_UI_SITE_METHOD = local
+ZLYME_UI_LICENSE = MIT
+ZLYME_UI_LICENSE_FILES = LICENSE
+ZLYME_UI_DEPENDENCIES = rmlui sdl3 sdl3_image freetype
+
+define ZLYME_UI_BUILD_CMDS
+	$(TARGET_CXX) $(TARGET_CXXFLAGS) -Wall -Wextra -Werror -std=c++17 \
+		-I$(@D)/src -I$(RMLUI_DIR)/Backends \
+		-c -o $(@D)/tracer.o $(@D)/src/tracer.cpp
+	$(TARGET_CXX) $(TARGET_CXXFLAGS) -Wall -Wextra -std=c++17 \
+		-DRMLUI_SDL_VERSION_MAJOR=3 \
+		-I$(RMLUI_DIR)/Backends \
+		-c -o $(@D)/platform.o $(RMLUI_DIR)/Backends/RmlUi_Platform_SDL.cpp
+	$(TARGET_CXX) $(TARGET_CXXFLAGS) -Wall -Wextra -std=c++17 \
+		-DRMLUI_SDL_VERSION_MAJOR=3 \
+		-I$(RMLUI_DIR)/Backends \
+		-c -o $(@D)/renderer.o $(RMLUI_DIR)/Backends/RmlUi_Renderer_SDL.cpp
+	$(TARGET_CXX) $(TARGET_CXXFLAGS) -Wall -Wextra -std=c++17 \
+		-DRMLUI_SDL_VERSION_MAJOR=3 \
+		-I$(RMLUI_DIR)/Backends \
+		-c -o $(@D)/backend.o $(RMLUI_DIR)/Backends/RmlUi_Backend_SDL_SDLrenderer.cpp
+	$(TARGET_CXX) -o $(@D)/zlyme-ui $(@D)/tracer.o $(@D)/platform.o \
+		$(@D)/renderer.o $(@D)/backend.o \
+		$(TARGET_LDFLAGS) -lrmlui -lSDL3_image -lSDL3 -lfreetype
+endef
+
+define ZLYME_UI_INSTALL_TARGET_CMDS
+	$(INSTALL) -D -m 0755 $(@D)/zlyme-ui $(TARGET_DIR)/usr/bin/zlyme-ui
+endef
+
+$(eval $(generic-package))
