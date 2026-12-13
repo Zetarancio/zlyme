@@ -6,13 +6,13 @@ This is the sequencing map. It is not the architecture. A phase outcome is [docs
 
 Phase 19 is closed with limitations, 2026-11-29. It did not change firmware. The outcome is [Phase 19](phases/phase-19.md).
 
-Phase 20 is active and is not published. The installed root is the 2026-12-12 candidate recorded in the [Phase 20 plan](research/phase-20-plan.md#phase-20f2-flipbase-boot-2026-12-12). Its automatic bootloader write did not run. `zlyme45` is reserved for after Phase 21, and Phase 21 is not defined. `ZLYME_VERSION` is `zlyme44.6`. The acceptance record and the remaining limitations are in that plan.
+Phase 20 is accepted on the installed candidate and is not published. The installed root is the corrected image in the [Phase 20 plan](research/phase-20-plan.md#phase-20g-publication-2026-12-13). The automatic bootloader write completed and the device rebooted. `zlyme45` is reserved for after Phase 21, and Phase 21 is not defined. `ZLYME_VERSION` is `zlyme44.6`. The acceptance record and the remaining limitations are in that plan.
 
 Phase 18 is closed, 2026-11-21, after `zlyme44.5` was published and this documentation was reconciled. The original plan named `zlyme45`, and that name was not used. 18A and 18B are closed. 18C remains closed as an investigation. The 2026-11-18 launches are later evidence: the five GBA ZIPs started, an ASCII Windows program started, and a non-ASCII Windows filename did not. 18D is closed for the accepted DSperate scope. 18E is accepted by the maintainer. 18F3 is hardware-accepted. 18F4 is in the published source, is source and host-tested, and is not hardware-accepted. The published image has not been installed. The outcome is [Phase 18](phases/phase-18.md).
 
 ## Next action
 
-Publication waits until a normal install of the corrected update has written the bootloader and rebooted. That OTA is named in the Phase 20 plan and has not been installed. Do not start Phase 21 before zlyme44.6 is published. The accepted gates and the FlipBase comparison stay in the Phase 20 plan.
+Publication is a maintainer-approved `Build` dispatch from this `main`, with `publish_release` set true. Do not start Phase 21 before zlyme44.6 is published. The accepted gates and the FlipBase comparison stay in the Phase 20 plan.
 
 ## Blockers and deferred work
 
@@ -28,7 +28,7 @@ These limitations remain. They are not open release blockers:
 
 ## Latest installed acceptance
 
-The installed root is SHA-256 `7c77cd0ffbb2d60c6206cbf3d3f23a7cbe72c6330acc8d680a2f8842ed1a2998`, from `output/images/zlyme-my355-20261212-archive-pre-phase-19-docs-234-g4e5ce6c2938d.tar`, source `4e5ce6c2938d40386f52e22faf7cad4ec7586bc2`. NextUI was running. The automatic bootloader migration did not schedule, so the card still has the previous idbloader and FIT. Earlier installed roots stay in the Phase 20 plan. The published release is still zlyme44.5.
+The installed root is SHA-256 `c7d8e16601f5b7d4d6a9a473ee78240ecb119ba687215da80dbb586ca3f6821b`, from `output/images/zlyme-my355-20261212-archive-pre-phase-19-docs-240-g63aae00c8a30.tar`, source `63aae00c8a3078ea7b150286b69082f382a75bea`. NextUI was running. The automatic bootloader write read back the expected pair and rebooted. Earlier installed roots stay in the Phase 20 plan. The published release is still zlyme44.5.
 
 ## Phase index
 
@@ -54,7 +54,7 @@ The installed root is SHA-256 `7c77cd0ffbb2d60c6206cbf3d3f23a7cbe72c6330acc8d680
 | 17 | Closed, 2026-11-04. Documentation and local agents. Not firmware. | [Phase 17](phases/phase-17.md) |
 | 18 | Closed, 2026-11-21. Published `zlyme44.5`. | [Phase 18](phases/phase-18.md) |
 | 19 | Closed with limitations, 2026-11-29. Not firmware. The 19F image SBOM was not produced. | [Phase 19](phases/phase-19.md) |
-| 20 | Active, 2026-11-30. 20B accepted. 20C is not hardware-accepted. Targets `zlyme44.6`. Orderly 44.5 to 44.6 OTA compatibility is required. | [Phase 20](phases/phase-20.md) |
+| 20 | Accepted, 2026-12-13. Not published. Phase 21 has not started. | [Phase 20](phases/phase-20.md) |
 
 ## Historical records
 
