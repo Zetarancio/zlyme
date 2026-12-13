@@ -183,6 +183,7 @@ Buildroot copies a local package's source once and does not notice a later edit.
 | `zlyme-armhf-probe` | `package/system/zlyme-armhf-probe` |
 | `zlyme-box86` | `package/system/zlyme-box86` |
 | `zlyme-hdmi` | `package/system/zlyme-hdmi` |
+| `zlyme-session` | `package/system/zlyme-session` |
 | `zlyme-ui` | `package/system/zlyme-ui`, `package/system/rmlui/rmlui.mk`, `package/system/rmlui/rmlui.hash`, `package/system/rmlui/Config.in` |
 
 When the hash of a package's listed paths changes, `build.sh` runs that package's `-dirclean` before the image build. The downloaded NextUI tree is not fingerprinted. Package-only targets do not run this refresh. A missing fingerprint file also dircleans that package once, so the first image build after the entry is added installs the current files.

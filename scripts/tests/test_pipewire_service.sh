@@ -377,8 +377,8 @@ if [ -n "$wp_root" ]; then
 	[ -f "$pinned" ] || fail "selected WirePlumber source has no alsa monitor"
 	grep -q 'add api.alsa.card.\* and alsa.\* properties for rule matching' "$pinned" || fail "pinned monitor no longer copies alsa.* before rules"
 fi
-grep -q 'XDG_RUNTIME_DIR' "$ROOT/package/system/nextui/nextui-session" || fail "session env"
-if grep -q 'PULSE_RUNTIME_PATH=' "$ROOT/package/system/nextui/nextui-session"; then
+grep -q 'XDG_RUNTIME_DIR' "$ROOT/package/system/zlyme-session/zlyme-session" || fail "session env"
+if grep -q 'PULSE_RUNTIME_PATH=' "$ROOT/package/system/zlyme-session/zlyme-session"; then
 	fail "session still exports the old pulse path"
 fi
 # Live discovery uses wpctl inspect, not Python. alsa.id is present.

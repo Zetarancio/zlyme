@@ -28,7 +28,7 @@ if grep -q seed_splore "$ROOT/package/system/nextui/paks/Emus/PICO.pak/launch.sh
 	echo "PICO.pak still seeds Splore" >&2
 	exit 1
 fi
-if grep -q zlyme-pico-splore "$ROOT/package/system/nextui/nextui-session"; then
+if grep -q zlyme-pico-splore "$ROOT/package/system/zlyme-session/zlyme-session"; then
 	echo "session still owns Splore" >&2
 	exit 1
 fi

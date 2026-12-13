@@ -331,9 +331,9 @@ grep -q 'zlyme-boot-write' "$LOGS" && exit 1
 grep -q '/tmp/nextui-session.log' "$s28"
 grep -q 'session.txt' "$s28" && exit 1
 grep -q 'SESSION_LOG=/tmp/nextui-session.txt' \
-	"$ROOT/package/system/nextui/nextui-session"
+	"$ROOT/package/system/zlyme-session/zlyme-session"
 grep -F -q 'SESSION_LOG=$_cur/next.txt' \
-	"$ROOT/package/system/nextui/nextui-session" && exit 1
+	"$ROOT/package/system/zlyme-session/zlyme-session" && exit 1
 
 # Turning logs off copies a Weston tail that still exists, then later
 # bytes are not part of that copy.

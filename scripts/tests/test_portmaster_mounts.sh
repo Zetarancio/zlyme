@@ -8,7 +8,7 @@ ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 EXEC=$ROOT/package/system/portmaster/zlyme-portmaster-exec
 CLEAN=$ROOT/package/system/portmaster/zlyme-portmaster-cleanup
 LIB=$ROOT/package/system/nextui/zlyme/zlyme-library.sh
-SESSION=$ROOT/package/system/nextui/nextui-session
+SESSION=$ROOT/package/system/zlyme-session/zlyme-session
 work=$(mktemp -d)
 finish() {
 	if [ -r "$work/usb-run/reaper.pid" ]; then

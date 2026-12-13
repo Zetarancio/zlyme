@@ -462,6 +462,8 @@ refresh_local_packages() {
         package/system/zlyme-box86
     refresh_compiled_package zlyme-hdmi BR2_PACKAGE_ZLYME_HDMI \
         package/system/zlyme-hdmi
+    refresh_compiled_package zlyme-session BR2_PACKAGE_ZLYME_SESSION \
+        package/system/zlyme-session
     # The tracer compiles RmlUi's SDL backend from the downloaded tree.
     # Fingerprint the recipe that selects that tree, not output/build
     # and not the extracted sources.

@@ -28,7 +28,7 @@ NEXTUI_SITE_METHOD = git
 NEXTUI_LICENSE = LicenseRef-PolyForm-Noncommercial-1.0.0
 NEXTUI_LICENSE_FILES = LICENSE NOTICE
 NEXTUI_INSTALL_STAGING = YES
-NEXTUI_DEPENDENCIES = sdl2 sdl2_image sdl2_ttf libpng freetype zlib libsamplerate openssl libdrm libcurl libglib2 zlyme-artbook zlyme-hdmi
+NEXTUI_DEPENDENCIES = sdl2 sdl2_image sdl2_ttf libpng freetype zlib libsamplerate openssl libdrm libcurl libglib2 zlyme-artbook zlyme-hdmi zlyme-session
 
 # Workspace directory from the selected device (Config.in). my355 today.
 NEXTUI_PLATFORM = $(call qstrip,$(BR2_PACKAGE_NEXTUI_PLATFORM))
@@ -166,9 +166,7 @@ define NEXTUI_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/bin/minarch.elf \
 		$(TARGET_DIR)/usr/bin/gametimectl.elf
 	ln -sf nextui.elf $(TARGET_DIR)/usr/bin/minui.elf
-	$(INSTALL) -D -m 0755 $(NEXTUI_PKGDIR)/nextui-session \
-		$(TARGET_DIR)/usr/sbin/nextui-session
-	ln -sf nextui-session $(TARGET_DIR)/usr/sbin/minui-session
+	# zlyme-session owns the script and these compatibility names.
 	$(INSTALL) -d $(TARGET_DIR)/usr/share/nextui/res
 	cp -a $(NEXTUI_PKGDIR)/res/. $(TARGET_DIR)/usr/share/nextui/res/
 	# branding/ is splash and README source. The rasterizer reads the

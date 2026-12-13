@@ -3,7 +3,7 @@
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 LAUNCH=$ROOT/package/system/nextui/zlyme/pak-launch.sh
-SESSION=$ROOT/package/system/nextui/nextui-session
+SESSION=$ROOT/package/system/zlyme-session/zlyme-session
 AUDIO=$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-audio
 RA=$ROOT/package/system/nextui/zlyme/ra-run.sh
 if [ -n "${NEXTUI_ROOT:-}" ]; then

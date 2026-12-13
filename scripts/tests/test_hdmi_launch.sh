@@ -107,7 +107,7 @@ XDG_CONFIG_HOME=$work/cfg \
 
 grep -q 'zlyme_hdmi_apply' "$ROOT/package/system/nextui/zlyme/pak-launch.sh" \
 	|| fail "pak launch does not apply the policy"
-grep -q 'zlyme_hdmi_apply' "$ROOT/package/system/nextui/nextui-session" \
+grep -q 'zlyme_hdmi_apply' "$ROOT/package/system/zlyme-session/zlyme-session" \
 	|| fail "the frontend session does not apply the policy"
 grep -q 'WESTON_CFG' "$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-weston-run" \
 	|| fail "Weston has no gated mode file"

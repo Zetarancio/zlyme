@@ -133,7 +133,7 @@ Do not turn every hardware property into configuration data. If two devices need
 
 `nextui.mk` builds the NextUI workspace named by `BR2_PACKAGE_NEXTUI_PLATFORM`. Some code still names `my355` directly instead of reading `device.conf`:
 
-- `nextui-session` exports `PLATFORM=my355` and `DEVICE=my355`, and copies stock PAKs to `/storage/Emus/my355` and `/storage/Tools/my355`;
+- `zlyme-session` is the session program. `nextui-session` and `minui-session` are compatibility names for that program. The NextUI environment and stock-PAK copy retire at 21J1. The script exports `PLATFORM=my355` and `DEVICE=my355`, and copies stock PAKs to `/storage/Emus/my355` and `/storage/Tools/my355`;
 - `S26keylidmon` and `rc.late` use `/storage/.config/nextui/my355`;
 - `zlyme-update` requires the literal `DEVICE=my355` in a delta manifest, and the initramfs and `S18zlymeupdate` match `zlyme-my355-*` tar names;
 - the release scripts (`scripts/zlyme_release.py`, `scripts/make-release-deltas.py`) write and check `my355`.
@@ -251,7 +251,7 @@ Networking, Bluetooth, SSH, Samba, Syncthing, time sync, and similar optional se
 
 `rcS` owns frontend-critical work. `rc.late`, started from `inittab` as `::once:` (added by `post-build.sh`), owns non-critical work after the first-frame gate.
 
-NextUI writes `nextui-first-flip` to `/tmp/boot-timing` after its first flip. `rc.late` polls for that mark every 0.5 s for at most 20 s, so a hung frontend still brings the late services up. SSH starts there only when Wi-Fi is on. It then restores stick calibration and rumble gain, then starts Class B in the background. The first frame therefore comes before calibration and rumble gain are restored. Section 13 lists both classes.
+`/run/zlyme/frontend-ready` is software readiness: the frontend has handed its first frame to the display stack. It is not a physical scanout. NextUI still writes `nextui-first-flip` to `/tmp/boot-timing` after its first flip, and `wait_boot_list` publishes the readiness file from that line. `rc.late` waits for that file every 0.5 s for at most 20 s, then starts the late services anyway, so a hung frontend still brings them up. SSH starts there only when Wi-Fi is on. It then restores stick calibration and rumble gain, then starts Class B in the background. The first frame therefore comes before calibration and rumble gain are restored. Section 13 lists both classes.
 
 ## 6. Image and storage model
 
@@ -270,7 +270,7 @@ The flashed `ZLYME` is a 32 MiB exFAT seed. A fresh `zlyme-boot.conf` has `autor
 
 `/boot` is read-only at runtime. The squashfs loop is backed read-only by `/boot/zlyme`, which lets the vfat be remounted without `EBUSY`. Every runtime write to `/boot` goes through `zlyme-boot-write`. One call is one transaction. It takes an exclusive `flock` on an empty file under `/run`, refuses a mount whose source is not the primary boot partition, and restores read-only before it opens the volume. It then remounts read-write, runs the command in the foreground, syncs, and remounts read-only. Catchable signals during that open transaction do not abort the write. The wrapped command's status is returned when read-only is verified. If read-only cannot be restored, a separate marker under `/run` refuses later transactions until reboot. `S12bootfs` also requires an already-mounted boot volume to be read-only before it reports success. The initramfs remains the normal-boot enforcement point.
 
-The writable persistent filesystem is `/storage` (`ZLYME`). Frontend power-off and reboot exec `zlyme-halt`, which leaves `/boot` mounted, moves off `/storage`, and unmounts that exFAT volume with a normal `umount` before `reboot -f` or `poweroff -f`. If that `umount` fails, `zlyme-halt` still syncs and continues to the forced reboot or poweroff. The volume is not cleanly unmounted in that case. Linux 7.3.7 exFAT copies an already-set `VOLUME_DIRTY` bit into `vol_flags_persistent` and writes it back when clearing the flag, so a later unmount does not clear a bit that was set at mount. `sync` does not clear it. The mount warning is that bit. It is not, by itself, proof that the previous unmount failed or that files are damaged. A shell `poweroff` or `reboot` takes BusyBox's `::shutdown:` path (`rcK`, then `umount -a -r`) instead. `rcK` calls `S90minui stop` while `nextui-session` is still running. That stop removes `/tmp/nextui_exec` and then signals the frontend, so the session does not start `nextui.elf` again. `restart` and `reload` do not remove the permit: the same session starts the frontend again, and `S28minui` sees that session.
+The writable persistent filesystem is `/storage` (`ZLYME`). Frontend power-off and reboot exec `zlyme-halt`, which leaves `/boot` mounted, moves off `/storage`, and unmounts that exFAT volume with a normal `umount` before `reboot -f` or `poweroff -f`. If that `umount` fails, `zlyme-halt` still syncs and continues to the forced reboot or poweroff. The volume is not cleanly unmounted in that case. Linux 7.3.7 exFAT copies an already-set `VOLUME_DIRTY` bit into `vol_flags_persistent` and writes it back when clearing the flag, so a later unmount does not clear a bit that was set at mount. `sync` does not clear it. The mount warning is that bit. It is not, by itself, proof that the previous unmount failed or that files are damaged. A shell `poweroff` or `reboot` takes BusyBox's `::shutdown:` path (`rcK`, then `umount -a -r`) instead. `rcK` calls `S90minui stop` while `zlyme-session` is still running. That stop removes `/tmp/nextui_exec` and then signals the frontend, so the session does not start `nextui.elf` again. `restart` and `reload` do not remove the permit: the same session starts the frontend again, and `S28minui` sees that session.
 
 The root filesystem is read-only squashfs.
 
@@ -530,13 +530,13 @@ Device-specific frontend integration belongs in a NextUI platform directory such
 workspace/my355/
 ```
 
-`nextui.mk` builds the platform named by `BR2_PACKAGE_NEXTUI_PLATFORM`, so platform selection is part of the selected device configuration. `nextui-session` still hardcodes `my355` (section 4).
+`nextui.mk` builds the platform named by `BR2_PACKAGE_NEXTUI_PLATFORM`, so platform selection is part of the selected device configuration. `zlyme-session` still hardcodes `my355` (section 4).
 
 NextUI selects `zlyme-artbook`. That package runs only on the build host. It installs the finished system and Tool PNGs, `special/recent.png`, and `special/tools.png` for the Tools root, at `/usr/share/nextui/artbook` in the root squashfs. The full card image stores that squashfs as `zlyme` on the boot partition, and the normal OTA carries the same `zlyme` member. The Flip does not download an artwork pack. User `.media` images and `/storage/bg.png` stay on the card. The minimal image does not build NextUI, so it does not install these files. `board/my355/assert-input-rootfs.sh` checks the packed list when NextUI is in the image. NextUI resolves Recently Played in this order: `/storage/.config/nextui/shared/artbook/special/recent.png`, then `/storage/bg.png`, then `/usr/share/nextui/artbook/special/recent.png`. A file left at `/storage/Recently Played/.media/bg.png` is not used. The folder can be absent. Only the firmware file reserves the name column. `zlyme-stock-seed` does not copy, delete, or rewrite that picture. `board/my355/post-update.sh` copies a regular file from the zlyme44.3 folder path into the shared override when the override is absent and the file is not one of the two built-in renders. It leaves the old file and the history list in place.
 
 ### Frontend source and Settings
 
-Frontend behavior comes from the `Zetarancio/NextUI` fork at the exact commit pinned by `NEXTUI_VERSION` in `package/system/nextui/nextui.mk`. The fork records its LoveRetro base in `UPSTREAM`. `nextui.elf`, `settings.elf`, the `PWR_*` sleep path, the my355 platform code, and the Settings menus (GPU, Joysticks, update, reset) live in that fork, not in this repository. The Zlyme side is `package/system/nextui/`: `nextui-session`, the `zlyme/` helpers, and the stock PAKs. A frontend change is a fork commit plus a pin change. `docs/MAINTENANCE.md` describes that workflow.
+Frontend behavior comes from the `Zetarancio/NextUI` fork at the exact commit pinned by `NEXTUI_VERSION` in `package/system/nextui/nextui.mk`. The fork records its LoveRetro base in `UPSTREAM`. `nextui.elf`, `settings.elf`, the `PWR_*` sleep path, the my355 platform code, and the Settings menus (GPU, Joysticks, update, reset) live in that fork, not in this repository. The session is `package/system/zlyme-session/zlyme-session`. The NextUI package keeps the `zlyme/` helpers and the stock PAKs. A frontend change is a fork commit plus a pin change. `docs/MAINTENANCE.md` describes that workflow.
 
 Settings stores Zlyme policy as one file per flag, `/storage/.config/zlyme/<name>`, through `zlyme-ctl get` and `set`. Init scripts read the same flags with `zlyme-ctl want`. An empty or missing file means the default in `zlyme-ctl`, which matches the `S15bootpart` seed. The application proxy is one exception: one file, `/storage/.config/zlyme/proxy.conf`, read and written by `zlyme-proxy`. The updater asks that helper on each request. `nextui-session` applies it inside the pak process at launch, from `zlyme-proxy get`, not by evaluating shell text. It is not a transparent tunnel. The helper creates that file with a restrictive mode when the filesystem can store one. `/storage` is exFAT, so the mode is not stored and is not a confidentiality control. The file has no credentials.
 
@@ -627,7 +627,7 @@ S19ubootmigrate  one-shot zlyme44.6 bootloader write after that root is committe
 S20alsa          restore the RK817 hardware mixer
 S25jackd         zlyme-jackd
 S26keylidmon     zlyme-keylidmon
-S28minui         start nextui-session in the background
+S28minui         start zlyme-session in the background
 ```
 
 ### Deferred

@@ -59,7 +59,8 @@ fi
 
 if [ -e "${TARGET_DIR}/usr/bin/nextui.elf" ]; then
 	for b in usr/bin/minui.elf usr/lib/libmsettings.so \
-		usr/sbin/nextui-session usr/share/nextui/res/assets@2x.png \
+		usr/sbin/zlyme-session usr/sbin/nextui-session \
+		usr/share/nextui/res/assets@2x.png \
 		usr/share/nextui/res/font1.ttf; do
 		[ -e "${TARGET_DIR}/${b}" ] || note "${b} is missing"
 	done

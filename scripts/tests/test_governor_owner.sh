@@ -4,7 +4,7 @@
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 led=$ROOT/board/my355/fsoverlay/etc/init.d/S27led
-session=$ROOT/package/system/nextui/nextui-session
+session=$ROOT/package/system/zlyme-session/zlyme-session
 update=$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-update
 gov=$ROOT/package/system/nextui/zlyme/governor.sh
 keylid=$ROOT/package/system/zlyme-keylidmon/zlyme-keylidmon.c

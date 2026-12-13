@@ -234,6 +234,8 @@ rescan_nextui() {
 	fi
 	n=$((n + 1))
 	printf '%s\n' "$n" > "$gen"
+	# Neutral generation. SIGUSR1 below is the NextUI adapter and retires at 21J1.
+	printf '%s\n' "$n" > "$rundir/library-generation"
 	rm -f "$rundir/bios"
 	if [ -x /usr/sbin/zlyme-pico-splore ]; then
 		/usr/sbin/zlyme-pico-splore || true

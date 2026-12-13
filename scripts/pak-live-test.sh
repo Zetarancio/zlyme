@@ -1,6 +1,6 @@
 #!/bin/sh
 # Historical full sweep. It writes a shell command into /tmp/next,
-# kills nextui-session, and can record a force-kill as success.
+# kills the frontend session, and can record a force-kill as success.
 # scripts/phase15-live.sh is the ZLYME1 handoff. This file stays for
 # the old inventory and does not run unless asked.
 set -u
@@ -72,19 +72,23 @@ pak_running() {
 }
 
 ensure_session() {
-	n=$(pidof nextui-session 2>/dev/null | wc -w)
+	n=$(pidof zlyme-session nextui-session minui-session 2>/dev/null | wc -w)
 	if [ "$n" -gt 1 ]; then
 		log "multiple sessions ($n); keeping one"
 		# busybox pidof prints space-separated
-		set -- $(pidof nextui-session)
+		set -- $(pidof zlyme-session nextui-session minui-session)
 		shift
 		kill -9 "$@" 2>/dev/null || true
 	fi
-	if pidof nextui-session >/dev/null 2>&1; then
+	if pidof zlyme-session nextui-session minui-session >/dev/null 2>&1; then
 		return 0
 	fi
 	log "session died; restarting"
-	/usr/sbin/nextui-session >>/storage/.config/zlyme/nextui-session.log 2>&1 &
+	if [ -x /usr/sbin/zlyme-session ]; then
+		/usr/sbin/zlyme-session >>/storage/.config/zlyme/nextui-session.log 2>&1 &
+	else
+		/usr/sbin/nextui-session >>/storage/.config/zlyme/nextui-session.log 2>&1 &
+	fi
 	wait_nextui 80 || log "session restart failed"
 }
 
@@ -164,7 +168,7 @@ run() {
 }
 
 log "start $(date -u) up=$(cut -d' ' -f1 /proc/uptime)"
-killall nextui-session 2>/dev/null || true
+killall zlyme-session nextui-session minui-session 2>/dev/null || true
 # SIGTERM so NextUI drops DRM. -9 leaves kmsdrm held for the first pak.
 kill $(pidof nextui.elf) 2>/dev/null || true
 g=0
@@ -178,12 +182,16 @@ if pidof nextui.elf >/dev/null 2>&1; then
 fi
 nuke_paks
 sleep 0.4
-/usr/sbin/nextui-session >>/storage/.config/zlyme/nextui-session.log 2>&1 &
+if [ -x /usr/sbin/zlyme-session ]; then
+	/usr/sbin/zlyme-session >>/storage/.config/zlyme/nextui-session.log 2>&1 &
+else
+	/usr/sbin/nextui-session >>/storage/.config/zlyme/nextui-session.log 2>&1 &
+fi
 if ! wait_nextui 80; then
-	log "FAIL could not start nextui-session"
+	log "FAIL could not start the frontend session"
 	exit 1
 fi
-log "session=$(pidof nextui-session) nextui=$(pidof nextui.elf)"
+log "session=$(pidof zlyme-session nextui-session minui-session) nextui=$(pidof nextui.elf)"
 log "sd2=$(zlyme-storage status 2>/dev/null | tr '\n' ' ')"
 
 # Tools that failed last pass.
@@ -308,4 +316,4 @@ tee -a "$LOG" <"$RES"
 rm -f /tmp/zlyme-keep-emu
 ensure_session
 wait_nextui 50 || true
-log "nextui=$(pidof nextui.elf || echo none) session=$(pidof nextui-session || echo none)"
+log "nextui=$(pidof nextui.elf || echo none) session=$(pidof zlyme-session nextui-session minui-session || echo none)"

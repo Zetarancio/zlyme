@@ -15,15 +15,15 @@ start() {
 		echo "NextUI: deferred (OTA)"
 		return 0
 	fi
-	if [ ! -x /usr/sbin/nextui-session ] && [ ! -x /usr/sbin/minui-session ]; then
-		echo "NextUI: missing"
+	if [ ! -x /usr/sbin/zlyme-session ] && [ ! -x /usr/sbin/nextui-session ] && [ ! -x /usr/sbin/minui-session ]; then
+		echo "frontend session: missing"
 		return 0
 	fi
-	if pidof nextui-session >/dev/null 2>&1 || pidof minui-session >/dev/null 2>&1; then
-		echo "NextUI: already running"
+	if pidof zlyme-session >/dev/null 2>&1 || pidof nextui-session >/dev/null 2>&1 || pidof minui-session >/dev/null 2>&1; then
+		echo "frontend session: already running"
 		return 0
 	fi
-	printf "Starting NextUI: "
+	printf "Starting frontend: "
 	if [ -x /usr/sbin/zlyme-stock-seed ]; then
 		/usr/sbin/zlyme-stock-seed || echo "stock configuration seed failed"
 	fi
@@ -35,7 +35,9 @@ start() {
 	# zlyme-logs in the background. Doing it here would sit on the
 	# first-frame path and could remount the boot volume.
 	_session_log=/tmp/nextui-session.log
-	if [ -x /usr/sbin/nextui-session ]; then
+	if [ -x /usr/sbin/zlyme-session ]; then
+		zlyme-session >> "$_session_log" 2>&1 &
+	elif [ -x /usr/sbin/nextui-session ]; then
 		nextui-session >> "$_session_log" 2>&1 &
 	else
 		minui-session >> "$_session_log" 2>&1 &

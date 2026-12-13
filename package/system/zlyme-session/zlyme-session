@@ -9,6 +9,22 @@
 # Fonts, icons, version, wifi/bt stubs stay on squashfs. Stock Tools
 # and Emus are copied onto the card from the image glob.
 
+# The selected frontend. NextUI remains the default. The tracer is not it.
+# NextUI paths and stock-pak preparation below are the compatibility
+# adapter. They retire at 21J1 with the live NextUI dependency.
+frontend=${ZLYME_FRONTEND:-/usr/bin/nextui.elf}
+case $(basename "$frontend") in
+	nextui.elf|minui.elf) ;;
+	*)
+		echo "zlyme-session: frontend $frontend is not the product frontend" >&2
+		exit 1
+		;;
+esac
+if [ ! -x "$frontend" ]; then
+	echo "zlyme-session: no frontend at $frontend" >&2
+	exit 0
+fi
+
 # Host tests export these. A device boot must not inherit them.
 unset ZLYME_PAK_BT ZLYME_SINK_RELOAD ZLYME_PAK_LAUNCH_SH ZLYME_PAK_INPUT \
 	ZLYME_PROXY_BIN ZLYME_DRM_RELEASE ZLYME_PAK_HOTKEY ZLYME_PAK_SPAWN \
@@ -312,8 +328,22 @@ bt_stop_scan() {
 }
 
 # Launch file, process group, proxy, and PortMaster/Wine cleanup.
+# The supervisor still lives with NextUI until 21C3.
 # shellcheck disable=SC1091
-. /usr/share/nextui/bin/pak-launch.sh
+_pak_launch=${ZLYME_PAK_LAUNCH_SH:-}
+if [ -z "$_pak_launch" ]; then
+	if [ -r /usr/share/zlyme/pak-launch.sh ]; then
+		_pak_launch=/usr/share/zlyme/pak-launch.sh
+	else
+		_pak_launch=/usr/share/nextui/bin/pak-launch.sh
+	fi
+fi
+if [ ! -r "$_pak_launch" ]; then
+	echo "zlyme-session: pak supervisor missing" >&2
+	exit 1
+fi
+# shellcheck disable=SC1090
+. "$_pak_launch"
 
 # List and return-to-frontend clocks. A pak's launch.sh applies its
 # own profile after nextui.elf has exited, so this cannot race it.
@@ -430,7 +460,7 @@ while [ -f "$EXEC_PATH" ]; do
 		. "$_hdmi_sh"
 		zlyme_hdmi_apply || true
 	fi
-	nextui.elf >> /tmp/nextui.txt 2>&1
+	"$frontend" >> /tmp/nextui.txt 2>&1
 	snapshot_logs
 	if [ -f "$NEXT_PATH" ]; then
 		rm -f /tmp/poweroff /tmp/reboot

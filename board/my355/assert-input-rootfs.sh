@@ -89,6 +89,7 @@ trap 'rm -rf "$tmp"' EXIT
 files=(
 	usr/sbin/zlyme-pak-hotkey
 	usr/sbin/zlyme-keylidmon
+	usr/sbin/zlyme-session
 	usr/sbin/nextui-session
 	usr/share/zlyme/pak-input.sh
 	usr/lib/gamecontrollerdb.txt
@@ -119,7 +120,11 @@ check_copy() {
 	fi
 }
 
-check_copy package/system/nextui/nextui-session usr/sbin/nextui-session
+check_copy package/system/zlyme-session/zlyme-session usr/sbin/zlyme-session
+if [ "$(readlink "$tmp/usr/sbin/nextui-session")" != zlyme-session ]; then
+	echo "input-rootfs: nextui-session is not the zlyme-session compatibility name" >&2
+	exit 1
+fi
 check_copy package/system/nextui/zlyme/pak-input.sh usr/share/zlyme/pak-input.sh
 check_copy package/system/nextui/zlyme/gamecontrollerdb.txt usr/lib/gamecontrollerdb.txt
 check_copy package/system/nextui/zlyme/ra-run.sh usr/bin/ra-run
