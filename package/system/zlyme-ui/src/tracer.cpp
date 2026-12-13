@@ -14,6 +14,7 @@
 #include <SDL3/SDL.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdlib>
 #include <iostream>
@@ -114,7 +115,7 @@ void refresh_gamepads(std::vector<OpenPad>* pads) {
     SDL_free(ids);
 }
 
-bool sole_renderer(SDL_Renderer** renderer, std::string* err) {
+bool sole_target(SDL_Window** window, SDL_Renderer** renderer, std::string* err) {
     int count = 0;
     SDL_Window** windows = SDL_GetWindows(&count);
     if (windows == nullptr || count != 1 || windows[0] == nullptr) {
@@ -123,38 +124,55 @@ bool sole_renderer(SDL_Renderer** renderer, std::string* err) {
         return false;
     }
     SDL_Renderer* found = SDL_GetRenderer(windows[0]);
+    SDL_Window* found_window = windows[0];
     SDL_free(windows);
     if (found == nullptr) {
         *err = "the window has no renderer";
         return false;
     }
+    *window = found_window;
     *renderer = found;
     return true;
 }
 
+struct FrameFacts {
+    std::string renderer;
+    int window_w = 0;
+    int window_h = 0;
+    int output_w = 0;
+    int output_h = 0;
+    int shot_w = 0;
+    int shot_h = 0;
+    bool have = false;
+};
+
+FrameFacts frame_facts;
+
 bool write_screenshot(SDL_Renderer* renderer, const std::string& path, std::string* err) {
-    if (!claim_screenshot_path(path, err))
-        return false;
     SDL_Surface* surface = SDL_RenderReadPixels(renderer, nullptr);
     if (surface == nullptr) {
         *err = SDL_GetError();
-        abandon_screenshot_path(path);
         return false;
     }
-    const bool saved = SDL_SavePNG(surface, path.c_str());
+    frame_facts.shot_w = surface->w;
+    frame_facts.shot_h = surface->h;
+    const bool saved = save_png_exclusive(surface, path, err);
     SDL_DestroySurface(surface);
-    if (!saved) {
-        *err = SDL_GetError();
-        abandon_screenshot_path(path);
-        return false;
-    }
-    return true;
+    return saved;
 }
 
 bool present_frame(bool capture, const std::string& path, bool* captured, std::string* err) {
+    SDL_Window* window = nullptr;
     SDL_Renderer* renderer = nullptr;
-    if (!sole_renderer(&renderer, err))
+    if (!sole_target(&window, &renderer, err))
         return false;
+    if (!frame_facts.have) {
+        if (const char* name = SDL_GetRendererName(renderer))
+            frame_facts.renderer = name;
+        SDL_GetWindowSize(window, &frame_facts.window_w, &frame_facts.window_h);
+        SDL_GetCurrentRenderOutputSize(renderer, &frame_facts.output_w, &frame_facts.output_h);
+        frame_facts.have = true;
+    }
     if (capture && !*captured) {
         if (!write_screenshot(renderer, path, err))
             return false;
@@ -177,6 +195,7 @@ int main(int argc, char** argv) {
         return 2;
     }
 
+    const auto started = std::chrono::steady_clock::now();
     // KMSDRM on the Flip uses GLES. Do not select a desktop GL renderer.
     SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengles2");
 
@@ -245,12 +264,21 @@ int main(int argc, char** argv) {
         document->Show();
         int shown = 0;
         bool captured = false;
+        Uint64 first_present_ms = 0;
+        std::string exit_reason = "loop";
         while (true) {
             refresh_gamepads(&pads);
             const bool events_ok = Backend::ProcessEvents(context, on_key, false);
             const bool leave = exit_requested.load() || controller_exit.load();
-            if (stop_after_events(events_ok, leave))
+            if (stop_after_events(events_ok, leave)) {
+                if (exit_requested.load())
+                    exit_reason = "escape";
+                else if (controller_exit.load())
+                    exit_reason = "gamepad";
+                else
+                    exit_reason = "quit";
                 break;
+            }
             context->Update();
             Backend::BeginFrame();
             context->Render();
@@ -258,15 +286,28 @@ int main(int argc, char** argv) {
             const bool presented = present_frame(!screenshot.empty(), screenshot, &captured, &present_err);
             if (!presented) {
                 std::cerr << "zlyme-ui: " << present_err << '\n';
+                exit_reason = captured ? "present-failed" : "screenshot-or-present-failed";
                 status = 1;
                 break;
             }
             if (count_presented_frame(presented)) {
+                if (shown == 0)
+                    first_present_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                           std::chrono::steady_clock::now() - started)
+                                           .count();
                 ++shown;
                 accept_pad_exit.store(true);
             }
-            if (stop_before_wait(leave, frames, shown))
+            const bool leave_now = exit_requested.load() || controller_exit.load();
+            if (stop_before_wait(leave_now, frames, shown)) {
+                if (exit_requested.load())
+                    exit_reason = "escape";
+                else if (controller_exit.load())
+                    exit_reason = "gamepad";
+                else
+                    exit_reason = "frames";
                 break;
+            }
             if (frames > 0) {
                 SDL_WaitEventTimeout(nullptr, 17);
                 continue;
@@ -277,6 +318,7 @@ int main(int argc, char** argv) {
             if (wait < 0) {
                 if (!SDL_WaitEvent(nullptr)) {
                     std::cerr << "zlyme-ui: event wait failed: " << SDL_GetError() << '\n';
+                    exit_reason = "event-wait-failed";
                     status = 1;
                     break;
                 }
@@ -284,10 +326,28 @@ int main(int argc, char** argv) {
                 SDL_WaitEventTimeout(nullptr, wait);
             }
         }
-        if (status == 0 && !screenshot.empty() && !captured) {
+        if (status == 0 && !screenshot.empty() && !captured && exit_reason != "escape" &&
+            exit_reason != "quit" && exit_reason != "gamepad") {
             std::cerr << "zlyme-ui: screenshot was not written\n";
+            exit_reason = "screenshot-missing";
             status = 1;
         }
+        std::cerr << "zlyme-ui: renderer " << (frame_facts.renderer.empty() ? "unknown" : frame_facts.renderer);
+        if (!frame_facts.renderer.empty() && frame_facts.renderer != "opengles2")
+            std::cerr << " differs from requested opengles2";
+        std::cerr << "\n"
+                  << "zlyme-ui: window " << frame_facts.window_w << "x" << frame_facts.window_h
+                  << " output " << frame_facts.output_w << "x" << frame_facts.output_h
+                  << " context 640x480"
+                  << " screenshot-surface " << frame_facts.shot_w << "x" << frame_facts.shot_h
+                  << "\n"
+                  << "zlyme-ui: first-present-ms " << first_present_ms
+                  << " frames " << shown
+                  << " screenshot " << (screenshot.empty() ? "none" : screenshot)
+                  << " captured " << (captured ? "yes" : "no")
+                  << "\n"
+                  << "zlyme-ui: exit " << exit_reason << " status " << status << "\n";
+        std::cerr << "zlyme-ui: a renderer readback is not physical scanout\n";
     }
 
     if (document != nullptr)

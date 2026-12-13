@@ -12,8 +12,9 @@ g++ -std=c++17 -Wall -Wextra -Werror -I"$src" \
 g++ -std=c++17 -Wall -Wextra -Werror -I"$src" \
 	-o "$work/frame-loop-test" "$src/frame_loop_test.cpp"
 "$work/frame-loop-test"
-g++ -std=c++17 -Wall -Wextra -Werror -I"$src" \
-	-o "$work/screenshot-path-test" "$src/screenshot_path_test.cpp" "$src/screenshot_path.cpp"
+g++ -std=c++17 -Wall -Wextra -Werror -I"$src" $(pkg-config --cflags sdl3) \
+	-o "$work/screenshot-path-test" "$src/screenshot_path_test.cpp" "$src/screenshot_path.cpp" \
+	$(pkg-config --libs sdl3)
 "$work/screenshot-path-test"
 
 forbidden='prototype/|palette-data|settings-data|artbook|FetchContent|/home/'

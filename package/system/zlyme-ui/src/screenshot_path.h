@@ -1,9 +1,11 @@
 #pragma once
 
+#include <SDL3/SDL.h>
+
 #include <string>
 
-// Create PATH exclusively. An existing path is left untouched.
-// Returns false and sets err on failure. A claimed path is empty until
-// the caller writes it; abandon_screenshot_path removes that empty file.
-bool claim_screenshot_path(const std::string& path, std::string* err);
-void abandon_screenshot_path(const std::string& path);
+// Write a PNG to a new file. An existing path is left untouched.
+// The encoder writes the file description opened for this call. It does
+// not reopen the path. A failed encode removes only that file, and only
+// while the directory entry still names it.
+bool save_png_exclusive(SDL_Surface* surface, const std::string& path, std::string* err);

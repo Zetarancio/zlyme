@@ -1,24 +1,41 @@
 #!/bin/sh
 # Development tracer. This directory is not installed and not seeded.
-# For one hardware test, copy it to the card's Tools folder, run it from
-# NextUI, then remove it. MENU+START uses the normal pak cleanup.
+# Copy it to the card's Tools folder for one test, run it from NextUI,
+# then remove it. MENU+START uses the normal pak cleanup.
 #
-# ./mode is one line: interactive or screenshot. The default is interactive.
+# mode is one line: interactive or screenshot. The default is interactive.
+# The session starts this script with the working directory on /storage,
+# so the mode file is read from this pak directory, not from ".".
+PAK_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 1
+cd "$PAK_DIR" || exit 1
+
 [ -r /usr/share/nextui/bin/pak-log.sh ] && . /usr/share/nextui/bin/pak-log.sh
 
+UI=${ZLYME_UI_TRACER:-/usr/bin/zlyme-ui}
 mode=interactive
-if [ -r ./mode ]; then
-	mode=$(head -n 1 ./mode)
+if [ -r "$PAK_DIR/mode" ]; then
+	mode=$(head -n 1 "$PAK_DIR/mode")
 fi
 case "$mode" in
-	interactive)
-		exec /usr/bin/zlyme-ui
-		;;
-	screenshot)
-		exec /usr/bin/zlyme-ui --frames 1 --screenshot /tmp/zlyme-ui-tracer.png
-		;;
+	interactive|screenshot) ;;
 	*)
 		echo "zlyme-ui tracer: mode must be interactive or screenshot" >&2
 		exit 1
+		;;
+esac
+
+run=$(mktemp -d /tmp/zlyme-ui-tracer.XXXXXX) || exit 1
+shot=$run/frame.png
+log=$run/tracer.log
+printf '%s\n' "$run" > /tmp/zlyme-ui-tracer-latest
+echo "zlyme-ui tracer directory $run" >&2
+
+case "$mode" in
+	interactive)
+		# One capture, then the frame stays until Escape or a later button.
+		exec "$UI" --screenshot "$shot" >"$log" 2>&1
+		;;
+	screenshot)
+		exec "$UI" --frames 1 --screenshot "$shot" >"$log" 2>&1
 		;;
 esac
