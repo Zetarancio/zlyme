@@ -66,6 +66,8 @@ Put the OS card in the **right** slot, next to power, and turn the Flip on. The 
 
 **Settings → Update** checks the newest release on the channel you chose (Releases or Prereleases) and shows its notes, which scroll. It downloads the update and queues it only after the SHA-256 matches. If that version is already installed, or the card already has that exact firmware, it says so and still lets you download it again. If your system exactly matches the base of a smaller delta update, it may grab that instead, rebuild a complete system image from it, and check that image too. Nothing on the running system changes until the reboot that installs it. Games, BIOS, saves and settings stay.
 
+The 44.6 update also updates the bootloader on the OS card after the new system starts. It may reboot again. Keep the charger connected and the card inserted until the update finishes. It does not write internal flash.
+
 Doing it by hand: copy the full `zlyme-my355-<date>-<sha>.tar` from a release (not a delta) into `/storage/.update` and reboot.
 
 Builds you make yourself produce full updates only. What an update does to paks you've edited is under [the Right to Experiment](#user-systems-and-tools-and-the-right-to-experiment).

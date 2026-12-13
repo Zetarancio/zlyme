@@ -26,7 +26,7 @@ Before the file is published as `pending/zlyme`, `zlyme-update` reads its Squash
 
 On the next boot, before the loop exists, the initramfs copies `pending/zlyme` over `/boot/zlyme` in one read-write window and closes the volume read-only again. Runtime code does not patch, `dd`, or rewrite `/boot/zlyme`. Runtime writes to other ZLYMEBOOT files go through `zlyme-boot-write`.
 
-There are no A/B root slots. Routine OTA does not write U-Boot. `zlyme-update uboot` is the explicit path (`ebad158`).
+There are no A/B root slots. Routine OTA does not write U-Boot. `zlyme-update uboot` is the explicit manual path (`ebad158`). The maintainer-authorized 44.6 migration is an exception: it writes its own verified pair after root commit, not during the root copy. See [Architecture](../ARCHITECTURE.md).
 
 Artifacts are device-qualified. The update prefix and DTB name come from `/usr/share/zlyme/device.conf` (`837fff5`), and a delta manifest names its device. The installed root's SHA-256, not the version string, selects a delta.
 
