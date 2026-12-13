@@ -12,7 +12,7 @@ Phase 18 is closed, 2026-11-21, after `zlyme44.5` was published and this documen
 
 ## Next action
 
-The maintainer-approved 44.6 publication Build runs from the frozen source `3aa3526e88e18413620988d1fa5f6455a1a93c7b` ([run 49059195341](https://github.com/Zetarancio/zlyme/actions/runs/49059195341)). Phase 21 stays on `phase-21`. 21A1 is accepted as baseline evidence. 21A2 remains open. 21A2.1, the exhaustive capability and inherited-SDK coverage audit, is the active gate. Do not merge Phase 21 into main, change the 44.6 release inputs, or publish a Phase 21 image while that release is outstanding. Reconcile eventual release-only changes before integration. The Phase 20 acceptance and FlipBase comparison remain in their original record.
+The maintainer-approved 44.6 publication Build runs from the frozen source `3aa3526e88e18413620988d1fa5f6455a1a93c7b` ([run 49059195341](https://github.com/Zetarancio/zlyme/actions/runs/49059195341)). Phase 21 stays on `phase-21`. 21A1 is accepted as baseline evidence. 21A2 and 21A2.1 are accepted as planning and discovery evidence. Neither is hardware acceptance. 21A3, the persistent-state ownership and migration design, is the active gate and awaits review. Do not merge Phase 21 into main, change the 44.6 release inputs, or publish a Phase 21 image while that release is outstanding. Reconcile eventual release-only changes before integration. The Phase 20 acceptance and FlipBase comparison remain in their original record.
 
 ## Blockers and deferred work
 
@@ -55,7 +55,7 @@ The installed root is SHA-256 `c7d8e16601f5b7d4d6a9a473ee78240ecb119ba687215da80
 | 18 | Closed, 2026-11-21. Published `zlyme44.5`. | [Phase 18](phases/phase-18.md) |
 | 19 | Closed with limitations, 2026-11-29. Not firmware. The 19F image SBOM was not produced. | [Phase 19](phases/phase-19.md) |
 | 20 | Accepted, 2026-12-13. Publication pending at branch creation. | [Phase 20](phases/phase-20.md) |
-| 21 | 21A1 accepted. 21A2 open. 21A2.1 coverage audit is active. No frontend replacement yet. | [Phase 21 plan](research/phase-21-plan.md) |
+| 21 | 21A1, 21A2, and 21A2.1 accepted for their evidence scopes. 21A3 state design is active. No frontend replacement yet. | [Phase 21 plan](research/phase-21-plan.md) |
 
 ## Historical records
 

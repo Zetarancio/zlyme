@@ -6,6 +6,16 @@ Status: development authorized, 2026-12-13, on `phase-21`. Temporary sequencing,
 
 Development base: `3aa3526e88e18413620988d1fa5f6455a1a93c7b`. Installed accepted candidate: `63aae00c8a3078ea7b150286b69082f382a75bea`; SquashFS SHA-256 `c7d8e16601f5b7d4d6a9a473ee78240ecb119ba687215da80dbb586ca3f6821b`. NextUI pin `3aff9c42777bf69ff476601b7011b05f753ba8cd`. The two firmware source revisions differ only in ten documentation files. Buildroot 2026.08.2, pin `cd8011d7c9965e1bcfc9c18d4272943f9c333b68`. See [Phase 20 acceptance](phase-20-plan.md#phase-20g-publication-2026-12-13). At branch creation public release remains 44.5 and [44.6 Build 49059195341](https://github.com/Zetarancio/zlyme/actions/runs/49059195341) is in progress. Do not cancel, re-dispatch or modify that release run. Main and ZLYME_VERSION release inputs remain untouched. Reconcile published source, manifest, hashes and any release-only commits when available, without blocking development on them.
 
+## Scope principle
+
+The maintainer set this on 2026-12-13. It binds every later Phase 21 gate.
+
+ZlymeUI does not reproduce NextUI. It adapts the functionality that is useful and applicable to Zlyme into a simpler frontend that follows Zlyme's engineering principles and architecture. NextUI is a discovery and behavioral reference, not the implementation specification. Useful functionality and valuable user data are preserved. Legacy functionality is improved, consolidated, replaced, or retired where that is justified. An unused upstream feature, an unnecessary SDK interface, a redundant control, a historical implementation detail, or a poor architectural decision is not carried forward for parity. The approved ZlymeUI prototype remains the default visual reference.
+
+The 21A2 matrix and the 21A2.1 ledger are a discovery instrument and an implementation checklist. They are not a mandate. A later gate gives each item one disposition: keep the behavior with the owner it has, redesign the interaction or implementation, consolidate redundant mechanisms, replace a frontend-coupled dependency, keep an independent application, retire it, record it as inapplicable to the product, or leave it open with a named decision and gate. No omission goes unexplained. Exact implementation parity is not required. User state that has value is not removed silently.
+
+The IDs, dispositions, open decisions, and owning gates are in the [capability and state record](phase-21-capability-record.md).
+
 ## 21A1 first local task
 
 Verify physical checkout, clean/dirty state and refs, read AGENTS and relevant canonical docs. Use a single local implementation writer on the phase branch. Keep release and development output trees separate; do not overwrite accepted artifacts or reuse a running build output.
@@ -34,7 +44,7 @@ Configured inventory `c702bd0c5b3aa961c3f32ae4cede74f8d713c34bd1a84420535f25d5fd
 
 ## 21A2 evidence, 2026-12-13
 
-Awaiting engineering review. Not closed. No firmware image, device session, or private implementation was added. The reconciled matrix stays outside this repository. Its SHA-256 is recorded in the task report, not repeated here as a substitute for the matrix.
+Accepted on 2026-12-13 as planning and discovery evidence, with the limits in this section and the corrections under 21A3. It is not hardware acceptance. No firmware image, device session, or private implementation was added. The reconciled matrix stays outside this repository. Its SHA-256 is recorded in the task report, not repeated here as a substitute for the matrix.
 
 `pak-log.sh` remains the mandatory library-preparation path for a launcher that sources it with a ROM. Extraction of that preparation is still 21C3. The library refresh path is source-only: `zlyme-storage` sends `SIGUSR1`, NextUI sets `libraries_dirty`, and the frontend loop then calls `rescanLibraries()` and returns to the game list.
 
@@ -46,17 +56,49 @@ PortMaster's engine root and game library, PPSSPP's SDL3 KMS and save binds, and
 
 ## 21A2.1 coverage, 2026-12-13
 
-Awaiting engineering review. 21A2 is not closed and 21A3 has not started. The extended ledger is local evidence. This section is the sanitized record.
+Accepted on 2026-12-13 as planning and discovery evidence, with the corrections under 21A3. The extended ledger is local evidence. This section is the sanitized record as it was written. The sentences that 21A3 corrects are marked.
 
 `show.elf` is the message display. `nextval.elf` exports NextUI configuration as JSON through `CFG_init` and `CFG_get` or `CFG_print`. It is not a message helper. ZcrapeGoat's recipe does not list `nextui` as a Buildroot dependency, and it still compiles against `package/system/nextui/apostrophe/include`. The Moonlight UI is a separate prebuilt `moonlight-pak`. Those two Apostrophe consumers are not shown to be the same revision.
 
-`rcS` runs `S19ubootmigrate` after `S18zlymeupdate`. The architecture whitelist now includes it. `PORTS.pak/launch.sh` does not exec the game. Two source comments still say that it does, in `pak-launch.sh` and `zlyme-portmaster-mounts.sh`. Those comments were not edited.
+`rcS` runs `S19ubootmigrate` after `S18zlymeupdate`. The architecture whitelist now includes it. `PORTS.pak/launch.sh` does not exec the game. This section first said that two source comments still claimed it did. That was wrong. Only `pak-launch.sh` had one, and `zlyme-portmaster-mounts.sh` never did.
 
 The pinned NextUI tree has 1129 tracked files. `nextui.mk` builds `nextui.elf`, `settings.elf`, `show.elf`, `nextval.elf`, `libmsettings.so`, and the Zlyme helpers, and it deletes any installed `minarch.elf`, `keymon.elf`, and `gametimectl.elf`. Minarch, minput, batmon, audiomon, bootlogo, clock, show2, syncsettings, ledcontrol, and the game-time tools are present in that tree and are not selected by this recipe. my355 function buttons `BTN_FN1`, `BTN_FN2`, and `BTN_FN3` are `BTN_NONE`. Resume is `BTN_X`. Brightness chord is MENU. There is no volume modifier button.
 
 Presenter and list are separate packages. Their READMEs describe the public flags. Shipped callers are USB Transfer and Overlays, which use a subset. Presenter's initialized timeout is 0. A source comment that says the default is 1 does not match that initializer. Exit 3 exists in the presenter enum and is absent from its README list.
 
 The private preview simulates the eight Tool workflows and does not wire production backends. Search, favorites, and resume compatibility remain unresolved. No percentage is claimed. The denominator is the component list, the settings screens that this recipe compiles, the presenter and list public flags, and the architecture contracts named in the ledger.
+
+## 21A3 evidence, 2026-12-13
+
+Awaiting engineering review. Not closed. This is a design and an inventory. No migration code exists, nothing was migrated, and `/storage/.config/zlyme-ui/` is not created by any shipped program. No card, credential, token, or device was read. Every statement about state is from source at firmware `63aae00c8a3078ea7b150286b69082f382a75bea` and NextUI `3aff9c42777bf69ff476601b7011b05f753ba8cd`. It does not describe what a card contains. The per-entry state ledger is local evidence. Its sanitized index is the [capability and state record](phase-21-capability-record.md).
+
+Corrections to 21A2.1:
+
+- NextUI's battery percentage is a setting that defaults to on. The approved ZlymeUI default theme always shows the percentage. Those are two statements. The earlier text gave only the second.
+- The replacement frontend is not exempt from measurement. First frame, idle wakeups, memory, and input-to-frame time are measured at 21B, 21D, and 21I against one baseline capture of the accepted image. The accepted boot order is not retested for its own sake.
+- `minui-presenter`, `minui-list`, and Music Player call the NextUI input and power families and libmsettings, not only its drawing code. Music Player also reads the NextUI theme colors and font and can set the font. Retiring NextUI needs a neutral owner for each of those before 21G can remove the three programs' dependency.
+- The settings section has 17 rows. The architecture section has 14 contracts, not 13.
+- The stale exec comment was in `pak-launch.sh` alone. Commit `2358b60c` corrects it. That commit changes a comment and no behavior.
+
+Automatic resume, the Bluetooth sampling-rate limit, controls with no effect on the Flip, and interfaces kept only for third-party NextUI programs are candidates for redesign or retirement. They are not required features.
+
+Inventory. `minuisettings.txt` holds about sixty keys in one file that `CFG_sync` rewrites in place, with no temporary file and no lock. `ra-run.sh` parses it, `zlyme-card-defaults` edits it with `sed`, `nextval.elf` exports it, and `zlyme-reset settings` deletes it. Thirteen keys have no effect in the programs this recipe builds for the Flip, four are second copies of a value another owner holds, and eight belong to the approved Appearance removals. No stored key for text size was found at this pin. The RetroAchievements account, password included, is in the same file.
+
+libmsettings keeps a 36-byte record in `msettings.bin`, mapped as `/SharedSettings` and hosted by `zlyme-keylidmon`. Brightness and two volume steps are the fields in use. Contrast and saturation are forced to zero at start, and the jack, HDMI, and sink fields are runtime facts. libmsettings is the only caller of `zlyme-audio setSystemVolume` in this tree. `audio.conf` therefore holds the percent last applied, and a libmsettings client overwrites it when it starts. One level has two stores. 21C2 chooses the owner. This gate does not.
+
+Recents, the per-game preference file with its lock, and the saved recent-game image are frontend state under `.config/nextui/shared`. Collections, name maps, artwork, and palettes are user content on the library or the card. Resume markers have no production writer, because minarch is not built. The 18 `zlyme-ctl` flags, the proxy, credentials, radio state, calibration, update staging, and recovery state already belong to `zlyme-*` owners under neutral paths. The timezone is the exception: `zlyme-timezone` keeps it under `.config/nextui/shared`.
+
+Fifty stock launchers run with `HOME` set to `.config/nextui/my355`. VTree, PICO-8, Wine, Flycast, Dolphin, OpenBOR, and the Overlays tool keep state under the legacy tree without being frontend state. Each needs a neutral path and a copy before 21J.
+
+Recommended target, for 21A4 and 21A5 to confirm: line-oriented text files under `/storage/.config/zlyme-ui/`, with a kind and schema line first and a completeness line last. Settings, theme options, per-game preferences, the achievements account, recents, and a migration record are separate files. ZlymeUI is the only writer. A launcher gets what it needs through a session file under `/run/zlyme` and through `zlyme-library.sh`. A write is a temporary file, `fsync`, rename, and directory `fsync`, and the reader falls back from target to temporary file to defaults. Unknown keys survive a rewrite. A file with a higher schema is read-only. There is no database, daemon, interpreter, or persistence framework.
+
+Migration design: copy, validate, publish, switch. Legacy files are read and never written. A file is published only when its target is absent, so the frontend's later changes are not overwritten. The migration record is written last, and without it the next start repeats the work. Card removal, a full or read-only volume, power loss, and a malformed source leave the source untouched and the frontend on defaults. There are no dual writes and no legacy symlinks. Switching the frontend back, and installing an older firmware, both find the legacy files as they were. Removing the legacy tree is 21J and needs its own authorization. A file nothing recognizes is left in place.
+
+The Settings backup archives all of `/storage/.config`, stored credentials included, onto the shared volume, and restore unpacks over live files. 21H replaces it with an allowlist that excludes secrets and a staged restore.
+
+`scripts/tests/test_persist_paths.sh` forbids a shell `zlyme_migrate_tree`. The design keeps that test. The import is frontend code that 21H adds with its own tests and synthetic fixtures.
+
+Three questions wait for the maintainer: whether the achievements password is kept, whether speaker and headphone volume stay separate, and whether any backup may contain credentials. Rename durability on the storage volume, the trees emulators create under the legacy `HOME`, the allowed ranges of retained settings, and the Moonlight UI's state location are not established.
 
 ## Sequence
 

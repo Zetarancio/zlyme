@@ -1,0 +1,263 @@
+# Phase 21 capability and state record
+
+Status: working record for the Phase 21 gates, from 2026-12-13. It is not architecture and it describes no shipped ZlymeUI behavior. NextUI is the production frontend. The [Phase 21 plan](phase-21-plan.md) owns the sequence and the scope principle.
+
+This file is the index of capability IDs, state IDs, open decisions, and the gate that owns each. The detailed matrix and ledgers that produced it are local review evidence. They were derived from firmware `63aae00c8a3078ea7b150286b69082f382a75bea`, NextUI `3aff9c42777bf69ff476601b7011b05f753ba8cd`, and the accepted root `c7d8e16601f5b7d4d6a9a473ee78240ecb119ba687215da80dbb586ca3f6821b`. No card, credential, or device was read for it. A row is a source observation unless it says otherwise.
+
+## Dispositions
+
+Every row has one of these. An omission has to be explained by one of them.
+
+| word | meaning |
+| --- | --- |
+| keep | Useful behavior stays with the owner it already has. |
+| redesign | The purpose stays. The interaction or the implementation changes. |
+| consolidate | Two mechanisms for one thing become one. |
+| replace | A dependency that is coupled to NextUI gets a neutral owner. |
+| app | An independent application stays as it is. |
+| retire | Obsolete or ineffective. Not carried forward. |
+| n/a | Does not apply to the Miyoo Flip product. |
+| open | Not decided. The row names the decision and its gate. |
+
+Exact parity with NextUI is not a requirement. A disposition is a plan, and the gate in the row is where it is accepted or changed.
+
+## Capabilities
+
+### Games and library
+
+| id | disposition | gate | note |
+| --- | --- | --- | --- |
+| games.library, fe.enum | redesign | 21E | Library roots come from `/run/zlyme/libraries`. The index is rebuilt in the new frontend. |
+| games.identity | keep | 21C3, 21E | `zlyme-library.sh` selects library and tag. See `dec.identity`. |
+| games.bios-saves | keep; extraction is replace | 21C3 | The mandatory preparation leaves `pak-log.sh`. |
+| games.collections, fe.collection | keep | 21E | One path per line under the existing Collections folder. No production writer exists. |
+| games.recents, fe.recents | redesign | 21E, 21H | State `st.fe.recents`. |
+| games.favorites | open | 21E | `dec.favorites`. |
+| games.resume, fe.resume, fe.autoresume | open | 21E | `dec.resume`. Candidate to retire. |
+| games.artwork, fe.art | keep | 21E | Artbook package, library `.media`, folder backgrounds. |
+| games.aliases, fe.alias, fe.ext | keep | 21E | `map.txt` and the curated launcher map. No new cores. |
+| games.playlists, fe.cue | open | 21E | Disc switching still needs a device check. |
+| fe.empty | open | 21E | The predicate was not read line by line. |
+| fe.merged | keep | 21E | Same-tag folders on several cards share a view. Identity stays per path. |
+| fe.last | redesign | 21E | Runtime state, `st.rt.last`. |
+| games.preferences, fe.prefs | redesign | 21F, 21H | State `st.fe.prefs`. MENU+Y is replaced by the new menu. |
+| games.launch | replace | 21C1, 21C3 | Queue, DRM release, governor, return. |
+| games.vtree-select | app | 21G | VTree is the Files tool. |
+| games.search | open | 21E | No firmware search exists. A new feature, not parity. |
+| fe.select | n/a | none | The quickswitcher screen is replaced. |
+| fe.menu | redesign | 21F | The approved Quick Menu. |
+| fe.chords | keep | 21F | X resumes, power sleeps, MENU is the brightness modifier. FN1–FN3 do not exist on the Flip. |
+| fe.pico, fe.easyrpg | open | 21E | Launcher-specific cases not traced. |
+| fe.rescan | replace | 21C1 | `SIGUSR1` to the frontend becomes a neutral notification. |
+| fe.first | replace; measured | 21C1, 21B, 21I | The boot order is accepted. The new frontend's first frame is measured. |
+| fe.hud, status.battery | redesign | 21D, 21I | NextUI's percentage is a setting that defaults to on. The approved default theme always shows it. |
+
+### Quick Menu and status
+
+Seven exclusive controls: five toggles (Wi-Fi, Bluetooth, SSH, Samba, Syncthing) and two adjustments (volume, brightness). Settings keeps the detail pages.
+
+| id | disposition | gate | note |
+| --- | --- | --- | --- |
+| qm.volume | consolidate | 21C2, 21F | Finding O1. Owner is `zlyme-audio`. |
+| qm.brightness | replace | 21C2, 21F | `dec.levels`. |
+| qm.wifi, qm.bluetooth | keep | 21F | `zlyme-wifi`, `zlyme-bluetooth`. Enabled is not associated. |
+| qm.ssh, qm.samba, qm.syncthing | keep | 21F | `zlyme-ctl` then `zlyme-net-services apply`. Saved and effective differ. |
+| status.route | keep | 21F | `zlyme-audio status`. |
+| status.governor | keep | 21C2 | `zlyme-governor`. |
+
+### Settings
+
+The nine approved Appearance removals stay removed: text size, show battery percentage, show menu animations, menu transitions, game art corner radius, game art width, show folder names at root, default view, and show game art. Animations stay on.
+
+| id | disposition | gate | note |
+| --- | --- | --- | --- |
+| set.g.appearance | redesign | 21A4, 21F | Font, weight, palette, colors, recents row, folder backgrounds, prompts. `dec.theme-colors`. |
+| set.g.wifi, set.wifi.scan, set.wifi.country | keep | 21F | `zlyme-wifi`. |
+| set.g.bluetooth, set.bt.discover | keep | 21F | BlueZ menus. |
+| set.bt.rate | open | 21F | `dec.btrate`. Candidate to retire. |
+| set.g.proxy | keep | 21F | `zlyme-proxy`. |
+| set.g.passwords | keep | 21F | `zlyme-ssh-auth`, `zlyme-samba-auth`, Syncthing's own GUI. |
+| set.about | open | 21F | `dec.about`. |
+| set.g.display, set.hdmi | keep | 21F, 21I | `zlyme-ctl`, `zlyme-hdmi`. |
+| set.g.audio | redesign | 21F | New presentation over `zlyme-audio set`. |
+| set.g.controllers, set.sticks | keep | 21F | Built-in pad only; `zlyme-input release` and `reclaim`. |
+| set.g.cleanup | keep | 21F, 21H | `zlyme-game-cleanup`. Known issue K2. |
+| set.g.ra, set.ra | redesign | 21F, 21H | Account state leaves the mixed settings file. Q1, `dec.ra-offline`. |
+| set.g.storage | keep | 21C3, 21F | `zlyme-library-populate`, `zlyme-portmaster-root`. |
+| set.eject | keep, with a fix | 21H | Known issue K1. |
+| set.g.format, set.format | keep | 21H | `zlyme-storage-format`. |
+| set.g.misc | keep | 21F | LED, sleep, clock, timezone, haptics. `dec.idle`. |
+| set.sleep | open | 21I | Charging exceptions were not traced. |
+| set.g.boot | keep | 21C2 | GPU, undervolt, ZRAM, OTG, HDMI port, second SD, logs. |
+| set.g.backup, set.backup | open | 21H | Known issue K3, `dec.backup`, Q3. |
+| set.g.reset, set.reset | keep | 21H | `zlyme-reset`. |
+| set.g.recovery, set.recovery | keep | 21F | `zlyme-preloader`. |
+| set.g.update, set.update | redesign of the queued row | 21F | `zlyme-update`. |
+| set.keyboard | redesign | 21F | Text entry in the new frontend. |
+| set.appearance.removed | retire | none | The nine controls above. |
+
+### Tools and helpers
+
+| id | disposition | gate | note |
+| --- | --- | --- | --- |
+| tool.settings | redesign | 21F | A rail, not a Tool tile. |
+| tool.usb | app; presenter is replace | 21G | `zlyme-usb-transfer`. |
+| tool.overlays | app; list and presenter are replace | 21G | `zlyme-overlay`. |
+| tool.zcrapegoat | app; Apostrophe coupling is replace | 21G | Reads the frontend's settings export for its theme. |
+| tool.moonlight | app; UI provenance open | 21G | `moonlight-embedded` is the engine. The prebuilt UI holds legacy paths. |
+| tool.music | app; SDK coupling is replace | 21G | Uses NextUI input, power, drawing, and theme calls and libmsettings. |
+| tool.files | app | 21G, 21H | State `st.app.vtree`. |
+| tool.portmaster | app | 21G | Engine root and game library stay separate. |
+| tool.retroarch | app | 21G | `ra-run` with no ROM. |
+| helpers.show | replace | 21C3, 21G | Message display. |
+| helpers.nextval | retire | 21G | JSON export of NextUI settings. Its consumers need a neutral theme input first. |
+| helpers.presenter, helpers.list | replace | 21G | Stock callers use a subset of the flags. Flags no stock caller uses are not a requirement. |
+| apostrophe.headers | replace | 21G | ZcrapeGoat compiles against them. |
+
+### Session and lifecycle
+
+| id | disposition | gate | note |
+| --- | --- | --- | --- |
+| session.drm | replace | 21B, 21C1 | `zlyme-drm-release`; reacquire after every tool is not traced. |
+| session.input | keep | 21C1 | `pak-input.sh`, `zlyme-input`. |
+| session.return | replace | 21C1 | No uniform return contract exists. |
+| session.refresh | replace | 21C1 | With `fe.rescan`. |
+| session.mounts | keep | 21C3 | Phase 20 launchers drop their binds. |
+| session.services | keep | 21F | `zlyme-net-services apply`. |
+| session.update | keep | 21F | `zlyme-update`, including the 44.6 bootloader write. |
+| session.power, session.suspend | keep | 21I | `zlyme-halt`; lid and power path. |
+
+### Inherited SDK families
+
+Consumers are `nextui.elf`, `settings.elf`, `minui-presenter`, `minui-list`, and Music Player unless the row says otherwise.
+
+| id | disposition | gate | note |
+| --- | --- | --- | --- |
+| sdk.gfx | retire with NextUI | 21D, 21J | Drawing moves to the new frontend. Presenter, list, and Music Player need their own. |
+| sdk.pad | replace | 21D, 21G | Input polling over InputPlumber pads, for the frontend and the three tools. |
+| sdk.pwr | replace | 21C2, 21G | Sleep and power hooks. The OS owns lid and sleep. |
+| sdk.cfg | replace | 21D, 21G, 21H | Theme and settings read through `config.c`, also by `nextval.elf` and Apostrophe consumers. |
+| sdk.plat | replace | 21C2 | The device file. |
+| sdk.leds | keep | 21F | `zlyme-led`. |
+| sdk.ra | redesign | 21F | Links only into `settings.elf`. |
+| sdk.audio | keep | 21C2 | `zlyme-audio`, `zlyme-jackd`, PipeWire. |
+| sdk.msettings | replace | 21C2 | libmsettings and `/SharedSettings`; host is `zlyme-keylidmon`. |
+
+### Architecture contracts
+
+Fourteen contracts were checked against source. None was retested on hardware in Phase 21.
+
+| id | later test | gate |
+| --- | --- | --- |
+| arch.rcs | Class A list including `S19ubootmigrate`. | accepted for 44.6 |
+| arch.firstframe | First frame before `rc.late`. The replacement is measured. | 21B, 21I |
+| arch.seed | `zlyme-stock-seed`, when paths move. | 21H |
+| arch.rootfs-assert | The product gate must not need NextUI. | 21C1 |
+| arch.pad | InputPlumber virtual pad. | 21I |
+| arch.audio | One PipeWire graph; route readback. | 21F |
+| arch.drm | DRM release and reacquire. | 21B, 21C1 |
+| arch.queue | PAK launch queue. | 21C1 |
+| arch.status125 | Do not restart the frontend. | 21C1 |
+| arch.phase20 | PortMaster and PPSSPP launchers. Missing fixtures are not retested. | keep |
+| arch.usb | USB gadget. | 21G |
+| arch.logging | Log rotation is optional; library setup is not. | 21C3 |
+| arch.update | Update and recovery. | 21F |
+| arch.armhf | The 2026-12-05 manifests are not proven inside the accepted image. | evidence gap |
+
+Performance is measured, not assumed. The replacement frontend's first frame, idle wakeups, memory, and input-to-frame time are measured at 21B, 21D, and 21I against one baseline capture of the accepted image. That baseline is not captured again at each gate.
+
+## Persistent state
+
+The proposed frontend root is `/storage/.config/zlyme-ui/`. It holds settings ZlymeUI owns and frontend-private state. OS, service, emulator, and tool state stays with its owner. No value gets a second authoritative copy.
+
+| ids | current location | owner after | disposition | gate |
+| --- | --- | --- | --- | --- |
+| st.cfg.* retained: clock, 24-hour, recents, tools, collections, folder backgrounds, prompt style, screen and suspend timeouts, keep awake on USB, haptics, in-game notification choices | `minuisettings.txt` | ZlymeUI | migrate | 21F, 21H |
+| st.cfg.* theme: font, weight, palette, seven colors | `minuisettings.txt` | ZlymeUI theme options | transform | 21A4, 21D |
+| st.cfg.ra.*: enable, user name, token, hardcore, notification options | `minuisettings.txt` | ZlymeUI, in its own file | migrate | 21F, 21H |
+| st.cfg.ra.password | `minuisettings.txt` | none recommended | ignore | Q1 |
+| st.cfg.* removed: eight keys of the approved Appearance removals. No key for text size was found at this pin. | `minuisettings.txt` | none | retire | none |
+| st.cfg.* quickswitcher layout and switcher curtain | `minuisettings.txt` | none | retire with the replaced screen | none |
+| st.cfg.* ineffective on the Flip: power-off protection, switcher scale, save and state format, extracted file name, mute LEDs, FN actions, NTP, notify adjustments, challenge indicators, achievement sort order | `minuisettings.txt` | none | retire | none |
+| st.cfg.* second copies: Wi-Fi and Bluetooth enabled, timezone index, authenticated flag | `minuisettings.txt` | the OS owner, or derived | ignore | 21C2, 21F |
+| st.cfg.* open: Bluetooth rate limit, Wi-Fi and Bluetooth diagnostics | `minuisettings.txt` | `dec.btrate`, `dec.diag` | ignore | 21F |
+| st.hw.brightness, st.hw.speaker, st.hw.headphones | `msettings.bin` | OS | transform | 21C2, 21H |
+| st.hw.contrast, st.hw.saturation, st.hw.stubs, st.hw.shm | `msettings.bin`, `/SharedSettings` | none | retire | 21C2 |
+| st.hw.jack, st.hw.hdmi, st.hw.audiosink, st.hw.version | `msettings.bin` | runtime facts, or `zlyme-audio` | ignore | 21C2 |
+| st.audio.* | `/storage/.config/audio.conf`, `asound.state` | `zlyme-audio`, `S20alsa` | keep | 21C2 |
+| st.fe.recents, st.fe.prefs, st.fe.art.recent | `.config/nextui/shared` | ZlymeUI | migrate | 21E, 21H |
+| st.fe.prefs.identity | the `rel` field of a preference row | ZlymeUI | transform | 21E |
+| st.fe.collections, st.fe.aliases, st.fe.art.media, st.fe.palettes | library and card folders | user content | keep | 21E |
+| st.fe.resume.*, st.fe.autoresume, st.fe.switcher, st.fe.simplemode | `.config/nextui/shared/.minui` | none | ignore | 21E; removal 21J |
+| st.os.flag.* (18 flags), st.os.proxy, st.os.pad.*, st.os.pm.root, st.os.update.*, st.os.preloader, st.os.trace, st.os.overrides | `.config/zlyme`, `/storage/.update` | the same `zlyme-*` owner | keep | 21C1, 21C2, 21F |
+| st.os.ssh.*, st.os.samba.*, st.os.syncthing, st.os.wifi.conf, st.os.bt.pairs, st.os.token, st.os.seed | `.config` | the same owner | keep | 21F, 21H |
+| st.os.tz | `.config/nextui/shared/localtime` | `zlyme-timezone`, neutral path | migrate | 21C2, 21H |
+| st.os.logs, st.os.disable | frontend-named log, hook, and marker paths | neutral session owner | replace | 21C1, 21C3 |
+| st.ra.session | `/tmp` session config | launcher handoff | transform | 21C3 |
+| st.ra.ledger, st.ra.cache | `.config/nextui/shared/.ra` | none | ignore | `dec.ra-offline` |
+| st.app.vtree, st.app.overlays, st.app.flycast, st.app.dolphin, st.app.wine, st.app.pico8, st.app.openbor | `.config/nextui/shared` or `.config/nextui/my355` | the application, neutral path | migrate | 21C3, 21G, 21H |
+| st.app.home | `HOME` of 50 stock launchers | per-engine directory | transform | `dec.home` |
+| st.app.music, st.app.moonlight, st.app.zcrapegoat, st.app.retroarch, st.app.ppsspp, st.app.armsx2, st.app.ruffle, st.app.portmaster, st.app.saves | their own directories and the libraries | unchanged | keep | 21G |
+| st.rt.* | `/tmp/next`, `/tmp/last.txt`, `/tmp/nextui_exec`, power and first-frame markers, `/usr/share/nextui`, exported variables | neutral session contract | replace | 21C1, 21C3 |
+
+Migration is copy, validate, publish, then switch. The legacy files are read and never written. They stay until 21J, which needs its own authorization. There are no dual writes and no legacy symlinks. A frontend switched back on the same firmware finds its old files as it left them. An older firmware installed through `zlyme-update` reads only the old paths. Neither removes the new root.
+
+### Ownership findings
+
+| id | finding | gate |
+| --- | --- | --- |
+| O1 | Volume has two stores: libmsettings speaker and headphone steps, and the `audio.conf` percent. libmsettings pushes its value at every client start. | 21C2 |
+| O2 | Wi-Fi and Bluetooth enabled state is a `zlyme-ctl` flag and a mirror in `minuisettings.txt`. | 21F |
+| O3 | Timezone is a TZif file, a zone-name file, and an index in `minuisettings.txt`. | 21C2 |
+| O4 | `zlyme-keylidmon` writes `msettings.bin` under a frontend-named directory. | 21C2 |
+| O5 | `zlyme-card-defaults` edits the frontend's settings file, and `ra-run.sh` parses it. | 21C2, 21C3 |
+| O6 | The preference file path is derived three ways, and the shell editors do not take the C lock. | 21C3 |
+| O7 | The achievements account, with a plaintext password, shares a file with appearance settings. | 21F, 21H |
+| O8 | The Settings backup takes all of `/storage/.config`. See K3. | 21H |
+| O9 | Contrast and saturation are stored and then forced to zero at every start. | 21C2 |
+| O10 | The timezone, VTree, PICO-8, Wine, Flycast, Dolphin, OpenBOR, Overlays, logs, and hooks live under `.config/nextui` without being frontend state. | 21C2, 21C3, 21G |
+
+### Known issues kept for their gates
+
+These are shipped behavior, read from source. None was changed in 21A.
+
+| id | issue | gate |
+| --- | --- | --- |
+| K1 | Eject can ignore an unmount error. | 21H |
+| K2 | Orphan detection in game cleanup can be wrong when a card is missing. | 21F, 21H |
+| K3 | Backup archives all of `/storage/.config`, stored credentials included, into a file on the shared volume. Restore unpacks over live files. | 21H |
+| K4 | About can display service secrets. Whether ZlymeUI keeps that is `dec.about`. | 21F |
+
+## Open decisions
+
+Maintainer questions:
+
+- Q1. Keep the RetroAchievements password? Recommended: no. Keep the user name and token.
+- Q2. Keep separate speaker and headphone volume levels? Recommended: yes, under `zlyme-audio`, decided at 21C2 after a device observation.
+- Q3. Offer a backup that contains credentials? Recommended: no.
+
+Engineering decisions, each with a recommended default in the review ledger:
+
+| id | decision | gate |
+| --- | --- | --- |
+| dec.layout | File names, schema line, completeness line, unknown-key handling under the frontend root. | 21A4, 21A5 |
+| dec.theme-colors | Whether the seven color roles and user palettes map into the default theme. | 21A4, 21D |
+| dec.levels | Owner and interface for brightness and the key daemon. | 21C2 |
+| dec.idle | Whether idle timers stay frontend settings. | 21C2 |
+| dec.handoff | How a launcher receives frontend values without parsing frontend files. | 21C3 |
+| dec.home | `HOME` for stock launchers. | 21C3 |
+| dec.identity | Game identity across cards. | 21E |
+| dec.recents | History rows for an absent library. | 21E |
+| dec.favorites | Whether favorites exist, and their file. | 21E |
+| dec.resume | Resume and automatic resume. | 21E |
+| dec.notify | In-game notification choices. | 21F |
+| dec.ra-offline | Offline achievement ledger and cache. | 21F |
+| dec.diag | Separate radio diagnostic switches. | 21F |
+| dec.btrate | Bluetooth sampling-rate limit. | 21F |
+| dec.about | Whether About shows a stored secret. | 21F |
+| dec.backup | Backup and restore contents and procedure. | 21H |
+| dec.legacy-leftovers | Unknown files under the legacy directories at retirement. | 21J |
+
+## Evidence limits
+
+No card was read, so nothing here says what a card contains. The trees that emulators create under the legacy `HOME` were not enumerated. Crash behavior of a rename on the storage volume was not tested. Allowed ranges of retained settings were not re-read. The Moonlight UI's real state location, the appender of the offline achievement ledger, and the program that reaches the Bluetooth rate limit were not traced to the end.
