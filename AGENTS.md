@@ -145,7 +145,7 @@ For a nontrivial bug fix or design choice, follow the upstream-first procedure i
 5. Validate with the narrowest useful test.
 6. Inspect the final diff for unrelated modifications.
 
-After a nontrivial implementation change, and after the relevant tests, perform an independent post-change review against the recorded baseline before finalizing or committing. A high-risk change, as named in `docs/AUDITING.md`, requires this review. A typo, a comment, a documentation-only edit, or a behavior-neutral metadata change may skip it. Say why it was skipped.
+After a nontrivial implementation change, and after the relevant tests, perform an independent post-change review against the recorded baseline before finalizing or committing. A high-risk change, as named in `docs/AUDITING.md`, requires this review. A typo, a comment, a documentation-only edit, or a behavior-neutral metadata change may skip it. Say why it was skipped. A change to a requirement in `AGENTS.md`, `docs/ENGINEERING_PRINCIPLES.md`, `docs/ARCHITECTURE.md`, `docs/architecture/audio.md`, `docs/WRITING.md`, `docs/AUDITING.md`, `docs/DEVELOPMENT.md`, `docs/DEVICE_PORTING.md`, `docs/UPSTREAMS.md`, `docs/OPERATIONS.md`, or `docs/MAINTENANCE.md` does not use that skip. Wording that leaves the requirement the same may skip the reviewer, and the commit says why.
 
 That review is not a dedicated audit. `docs/AUDITING.md` applies only when its own trigger conditions are met.
 
