@@ -207,7 +207,7 @@ The importer reads legacy files and does not write them. A generation commits on
 
 | id | finding | gate |
 | --- | --- | --- |
-| O1 | Volume has two stores: libmsettings speaker and headphone steps, and the `audio.conf` percent. libmsettings pushes its value at every client start. | 21C2 |
+| O1 | Volume has two stores: libmsettings speaker and headphone steps, and the `audio.conf` percent. libmsettings pushes its value at every client start. 21C2 makes `audio.conf` authoritative for the two levels. `prime-msettings` keeps that push from replacing them. The step fields remain the NextUI cache until 21J1. | 21C2 |
 | O2 | Wi-Fi and Bluetooth enabled state is a `zlyme-ctl` flag and a mirror in `minuisettings.txt`. | 21F |
 | O3 | Timezone is a TZif file, a zone-name file, and an index in `minuisettings.txt`. | 21C2 |
 | O4 | `zlyme-keylidmon` writes `msettings.bin` under a frontend-named directory. | 21C2 |
@@ -234,7 +234,7 @@ These are shipped behavior, read from source. None was changed in 21A.
 Decided on 2026-12-13. The recommendations that follow this list are superseded.
 
 - Q1. Keep the RetroAchievements username, plaintext password, and token in a frontend account file separate from theme settings. The maintainer accepts the storage risk. Pending ledger unlocks stay.
-- Q2. Speaker and wired-headphone levels are independent and owned by `zlyme-audio` at 21C2. HDMI and Bluetooth stay routes. No audio code changes yet.
+- Q2. Speaker and wired-headphone levels are independent and owned by `zlyme-audio`. HDMI and Bluetooth stay one route percent. The implementation is the 21C2 audio change. Brightness stays in `msettings.bin` until a NextUI change can stop writing that file. The timezone path stays put until 21H.
 - Q3. Configuration backups include credential files and warn that exFAT does not protect them. Restore stays staged. 21H implements it.
 
 Superseded recommendations:

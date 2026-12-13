@@ -308,13 +308,16 @@ if grep -q 'set-default' "$WP_LOG"; then
 	fail "route set a configured default $(cat "$WP_LOG")"
 fi
 # Kernel ELD uses tabs. A space-only match treated this display as silent.
+# A host with a disconnected HDMI-A connector must not hide that ELD.
 unset ZLYME_HDMI_AUDIO
+mkdir -p "$work/drm/card0-HDMI-A-1"
+printf '%s\n' connected > "$work/drm/card0-HDMI-A-1/status"
 printf 'sad_count\t\t2\n' > "$work/eld"
-export ZLYME_HDMI_ELD=$work/eld
+export ZLYME_HDMI_ELD=$work/eld ZLYME_HDMI_SYSFS=$work/drm
 [ "$(sh "$AUDIO" policy)" = hdmi ] || fail "tab ELD did not select HDMI"
 printf 'sad_count\t\t0\n' > "$work/eld"
 [ "$(sh "$AUDIO" policy)" = codec ] || fail "sad_count 0 left HDMI"
-unset ZLYME_HDMI_ELD
+unset ZLYME_HDMI_ELD ZLYME_HDMI_SYSFS
 export ZLYME_HDMI_AUDIO=1
 [ "$(sh "$AUDIO" policy)" = hdmi ] || fail "ELD did not select HDMI"
 # Late A2DP node. Same graph, one more sink. Auto prefers it.
@@ -440,6 +443,12 @@ printf 'codec\t55\nhdmi\t51\n' > "$work/nodes"
 export ZLYME_PW_NODES=$work/nodes
 export ZLYME_PW_RUNTIME=$work/rt
 unset ZLYME_HDMI_AUDIO ZLYME_HDMI_ELD
+# Pending means a connected port whose ELD has no sad_count yet.
+# The host's own disconnected connector is not that case.
+mkdir -p "$work/drm-pending/card0-HDMI-A-1"
+printf '%s\n' connected > "$work/drm-pending/card0-HDMI-A-1/status"
+: > "$work/eld-pending"
+export ZLYME_HDMI_ELD=$work/eld-pending ZLYME_HDMI_SYSFS=$work/drm-pending
 rm -f "$work/rt/active"
 printf 'ZLYME_VOLUME=30\nZLYME_VOLUME_SRC=pipewire-cubic\nZLYME_SINK_PREF=auto\n' > "$work/cfg/audio.conf"
 [ "$(sh "$AUDIO" policy)" = codec ] || fail "pending ELD entered HDMI"

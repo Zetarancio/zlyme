@@ -197,9 +197,128 @@ static void sync_owner(int hall_fd, int menu)
 	maybe_lid(menu ? ZLYME_LID_EV_MENU : ZLYME_LID_EV_PAK);
 }
 
+static int route_is_codec(void)
+{
+	const char *root = getenv("ZLYME_PW_RUNTIME");
+	char path[160];
+	char role[16];
+	FILE *f;
+
+	if (!root || !root[0])
+		root = "/run/zlyme/pipewire";
+	snprintf(path, sizeof path, "%s/active", root);
+	f = fopen(path, "r");
+	if (!f)
+		return 1;
+	if (!fgets(role, sizeof role, f)) {
+		fclose(f);
+		return 1;
+	}
+	fclose(f);
+	role[strcspn(role, "\r\n")] = '\0';
+	return strcmp(role, "codec") == 0;
+}
+
+static int echo_pending(void)
+{
+	const char *path = getenv("ZLYME_VOLUME_ECHO");
+
+	if (!path || !path[0])
+		path = "/run/zlyme/volume-echo";
+	return access(path, F_OK) == 0;
+}
+
+/* The menu and this daemon share the settings jack. Refresh it from
+ * the jack file before a volume event is applied, so a plug does not
+ * leave the previous output's step on the output that is playing.
+ */
+static void sync_jack(void)
+{
+	const char *path = getenv("ZLYME_JACK_STATE");
+	FILE *f;
+	char buf[32];
+	int want;
+
+	if (!path || !path[0])
+		path = "/run/zlyme/jack";
+	f = fopen(path, "r");
+	if (!f)
+		return;
+	if (!fgets(buf, sizeof buf, f)) {
+		fclose(f);
+		return;
+	}
+	fclose(f);
+	if (strncmp(buf, "headphones", 10) == 0)
+		want = 1;
+	else if (strncmp(buf, "speaker", 7) == 0)
+		want = 0;
+	else
+		return;
+	/* SetJack pushes a volume. On HDMI or Bluetooth that push would
+	 * replace the route percent with a codec step. */
+	if (route_is_codec() && GetJack() != want)
+		SetJack(want);
+}
+
+/* Returning to the codec must put the stored step back into the shared
+ * settings. The first sample is not a transition.
+ */
+static void sync_route(void)
+{
+	const char *root = getenv("ZLYME_PW_RUNTIME");
+	char path[160];
+	char role[16];
+	static char last[16];
+	FILE *f;
+	FILE *p;
+	int pct;
+	int step;
+	int changed;
+
+	if (!root || !root[0])
+		root = "/run/zlyme/pipewire";
+	snprintf(path, sizeof path, "%s/active", root);
+	f = fopen(path, "r");
+	if (!f)
+		return;
+	if (!fgets(role, sizeof role, f)) {
+		fclose(f);
+		return;
+	}
+	fclose(f);
+	role[strcspn(role, "\r\n")] = '\0';
+	if (strcmp(role, last) == 0)
+		return;
+	changed = last[0] != '\0';
+	snprintf(last, sizeof last, "%s", role);
+	if (!changed || strcmp(role, "codec") != 0)
+		return;
+	sync_jack();
+	/* SetJack already consumed a matching echo. A second push would
+	 * store the rounded step. */
+	if (!echo_pending())
+		return;
+	p = popen("/usr/sbin/zlyme-audio getSystemVolume", "r");
+	if (!p)
+		return;
+	if (fscanf(p, "%d", &pct) == 1) {
+		step = (pct + 2) / 5;
+		if (step < 0)
+			step = 0;
+		if (step > VOLUME_MAX)
+			step = VOLUME_MAX;
+		SetVolume(step);
+	}
+	pclose(p);
+}
+
 static void apply_vol(int up)
 {
-	int v = GetVolume();
+	int v;
+
+	sync_jack();
+	v = GetVolume();
 
 	if (up && v < VOLUME_MAX)
 		SetVolume(v + 1);
@@ -357,6 +476,9 @@ int main(void)
 	sigaction(SIGINT, &sa, NULL);
 
 	zlyme_set_userdata_path();
+	/* The stored percents are authoritative. InitSettings pushes a step. */
+	if (access("/usr/sbin/zlyme-audio", X_OK) == 0)
+		system("/usr/sbin/zlyme-audio prime-msettings >/dev/null 2>&1");
 	InitSettings();
 
 	vol_fd = open_by_name(VOL_NAME);
@@ -423,6 +545,8 @@ int main(void)
 				continue;
 			break;
 		}
+		sync_jack();
+		sync_route();
 
 		for (i = 0; i < nfd; i++) {
 			struct input_event ev;

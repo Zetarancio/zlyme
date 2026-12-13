@@ -14,8 +14,10 @@
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 /* From simple-audio-card,name = "rk817_ext" plus the hp-det widget. */
@@ -116,6 +118,8 @@ static bool jack_inserted(int fd)
 	return TEST_BIT(SW_HEADPHONE_INSERT, sw);
 }
 
+static void publish_jack(bool inserted);
+
 static int set_route(snd_ctl_t *ctl, bool inserted)
 {
 	snd_ctl_elem_value_t *val;
@@ -143,7 +147,37 @@ static int set_route(snd_ctl_t *ctl, bool inserted)
 	}
 
 	say("zlyme-jackd: output -> %s", inserted ? "headphones" : "speaker");
+	publish_jack(inserted);
+	if (access("/usr/sbin/zlyme-audio", X_OK) == 0)
+		system("/usr/sbin/zlyme-audio apply-jack >/dev/null 2>&1");
 	return 0;
+}
+
+static void publish_jack(bool inserted)
+{
+	const char *path = getenv("ZLYME_JACK_STATE");
+	char tmp[PATH_MAX];
+	FILE *f;
+
+	if (!path || !path[0])
+		path = "/run/zlyme/jack";
+	mkdir("/run/zlyme", 0755);
+	if (snprintf(tmp, sizeof(tmp), "%s.tmp", path) >= (int)sizeof(tmp))
+		return;
+	f = fopen(tmp, "w");
+	if (!f)
+		return;
+	if (fputs(inserted ? "headphones\n" : "speaker\n", f) < 0) {
+		fclose(f);
+		unlink(tmp);
+		return;
+	}
+	if (fclose(f) != 0) {
+		unlink(tmp);
+		return;
+	}
+	if (rename(tmp, path) != 0)
+		unlink(tmp);
 }
 
 int main(void)

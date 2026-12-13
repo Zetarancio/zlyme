@@ -32,6 +32,8 @@ usage: $(basename "$0") <command>
   policy
   migrate-volume
   hold {0-100}
+  apply-jack
+  prime-msettings
 EOF
 }
 
@@ -69,7 +71,11 @@ save() {
 		rmdir "$lock" 2>/dev/null || true
 		return 1
 	}
-	mv -f "$tmp" "$STATE"
+	if ! mv -f "$tmp" "$STATE"; then
+		rm -f "$tmp"
+		rmdir "$lock" 2>/dev/null || true
+		return 1
+	fi
 	rmdir "$lock" 2>/dev/null || true
 }
 
@@ -90,7 +96,11 @@ drop_key() {
 		return 1
 	}
 	grep -v "^${key}=" "$STATE" > "$tmp" 2>/dev/null || : > "$tmp"
-	mv -f "$tmp" "$STATE"
+	if ! mv -f "$tmp" "$STATE"; then
+		rm -f "$tmp"
+		rmdir "$lock" 2>/dev/null || true
+		return 1
+	fi
 	rmdir "$lock" 2>/dev/null || true
 }
 
@@ -510,6 +520,9 @@ write_active_role() {
 	cur=$(cat "$RT/active" 2>/dev/null || true)
 	[ "$cur" = "$role" ] && return 0
 	mkdir -p "$RT" 2>/dev/null || return 0
+	# The echo is published before the role file so a client that wakes
+	# on the new route still matches the stored codec level.
+	apply_route_level "$role" || true
 	tmp=$(mktemp "$RT/active.XXXXXX") || return 0
 	printf '%s\n' "$role" > "$tmp"
 	mv -f "$tmp" "$RT/active"
@@ -600,10 +613,60 @@ why_unavailable() {
 	return 0
 }
 
+jack_output() {
+	f=${ZLYME_JACK_STATE:-/run/zlyme/jack}
+	j=
+	if [ -r "$f" ]; then
+		read -r j < "$f" || j=
+	fi
+	case "$j" in
+		headphones|speaker) printf '%s\n' "$j" ;;
+		*) printf '%s\n' speaker ;;
+	esac
+}
+
+# Codec playback uses the jack. HDMI and Bluetooth stay one route level.
+active_level_key() {
+	case "$(active_role)" in
+		hdmi|bt) printf '%s\n' ZLYME_VOLUME ;;
+		*)
+			if [ "$(jack_output)" = headphones ]; then
+				printf '%s\n' ZLYME_VOLUME_HEADPHONE
+			else
+				printf '%s\n' ZLYME_VOLUME_SPEAKER
+			fi
+			;;
+	esac
+}
+
+seed_levels() {
+	base=$(saved ZLYME_VOLUME || true)
+	if ! base=$(clamp_volume "$base"); then
+		base=40
+	fi
+	if [ -z "$(saved ZLYME_VOLUME_SPEAKER || true)" ]; then
+		save ZLYME_VOLUME_SPEAKER "$base" || return 1
+	fi
+	if [ -z "$(saved ZLYME_VOLUME_HEADPHONE || true)" ]; then
+		save ZLYME_VOLUME_HEADPHONE "$base" || return 1
+	fi
+}
+
 volume() {
-	v=$(saved ZLYME_VOLUME || true)
+	seed_levels || return 1
+	key=$(active_level_key)
+	v=$(saved "$key" || true)
 	[ -n "$v" ] || return 1
 	printf '%s\n' "$v"
+}
+
+# NextUI's 0-20 step, times five, is what InitSettings pushes.
+volume_echo() {
+	p=$1
+	s=$(( (p + 2) / 5 ))
+	[ "$s" -gt 20 ] && s=20
+	[ "$s" -lt 0 ] && s=0
+	printf '%s\n' "$((s * 5))"
 }
 
 # One worker holds the life lock for its whole life, including the
@@ -668,9 +731,27 @@ apply_saved() {
 
 set_volume() {
 	v=$(clamp_volume "$1") || return 1
-	cur=$(saved ZLYME_VOLUME || true)
+	seed_levels || return 1
+	stamp=${ZLYME_VOLUME_ECHO:-/run/zlyme/volume-echo}
+	if [ -f "$stamp" ]; then
+		expect=$(tr -cd '0-9' < "$stamp" || true)
+		rm -f "$stamp"
+		if [ -n "$expect" ] && [ "$v" = "$expect" ]; then
+			v=$(volume) || return 1
+			publish_meta zlyme.volume "$v"
+			spawn_apply
+			return 0
+		fi
+	fi
+	key=$(active_level_key)
+	cur=$(saved "$key" || true)
 	if [ "$cur" != "$v" ]; then
-		save ZLYME_VOLUME "$v" || return 1
+		save "$key" "$v" || return 1
+	fi
+	if [ "$key" != ZLYME_VOLUME ]; then
+		if [ "$(saved ZLYME_VOLUME || true)" != "$v" ]; then
+			save ZLYME_VOLUME "$v" || return 1
+		fi
 	fi
 	# The volume hook reads this when a sink appears later. The sandbox
 	# cannot open the conf file.
@@ -697,6 +778,7 @@ migrate_volume() {
 		save ZLYME_VOLUME "$now" || return 1
 		save ZLYME_VOLUME_SRC pipewire-cubic || return 1
 	fi
+	seed_levels || return 1
 	# Old ZLYME_SINK was the last automatic route, not a manual choice.
 	if [ -z "$(saved ZLYME_SINK_PREF || true)" ]; then
 		save ZLYME_SINK_PREF auto || return 1
@@ -710,6 +792,96 @@ migrate_volume() {
 	rc=$?
 	[ "$rc" -eq 2 ] && return 0
 	return "$rc"
+}
+
+# The value a libmsettings client will push for this percent.
+# A matching setSystemVolume keeps the stored percent.
+mark_volume_echo() {
+	v=$1
+	echo_dir=$(dirname "${ZLYME_VOLUME_ECHO:-/run/zlyme/volume-echo}")
+	mkdir -p "$echo_dir" 2>/dev/null || return 1
+	printf '%s\n' "$(volume_echo "$v")" > "${ZLYME_VOLUME_ECHO:-/run/zlyme/volume-echo}"
+}
+
+# Apply the stored level for a route without treating it as a new choice.
+apply_route_level() {
+	role=$1
+	seed_levels || return 1
+	case "$role" in
+		hdmi|bt)
+			v=$(saved ZLYME_VOLUME || true)
+			v=$(clamp_volume "$v") || v=40
+			;;
+		codec)
+			# The role file may still name the previous route. The jack
+			# file is already the output that will play.
+			if [ "$(jack_output)" = headphones ]; then
+				v=$(saved ZLYME_VOLUME_HEADPHONE || true)
+			else
+				v=$(saved ZLYME_VOLUME_SPEAKER || true)
+			fi
+			v=$(clamp_volume "$v") || return 1
+			if [ "$(saved ZLYME_VOLUME || true)" != "$v" ]; then
+				save ZLYME_VOLUME "$v" || return 1
+			fi
+			mark_volume_echo "$v" || return 1
+			;;
+		*) return 0 ;;
+	esac
+	publish_meta zlyme.volume "$v"
+	spawn_apply
+}
+
+# Jack change. The stored levels stay. HDMI and Bluetooth are not retargeted.
+apply_jack() {
+	seed_levels || return 1
+	case "$(active_role)" in
+		hdmi|bt) return 0 ;;
+	esac
+	apply_route_level codec
+}
+
+# Write the NextUI step fields from the stored percents, then mark the
+# value InitSettings will push so that push does not replace them.
+prime_msettings() {
+	seed_levels || return 1
+	path=${ZLYME_MSETTINGS:-${USERDATA_PATH:-/storage/.config/nextui/my355}/msettings.bin}
+	sp=$(saved ZLYME_VOLUME_SPEAKER)
+	hp=$(saved ZLYME_VOLUME_HEADPHONE)
+	if [ -f "$path" ] && [ ! -L "$path" ]; then
+		python3 - "$path" "$sp" "$hp" << 'PY'
+import os, struct, sys
+path, sp, hp = sys.argv[1:]
+def step(raw):
+    p = int(raw)
+    if p < 0:
+        p = 0
+    if p > 100:
+        p = 100
+    s = (p + 2) // 5
+    if s > 20:
+        s = 20
+    return s
+data = open(path, "rb").read()
+if len(data) < 16:
+    sys.exit(0)
+ver = struct.unpack_from("<i", data, 0)[0]
+if ver != 2:
+    sys.exit(0)
+buf = bytearray(data)
+struct.pack_into("<i", buf, 8, step(hp))
+struct.pack_into("<i", buf, 12, step(sp))
+tmp = path + ".tmp"
+with open(tmp, "wb") as out:
+    out.write(buf)
+os.replace(tmp, path)
+PY
+		[ $? -eq 0 ] || return 1
+	fi
+	active=$(volume) || return 1
+	echo_dir=$(dirname "${ZLYME_VOLUME_ECHO:-/run/zlyme/volume-echo}")
+	mkdir -p "$echo_dir" || return 1
+	printf '%s\n' "$(volume_echo "$active")" > "${ZLYME_VOLUME_ECHO:-/run/zlyme/volume-echo}"
 }
 
 active_role() {
@@ -867,6 +1039,18 @@ pulse-service)
 	;;
 migrate-volume)
 	migrate_volume
+	;;
+apply-jack)
+	apply_jack
+	;;
+apply-route)
+	case "$2" in
+		codec|hdmi|bt) apply_route_level "$2" ;;
+		*) echo "$(basename "$0"): unknown route '${2}'" >&2; exit 1 ;;
+	esac
+	;;
+prime-msettings)
+	prime_msettings
 	;;
 focus)
 	case "$2" in
