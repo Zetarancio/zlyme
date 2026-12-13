@@ -289,7 +289,7 @@ At the end of Phase 21 the running system has no live dependency on NextUI, MinU
 
 ## 21B source, 2026-12-13
 
-Not closed. The tracer source is in the tree. It has not been target-compiled and it has not been run on the Flip. NextUI remains the default frontend. The product defconfig selects `rmlui` and `zlyme-ui`. The minimal defconfig does not. No init script starts `zlyme-ui`.
+Not closed. The tracer source is in the tree. On 2026-12-13 `ZLYME_OUTPUT=./output ./build.sh --config zlyme_my355_defconfig zlyme-ui` compiled it for AArch64 and installed `output/target/usr/bin/zlyme-ui`. That binary has not been run, on the host or on the Flip. NextUI remains the default frontend. The product defconfig selects `rmlui` and `zlyme-ui`. The minimal defconfig does not. No init script starts `zlyme-ui`.
 
 The six hashes the engineering reviewer matched are:
 
@@ -327,7 +327,15 @@ These implementation requirements stay open. Migration code is not started.
 
 `native/appearance.h` includes the excluded palette table, so it was not copied. The tracer has no palette data. `native/model.h` includes generated settings data and the simulated menus, so it was not copied. The tracer does not build the settings model. `native/generate-settings-data.cjs` and `prototype/settings.js` are not build inputs. `native/theme/generate-icons.py`, `prototype/index.html`, and `icons.png` are not copied. `native/main.cpp` and `native/artwork-backend.h` keep prototype and Art Book paths, so they were not copied. `native/CMakeLists.txt` is not the firmware build. Fonts, the seven theme labs, the browser prototype, and Art Book stay out. Art Book remains `zlyme-artbook`.
 
-The tracer asks SDL for a 640×480 window, opens gamepads that are already present, leaves the event wait to `deadline.h`, and exits on Escape, a gamepad button, `--frames N`, or a quit event. A pad connected after start is not opened. That path has not been executed on a device.
+The tracer asks SDL for a 640×480 window. The document is a dark field with a left yellow bar, a blue rectangle, a small light square at the top right, and a red bar along the bottom that does not span the full width. It uses no font and no image. Each loop opens a gamepad that was not open yet, then reads events, so a pad attached while the program waits is opened before the next button is consumed. The event wait is `deadline.h`. Exit is Escape, a gamepad button, `--frames N`, or a quit event. `--frames N` waits at most 17 ms between frames so a static document does not block the count. This has not been executed on a device.
+
+Ordinary local product builds use the repository `./output` tree, with the retained toolchain, downloads, and ccache. A second full product output tree is not the default. The accepted Phase 20 archive and root stay in that tree until a later image build replaces them. A package target does not rebuild those images. `build.sh` overwrites `output/build.log` at the start of a logged run, so that log is copied aside first.
+
+`zlyme-ui` is a local package. `build.sh` fingerprints `package/system/zlyme-ui` and the RmlUi recipe files. The extracted RmlUi tree is not hashed. A package-only make target still does not run that refresh. The first image build after the entry is added dircleans `zlyme-ui` once.
+
+Screenshot capture is not implemented. The 21B shape, when it is built, is one read of the SDL renderer with `SDL_RenderReadPixels` before present, then `SDL_SavePNG` from SDL 3.4.22. SDL3_image stays the texture loader. The call is a development `--screenshot PATH` together with a bounded frame count. It does not read pixels every frame. The renderer pointer comes from `SDL_GetWindows` and `SDL_GetRenderer`, so the downloaded backend is not edited. The PNG size is the renderer output, which can differ from the 640×480 context when SDL scales the window. A missing, full, or read-only destination is a reported failure and the tracer still exits. libmali and Panfrost both go through that SDL GLES renderer. Whether readback is complete on each is a device check. The production shortcut and the directory `/storage/Screenshots/ZlymeUI/` belong to 21D, after that chord is checked against MENU+START and the other held buttons. No README image is taken from this tracer.
+
+The next hardware launch is not an SSH start while NextUI holds the display. The session already drops DRM with `zlyme-drm-release` before a pak and returns to `nextui.elf` after it, and status 125 still removes the relaunch permit. 21C1 is the place that wires an opt-in tracer through that same ownership. Until then the binary is installed and not started.
 
 ## Sequence
 

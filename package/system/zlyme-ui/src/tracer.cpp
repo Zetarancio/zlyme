@@ -52,18 +52,30 @@ bool parse_frames(int argc, char** argv, int* frames) {
     return false;
 }
 
-std::vector<SDL_Gamepad*> open_gamepads() {
-    std::vector<SDL_Gamepad*> pads;
+struct OpenPad {
+    SDL_JoystickID id;
+    SDL_Gamepad* pad;
+};
+
+void open_new_gamepads(std::vector<OpenPad>* pads) {
     int count = 0;
     SDL_JoystickID* ids = SDL_GetGamepads(&count);
     if (ids == nullptr)
-        return pads;
+        return;
     for (int i = 0; i < count; ++i) {
+        bool seen = false;
+        for (const OpenPad& have : *pads) {
+            if (have.id == ids[i]) {
+                seen = true;
+                break;
+            }
+        }
+        if (seen)
+            continue;
         if (SDL_Gamepad* pad = SDL_OpenGamepad(ids[i]))
-            pads.push_back(pad);
+            pads->push_back(OpenPad{ids[i], pad});
     }
     SDL_free(ids);
-    return pads;
 }
 
 }  // namespace
@@ -86,7 +98,8 @@ int main(int argc, char** argv) {
     if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD))
         std::cerr << "zlyme-ui: gamepad subsystem unavailable: " << SDL_GetError() << '\n';
     SDL_AddEventWatch(watch_controller, nullptr);
-    std::vector<SDL_Gamepad*> pads = open_gamepads();
+    std::vector<OpenPad> pads;
+    open_new_gamepads(&pads);
 
     int status = 0;
     bool rml = false;
@@ -111,11 +124,22 @@ int main(int argc, char** argv) {
     }
 
     if (status == 0) {
-        // No font and no image. Text and artwork wait until their notices are approved.
+        // No font and no image. The marks are asymmetric so a later
+        // capture can show orientation, clipping, and which edges were drawn.
         static constexpr char kDocument[] =
             "<rml><head><title>Zlyme</title><style>"
-            "body { width: 640px; height: 480px; background-color: #143028; }"
-            "</style></head><body/></rml>";
+            "body { width: 640px; height: 480px; background-color: #102018; }"
+            "#west { position: absolute; left: 0px; top: 0px; width: 36px; height: 480px;"
+            " background-color: #e8d44d; }"
+            "#mark { position: absolute; left: 64px; top: 28px; width: 148px; height: 84px;"
+            " background-color: #3aa0d8; }"
+            "#corner { position: absolute; left: 588px; top: 12px; width: 40px; height: 40px;"
+            " background-color: #f4f1e8; }"
+            "#south { position: absolute; left: 64px; top: 440px; width: 520px; height: 24px;"
+            " background-color: #d24b3a; }"
+            "</style></head><body>"
+            "<div id=\"west\"/><div id=\"mark\"/><div id=\"corner\"/><div id=\"south\"/>"
+            "</body></rml>";
         document = context->LoadDocumentFromMemory(kDocument, "tracer.rml");
         if (document == nullptr) {
             std::cerr << "zlyme-ui: document failed\n";
@@ -126,7 +150,12 @@ int main(int argc, char** argv) {
     if (status == 0) {
         document->Show();
         int shown = 0;
-        while (Backend::ProcessEvents(context, on_key, false)) {
+        while (true) {
+            // A pad that appears while the loop waits is opened before
+            // the next button event is consumed.
+            open_new_gamepads(&pads);
+            if (!Backend::ProcessEvents(context, on_key, false))
+                break;
             if (controller_exit.load())
                 break;
             context->Update();
@@ -157,8 +186,8 @@ int main(int argc, char** argv) {
     if (rml)
         Rml::Shutdown();
     SDL_RemoveEventWatch(watch_controller, nullptr);
-    for (SDL_Gamepad* pad : pads)
-        SDL_CloseGamepad(pad);
+    for (const OpenPad& pad : pads)
+        SDL_CloseGamepad(pad.pad);
     Backend::Shutdown();
     return status;
 }

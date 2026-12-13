@@ -462,6 +462,14 @@ refresh_local_packages() {
         package/system/zlyme-box86
     refresh_compiled_package zlyme-hdmi BR2_PACKAGE_ZLYME_HDMI \
         package/system/zlyme-hdmi
+    # The tracer compiles RmlUi's SDL backend from the downloaded tree.
+    # Fingerprint the recipe that selects that tree, not output/build
+    # and not the extracted sources.
+    refresh_compiled_package zlyme-ui BR2_PACKAGE_ZLYME_UI \
+        package/system/zlyme-ui \
+        package/system/rmlui/rmlui.mk \
+        package/system/rmlui/rmlui.hash \
+        package/system/rmlui/Config.in
 }
 
 # Host test: record which packages would be dircleaned. No Docker,
