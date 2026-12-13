@@ -1,0 +1,55 @@
+#!/bin/sh
+# Brightness steps for the Miyoo Flip panel. The caller passes a step.
+# This does not read NextUI settings. Persistence of the step stays with
+# the current frontend until 21H.
+set -eu
+raw="8 16 32 48 64 96 128 160 192 224 255"
+backlight=${ZLYME_BACKLIGHT:-/sys/class/backlight/backlight/brightness}
+hdmi=${ZLYME_BRIGHTNESS_HDMI:-}
+
+step_raw() {
+	n=$1
+	case "$n" in
+		''|*[!0-9]*) return 1 ;;
+	esac
+	[ "$n" -le 10 ] || return 1
+	i=0
+	for v in $raw; do
+		if [ "$i" -eq "$n" ]; then
+			printf '%s\n' "$v"
+			return 0
+		fi
+		i=$((i + 1))
+	done
+	return 1
+}
+
+case "${1:-}" in
+	get)
+		[ -r "$backlight" ] || exit 1
+		cur=$(tr -d ' \n' < "$backlight")
+		best=0
+		bestd=999
+		i=0
+		for v in $raw; do
+			d=$((cur - v))
+			[ "$d" -lt 0 ] && d=$((-d))
+			if [ "$d" -lt "$bestd" ]; then
+				bestd=$d
+				best=$i
+			fi
+			i=$((i + 1))
+		done
+		printf '%s\n' "$best"
+		;;
+	set)
+		[ "${hdmi}" != 1 ] || exit 0
+		val=$(step_raw "${2:-}") || exit 1
+		[ -w "$backlight" ] || exit 1
+		printf '%s\n' "$val" > "$backlight"
+		;;
+	*)
+		echo "usage: zlyme-brightness {get|set 0-10}" >&2
+		exit 1
+		;;
+esac

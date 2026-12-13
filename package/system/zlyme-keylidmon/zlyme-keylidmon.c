@@ -219,13 +219,17 @@ static int route_is_codec(void)
 	return strcmp(role, "codec") == 0;
 }
 
-static int echo_pending(void)
+static void present_os_volume(void)
 {
-	const char *path = getenv("ZLYME_VOLUME_ECHO");
+	FILE *p;
+	int pct;
 
-	if (!path || !path[0])
-		path = "/run/zlyme/volume-echo";
-	return access(path, F_OK) == 0;
+	p = popen("/usr/sbin/zlyme-audio getSystemVolume", "r");
+	if (!p)
+		return;
+	if (fscanf(p, "%d", &pct) == 1)
+		PresentVolume(pct);
+	pclose(p);
 }
 
 /* The menu and this daemon share the settings jack. Refresh it from
@@ -255,10 +259,11 @@ static void sync_jack(void)
 		want = 0;
 	else
 		return;
-	/* SetJack pushes a volume. On HDMI or Bluetooth that push would
-	 * replace the route percent with a codec step. */
-	if (route_is_codec() && GetJack() != want)
+	/* SetJack only records the switch. The OS level is not written back. */
+	if (route_is_codec() && GetJack() != want) {
 		SetJack(want);
+		present_os_volume();
+	}
 }
 
 /* Returning to the codec must put the stored step back into the shared
@@ -271,9 +276,6 @@ static void sync_route(void)
 	char role[16];
 	static char last[16];
 	FILE *f;
-	FILE *p;
-	int pct;
-	int step;
 	int changed;
 
 	if (!root || !root[0])
@@ -295,22 +297,7 @@ static void sync_route(void)
 	if (!changed || strcmp(role, "codec") != 0)
 		return;
 	sync_jack();
-	/* SetJack already consumed a matching echo. A second push would
-	 * store the rounded step. */
-	if (!echo_pending())
-		return;
-	p = popen("/usr/sbin/zlyme-audio getSystemVolume", "r");
-	if (!p)
-		return;
-	if (fscanf(p, "%d", &pct) == 1) {
-		step = (pct + 2) / 5;
-		if (step < 0)
-			step = 0;
-		if (step > VOLUME_MAX)
-			step = VOLUME_MAX;
-		SetVolume(step);
-	}
-	pclose(p);
+	present_os_volume();
 }
 
 static void apply_vol(int up)
@@ -476,11 +463,6 @@ int main(void)
 	sigaction(SIGINT, &sa, NULL);
 
 	zlyme_set_userdata_path();
-	/* The stored percents are authoritative. InitSettings pushes a step. */
-	if (access("/usr/sbin/zlyme-audio", X_OK) == 0 &&
-	    system("/usr/sbin/zlyme-audio prime-msettings >/dev/null 2>&1") != 0) {
-		/* The stored levels stay. InitSettings still runs. */
-	}
 	InitSettings();
 
 	vol_fd = open_by_name(VOL_NAME);

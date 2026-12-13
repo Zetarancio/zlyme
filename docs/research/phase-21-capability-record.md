@@ -207,7 +207,7 @@ The importer reads legacy files and does not write them. A generation commits on
 
 | id | finding | gate |
 | --- | --- | --- |
-| O1 | Volume has two stores: libmsettings speaker and headphone steps, and the `audio.conf` percent. libmsettings pushes its value at every client start. 21C2 makes `audio.conf` authoritative for the two levels. `prime-msettings` keeps that push from replacing them. The step fields remain the NextUI cache until 21J1. | 21C2 |
+| O1 | Volume has two stores: libmsettings speaker and headphone steps, and the `audio.conf` percent. libmsettings pushes its value at every client start. 21C2 makes `audio.conf` authoritative. The my355 settings library no longer writes the step back on init, jack, or sink refresh. Explicit volume changes still write. The legacy file is read once for missing keys and is not rewritten by that import. | 21C2 |
 | O2 | Wi-Fi and Bluetooth enabled state is a `zlyme-ctl` flag and a mirror in `minuisettings.txt`. | 21F |
 | O3 | Timezone is a TZif file, a zone-name file, and an index in `minuisettings.txt`. | 21C2 |
 | O4 | `zlyme-keylidmon` writes `msettings.bin` under a frontend-named directory. | 21C2 |

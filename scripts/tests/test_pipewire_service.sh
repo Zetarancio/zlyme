@@ -339,6 +339,8 @@ printf 'ZLYME_VOLUME=40\nZLYME_VOLUME_SRC=pipewire-cubic\nZLYME_SINK_PREF=codec\
 [ "$(sh "$AUDIO" policy)" = codec ] || fail "explicit codec lost to A2DP"
 printf 'ZLYME_VOLUME=0\nZLYME_VOLUME_SRC=pipewire-cubic\nZLYME_SINK_PREF=auto\n' > "$work/cfg/audio.conf"
 : > "$WP_LOG"
+printf '%s\n' speaker > "$work/jack"
+export ZLYME_JACK_STATE=$work/jack
 sh "$AUDIO" setSystemVolume 0 || fail "mute"
 i=0
 while [ "$i" -lt 40 ]; do

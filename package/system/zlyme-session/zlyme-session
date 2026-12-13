@@ -543,9 +543,6 @@ while [ -f "$EXEC_PATH" ]; do
 		. "$_hdmi_sh"
 		zlyme_hdmi_apply || true
 	fi
-	if [ -x /usr/sbin/zlyme-audio ]; then
-		/usr/sbin/zlyme-audio prime-msettings || true
-	fi
 	"$frontend" >> /tmp/nextui.txt 2>&1
 	snapshot_logs
 	if [ -f "$NEXT_PATH" ]; then

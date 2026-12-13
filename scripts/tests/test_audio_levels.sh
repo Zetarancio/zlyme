@@ -51,27 +51,32 @@ sh "$AUDIO" setSystemVolume 40
 grep -q '^ZLYME_VOLUME_HEADPHONE=40$' "$work/cfg/audio.conf" || fail "jack echo replaced the headphones"
 grep -q '^ZLYME_VOLUME_SPEAKER=25$' "$work/cfg/audio.conf" || fail "jack echo replaced the speaker"
 
-printf '%s\n' codec > "$work/rt/active"
+mkdir -p "$work/cfg2"
+printf 'ZLYME_CFG=%s\n' "$work/cfg2" > "$work/z2.conf"
+printf 'ZLYME_VOLUME=40\nZLYME_VOLUME_SRC=pipewire-cubic\n' > "$work/cfg2/audio.conf"
+python3 - << PY
+import struct
+open("$work/legacy.bin", "wb").write(struct.pack("<9i", 2, 5, 4, 9, 0, 0, 0, 0, 0))
+PY
+before=$(sha256sum "$work/legacy.bin")
+ZLYME_CONF=$work/z2.conf ZLYME_MSETTINGS=$work/legacy.bin \
+	sh "$AUDIO" getSystemVolume >/dev/null
+grep -q '^ZLYME_VOLUME_SPEAKER=45$' "$work/cfg2/audio.conf" || fail "legacy speaker step was not imported"
+grep -q '^ZLYME_VOLUME_HEADPHONE=20$' "$work/cfg2/audio.conf" || fail "legacy headphone step was not imported"
+[ "$(sha256sum "$work/legacy.bin")" = "$before" ] || fail "import rewrote the legacy settings file"
+python3 - << PY
+import struct
+open("$work/legacy.bin", "wb").write(struct.pack("<9i", 2, 5, 1, 1, 0, 0, 0, 0, 0))
+PY
+ZLYME_CONF=$work/z2.conf ZLYME_MSETTINGS=$work/legacy.bin \
+	sh "$AUDIO" getSystemVolume >/dev/null
+grep -q '^ZLYME_VOLUME_SPEAKER=45$' "$work/cfg2/audio.conf" || fail "a later legacy file replaced the speaker"
+# An explicit user write of 40 is stored, including when 42 was the previous value.
 printf '%s\n' speaker > "$work/run/jack"
-sh "$AUDIO" setSystemVolume 42
-# 42 is not on the NextUI step grid. The init push is 40.
-python3 - << PY
-import struct
-buf = struct.pack("<9i", 2, 5, 0, 0, 0, 0, 0, 0, 0)
-open("$work/msettings.bin", "wb").write(buf)
-PY
-sh "$AUDIO" prime-msettings
-python3 - << PY
-import struct
-data = open("$work/msettings.bin", "rb").read()
-ver, bright, hp, sp = struct.unpack_from("<4i", data)
-assert ver == 2 and bright == 5, (ver, bright)
-assert sp == 8 and hp == 8, (sp, hp)
-PY
-grep -q '^ZLYME_VOLUME_SPEAKER=42$' "$work/cfg/audio.conf" || fail "prime rewrote the speaker"
+printf '%s\n' codec > "$work/rt/active"
+printf 'ZLYME_VOLUME_SPEAKER=42\n' >> "$work/cfg/audio.conf"
 sh "$AUDIO" setSystemVolume 40
-grep -q '^ZLYME_VOLUME_SPEAKER=42$' "$work/cfg/audio.conf" || fail "client start replaced the speaker level"
-[ "$(sh "$AUDIO" getSystemVolume)" = 42 ] || fail "client start changed the heard level"
+grep -q '^ZLYME_VOLUME_SPEAKER=40$' "$work/cfg/audio.conf" || fail "an explicit 40 was ignored"
 
 # A failed rename must not look like a saved level.
 mkdir -p "$work/ro"
@@ -83,5 +88,16 @@ ZLYME_CONF=$work/ro.conf sh "$AUDIO" setSystemVolume 80 || ro_rc=$?
 chmod u+w "$work/ro"
 [ "$ro_rc" -ne 0 ] || fail "a failed save was success"
 grep -q '^ZLYME_VOLUME=10$' "$work/ro/audio.conf" || fail "a failed save changed the file"
+
+# No jack file: do not guess speaker and do not change the stored level.
+rm -f "$work/run/jack"
+before=$(cat "$work/cfg/audio.conf")
+if sh "$AUDIO" setSystemVolume 15; then
+	fail "a missing jack accepted a codec volume change"
+fi
+[ "$(cat "$work/cfg/audio.conf")" = "$before" ] || fail "a missing jack changed the stored level"
+printf '%s\n' speaker > "$work/run/jack"
+sh "$AUDIO" reapply
+[ "$(cat "$work/cfg/audio.conf")" = "$before" ] || fail "reapply changed the stored level"
 
 echo "audio levels ok"

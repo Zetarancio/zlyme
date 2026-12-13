@@ -22,7 +22,9 @@
 # That write is one-shot until Settings is opened again.
 # PAK launches are a ZLYME1 file: launch.sh and an optional ROM.
 # A rejected launch removes a leftover /tmp/next and stays in the menu.
-NEXTUI_VERSION = 3aff9c42777bf69ff476601b7011b05f753ba8cd
+# phase-21-volume, not NextUI zlyme. Firmware main must not pin this
+# until the commit is reachable from that branch.
+NEXTUI_VERSION = 719e11cfc2fec4688bb9a3fe28b990891e69e25f
 NEXTUI_SITE = https://github.com/Zetarancio/NextUI.git
 NEXTUI_SITE_METHOD = git
 NEXTUI_LICENSE = LicenseRef-PolyForm-Noncommercial-1.0.0
@@ -37,12 +39,12 @@ $(error BR2_PACKAGE_NEXTUI_PLATFORM is empty; select a Zlyme target device)
 endif
 
 NEXTUI_CFLAGS = $(TARGET_CFLAGS) -std=gnu99 \
-	-DPLATFORM=\"$(NEXTUI_PLATFORM)\" -DUSE_SDL2 -DUSE_GLES \
+	-DPLATFORM=\"$(NEXTUI_PLATFORM)\" -DZLYME_VOLUME_OWNER=1 -DUSE_SDL2 -DUSE_GLES \
 	-DGL_GLEXT_PROTOTYPES -DEGL_NO_X11=1 \
 	-I$(STAGING_DIR)/usr/include/libdrm \
 	-I$(BR2_EXTERNAL_ZLYME_PATH)/package/system/zlyme-hdmi
 NEXTUI_CXXFLAGS = $(TARGET_CXXFLAGS) -std=c++17 \
-	-DPLATFORM=\"$(NEXTUI_PLATFORM)\" -DUSE_SDL2 -DUSE_GLES \
+	-DPLATFORM=\"$(NEXTUI_PLATFORM)\" -DZLYME_VOLUME_OWNER=1 -DUSE_SDL2 -DUSE_GLES \
 	-DGL_GLEXT_PROTOTYPES -DEGL_NO_X11=1 \
 	-I$(@D)/workspace/all/settings \
 	-I$(STAGING_DIR)/usr/include/libdrm
