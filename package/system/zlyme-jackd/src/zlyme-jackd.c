@@ -148,8 +148,10 @@ static int set_route(snd_ctl_t *ctl, bool inserted)
 
 	say("zlyme-jackd: output -> %s", inserted ? "headphones" : "speaker");
 	publish_jack(inserted);
-	if (access("/usr/sbin/zlyme-audio", X_OK) == 0)
-		system("/usr/sbin/zlyme-audio apply-jack >/dev/null 2>&1");
+	if (access("/usr/sbin/zlyme-audio", X_OK) == 0 &&
+	    system("/usr/sbin/zlyme-audio apply-jack >/dev/null 2>&1") != 0) {
+		/* The mux is already set. A missed gain apply is not a mux failure. */
+	}
 	return 0;
 }
 

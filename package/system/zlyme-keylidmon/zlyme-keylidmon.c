@@ -477,8 +477,10 @@ int main(void)
 
 	zlyme_set_userdata_path();
 	/* The stored percents are authoritative. InitSettings pushes a step. */
-	if (access("/usr/sbin/zlyme-audio", X_OK) == 0)
-		system("/usr/sbin/zlyme-audio prime-msettings >/dev/null 2>&1");
+	if (access("/usr/sbin/zlyme-audio", X_OK) == 0 &&
+	    system("/usr/sbin/zlyme-audio prime-msettings >/dev/null 2>&1") != 0) {
+		/* The stored levels stay. InitSettings still runs. */
+	}
 	InitSettings();
 
 	vol_fd = open_by_name(VOL_NAME);
