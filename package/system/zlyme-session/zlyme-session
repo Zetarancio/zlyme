@@ -25,6 +25,37 @@ if [ ! -x "$frontend" ]; then
 	exit 0
 fi
 
+# Unresolved pak cleanup. /run is cleared by a reboot, which is the
+# recovery. The latch is not a command. A second start, including a
+# compatibility name, does not open the panel or recreate the permit.
+_latch=${ZLYME_PAK_CLEANUP_FAILED:-/run/zlyme/pak-cleanup-failed}
+if [ -e "$_latch" ] || [ -L "$_latch" ]; then
+	echo "zlyme-session: pak cleanup unresolved; frontend not started" >&2
+	exit 0
+fi
+# Held until this process exits. A concurrent start does not become a
+# second graphical session.
+_lock=${ZLYME_SESSION_LOCK:-/run/zlyme/session.lock}
+if command -v flock >/dev/null 2>&1; then
+	mkdir -p "$(dirname "$_lock")" || exit 1
+	exec 9>>"$_lock" || exit 1
+	if ! flock -n 9; then
+		echo "zlyme-session: session already running" >&2
+		exit 0
+	fi
+fi
+# Host tests stop once the lock is held, before any card setup.
+# A boot does not set this.
+if [ -n "${ZLYME_SESSION_AFTER_LOCK:-}" ]; then
+	if [ -n "${ZLYME_SESSION_AFTER_LOCK_LOG:-}" ]; then
+		printf '%s\n' "$ZLYME_SESSION_AFTER_LOCK" >> "$ZLYME_SESSION_AFTER_LOCK_LOG"
+	fi
+	if [ -n "${ZLYME_SESSION_LOCK_HOLD:-}" ]; then
+		sleep "$ZLYME_SESSION_LOCK_HOLD"
+	fi
+	exit 0
+fi
+
 # Host tests export these. A device boot must not inherit them.
 unset ZLYME_PAK_BT ZLYME_SINK_RELOAD ZLYME_PAK_LAUNCH_SH ZLYME_PAK_INPUT \
 	ZLYME_PROXY_BIN ZLYME_DRM_RELEASE ZLYME_PAK_HOTKEY ZLYME_PAK_SPAWN \

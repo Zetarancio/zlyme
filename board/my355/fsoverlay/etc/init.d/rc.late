@@ -20,12 +20,13 @@ echo "$_up rc.late" >> /tmp/boot-timing
 if type wait_boot_list >/dev/null 2>&1; then
 	wait_boot_list || true
 else
+	# zlyme.conf did not load. This delay is only the CPU yield.
+	# It does not read a readiness record or the NextUI timing marker.
 	front=${ZLYME_FRONTEND:-/usr/bin/nextui.elf}
 	if [ -x "$front" ]; then
 		n=0
-		while [ "$n" -lt 40 ]; do
-			[ -f /run/zlyme/frontend-ready ] && break
-			grep -q 'nextui-first-flip' /tmp/boot-timing 2>/dev/null && break
+		tries=${ZLYME_FRONTEND_READY_TRIES:-40}
+		while [ "$n" -lt "$tries" ]; do
 			sleep 0.5
 			n=$((n + 1))
 		done

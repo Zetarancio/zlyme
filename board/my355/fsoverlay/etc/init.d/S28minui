@@ -15,7 +15,17 @@ start() {
 		echo "NextUI: deferred (OTA)"
 		return 0
 	fi
-	if [ ! -x /usr/sbin/zlyme-session ] && [ ! -x /usr/sbin/nextui-session ] && [ ! -x /usr/sbin/minui-session ]; then
+	# Same latch the session enforces. A restart must not be a bypass.
+	# Reboot clears /run, which is the recovery.
+	_latch=${ZLYME_PAK_CLEANUP_FAILED:-/run/zlyme/pak-cleanup-failed}
+	if [ -e "$_latch" ] || [ -L "$_latch" ]; then
+		echo "frontend session: pak cleanup unresolved"
+		return 0
+	fi
+	_primary=${ZLYME_SESSION_BIN:-/usr/sbin/zlyme-session}
+	_compat=${ZLYME_NEXTUI_SESSION_BIN:-/usr/sbin/nextui-session}
+	_legacy=${ZLYME_MINUI_SESSION_BIN:-/usr/sbin/minui-session}
+	if [ ! -x "$_primary" ] && [ ! -x "$_compat" ] && [ ! -x "$_legacy" ]; then
 		echo "frontend session: missing"
 		return 0
 	fi
@@ -35,12 +45,12 @@ start() {
 	# zlyme-logs in the background. Doing it here would sit on the
 	# first-frame path and could remount the boot volume.
 	_session_log=/tmp/nextui-session.log
-	if [ -x /usr/sbin/zlyme-session ]; then
-		zlyme-session >> "$_session_log" 2>&1 &
-	elif [ -x /usr/sbin/nextui-session ]; then
-		nextui-session >> "$_session_log" 2>&1 &
+	if [ -x "$_primary" ]; then
+		"$_primary" >> "$_session_log" 2>&1 &
+	elif [ -x "$_compat" ]; then
+		"$_compat" >> "$_session_log" 2>&1 &
 	else
-		minui-session >> "$_session_log" 2>&1 &
+		"$_legacy" >> "$_session_log" 2>&1 &
 	fi
 	echo "OK"
 }

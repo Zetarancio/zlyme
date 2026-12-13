@@ -24,7 +24,8 @@ if [ -r /etc/zlyme.conf ]; then
 fi
 
 # ZLYME_STORAGE_MOUNTS, ZLYME_LIBRARIES_FILE, ZLYME_STORAGE_MEDIA,
-# ZLYME_STORAGE_SD2, and ZLYME_STORAGE_DEV_ROOT are test seams.
+# ZLYME_STORAGE_SD2, ZLYME_STORAGE_DEV_ROOT, and ZLYME_STORAGE_RUN are
+# test seams. ZLYME_STORAGE_PUBLISH_ONLY=1 publishes one generation and exits.
 # ZLYME_MOUNTS_LIB selects the mount-table helper.
 SD2=${ZLYME_STORAGE_SD2:-/mnt/sd2}
 MEDIA=${ZLYME_STORAGE_MEDIA:-/mnt/media}
@@ -219,23 +220,64 @@ is_usb_disk() {
 	[ "${ID_BUS:-}" = usb ]
 }
 
+# One generation identity. bios-generation is the file readers already
+# use. library-generation is a symlink to that name. The write is
+# locked and replaced as a whole file. A failed publish leaves the
+# previous value and does not signal NextUI.
+publish_library_generation() {
+	rundir=${ZLYME_STORAGE_RUN:-/run/zlyme}
+	mkdir -p "$rundir" || return 1
+	gen=$rundir/bios-generation
+	[ -d "$gen" ] && return 1
+	_locked=0
+	if command -v flock >/dev/null 2>&1; then
+		exec 8>>"$rundir/generation.lock" || return 1
+		flock 8 || return 1
+		_locked=1
+	fi
+	n=0
+	if [ -f "$gen" ] && [ ! -L "$gen" ]; then
+		n=$(tr -cd '0-9' < "$gen" || true)
+		[ -n "$n" ] || n=0
+	fi
+	n=$((n + 1))
+	tmp=$(mktemp "$rundir/bios-generation.XXXXXX") || {
+		[ "$_locked" = 1 ] && flock -u 8
+		return 1
+	}
+	if ! printf '%s\n' "$n" > "$tmp"; then
+		rm -f "$tmp"
+		[ "$_locked" = 1 ] && flock -u 8
+		return 1
+	fi
+	if ! mv -f "$tmp" "$gen"; then
+		rm -f "$tmp"
+		[ "$_locked" = 1 ] && flock -u 8
+		return 1
+	fi
+	if [ -L "$rundir/library-generation" ] \
+		&& [ "$(readlink "$rundir/library-generation")" = bios-generation ]; then
+		:
+	else
+		rm -f "$rundir/library-generation"
+		if ! ln -s bios-generation "$rundir/library-generation"; then
+			[ "$_locked" = 1 ] && flock -u 8
+			return 1
+		fi
+	fi
+	[ "$_locked" = 1 ] && flock -u 8
+	return 0
+}
+
 rescan_nextui() {
 	# Libraries are already current. Sync the Splore row before NextUI
 	# is told to reread the ROM folders.
 	# Bump the BIOS generation. Do not delete a cache or staging tree
 	# a launch may be publishing. The same path can be a different card.
 	rundir=${ZLYME_STORAGE_RUN:-/run/zlyme}
-	mkdir -p "$rundir"
-	gen=$rundir/bios-generation
-	n=0
-	if [ -r "$gen" ]; then
-		n=$(tr -cd '0-9' < "$gen")
-		[ -n "$n" ] || n=0
+	if ! publish_library_generation; then
+		return 1
 	fi
-	n=$((n + 1))
-	printf '%s\n' "$n" > "$gen"
-	# Neutral generation. SIGUSR1 below is the NextUI adapter and retires at 21J1.
-	printf '%s\n' "$n" > "$rundir/library-generation"
 	rm -f "$rundir/bios"
 	if [ -x /usr/sbin/zlyme-pico-splore ]; then
 		/usr/sbin/zlyme-pico-splore || true
@@ -464,6 +506,11 @@ status() {
 		echo "libraries=$(tr '\n' ' ' < "$LIBRARIES")"
 	fi
 }
+
+if [ "${ZLYME_STORAGE_PUBLISH_ONLY:-}" = 1 ]; then
+	publish_library_generation
+	exit $?
+fi
 
 case "${1:-}" in
 	start|scan)
