@@ -9,7 +9,11 @@
 ################################################################################
 
 ZLYME_INITRAMFS_VERSION = 1.36.1
-ZLYME_INITRAMFS_SITE = https://busybox.net/downloads
+# The upstream BusyBox server timed out during the 44.6 publication build.
+# OpenWrt mirrors the same release archive; keep the upstream SHA-256.
+ZLYME_INITRAMFS_SITE = https://sources.openwrt.org
+# Use the BusyBox directory for Buildroot's download cache and backup mirror.
+ZLYME_INITRAMFS_DL_SUBDIR = busybox
 ZLYME_INITRAMFS_SOURCE = busybox-$(ZLYME_INITRAMFS_VERSION).tar.bz2
 ZLYME_INITRAMFS_LICENSE = GPL-2.0
 ZLYME_INITRAMFS_LICENSE_FILES = LICENSE
