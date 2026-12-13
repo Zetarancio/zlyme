@@ -1,6 +1,6 @@
 # Phase 21 capability and state record
 
-Status: working record for the Phase 21 gates, from 2026-12-13. It is not architecture and it describes no shipped ZlymeUI behavior. NextUI is the production frontend. The [Phase 21 plan](phase-21-plan.md) owns the sequence and the scope principle.
+Status: working record for the Phase 21 gates, from 2026-12-13. It is not architecture. NextUI is the production frontend. 21A3 and 21A4 are accepted as planning. The 21B tracer source does not replace this record's later gates. The [Phase 21 plan](phase-21-plan.md) owns the sequence and the scope principle.
 
 This file is the index of capability IDs, state IDs, open decisions, and the gate that owns each. The detailed matrix and ledgers that produced it are local review evidence. They were derived from firmware `63aae00c8a3078ea7b150286b69082f382a75bea`, NextUI `3aff9c42777bf69ff476601b7011b05f753ba8cd`, and the accepted root `c7d8e16601f5b7d4d6a9a473ee78240ecb119ba687215da80dbb586ca3f6821b`. No card, credential, or device was read for it. A row is a source observation unless it says otherwise.
 

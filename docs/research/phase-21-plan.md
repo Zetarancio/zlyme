@@ -70,7 +70,7 @@ The private preview simulates the eight Tool workflows and does not wire product
 
 ## 21A3 evidence, 2026-12-13
 
-Awaiting engineering review of the ledger and of the corrections in 21A4. Not closed. The migration sentences later in this section are the 21A3 recommendation as it was written. 21A4 supersedes the load-from-temporary-file rule, the treatment of a missing file as a finished migration, and the lossless-rollback wording. The inventory sentences stay. This is a design and an inventory. No migration code exists, nothing was migrated, and `/storage/.config/zlyme-ui/` is not created by any shipped program. No card, credential, token, or device was read. Every statement about state is from source at firmware `63aae00c8a3078ea7b150286b69082f382a75bea` and NextUI `3aff9c42777bf69ff476601b7011b05f753ba8cd`. It does not describe what a card contains. The per-entry state ledger is local evidence. Its sanitized index is the [capability and state record](phase-21-capability-record.md).
+This section was awaiting engineering review. Accepted on 2026-12-13 as planning and architecture. That acceptance is not implementation and not hardware acceptance. The maintainer reports that the engineering reviewer matched the six ledger hashes named under 21B source. The migration sentences later in this section are the 21A3 recommendation as it was written. 21A4 supersedes the load-from-temporary-file rule, the treatment of a missing file as a finished migration, and the lossless-rollback wording. The inventory sentences stay. This is a design and an inventory. No migration code exists, nothing was migrated, and `/storage/.config/zlyme-ui/` is not created by any shipped program. No card, credential, token, or device was read. Every statement about state is from source at firmware `63aae00c8a3078ea7b150286b69082f382a75bea` and NextUI `3aff9c42777bf69ff476601b7011b05f753ba8cd`. It does not describe what a card contains. The per-entry state ledger is local evidence. Its sanitized index is the [capability and state record](phase-21-capability-record.md).
 
 Corrections to 21A2.1:
 
@@ -138,7 +138,7 @@ Existing `docs/ENGINEERING_PRINCIPLES.md` section 26: "A regression test stays w
 
 ## 21A4 evidence, 2026-12-13
 
-Awaiting engineering review. Not closed. No production code, package, import, build, or device session was added. `/storage/.config/zlyme-ui/` is still not created by any shipped program. NextUI remains the frontend. The private draft was read and not modified. Nothing from it was copied into this repository.
+This section was awaiting engineering review. Accepted on 2026-12-13 as architecture. That acceptance is not implementation and not hardware acceptance. No production code, package, import, build, or device session was added. `/storage/.config/zlyme-ui/` is still not created by any shipped program. NextUI remains the frontend. The private draft was read and not modified. Nothing from it was copied into this repository.
 
 ### Persistence
 
@@ -229,7 +229,7 @@ The private draft has no root license. Its source is not importable on that basi
 
 ## 21A5 adoption dossier, 2026-12-13
 
-Awaiting maintainer approval. Not approved. No source was imported, no package was added, and no behavior changed. NextUI remains the frontend. Phase 21 stays on `phase-21` until 21J3. This dossier does not wait for 44.6 publication.
+This dossier was awaiting approval. Closed on 2026-12-13 for the selected files in the 21B source section. The maintainer licensed original ZlymeUI work as MIT. That grant does not cover third-party code, fonts, artwork, or generated data. No file whose provenance is unresolved was copied. NextUI remains the frontend. Phase 21 stays on `phase-21` until 21J3. This dossier does not wait for 44.6 publication.
 
 ### Decisions
 
@@ -282,6 +282,52 @@ Regenerate, and do not treat the current blob as source: `native/settings-data.h
 Adapt: `native/CMakeLists.txt`, by replacing FetchContent with the Buildroot dependencies above.
 
 Exclude, as sets: the private design documents, CI workflows, research scripts, the browser prototype, `native/palette-data.h` and its generator, `native/gl3-reference-probe.cpp`, `native/tests/`, and `prototype/artbook/` plus its preview sheets. Art Book stays in `package/system/zlyme-artbook`. Palette data stays out. Its LICENSE blob equals the NextUI pin LICENSE. Amiga WHDBoot art is in the draft and is not a product tool.
+
+## Final retirement
+
+At the end of Phase 21 the running system has no live dependency on NextUI, MinUI, or Apostrophe. Credits, notices, provenance, and historical documents stay. Legacy path strings that an upgrade from zlyme44.6 still has to read stay inside the migration reader and its fixtures. 21H and 21J1 decide that exception. 21J2 checks the documents. 21J3 is still the merge, and it needs its own authorization. 21B does not rename or delete the current frontend.
+
+## 21B source, 2026-12-13
+
+Not closed. The tracer source is in the tree. It has not been target-compiled and it has not been run on the Flip. NextUI remains the default frontend. The product defconfig selects `rmlui` and `zlyme-ui`. The minimal defconfig does not. No init script starts `zlyme-ui`.
+
+The six hashes the engineering reviewer matched are:
+
+| file | SHA-256 |
+| --- | --- |
+| 21A2 matrix | `6bcd32ed64ca81ad9252480eeb98c6c1b9f246d4b969410b6c3fb07dd9689de8` |
+| 21A2.1 ledger | `50d7fea29204141810742fa0add13a6ab10d69782ade4b821945411a3cab3022` |
+| 21A3 ledger | `713892175616d2a931bd1e4df6aece811920c4dfe10257b1e2cb596f01627546` |
+| 21A4 addendum | `25ef0d30f66d385bfb8cc5de4055bce888ccb436bb32ed5a0700ef2dcbe72315` |
+| 21A5 decisions | `b67016a31ca9e4aac3336ed746d558368e6178c2149bc1a2c20bd3d70869e735` |
+| 21A5 manifest | `d5a7197e3888ddb8dff6d847ebf423158c6f85d80b5de3b3118f822c7a49ebe3` |
+
+These implementation requirements stay open. Migration code is not started.
+
+- A stale migration candidate must not restore old credentials or replace newer committed state.
+- An ambiguous library identity stays unresolved. It does not fall back to the OS card.
+- A nonempty RetroAchievements token is not current authentication.
+- Pending offline achievement progress stays.
+- exFAT interruption behavior is a 21H measurement.
+- A general settings export does not include account secrets.
+- Configuration backups include credentials, as decided.
+- Speaker and wired-headphone volume stay OS-owned, at 21C2.
+
+### Selected files
+
+| source | blob | destination | license | what changed |
+| --- | --- | --- | --- | --- |
+| `native/update-deadline.h` | `04da68eac420037fa7c1ae226bec9f4bd481c81e` | `package/system/zlyme-ui/src/deadline.h` | MIT, original | Comment added. The pacing rule is the same bytes. |
+| `native/update-deadline-test.cpp` | `9f9cc2c6368e76e95fcf231065f82a96d362db96` | `package/system/zlyme-ui/src/deadline-test.cpp` | MIT, original | The include name. The checks are the same bytes. |
+| new | — | `package/system/zlyme-ui/src/tracer.cpp` | MIT, original | The frame loop. It is not a copy of `main.cpp`. |
+
+`package/system/rmlui` fetches commit `ba95ffe8bfb6370efb2cdcca927eaad4710c5413`. Its `LICENSE.txt` is MIT. The tracer compiles that commit's SDL platform, SDL renderer, and SDL backend. Those files are not copied into this repository. Samples, Lua, Lottie, and SVG are off. The font engine is FreeType. No font file is shipped: the first document has no text. SDL3_image is linked because that renderer includes it. The render driver hint is `opengles2`. Whether libmali and Panfrost actually select it is a later device run.
+
+### Left out
+
+`native/appearance.h` includes the excluded palette table, so it was not copied. The tracer has no palette data. `native/model.h` includes generated settings data and the simulated menus, so it was not copied. The tracer does not build the settings model. `native/generate-settings-data.cjs` and `prototype/settings.js` are not build inputs. `native/theme/generate-icons.py`, `prototype/index.html`, and `icons.png` are not copied. `native/main.cpp` and `native/artwork-backend.h` keep prototype and Art Book paths, so they were not copied. `native/CMakeLists.txt` is not the firmware build. Fonts, the seven theme labs, the browser prototype, and Art Book stay out. Art Book remains `zlyme-artbook`.
+
+The tracer asks SDL for a 640×480 window, opens gamepads that are already present, leaves the event wait to `deadline.h`, and exits on Escape, a gamepad button, `--frames N`, or a quit event. A pad connected after start is not opened. That path has not been executed on a device.
 
 ## Sequence
 
