@@ -4,7 +4,7 @@ What changed for people who run Zlyme. The format follows [Keep a Changelog](htt
 
 Earlier development builds were published as GitHub prereleases. Their history is in the [2026-11-17 roadmap snapshot](docs/archive/roadmap-2026-11-17.md) and [docs/LOGBOOK.md](docs/LOGBOOK.md), not here. The current phase index is [docs/ROADMAP.md](docs/ROADMAP.md).
 
-## [Unreleased]
+## [zlyme44.6]
 
 ### Changed
 
