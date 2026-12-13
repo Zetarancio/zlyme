@@ -291,6 +291,8 @@ At the end of Phase 21 the running system has no live dependency on NextUI, MinU
 
 Not closed. A local product candidate was built on 2026-12-13 from `72be53ce` in the retained `./output` tree. The OTA is `zlyme-my355-20261213-archive-pre-phase-19-docs-262-g72be53ceb2b2.tar`, 733726720 bytes, SHA-256 `5147e4e3ead5016b0ed035be3926357ccc7c0d9091ddd8909686a7fe4b39822b`. Its `zlyme` member matches rootfs SHA-256 `a3192d9b7b80b42aa414751a359cdf1a811a9708bc0668d142add7feccdf7e8c`. The accepted 2026-12-12 archive is still `5a731c46a5665506e191066cb44520fd4ad1641d7d4802560dc9ea1590c954f0`. The candidate has not been installed or run. NextUI remains the default frontend. The product defconfig selects `rmlui` and `zlyme-ui`. The minimal defconfig does not. No init script starts `zlyme-ui`.
 
+That first candidate stays as historical evidence. It is superseded for hardware testing. The replacement, built the same day from `65a60f4f6c47461a16f7138bc814698dc97e6d8b` after the exclusive capture and launcher corrections, is `output/images/zlyme-my355-20261213-archive-pre-phase-19-docs-264-g65a60f4f6c47.tar`, 733726720 bytes, SHA-256 `5a8d36f68f52f9dbc892e8df18ae614d12b34b58de70fdef1f398b477fd80918`. Its `zlyme` member matches rootfs SHA-256 `8344b481478cbd40417be5195ec8dc3c8085e58387b5e56175a75c3daf150fb1`. It has not been installed or run. Use that archive for the hardware check. The earlier archive and the accepted 2026-12-12 archive were still intact after this build.
+
 The six hashes the engineering reviewer matched are:
 
 | file | SHA-256 |
