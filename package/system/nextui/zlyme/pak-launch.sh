@@ -490,7 +490,8 @@ reject_pak_spawn() {
 	return 1
 }
 
-# PORTS.pak execs the port, so its EXIT trap cannot unmount WestonPack.
+# PORTS.pak keeps its shell and unbinds /roms/ports after the game. It
+# does not unmount WestonPack.
 # MENU+START can end that pak session. This launcher is outside it.
 # Recorded wrapper mounts are what that cleanup releases.
 portmaster_cleanup() {
