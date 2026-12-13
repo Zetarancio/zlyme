@@ -1,6 +1,6 @@
 # Phase 21 plan
 
-Status: development authorized, 2026-12-13, on `phase-21`. Temporary sequencing, not shipped architecture. The maintainer superseded the Phase 20 publication prerequisite for starting development. Phase 20 hardware acceptance stands; release remains a separate operation. No merge to main or Phase 21 publication before 44.6 publication is verified and release-only changes reconciled. No authorization to install an OTA, write boot media or change persistent device state follows from this plan.
+Status: development authorized, 2026-12-13, on `phase-21`. Temporary sequencing, not shipped architecture. The maintainer superseded the Phase 20 publication prerequisite for starting development. Phase 20 hardware acceptance stands; release remains a separate operation. Phase 21 stays on `phase-21` until 21J3. No intermediate merge into main, including after 44.6 is published. Release publication and reconciliation of release-only changes stay separate from that merge. 21J3 requires an explicit maintainer authorization. This plan does not grant it. The earlier condition, a merge after 44.6 publication and reconciliation, is replaced by that rule. No authorization to install an OTA, write boot media or change persistent device state follows from this plan.
 
 ## Baseline and release isolation
 
@@ -70,7 +70,7 @@ The private preview simulates the eight Tool workflows and does not wire product
 
 ## 21A3 evidence, 2026-12-13
 
-Awaiting engineering review. Not closed. This is a design and an inventory. No migration code exists, nothing was migrated, and `/storage/.config/zlyme-ui/` is not created by any shipped program. No card, credential, token, or device was read. Every statement about state is from source at firmware `63aae00c8a3078ea7b150286b69082f382a75bea` and NextUI `3aff9c42777bf69ff476601b7011b05f753ba8cd`. It does not describe what a card contains. The per-entry state ledger is local evidence. Its sanitized index is the [capability and state record](phase-21-capability-record.md).
+Awaiting engineering review of the ledger and of the corrections in 21A4. Not closed. The migration sentences later in this section are the 21A3 recommendation as it was written. 21A4 supersedes the load-from-temporary-file rule, the treatment of a missing file as a finished migration, and the lossless-rollback wording. The inventory sentences stay. This is a design and an inventory. No migration code exists, nothing was migrated, and `/storage/.config/zlyme-ui/` is not created by any shipped program. No card, credential, token, or device was read. Every statement about state is from source at firmware `63aae00c8a3078ea7b150286b69082f382a75bea` and NextUI `3aff9c42777bf69ff476601b7011b05f753ba8cd`. It does not describe what a card contains. The per-entry state ledger is local evidence. Its sanitized index is the [capability and state record](phase-21-capability-record.md).
 
 Corrections to 21A2.1:
 
@@ -100,6 +100,133 @@ The Settings backup archives all of `/storage/.config`, stored credentials inclu
 
 Three questions wait for the maintainer: whether the achievements password is kept, whether speaker and headphone volume stay separate, and whether any backup may contain credentials. Rename durability on the storage volume, the trees emulators create under the legacy `HOME`, the allowed ranges of retained settings, and the Moonlight UI's state location are not established.
 
+## Isolation and final integration
+
+The maintainer set this on 2026-12-13. It binds the rest of Phase 21.
+
+Two Phase 20 identities stay distinct. Later commits do not rewrite either one.
+
+| identity | record |
+| --- | --- |
+| Hardware acceptance | Source `63aae00c8a3078ea7b150286b69082f382a75bea`, root SHA-256 `c7d8e16601f5b7d4d6a9a473ee78240ecb119ba687215da80dbb586ca3f6821b`. Publication is a separate identity. |
+| 44.6 release source | `3aa3526e88e18413620988d1fa5f6455a1a93c7b` on `main`. It differs from the hardware source by documentation. The artifact hash waits for Build 49059195341, which was still in progress when this section was written. |
+
+After that build publishes, the recommendation is one archival ref, `phase-20-44.6`, at the published source commit. The hardware-acceptance commit stays reachable as itself. This task does not create or move that ref.
+
+Commits on `phase-21` are development. Commits that land on `main` after the branch point and are not in `phase-21` are release-only. Reconciliation copies a release-only change onto `phase-21` only when it is release identity or documentation, and the record names both commits. No force push and no history rewrite.
+
+Before any merge, 21J3 compares the published 44.6 source with the integration commit: the diff, the defconfigs, the architecture and contract documents, the tests that were added, deleted, or changed, the license and provenance records, and the acceptance evidence. A weakened test is listed with the contract it still protects. The merge still waits for a separate maintainer authorization.
+
+## Documentation integrity
+
+The canonical documents remain the policy. This section names the rules that already apply and the two gaps.
+
+`docs/WRITING.md` keeps historical text in place, requires a dated note when a later decision supersedes a sentence, and refuses retirement of `AGENTS.md`, the engineering principles, the architecture documents, and the other canonical contracts without a clause-level review. An accepted behavior change updates the owning document in that same change. `docs/ENGINEERING_PRINCIPLES.md` section 26 keeps a regression test that can still fail for a distinct reason, and deleting one is a behavior change. `docs/AUDITING.md` requires the evidence before a regression check is removed. `AGENTS.md` skips the post-change reviewer for a typo, a comment, a documentation-only edit, or behavior-neutral metadata.
+
+Phase 21 adds this operating rule, in this plan, until a later accepted edit carries the two clauses below into the canonical files:
+
+- `docs/ARCHITECTURE.md` and the other current-state documents describe the branch as it is, including NextUI remaining the frontend during the migration. This plan owns proposals. A proposal is not written into those documents as shipped behavior.
+- An accepted checkpoint updates the implementation, the affected contract, the tests, and the owning document together.
+- A failed test is not a reason to weaken the contract it protects. An interface change updates a test to the new contract and keeps a check that the new contract still forbids.
+- The documentation-only reviewer skip does not cover a change that alters a requirement in the canonical files named above.
+
+Two clauses are proposed and were not applied. Applying either one is its own change and gets the post-change reviewer.
+
+Existing `AGENTS.md` sentence: "A typo, a comment, a documentation-only edit, or a behavior-neutral metadata change may skip it." Proposed addition: a change to `AGENTS.md`, `docs/ENGINEERING_PRINCIPLES.md`, `docs/ARCHITECTURE.md`, `docs/architecture/audio.md`, `docs/WRITING.md`, `docs/AUDITING.md`, `docs/DEVELOPMENT.md`, `docs/DEVICE_PORTING.md`, `docs/UPSTREAMS.md`, `docs/OPERATIONS.md`, or `docs/MAINTENANCE.md` is not that exemption when it changes a requirement. Wording that leaves the requirement the same may still skip the reviewer, and the commit says why. The affected invariant is that a contract change is reviewed. Enforcement is the reviewer `AGENTS.md` already names.
+
+Existing `docs/ENGINEERING_PRINCIPLES.md` section 26: "A regression test stays when it can fail for a distinct reason. ... Deleting one is a behavior change." Proposed addition: an interface change updates the test to the new contract and does not drop a check the new contract still forbids. A failing test is not a reason to weaken that contract. The affected invariant is that tests protect contracts. Enforcement is review of the test diff, together with the regression-check evidence in `docs/AUDITING.md`.
+
+## 21A4 evidence, 2026-12-13
+
+Awaiting engineering review. Not closed. No production code, package, import, build, or device session was added. `/storage/.config/zlyme-ui/` is still not created by any shipped program. NextUI remains the frontend. The private draft was read and not modified. Nothing from it was copied into this repository.
+
+### Persistence
+
+The 21A3 inventory stands. The publication design is corrected as follows. 21A5 can still reject the file format.
+
+A temporary file is never loaded. The writer validates `<file>.tmp` and only then renames it to `<file>.ready`. The live file wins when it validates. `<file>.ready` is the recovery source when the live file is missing or invalid. `<file>.tmp` is discarded. `fsync` and `rename` are not a claim about exFAT. 21H tests power loss on the storage volume.
+
+`settings.conf`, the named theme file, `prefs.tsv`, `recents.tsv`, and `ra.conf` are one generation. `migration` is written last and is the only success record. A missing file, a partial `.ready` set, or a stop before that record is a failed upgrade. Defaults may run for that boot, and the failure stays visible. A clean install is the case with no legacy sources and no staging, recorded as `clean`.
+
+The importer does not write legacy files. NextUI and the OS helpers that already edit those files still can, for as long as NextUI is installed. After the generation commits there is no second import. The two trees are not kept equal.
+
+Rollback is not lossless. An older firmware and the old frontend both read the legacy paths as they are at that boot. They do not recover ZlymeUI edits, and they do not recover a pre-migration snapshot unless 21H made one and proved the restore. The recommended mechanism is a quarantine copy taken before the first publish, written by neither frontend. It is untested.
+
+The offline achievement cache can be fetched again. The ledger cannot. `ra_offline.h` makes an unlock record the source of truth until a sync acknowledgement. Minarch appends those records and is not built. `settings.elf` links the same objects and can still submit a ledger that is already on the card. 21H leaves `ledger.bin` in place. 21J1 deletes it only after a reader reports no pending unlock, or the user confirms. The cache is not progress and may be dropped at 21J1.
+
+ZlymeUI migrates only its own files. OS and application state stay with their owners. One later helper may sequence those owners. It is not a general tree rewriter, and `test_persist_paths.sh` still forbids `zlyme_migrate_tree`.
+
+Reset, import, and restore of the frontend root are modes of the frontend writer, using one lock under `/run/zlyme` and the same publish sequence. `zlyme-reset` calls that mode. It does not delete the new root by pathname.
+
+The selected representation is `key=value` text, and tab-separated rows for the two tables, with a schema line and an `end` line. A database was rejected. JSON was rejected because it needs a library C++17 does not have. Unknown keys survive. A higher schema is read-only.
+
+Q1, Q2, and Q3 stay recommendations. They are not approved. Q2 asks for two volume levels under `zlyme-audio`. That command stores one percent today.
+
+### Frontend boundary
+
+ZlymeUI is the presentation and the frontend domain. It calls existing OS commands through narrow C++17 adapters. An adapter uses a fixed executable path and a validated argument vector. It does not build a shell command, and there is no adapter that runs an arbitrary shell string.
+
+SDL3 input, drawing, image decoding, and navigation stay in the process. A frame does not spawn a process. A long operation runs off the event loop and has a cancel path. Status polling is bounded. The private draft's host build already has no idle timed redraw; the firmware program has to meet that same bar at 21D and 21I.
+
+No backend daemon, IPC framework, plugin loader, or service registry is added. PipeWire, InputPlumber, and direct DRM/KMS stay as they are. Backend replaceability is the adapter boundary. It is not permission to replace those subsystems.
+
+`zlyme-governor` is installed by the NextUI package and contains my355 policy. Moving that script to a neutral package is 21C2 or 21J1. The frontend still calls the command.
+
+Commands that exist, and the adapter each one implies:
+
+| owner | verbs that exist | adapter | gap | gate |
+| --- | --- | --- | --- | --- |
+| `zlyme-audio` | `status`, `get`, `set {auto,codec,hdmi,bt}`, `getSystemVolume`, `setSystemVolume` | read the route and the saved percent; set either | one percent, not two jack levels; `setSystemVolume` returns before apply | 21C2, 21F |
+| `zlyme-wifi` | `scanlist`, `list`, `enable`, `disable`, `connect SSID [psk]`, `disconnect`, `forget SSID`, `status`, `country` | saved flag is `zlyme-ctl`; association is `status` | scan and connect need a bound runtime and must not log the PSK | 21F |
+| `zlyme-bluetooth` | `save`, `restore`, `adapter-on`, `adapter-off`, `agent`, `agent-stop` | adapter power and the saved store | pairing and connect are `bluetoothctl` in current callers, not this command | 21F |
+| `zlyme-ctl` | `get`, `want`, `set`, `toggle`, and the `apply-*` verbs | `get` is the saved flag; `want` is the boot value | several `apply-*` verbs are not a result the UI can show without reading the target | 21F |
+| `zlyme-net-services` | `apply`, `start` | request SSH, Samba, Syncthing | saved and effective differ; the worker is asynchronous | 21F |
+| `zlyme-storage` | `start`, `add`, `remove`, `eject`, `status`, `classify`, `libraries` | library list and eject | eject can ignore an unmount error | 21H |
+| `zlyme-storage-format` | `list`, `format DEV exfat\|ext4 [LABEL]` | destructive format | revalidate the device immediately before the write | 21H |
+| `zlyme-update` | `queue`, `apply`, `verify`, `status`, `cancel`, `dry-run`; `uboot` is manual | queue and status | download and apply are long; cancel has to be the command's own verb | 21F |
+| `zlyme-reset` | `settings`, `factory`, `portmaster` | call the matching verb after a second confirmation | frontend root goes through the frontend mode once it exists | 21H |
+| `zlyme-halt` | `poweroff` or `reboot` | the session calls it | a failed `/storage` unmount still continues | 21I |
+| `zlyme-governor` | `smart`, `play`, `heavy`, `idle`, `emu <tag>` | launchers pass the tag | implementation is my355-specific inside the NextUI package | 21C2 |
+| `zlyme-gamepad-cal` | `show`, `restore` | read and restore | the usage line has no capture verb | 21F |
+| `zlyme-usb-transfer` | usage: `start`, `stop`, `status` | the four states `off`, `waiting`, `bound`, `partial` | the dispatcher also accepts `reap`, `link`, and `link-once`; those are not frontend verbs until 21G reads them | 21G |
+| `zlyme-timezone` | `ensure`, `apply ZONE` | settings pass the zone name | the files still live under the legacy directory | 21C2, 21H |
+| `zlyme-led` | `apply` and the named patterns | the policy verb | samples and the 0% shutdown stay in the daemon | 21F |
+| `zlyme-proxy` | `get`, `set`, `test` | the settings page | no credentials in the file | 21F |
+| `zlyme-ssh-auth` | `get`, `set` on stdin, `clear`, `apply` | set and clear; do not render the stored secret | About's current display is `dec.about` | 21F |
+| `zlyme-hdmi` | query when `ZLYME_HDMI_720P=1` | read the active mode | a normal boot does not set that gate | 21F, 21I |
+
+Brightness has no `zlyme-*` command. libmsettings writes it. 21C2 adds one narrow owner or extends an existing one. The frontend does not open the backlight device. No name is reserved here, because the command does not exist.
+
+Every adapter shares these rules. Arguments are explicit. The result distinguishes the saved request from the effective state. Missing hardware is a result, not a crash. A hung helper is killed on a bound timeout and its process group is collected. Destructive verbs require a fresh confirmation. Secrets are not logged.
+
+### Tools and the SDK
+
+Native tool screens use the ZlymeUI stack. Apostrophe, `minui-presenter`, `minui-list`, `nextval.elf`, `show.elf`, and the NextUI graphics and configuration objects have no live dependency at 21J1. Useful behavior is kept. The widget API is not reimplemented. Arbitrary NextUI PAK compatibility is not a product requirement. User systems, tools, launchers, and user data stay.
+
+| tool | production disposition |
+| --- | --- |
+| USB Transfer | Native screens over `zlyme-usb-transfer`. Keep `waiting`, `bound`, host `configured`, and teardown. Presenter goes. |
+| Overlays | Native catalogue, selection, preview, and install. Keep the download and install mechanism. List and presenter go. |
+| ZcrapeGoat | The recipe license is MIT. Keep scraping, mapping, downloads, cheats, and the queue behind a narrow interface. Replace the Apostrophe presentation. Apostrophe's own sources are MIT; that does not keep the dependency. |
+| Moonlight | Keep `moonlight-embedded` at the pinned commit. Native discovery, pairing, selection, and launch are the proposal. The prebuilt `moonlight-pak` UI and its pairing-state location stay until that provenance is resolved. |
+| Music Player | The recipe license is MIT. Keep playback and podcast behavior. Remove the NextUI SDK calls without rewriting the decoder. |
+| Files | Stays an application. Its config leaves the NextUI directory. |
+| RetroArch and PortMaster | Unchanged applications. Phase 20 launch behavior stays. |
+| `nextval.elf` | Retires when ZcrapeGoat no longer needs the JSON export. |
+| `show.elf` | Replaced by the frontend's own message display. |
+
+### Package
+
+Two shapes were compared.
+
+One Buildroot package, `package/system/zlyme-ui/`, in this repository. Inside it: a host-testable core with no SDL, the RmlUi and SDL3 presentation, the frontend domain, native tool screens, one adapter translation unit per command, and theme resources with a built-in fallback. my355 facts stay behind the adapters or a board file. OS commands stay where they are. Host tests compile the core the way `scripts/tests` already compiles small programs. The target ELF links Buildroot's SDL3, a pinned RmlUi recipe added at 21B, FreeType, and GLES. This is the recommendation. 21A5 has to accept it before any source is added.
+
+A pinned external repository, on the NextUI pattern, was the alternative. It is rejected for production while the draft is private, because a production build cannot depend on a private GitHub repository or private CI credentials. Splitting the package into core, tools, and theme packages is also rejected: nothing else links those pieces, and the extra recipes are a framework without a second consumer.
+
+The private CMake file fetches SDL `4efb4a0d` (3.4.22), SDL_image `11154afb` (3.2.4), and RmlUi `ba95ffe` (6.3) with FetchContent. That is desktop research. The firmware build does not use it. RmlUi is not a package in this tree today. SDL3 is.
+
+The private draft has no root license. Its source is not importable on that basis. Fonts found there carry SIL OFL 1.1 notices: Atkinson Hyperlegible, Mulish, Rubik, and DejaVu Sans with its license text. Device memory for those faces is unmeasured. The Art Book pictures are already owned by `package/system/zlyme-artbook` under CC BY-NC-SA 2.0. They are not imported again from the draft. Palette values in the draft are marked as NextUI data under PolyForm Noncommercial 1.0.0. They are not copied into a new package. `dec.theme-colors` decides the theme's own roles. 21A5 is the import manifest: one row per file, its license, its notice, and an explicit yes or no. No row was approved here.
+
 ## Sequence
 
 | Phase | Deliverable and gate |
@@ -119,7 +246,9 @@ Three questions wait for the maintainer: whether the achievements password is ke
 | 21G | Tool migration, retain engines where appropriate; remove list/presenter, app and packaging dependencies when consumers resolved. |
 | 21H | Copy/verify/switch persistent data, repeated/interrupted migration, existing/clean cards, backup/reset and rollback. |
 | 21I | Integrated device acceptance against measured baseline, both GPUs, HDMI, power, audio, input, libraries, tools and representative launches. |
-| 21J | Retire NextUI and live legacy directories, no permanent aliases or recreation. Clean image, ELF and build graph, runtime path evidence and recovery; separate zlyme45 release approval. |
+| 21J1 | Retire live NextUI, MinUI, and Apostrophe dependencies. No permanent aliases and no recreation of the legacy directories. Image, ELF, and build-graph evidence. |
+| 21J2 | Documentation, architecture, and contract integrity for the whole migration. Owning documents match the source. Historical evidence stays. Tests still protect their contracts. |
+| 21J3 | Final integration review against the published Phase 20 identities, then an explicit maintainer authorization before any merge to main. `zlyme45` stays a separate release approval. |
 
 Do not treat host prototype success as device acceptance. Preserve accepted Phase 20 contracts, particularly corrected PortMaster game-library versus engine-root selection, PPSSPP 2.0 SDL3 KMS and save binds, and the release-specific U-Boot migration. No unrelated kernel, boot or emulator updates. Keep historical limitations in Phase 20 rather than converting missing fixtures to accepted results. Avoid copying restricted NextUI implementation; review provenance and licenses before importing any code or asset. Seven optional future theme concepts are deferred until after stable native API/cutover; no duplicate controls or frontend-specific OS state. Existing neutral ROMs, BIOS, Saves, Collections and app state retain their owners. No destructive migration before its separate approval.
 
