@@ -9,6 +9,12 @@ trap 'rm -rf "$work"' EXIT
 g++ -std=c++17 -Wall -Wextra -Werror -I"$src" \
 	-o "$work/deadline-test" "$src/deadline-test.cpp"
 "$work/deadline-test"
+g++ -std=c++17 -Wall -Wextra -Werror -I"$src" \
+	-o "$work/frame-loop-test" "$src/frame_loop_test.cpp"
+"$work/frame-loop-test"
+g++ -std=c++17 -Wall -Wextra -Werror -I"$src" \
+	-o "$work/screenshot-path-test" "$src/screenshot_path_test.cpp" "$src/screenshot_path.cpp"
+"$work/screenshot-path-test"
 
 forbidden='prototype/|palette-data|settings-data|artbook|FetchContent|/home/'
 if grep -E "$forbidden" "$src/tracer.cpp" "$src/deadline.h" "$src/deadline-test.cpp" \
@@ -27,6 +33,14 @@ if ! grep -q '^BR2_PACKAGE_ZLYME_UI=y' "$ROOT/configs/zlyme_my355_defconfig"; th
 fi
 if ! grep -q '^BR2_PACKAGE_NEXTUI=y' "$ROOT/configs/zlyme_my355_defconfig"; then
 	echo "product defconfig dropped NextUI" >&2
+	exit 1
+fi
+if grep -q 'ZlymeUI-tracer' "$ROOT/package/system/zlyme-ui/zlyme-ui.mk"; then
+	echo "the image recipe installs the development pak" >&2
+	exit 1
+fi
+if [ -e "$ROOT/package/system/nextui/paks/Tools/ZlymeUI-tracer.pak" ]; then
+	echo "the development pak is in the stock Tools tree" >&2
 	exit 1
 fi
 

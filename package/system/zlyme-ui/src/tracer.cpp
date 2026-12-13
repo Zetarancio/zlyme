@@ -2,6 +2,8 @@
 // NextUI stays the frontend. Nothing in the boot path starts this program.
 
 #include "deadline.h"
+#include "frame_loop.h"
+#include "screenshot_path.h"
 
 #include "RmlUi_Backend.h"
 
@@ -12,6 +14,7 @@
 #include <SDL3/SDL.h>
 
 #include <atomic>
+#include <cstddef>
 #include <cstdlib>
 #include <iostream>
 #include <string>
@@ -20,9 +23,14 @@
 namespace {
 
 std::atomic<bool> controller_exit{false};
+std::atomic<bool> accept_pad_exit{false};
+std::atomic<bool> exit_requested{false};
 
 bool watch_controller(void* /*userdata*/, SDL_Event* event) {
-    if (event != nullptr && event->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN)
+    // The first pump reports buttons that were already down when the pad
+    // opened, including the button that launched this pak. Those are not
+    // an exit. A press after the first presented frame is.
+    if (event != nullptr && event->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && accept_pad_exit.load())
         controller_exit.store(true);
     return false;
 }
@@ -30,26 +38,39 @@ bool watch_controller(void* /*userdata*/, SDL_Event* event) {
 bool on_key(Rml::Context* /*context*/, Rml::Input::KeyIdentifier key, int /*modifier*/,
             float /*scale*/, bool /*priority*/) {
     if (key == Rml::Input::KI_ESCAPE) {
+        exit_requested.store(true);
         Backend::RequestExit();
         return false;
     }
     return true;
 }
 
-bool parse_frames(int argc, char** argv, int* frames) {
-    if (argc == 1) {
-        *frames = 0;
-        return true;
-    }
-    if (argc == 3 && std::string(argv[1]) == "--frames") {
-        char* end = nullptr;
-        const long value = std::strtol(argv[2], &end, 10);
-        if (end == argv[2] || *end != '\0' || value < 1 || value > 10000)
+bool parse_frames_value(const char* text, int* frames) {
+    char* end = nullptr;
+    const long value = std::strtol(text, &end, 10);
+    if (end == text || *end != '\0' || value < 1 || value > 10000)
+        return false;
+    *frames = static_cast<int>(value);
+    return true;
+}
+
+bool parse_args(int argc, char** argv, int* frames, std::string* screenshot) {
+    *frames = 0;
+    screenshot->clear();
+    for (int i = 1; i < argc; ++i) {
+        const std::string arg = argv[i];
+        if (arg == "--frames") {
+            if (i + 1 >= argc || !parse_frames_value(argv[++i], frames))
+                return false;
+        } else if (arg == "--screenshot") {
+            if (i + 1 >= argc || argv[i + 1][0] == '\0')
+                return false;
+            *screenshot = argv[++i];
+        } else {
             return false;
-        *frames = static_cast<int>(value);
-        return true;
+        }
     }
-    return false;
+    return true;
 }
 
 struct OpenPad {
@@ -57,33 +78,102 @@ struct OpenPad {
     SDL_Gamepad* pad;
 };
 
-void open_new_gamepads(std::vector<OpenPad>* pads) {
+void refresh_gamepads(std::vector<OpenPad>* pads) {
     int count = 0;
     SDL_JoystickID* ids = SDL_GetGamepads(&count);
     if (ids == nullptr)
-        return;
-    for (int i = 0; i < count; ++i) {
+        count = 0;
+    for (size_t i = 0; i < pads->size();) {
+        bool live = false;
+        for (int n = 0; n < count; ++n) {
+            if ((*pads)[i].id == ids[n]) {
+                live = true;
+                break;
+            }
+        }
+        if (live) {
+            ++i;
+            continue;
+        }
+        SDL_CloseGamepad((*pads)[i].pad);
+        pads->erase(pads->begin() + static_cast<std::ptrdiff_t>(i));
+    }
+    for (int n = 0; n < count; ++n) {
         bool seen = false;
         for (const OpenPad& have : *pads) {
-            if (have.id == ids[i]) {
+            if (have.id == ids[n]) {
                 seen = true;
                 break;
             }
         }
         if (seen)
             continue;
-        if (SDL_Gamepad* pad = SDL_OpenGamepad(ids[i]))
-            pads->push_back(OpenPad{ids[i], pad});
+        if (SDL_Gamepad* pad = SDL_OpenGamepad(ids[n]))
+            pads->push_back(OpenPad{ids[n], pad});
     }
     SDL_free(ids);
+}
+
+bool sole_renderer(SDL_Renderer** renderer, std::string* err) {
+    int count = 0;
+    SDL_Window** windows = SDL_GetWindows(&count);
+    if (windows == nullptr || count != 1 || windows[0] == nullptr) {
+        SDL_free(windows);
+        *err = "renderer identity is ambiguous";
+        return false;
+    }
+    SDL_Renderer* found = SDL_GetRenderer(windows[0]);
+    SDL_free(windows);
+    if (found == nullptr) {
+        *err = "the window has no renderer";
+        return false;
+    }
+    *renderer = found;
+    return true;
+}
+
+bool write_screenshot(SDL_Renderer* renderer, const std::string& path, std::string* err) {
+    if (!claim_screenshot_path(path, err))
+        return false;
+    SDL_Surface* surface = SDL_RenderReadPixels(renderer, nullptr);
+    if (surface == nullptr) {
+        *err = SDL_GetError();
+        abandon_screenshot_path(path);
+        return false;
+    }
+    const bool saved = SDL_SavePNG(surface, path.c_str());
+    SDL_DestroySurface(surface);
+    if (!saved) {
+        *err = SDL_GetError();
+        abandon_screenshot_path(path);
+        return false;
+    }
+    return true;
+}
+
+bool present_frame(bool capture, const std::string& path, bool* captured, std::string* err) {
+    SDL_Renderer* renderer = nullptr;
+    if (!sole_renderer(&renderer, err))
+        return false;
+    if (capture && !*captured) {
+        if (!write_screenshot(renderer, path, err))
+            return false;
+        *captured = true;
+    }
+    if (!SDL_RenderPresent(renderer)) {
+        *err = SDL_GetError();
+        return false;
+    }
+    return true;
 }
 
 }  // namespace
 
 int main(int argc, char** argv) {
     int frames = 0;
-    if (!parse_frames(argc, argv, &frames)) {
-        std::cerr << "usage: zlyme-ui [--frames N]\n";
+    std::string screenshot;
+    if (!parse_args(argc, argv, &frames, &screenshot)) {
+        std::cerr << "usage: zlyme-ui [--frames N] [--screenshot PATH]\n";
         return 2;
     }
 
@@ -95,11 +185,15 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    if (const char* video = SDL_GetCurrentVideoDriver())
+        std::cerr << "zlyme-ui: video driver " << video << '\n';
     if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD))
         std::cerr << "zlyme-ui: gamepad subsystem unavailable: " << SDL_GetError() << '\n';
-    SDL_AddEventWatch(watch_controller, nullptr);
+    const bool event_watch_added = SDL_AddEventWatch(watch_controller, nullptr);
+    if (!event_watch_added)
+        std::cerr << "zlyme-ui: event watch unavailable: " << SDL_GetError() << '\n';
     std::vector<OpenPad> pads;
-    open_new_gamepads(&pads);
+    refresh_gamepads(&pads);
 
     int status = 0;
     bool rml = false;
@@ -150,23 +244,29 @@ int main(int argc, char** argv) {
     if (status == 0) {
         document->Show();
         int shown = 0;
+        bool captured = false;
         while (true) {
-            // A pad that appears while the loop waits is opened before
-            // the next button event is consumed.
-            open_new_gamepads(&pads);
-            if (!Backend::ProcessEvents(context, on_key, false))
-                break;
-            if (controller_exit.load())
+            refresh_gamepads(&pads);
+            const bool events_ok = Backend::ProcessEvents(context, on_key, false);
+            const bool leave = exit_requested.load() || controller_exit.load();
+            if (stop_after_events(events_ok, leave))
                 break;
             context->Update();
             Backend::BeginFrame();
             context->Render();
-            Backend::PresentFrame();
-            ++shown;
-            if (frames > 0 && shown >= frames)
+            std::string present_err;
+            const bool presented = present_frame(!screenshot.empty(), screenshot, &captured, &present_err);
+            if (!presented) {
+                std::cerr << "zlyme-ui: " << present_err << '\n';
+                status = 1;
                 break;
-            // A static document reports an infinite delay. A frame budget
-            // still has to wake up. Interactive mode keeps the idle wait.
+            }
+            if (count_presented_frame(presented)) {
+                ++shown;
+                accept_pad_exit.store(true);
+            }
+            if (stop_before_wait(leave, frames, shown))
+                break;
             if (frames > 0) {
                 SDL_WaitEventTimeout(nullptr, 17);
                 continue;
@@ -174,10 +274,19 @@ int main(int argc, char** argv) {
             const auto start = static_cast<std::uint64_t>(SDL_GetTicks());
             const zlyme::Deadline deadline = zlyme::next_deadline(context->GetNextUpdateDelay(), start);
             const int wait = zlyme::wait_ms(deadline, static_cast<std::uint64_t>(SDL_GetTicks()));
-            if (wait < 0)
-                SDL_WaitEvent(nullptr);
-            else if (wait > 0)
+            if (wait < 0) {
+                if (!SDL_WaitEvent(nullptr)) {
+                    std::cerr << "zlyme-ui: event wait failed: " << SDL_GetError() << '\n';
+                    status = 1;
+                    break;
+                }
+            } else if (wait > 0) {
                 SDL_WaitEventTimeout(nullptr, wait);
+            }
+        }
+        if (status == 0 && !screenshot.empty() && !captured) {
+            std::cerr << "zlyme-ui: screenshot was not written\n";
+            status = 1;
         }
     }
 
@@ -185,7 +294,8 @@ int main(int argc, char** argv) {
         document->Close();
     if (rml)
         Rml::Shutdown();
-    SDL_RemoveEventWatch(watch_controller, nullptr);
+    if (event_watch_added)
+        SDL_RemoveEventWatch(watch_controller, nullptr);
     for (const OpenPad& pad : pads)
         SDL_CloseGamepad(pad.pad);
     Backend::Shutdown();

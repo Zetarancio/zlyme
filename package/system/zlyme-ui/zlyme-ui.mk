@@ -17,6 +17,9 @@ ZLYME_UI_DEPENDENCIES = rmlui sdl3 sdl3_image freetype
 define ZLYME_UI_BUILD_CMDS
 	$(TARGET_CXX) $(TARGET_CXXFLAGS) -Wall -Wextra -Werror -std=c++17 \
 		-I$(@D)/src -I$(RMLUI_DIR)/Backends \
+		-c -o $(@D)/screenshot.o $(@D)/src/screenshot_path.cpp
+	$(TARGET_CXX) $(TARGET_CXXFLAGS) -Wall -Wextra -Werror -std=c++17 \
+		-I$(@D)/src -I$(RMLUI_DIR)/Backends \
 		-c -o $(@D)/tracer.o $(@D)/src/tracer.cpp
 	$(TARGET_CXX) $(TARGET_CXXFLAGS) -Wall -Wextra -std=c++17 \
 		-DRMLUI_SDL_VERSION_MAJOR=3 \
@@ -30,7 +33,7 @@ define ZLYME_UI_BUILD_CMDS
 		-DRMLUI_SDL_VERSION_MAJOR=3 \
 		-I$(RMLUI_DIR)/Backends \
 		-c -o $(@D)/backend.o $(RMLUI_DIR)/Backends/RmlUi_Backend_SDL_SDLrenderer.cpp
-	$(TARGET_CXX) -o $(@D)/zlyme-ui $(@D)/tracer.o $(@D)/platform.o \
+	$(TARGET_CXX) -o $(@D)/zlyme-ui $(@D)/tracer.o $(@D)/screenshot.o $(@D)/platform.o \
 		$(@D)/renderer.o $(@D)/backend.o \
 		$(TARGET_LDFLAGS) -lrmlui -lSDL3_image -lSDL3 -lfreetype
 endef
