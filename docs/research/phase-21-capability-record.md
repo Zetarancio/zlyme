@@ -89,7 +89,7 @@ The nine approved Appearance removals stay removed: text size, show battery perc
 | set.g.misc | keep | 21F | LED, sleep, clock, timezone, haptics. `dec.idle`. |
 | set.sleep | open | 21I | Charging exceptions were not traced. |
 | set.g.boot | keep | 21C2 | GPU, undervolt, ZRAM, OTG, HDMI port, second SD, logs. |
-| set.g.backup, set.backup | open | 21H | Known issue K3, `dec.backup`, Q3. |
+| set.g.backup, set.backup | redesign | 21H | Q3 decided. Credentials stay in the configuration archive. Staged restore. K3 remains until 21H. |
 | set.g.reset, set.reset | keep | 21H | `zlyme-reset`. |
 | set.g.recovery, set.recovery | keep | 21F | `zlyme-preloader`. |
 | set.g.update, set.update | redesign of the queued row | 21F | `zlyme-update`. |
@@ -175,7 +175,7 @@ The proposed frontend root is `/storage/.config/zlyme-ui/`. It holds settings Zl
 | st.cfg.* retained: clock, 24-hour, recents, tools, collections, folder backgrounds, prompt style, screen and suspend timeouts, keep awake on USB, haptics, in-game notification choices | `minuisettings.txt` | ZlymeUI | migrate | 21F, 21H |
 | st.cfg.* theme: font, weight, palette, seven colors | `minuisettings.txt` | ZlymeUI theme options | transform | 21A4, 21D |
 | st.cfg.ra.*: enable, user name, token, hardcore, notification options | `minuisettings.txt` | ZlymeUI, in its own file | migrate | 21F, 21H |
-| st.cfg.ra.password | `minuisettings.txt` | none recommended | ignore | Q1 |
+| st.cfg.ra.password | `minuisettings.txt` | ZlymeUI account file | migrate | Q1 decided. Separate from theme settings. |
 | st.cfg.* removed: eight keys of the approved Appearance removals. No key for text size was found at this pin. | `minuisettings.txt` | none | retire | none |
 | st.cfg.* quickswitcher layout and switcher curtain | `minuisettings.txt` | none | retire with the replaced screen | none |
 | st.cfg.* ineffective on the Flip: power-off protection, switcher scale, save and state format, extracted file name, mute LEDs, FN actions, NTP, notify adjustments, challenge indicators, achievement sort order | `minuisettings.txt` | none | retire | none |
@@ -226,24 +226,30 @@ These are shipped behavior, read from source. None was changed in 21A.
 | --- | --- | --- |
 | K1 | Eject can ignore an unmount error. | 21H |
 | K2 | Orphan detection in game cleanup can be wrong when a card is missing. | 21F, 21H |
-| K3 | Backup archives all of `/storage/.config`, stored credentials included, into a file on the shared volume. Restore unpacks over live files. | 21H |
+| K3 | The shipped backup archives all of `/storage/.config` and restore unpacks over live files. Q3 keeps credentials in the future configuration archive and replaces that unpack. | 21H |
 | K4 | About can display service secrets. Whether ZlymeUI keeps that is `dec.about`. | 21F |
 
 ## Open decisions
 
-Maintainer questions:
+Decided on 2026-12-13. The recommendations that follow this list are superseded.
 
-- Q1. Keep the RetroAchievements password? Recommended, not approved: no. Keep the user name and token.
-- Q2. Keep separate speaker and headphone levels? Recommended, not approved: yes, as a future `zlyme-audio` store. The command stores one percent today. Decide at 21C2 after a device observation.
-- Q3. Offer a backup that contains credentials? Recommended, not approved: no.
+- Q1. Keep the RetroAchievements username, plaintext password, and token in a frontend account file separate from theme settings. The maintainer accepts the storage risk. Pending ledger unlocks stay.
+- Q2. Speaker and wired-headphone levels are independent and owned by `zlyme-audio` at 21C2. HDMI and Bluetooth stay routes. No audio code changes yet.
+- Q3. Configuration backups include credential files and warn that exFAT does not protect them. Restore stays staged. 21H implements it.
+
+Superseded recommendations:
+
+- Q1. Drop the password and keep the user name and token.
+- Q2. Two levels, still described then as not approved. `zlyme-audio` stores one percent today.
+- Q3. Omit credentials from ordinary backups.
 
 Engineering decisions, each with a recommended default in the review ledger:
 
 | id | decision | gate |
 | --- | --- | --- |
-| dec.layout | `key=value` text and two tab-separated tables. No database and no JSON library. 21A5 can reject this. | 21A5 |
+| dec.layout | `key=value` text and two tables. Escapes carry credentials. A duplicate key is invalid. The file is never sourced as shell. | 21H |
 | dec.theme-colors | Whether the seven color roles and user palettes map into the default theme. | 21A4, 21D |
-| dec.levels | Owner and interface for brightness and the key daemon. | 21C2 |
+| dec.levels | Brightness owner, the key daemon, and two volume levels under `zlyme-audio`. One store. | 21C2 |
 | dec.idle | Whether idle timers stay frontend settings. | 21C2 |
 | dec.handoff | How a launcher receives frontend values without parsing frontend files. | 21C3 |
 | dec.home | `HOME` for stock launchers. | 21C3 |
@@ -256,7 +262,7 @@ Engineering decisions, each with a recommended default in the review ledger:
 | dec.diag | Separate radio diagnostic switches. | 21F |
 | dec.btrate | Bluetooth sampling-rate limit. | 21F |
 | dec.about | Whether About shows a stored secret. | 21F |
-| dec.backup | Backup and restore contents and procedure. | 21H |
+| dec.backup | Credential-inclusive configuration archive, staged restore, visible failure. Whole-card copy and live unpack stay out. | 21H |
 | dec.legacy-leftovers | Unknown files under the legacy directories at retirement. | 21J1 |
 
 ## Evidence limits

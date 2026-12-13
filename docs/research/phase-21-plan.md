@@ -50,7 +50,7 @@ Accepted on 2026-12-13 as planning and discovery evidence, with the limits in th
 
 The product has nine Tool launchers. Eight are the preview's Tool entries: USB Transfer, Overlays, ZcrapeGoat, Moonlight, Music Player, Files, PortMaster, and RetroArch. Settings is the ninth launcher and is the rail, not a Tool tile. WHDBoot stays removed. `minui-list` and `minui-presenter` are helpers, not tiles. The Moonlight tile runs the vendored `moonlight-pak` UI and streams with the image's `moonlight-embedded` binary at `a6bf7154a743d4f74a1b377e730f188352a1b80c`. The historical pak repository was not treated as that binary.
 
-Quick Menu keeps seven exclusive controls: the Wi-Fi, Bluetooth, SSH, Samba, and Syncthing toggles, plus volume and brightness. Settings keeps the detail pages and does not regain the nine approved Appearance removals. Existing `zlyme-audio`, `zlyme-wifi`, `zlyme-ctl`, `zlyme-net-services`, `zlyme-update`, `zlyme-storage`, and `zlyme-reset` remain the owners. A command's presence is not proof of every proposed interaction. Backup and restore, RetroAchievements storage, resume compatibility, and the Bluetooth sampling-rate effect stay unresolved. Eject can ignore an unmount error. Orphan cleanup can be wrong when a card is missing. Those findings are not fixed here.
+Quick Menu keeps seven exclusive controls: the Wi-Fi, Bluetooth, SSH, Samba, and Syncthing toggles, plus volume and brightness. Settings keeps the detail pages and does not regain the nine approved Appearance removals. Existing `zlyme-audio`, `zlyme-wifi`, `zlyme-ctl`, `zlyme-net-services`, `zlyme-update`, `zlyme-storage`, and `zlyme-reset` remain the owners. A command's presence is not proof of every proposed interaction. Backup and restore, RetroAchievements storage, resume compatibility, and the Bluetooth sampling-rate effect stay unresolved in this section. 21A5, dated 2026-12-13, decides the account and the configuration backup. Resume compatibility and the Bluetooth sampling-rate effect stay unresolved. Eject can ignore an unmount error. Orphan cleanup can be wrong when a card is missing. Those findings are not fixed here.
 
 PortMaster's engine root and game library, PPSSPP's SDL3 KMS and save binds, and the version-gated 44.6 bootloader write stay as accepted Phase 20 behavior. 21A3 owns the per-key map. 21C extracts frontend-coupled helpers. 21E and 21F own the library and settings presentation. 21G owns retained tools. No native action was wired.
 
@@ -94,11 +94,11 @@ Recommended target, for 21A4 and 21A5 to confirm: line-oriented text files under
 
 Migration design: copy, validate, publish, switch. Legacy files are read and never written. A file is published only when its target is absent, so the frontend's later changes are not overwritten. The migration record is written last, and without it the next start repeats the work. Card removal, a full or read-only volume, power loss, and a malformed source leave the source untouched and the frontend on defaults. There are no dual writes and no legacy symlinks. Switching the frontend back, and installing an older firmware, both find the legacy files as they were. Removing the legacy tree is 21J and needs its own authorization. A file nothing recognizes is left in place.
 
-The Settings backup archives all of `/storage/.config`, stored credentials included, onto the shared volume, and restore unpacks over live files. 21H replaces it with an allowlist that excludes secrets and a staged restore.
+The Settings backup archives all of `/storage/.config`, stored credentials included, onto the shared volume, and restore unpacks over live files. 21H replaces it with an allowlist that excludes secrets and a staged restore. 21A5, dated 2026-12-13, supersedes that allowlist: the configuration archive includes credential files, and the staged restore stays.
 
 `scripts/tests/test_persist_paths.sh` forbids a shell `zlyme_migrate_tree`. The design keeps that test. The import is frontend code that 21H adds with its own tests and synthetic fixtures.
 
-Three questions wait for the maintainer: whether the achievements password is kept, whether speaker and headphone volume stay separate, and whether any backup may contain credentials. Rename durability on the storage volume, the trees emulators create under the legacy `HOME`, the allowed ranges of retained settings, and the Moonlight UI's state location are not established.
+Three questions wait for the maintainer in this section: whether the achievements password is kept, whether speaker and headphone volume stay separate, and whether any backup may contain credentials. 21A5, dated 2026-12-13, answers them. Rename durability on the storage volume, the trees emulators create under the legacy `HOME`, the allowed ranges of retained settings, and the Moonlight UI's state location are not established.
 
 ## Isolation and final integration
 
@@ -130,7 +130,7 @@ Phase 21 adds this operating rule, in this plan, until a later accepted edit car
 - A failed test is not a reason to weaken the contract it protects. An interface change updates a test to the new contract and keeps a check that the new contract still forbids.
 - The documentation-only reviewer skip does not cover a change that alters a requirement in the canonical files named above.
 
-Two clauses are proposed and were not applied. Applying either one is its own change and gets the post-change reviewer.
+The two clauses below were proposed here. They were applied on 2026-12-13 in `AGENTS.md` and `docs/ENGINEERING_PRINCIPLES.md`. The proposal text stays as the record of what was proposed.
 
 Existing `AGENTS.md` sentence: "A typo, a comment, a documentation-only edit, or a behavior-neutral metadata change may skip it." Proposed addition: a change to `AGENTS.md`, `docs/ENGINEERING_PRINCIPLES.md`, `docs/ARCHITECTURE.md`, `docs/architecture/audio.md`, `docs/WRITING.md`, `docs/AUDITING.md`, `docs/DEVELOPMENT.md`, `docs/DEVICE_PORTING.md`, `docs/UPSTREAMS.md`, `docs/OPERATIONS.md`, or `docs/MAINTENANCE.md` is not that exemption when it changes a requirement. Wording that leaves the requirement the same may still skip the reviewer, and the commit says why. The affected invariant is that a contract change is reviewed. Enforcement is the reviewer `AGENTS.md` already names.
 
@@ -144,9 +144,9 @@ Awaiting engineering review. Not closed. No production code, package, import, bu
 
 The 21A3 inventory stands. The publication design is corrected as follows. 21A5 can still reject the file format.
 
-A temporary file is never loaded. The writer validates `<file>.tmp` and only then renames it to `<file>.ready`. The live file wins when it validates. `<file>.ready` is the recovery source when the live file is missing or invalid. `<file>.tmp` is discarded. `fsync` and `rename` are not a claim about exFAT. 21H tests power loss on the storage volume.
+A temporary file is never loaded. The writer validates `<file>.tmp` and only then renames it to `<file>.ready`. The live file wins when it validates. `<file>.ready` is the recovery source when the live file is missing or invalid. `<file>.tmp` is discarded. `fsync` and `rename` are not a claim about exFAT. 21H tests power loss on the storage volume. 21A5, dated 2026-12-13, supersedes the sentence that loads `<file>.ready` when the live file is missing. A `.ready` file is loaded only when the committed generation record names it.
 
-`settings.conf`, the named theme file, `prefs.tsv`, `recents.tsv`, and `ra.conf` are one generation. `migration` is written last and is the only success record. A missing file, a partial `.ready` set, or a stop before that record is a failed upgrade. Defaults may run for that boot, and the failure stays visible. A clean install is the case with no legacy sources and no staging, recorded as `clean`.
+`settings.conf`, the named theme file, `prefs.tsv`, `recents.tsv`, and `ra.conf` are one generation. `migration` is written last and is the only success record. A missing file, a partial `.ready` set, or a stop before that record is a failed upgrade. Defaults may run for that boot, and the failure stays visible. A clean install is the case with no legacy sources and no staging, recorded as `clean`. 21A5 supersedes "defaults may run" as the only result of a partial publish: existing live files stay, and defaults apply only to a file that has no live copy. The failure stays visible.
 
 The importer does not write legacy files. NextUI and the OS helpers that already edit those files still can, for as long as NextUI is installed. After the generation commits there is no second import. The two trees are not kept equal.
 
@@ -160,7 +160,7 @@ Reset, import, and restore of the frontend root are modes of the frontend writer
 
 The selected representation is `key=value` text, and tab-separated rows for the two tables, with a schema line and an `end` line. A database was rejected. JSON was rejected because it needs a library C++17 does not have. Unknown keys survive. A higher schema is read-only.
 
-Q1, Q2, and Q3 stay recommendations. They are not approved. Q2 asks for two volume levels under `zlyme-audio`. That command stores one percent today.
+Q1, Q2, and Q3 were open recommendations in this section. 21A5 records the decisions. Q2 asked for two volume levels under `zlyme-audio`. That command stores one percent today.
 
 ### Frontend boundary
 
@@ -226,6 +226,62 @@ A pinned external repository, on the NextUI pattern, was the alternative. It is 
 The private CMake file fetches SDL `4efb4a0d` (3.4.22), SDL_image `11154afb` (3.2.4), and RmlUi `ba95ffe` (6.3) with FetchContent. That is desktop research. The firmware build does not use it. RmlUi is not a package in this tree today. SDL3 is.
 
 The private draft has no root license. Its source is not importable on that basis. Fonts found there carry SIL OFL 1.1 notices: Atkinson Hyperlegible, Mulish, Rubik, and DejaVu Sans with its license text. Device memory for those faces is unmeasured. The Art Book pictures are already owned by `package/system/zlyme-artbook` under CC BY-NC-SA 2.0. They are not imported again from the draft. Palette values in the draft are marked as NextUI data under PolyForm Noncommercial 1.0.0. They are not copied into a new package. `dec.theme-colors` decides the theme's own roles. 21A5 is the import manifest: one row per file, its license, its notice, and an explicit yes or no. No row was approved here.
+
+## 21A5 adoption dossier, 2026-12-13
+
+Awaiting maintainer approval. Not approved. No source was imported, no package was added, and no behavior changed. NextUI remains the frontend. Phase 21 stays on `phase-21` until 21J3. This dossier does not wait for 44.6 publication.
+
+### Decisions
+
+Q1. The RetroAchievements username, plaintext password, and token are kept. The maintainer accepts the storage risk. They move to a frontend account file under `/storage/.config/zlyme-ui/`, apart from theme and ordinary settings. That file is omitted from general settings exports, logs, diagnostics, command arguments, fixtures, and Git. Authentication, reauthentication, and an explicit clear remain. `ledger.bin` stays until a reader reports no pending unlock or the user confirms deletion. The earlier recommendation to drop the password is superseded.
+
+Q2. Speaker and wired-headphone volumes are independent saved levels. Authority moves to `zlyme-audio` at 21C2. The UI uses the audio adapter. The levels survive jack changes, reboot, suspend, and another application's launch. HDMI and Bluetooth remain routes under the PipeWire contract and do not gain saved volume profiles. libmsettings and the single `audio.conf` percent stop being a second authority. `zlyme-audio` stores one percent today. No audio code changes in this task.
+
+Q3. A configuration backup includes the credential files in its scope. The maintainer accepts the confidentiality risk. The archive does not redact them. The UI warns that the backup contains sensitive information and that exFAT stores no protecting mode. The scope is frontend, service, and application configuration. It is not the whole card. Restore is staged, validated, and published by each owner. It does not unpack over live files. Implementation remains 21H. The shipped backup is still the full `.config` archive. The recommendation to omit secrets is superseded.
+
+### Persistence
+
+A validated file is a candidate. `migration` commits a generation by naming each expected file and that file's size and SHA-256. `.staging/` and `<file>.tmp` are never loaded. A `.ready` file is loaded only when that record names it. A partial set is a visible failure. Every existing live file stays, and that file is the last known-good copy. A file with no live copy uses defaults for that boot. This is the recovery rule. The 21A4 sentences that load an unnamed `.ready` file, or that boot entirely on defaults after a partial publish, are superseded above.
+
+A routine settings save after migration rewrites one file: temporary file, validation, then replace that live file. It does not rewrite the other files or `migration`.
+
+The text format is UTF-8, LF, no NUL, a schema line first, and `end` last. A value is the rest of the line after the first `=`. The escapes are `\\`, `\n`, `\r`, and `\t`, which is how a credential can contain those characters. A duplicate key makes the file invalid. Unknown keys are kept. A higher schema is read-only. A line over 1024 bytes or a file over 64 KiB is invalid. The reader is C++. No shell sources the file. Power loss on exFAT is unproven until 21H. Each owner migrates its own state. There is no permanent dual write and no legacy symlink.
+
+### Private draft
+
+The draft at `d9936f6ac74c40859b05e80375e8fb5e3538c934` was read and not modified. Its index matches that commit, 158 files. It has no root license. That absence is not a grant, and this dossier does not choose a license for the original code.
+
+Conflicts to reconcile when the private notes are next edited:
+
+- `DESIGN.md` describes the backup preview as ordinary choices and never secrets. Q3 includes credential files in the real configuration backup. Fixtures stay synthetic.
+- `USE_CASES.md` H08 forbids leaking credentials. That covers logs and exports. It does not omit credential files from the archive.
+- The draft has one volume. Q2 has two levels at `zlyme-audio`.
+
+### Package and the first tracer
+
+The package is `package/system/zlyme-ui/` in this repository. It is not a Buildroot site pointing at the private repository. Inside it, after approval: a host-testable core with no SDL, the RmlUi and SDL3 presentation, the frontend domain, native tool screens, one adapter translation unit per existing command, and theme resources with a built-in fallback. Adapters use fixed paths and argument vectors. There is no shell-string adapter, backend daemon, plugin loader, or compatibility SDK.
+
+Target dependencies are Buildroot's SDL3 3.4.22, FreeType, GLES, and libdrm. SDL_image is added only if the tracer decodes PNG and JPEG through it. RmlUi is a new pinned package at `ba95ffe8bfb6370efb2cdcca927eaad4710c5413`, whose `LICENSE.txt` is the MIT license with the copyright notices of CodePoint Ltd, Shift Technology Ltd, and The RmlUi Team. The recipe installs that file. Lua bindings stay off. The desktop FetchContent block is not the firmware build. The GL3 probe is not the Flip renderer.
+
+21B, when authorized, is an opt-in tracer. NextUI stays the default. The session starts the tracer only when that opt-in is set. Acceptance on the Flip is a 640×480 frame, both libmali and Panfrost, controller input, DRM release and reacquire back to NextUI, a clean exit, and measured first-frame time, memory, and idle against one baseline capture. The existing frontend and the minimal image still build and still pass their current checks. The minimal image does not gain a frontend. None of that is built here.
+
+### Import manifest
+
+158 tracked files. 118 exclude, 34 defer, 5 regenerate, 1 adapt. Nothing is imported. The per-file blob list is outside this repository, at the attachment `21a5-import-manifest.md`, SHA-256 `d5a7197e3888ddb8dff6d847ebf423158c6f85d80b5de3b3118f822c7a49ebe3`. It is not a private source file. Every deferred, regenerate, and adapt path is named here.
+
+Defer, pending a license declaration or a notice:
+
+`native/appearance.h`, `native/artwork-backend.h`, `native/controller-demo.h`, `native/demo-library.h`, `native/game-menu.h`, `native/main.cpp`, `native/maintenance-demo.h`, `native/model.h`, `native/model-test.cpp`, `native/settings-workflows.h`, `native/tool-session.h`, `native/tool-workflows.h`, `native/update-deadline.h`, `native/update-deadline-test.cpp`, `native/theme/main.rml`, `native/theme/style.rcss`, `native/theme/tokens.rcss`, `native/theme/list-row-label.rml`, `native/theme/value-bar.rml`, `native/theme/opacity-probe.rml`, `native/theme/reference-probe.rml`.
+
+Fonts, each with its own notice. The deferred paths are `native/theme/fonts/atkinson-regular.ttf`, `native/theme/fonts/atkinson-bold.ttf`, `native/theme/fonts/dejavu-sans.ttf`, `native/theme/fonts/DejaVu-LICENSE.txt`, `prototype/fonts/Atkinson-OFL.txt`, `prototype/fonts/Mulish-OFL.txt`, `prototype/fonts/Rubik-OFL.txt`, `prototype/fonts/mulish-medium.ttf`, `prototype/fonts/rubik-regular.ttf`, and `prototype/fonts/README.md`. Atkinson is SIL OFL 1.1, copyright 2020 Braille Institute of America, Inc. Mulish Medium is SIL OFL 1.1, copyright 2016 The Mulish Project Authors. Rubik Regular is SIL OFL 1.1, copyright 2015 The Rubik Project Authors. DejaVu Sans is the Bitstream Vera license, with DejaVu changes stated as public domain and Arev glyphs copyright Tavmjong Bah. It is not the SIL OFL. The WOFF2 files are browser encodings and are excluded. Device memory for the faces is unmeasured.
+
+The seven theme concepts stay deferred, in two labs, and are not the default design: `prototype/templates/README.md`, `prototype/templates/zlyme-theme-lab.html`, and `prototype/templates/zlyme-wild-lab.html`.
+
+Regenerate, and do not treat the current blob as source: `native/settings-data.h`, `native/generate-settings-data.cjs`, `native/theme/icons.png`, `native/theme/generate-icons.py`, `native/theme/generate-sample-art.py`.
+
+Adapt: `native/CMakeLists.txt`, by replacing FetchContent with the Buildroot dependencies above.
+
+Exclude, as sets: the private design documents, CI workflows, research scripts, the browser prototype, `native/palette-data.h` and its generator, `native/gl3-reference-probe.cpp`, `native/tests/`, and `prototype/artbook/` plus its preview sheets. Art Book stays in `package/system/zlyme-artbook`. Palette data stays out. Its LICENSE blob equals the NextUI pin LICENSE. Amiga WHDBoot art is in the draft and is not a product tool.
 
 ## Sequence
 
