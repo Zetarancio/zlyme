@@ -315,6 +315,8 @@ Do not assume source availability means redistribution permission.
 
 Do not remove copyright or license notices.
 
+Attribute original maintainer work to Zetarancio or Zlyme contributors. Do not introduce the maintainer's personal identity into repository content, commit metadata or generated artifacts. Preserve third-party attribution and license notices.
+
 A third-party or vendor binary with no usable license text may be redistributed only when every one of these is true:
 
 - the maintainer explicitly chose to redistribute that specific artifact;
