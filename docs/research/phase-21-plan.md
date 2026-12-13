@@ -40,9 +40,23 @@ Awaiting engineering review. Not closed. No firmware image, device session, or p
 
 The product has nine Tool launchers. Eight are the preview's Tool entries: USB Transfer, Overlays, ZcrapeGoat, Moonlight, Music Player, Files, PortMaster, and RetroArch. Settings is the ninth launcher and is the rail, not a Tool tile. WHDBoot stays removed. `minui-list` and `minui-presenter` are helpers, not tiles. The Moonlight tile runs the vendored `moonlight-pak` UI and streams with the image's `moonlight-embedded` binary at `a6bf7154a743d4f74a1b377e730f188352a1b80c`. The historical pak repository was not treated as that binary.
 
-Quick Menu keeps the seven exclusive toggles and the volume and brightness controls. Settings keeps the detail pages and does not regain the nine approved Appearance removals. Existing `zlyme-audio`, `zlyme-wifi`, `zlyme-ctl`, `zlyme-net-services`, `zlyme-update`, `zlyme-storage`, and `zlyme-reset` remain the owners. A command's presence is not proof of every proposed interaction. Backup and restore, RetroAchievements storage, resume compatibility, and the Bluetooth sampling-rate effect stay unresolved. Eject can ignore an unmount error. Orphan cleanup can be wrong when a card is missing. Those findings are not fixed here.
+Quick Menu keeps seven exclusive controls: the Wi-Fi, Bluetooth, SSH, Samba, and Syncthing toggles, plus volume and brightness. Settings keeps the detail pages and does not regain the nine approved Appearance removals. Existing `zlyme-audio`, `zlyme-wifi`, `zlyme-ctl`, `zlyme-net-services`, `zlyme-update`, `zlyme-storage`, and `zlyme-reset` remain the owners. A command's presence is not proof of every proposed interaction. Backup and restore, RetroAchievements storage, resume compatibility, and the Bluetooth sampling-rate effect stay unresolved. Eject can ignore an unmount error. Orphan cleanup can be wrong when a card is missing. Those findings are not fixed here.
 
 PortMaster's engine root and game library, PPSSPP's SDL3 KMS and save binds, and the version-gated 44.6 bootloader write stay as accepted Phase 20 behavior. 21A3 owns the per-key map. 21C extracts frontend-coupled helpers. 21E and 21F own the library and settings presentation. 21G owns retained tools. No native action was wired.
+
+## 21A2.1 coverage, 2026-12-13
+
+Awaiting engineering review. 21A2 is not closed and 21A3 has not started. The extended ledger is local evidence. This section is the sanitized record.
+
+`show.elf` is the message display. `nextval.elf` exports NextUI configuration as JSON through `CFG_init` and `CFG_get` or `CFG_print`. It is not a message helper. ZcrapeGoat's recipe does not list `nextui` as a Buildroot dependency, and it still compiles against `package/system/nextui/apostrophe/include`. The Moonlight UI is a separate prebuilt `moonlight-pak`. Those two Apostrophe consumers are not shown to be the same revision.
+
+`rcS` runs `S19ubootmigrate` after `S18zlymeupdate`. The architecture whitelist now includes it. `PORTS.pak/launch.sh` does not exec the game. Two source comments still say that it does, in `pak-launch.sh` and `zlyme-portmaster-mounts.sh`. Those comments were not edited.
+
+The pinned NextUI tree has 1129 tracked files. `nextui.mk` builds `nextui.elf`, `settings.elf`, `show.elf`, `nextval.elf`, `libmsettings.so`, and the Zlyme helpers, and it deletes any installed `minarch.elf`, `keymon.elf`, and `gametimectl.elf`. Minarch, minput, batmon, audiomon, bootlogo, clock, show2, syncsettings, ledcontrol, and the game-time tools are present in that tree and are not selected by this recipe. my355 function buttons `BTN_FN1`, `BTN_FN2`, and `BTN_FN3` are `BTN_NONE`. Resume is `BTN_X`. Brightness chord is MENU. There is no volume modifier button.
+
+Presenter and list are separate packages. Their READMEs describe the public flags. Shipped callers are USB Transfer and Overlays, which use a subset. Presenter's initialized timeout is 0. A source comment that says the default is 1 does not match that initializer. Exit 3 exists in the presenter enum and is absent from its README list.
+
+The private preview simulates the eight Tool workflows and does not wire production backends. Search, favorites, and resume compatibility remain unresolved. No percentage is claimed. The denominator is the component list, the settings screens that this recipe compiles, the presenter and list public flags, and the architecture contracts named in the ledger.
 
 ## Sequence
 
