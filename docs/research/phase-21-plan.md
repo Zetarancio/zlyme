@@ -289,7 +289,7 @@ At the end of Phase 21 the running system has no live dependency on NextUI, MinU
 
 ## 21B source, 2026-12-13
 
-Not closed. The tracer source is in the tree. On 2026-12-13 `ZLYME_OUTPUT=./output ./build.sh --config zlyme_my355_defconfig zlyme-ui` compiled it for AArch64 and installed `output/target/usr/bin/zlyme-ui`. That binary has not been run, on the host or on the Flip. NextUI remains the default frontend. The product defconfig selects `rmlui` and `zlyme-ui`. The minimal defconfig does not. No init script starts `zlyme-ui`.
+Not closed. A local product candidate was built on 2026-12-13 from `72be53ce` in the retained `./output` tree. The OTA is `zlyme-my355-20261213-archive-pre-phase-19-docs-262-g72be53ceb2b2.tar`, 733726720 bytes, SHA-256 `5147e4e3ead5016b0ed035be3926357ccc7c0d9091ddd8909686a7fe4b39822b`. Its `zlyme` member matches rootfs SHA-256 `a3192d9b7b80b42aa414751a359cdf1a811a9708bc0668d142add7feccdf7e8c`. The accepted 2026-12-12 archive is still `5a731c46a5665506e191066cb44520fd4ad1641d7d4802560dc9ea1590c954f0`. The candidate has not been installed or run. NextUI remains the default frontend. The product defconfig selects `rmlui` and `zlyme-ui`. The minimal defconfig does not. No init script starts `zlyme-ui`.
 
 The six hashes the engineering reviewer matched are:
 
