@@ -32,6 +32,18 @@ Configured inventory `c702bd0c5b3aa961c3f32ae4cede74f8d713c34bd1a84420535f25d5fd
 
 21A1 is accepted as baseline evidence after the library-helper correction above. That acceptance is not a new firmware image and not hardware acceptance. The ARMHF manifest provenance limit, the unread card state, and the unproven runtime of library preparation stay open and belong to their later gates.
 
+## 21A2 evidence, 2026-12-13
+
+Awaiting engineering review. Not closed. No firmware image, device session, or private implementation was added. The reconciled matrix stays outside this repository. Its SHA-256 is recorded in the task report, not repeated here as a substitute for the matrix.
+
+`pak-log.sh` remains the mandatory library-preparation path for a launcher that sources it with a ROM. Extraction of that preparation is still 21C3. The library refresh path is source-only: `zlyme-storage` sends `SIGUSR1`, NextUI sets `libraries_dirty`, and the frontend loop then calls `rescanLibraries()` and returns to the game list.
+
+The product has nine Tool launchers. Eight are the preview's Tool entries: USB Transfer, Overlays, ZcrapeGoat, Moonlight, Music Player, Files, PortMaster, and RetroArch. Settings is the ninth launcher and is the rail, not a Tool tile. WHDBoot stays removed. `minui-list` and `minui-presenter` are helpers, not tiles. The Moonlight tile runs the vendored `moonlight-pak` UI and streams with the image's `moonlight-embedded` binary at `a6bf7154a743d4f74a1b377e730f188352a1b80c`. The historical pak repository was not treated as that binary.
+
+Quick Menu keeps the seven exclusive toggles and the volume and brightness controls. Settings keeps the detail pages and does not regain the nine approved Appearance removals. Existing `zlyme-audio`, `zlyme-wifi`, `zlyme-ctl`, `zlyme-net-services`, `zlyme-update`, `zlyme-storage`, and `zlyme-reset` remain the owners. A command's presence is not proof of every proposed interaction. Backup and restore, RetroAchievements storage, resume compatibility, and the Bluetooth sampling-rate effect stay unresolved. Eject can ignore an unmount error. Orphan cleanup can be wrong when a card is missing. Those findings are not fixed here.
+
+PortMaster's engine root and game library, PPSSPP's SDL3 KMS and save binds, and the version-gated 44.6 bootloader write stay as accepted Phase 20 behavior. 21A3 owns the per-key map. 21C extracts frontend-coupled helpers. 21E and 21F own the library and settings presentation. 21G owns retained tools. No native action was wired.
+
 ## Sequence
 
 | Phase | Deliverable and gate |
