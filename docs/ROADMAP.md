@@ -6,13 +6,13 @@ This is the sequencing map. It is not the architecture. A phase outcome is [docs
 
 Phase 19 is closed with limitations, 2026-11-29. It did not change firmware. The outcome is [Phase 19](phases/phase-19.md).
 
-Phase 20 is accepted on the installed candidate and is not published. The installed root is the corrected image in the [Phase 20 plan](research/phase-20-plan.md#phase-20g-publication-2026-12-13). The automatic bootloader write completed and the device rebooted. `zlyme45` is reserved for after Phase 21, and Phase 21 is not defined. `ZLYME_VERSION` is `zlyme44.6`. The acceptance record and the remaining limitations are in that plan.
+Phase 20 is accepted on the installed candidate and is not published. The installed root is the corrected image in the [Phase 20 plan](research/phase-20-plan.md#phase-20g-publication-2026-12-13). The automatic bootloader write completed and the device rebooted. `zlyme45` is reserved for after Phase 21. The maintainer authorized Phase 21 development before publication on 2026-12-13; work is isolated on `phase-21`. See [Phase 21 plan](research/phase-21-plan.md). `ZLYME_VERSION` is `zlyme44.6`. The acceptance record and the remaining limitations are in that plan.
 
 Phase 18 is closed, 2026-11-21, after `zlyme44.5` was published and this documentation was reconciled. The original plan named `zlyme45`, and that name was not used. 18A and 18B are closed. 18C remains closed as an investigation. The 2026-11-18 launches are later evidence: the five GBA ZIPs started, an ASCII Windows program started, and a non-ASCII Windows filename did not. 18D is closed for the accepted DSperate scope. 18E is accepted by the maintainer. 18F3 is hardware-accepted. 18F4 is in the published source, is source and host-tested, and is not hardware-accepted. The published image has not been installed. The outcome is [Phase 18](phases/phase-18.md).
 
 ## Next action
 
-Publication is a maintainer-approved `Build` dispatch from this `main`, with `publish_release` set true. Do not start Phase 21 before zlyme44.6 is published. The accepted gates and the FlipBase comparison stay in the Phase 20 plan.
+The maintainer-approved 44.6 publication Build runs from the frozen source `3aa3526e88e18413620988d1fa5f6455a1a93c7b` ([run 49059195341](https://github.com/Zetarancio/zlyme/actions/runs/49059195341)). Phase 21 development proceeds independently on `phase-21`, starting with 21A1. Do not merge Phase 21 into main, change the 44.6 release inputs, or publish a Phase 21 image while that release is outstanding. Reconcile eventual release-only changes before integration. See the [Phase 21 plan](research/phase-21-plan.md) for the conditional local baseline build and subsequent gates. The Phase 20 acceptance and FlipBase comparison remain in their original record.
 
 ## Blockers and deferred work
 
@@ -54,7 +54,8 @@ The installed root is SHA-256 `c7d8e16601f5b7d4d6a9a473ee78240ecb119ba687215da80
 | 17 | Closed, 2026-11-04. Documentation and local agents. Not firmware. | [Phase 17](phases/phase-17.md) |
 | 18 | Closed, 2026-11-21. Published `zlyme44.5`. | [Phase 18](phases/phase-18.md) |
 | 19 | Closed with limitations, 2026-11-29. Not firmware. The 19F image SBOM was not produced. | [Phase 19](phases/phase-19.md) |
-| 20 | Accepted, 2026-12-13. Not published. Phase 21 has not started. | [Phase 20](phases/phase-20.md) |
+| 20 | Accepted, 2026-12-13. Publication pending at branch creation. | [Phase 20](phases/phase-20.md) |
+| 21 | Development authorized, 2026-12-13. Baseline reconciliation (21A1); no frontend replacement yet. | [Phase 21 plan](research/phase-21-plan.md) |
 
 ## Historical records
 
