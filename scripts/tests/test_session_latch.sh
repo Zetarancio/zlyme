@@ -8,6 +8,22 @@ fail() { echo "session-latch: $*" >&2; exit 1; }
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/bbflock"
+cat > "$work/bbflock/flock" << 'EOF'
+#!/bin/sh
+# BusyBox flock accepts -s -x -u -n only. -E is util-linux.
+for _a in "$@"; do
+	case "$_a" in
+		-E|--conflict-exit-code)
+			echo "busybox flock: unsupported option" >&2
+			exit 1
+			;;
+	esac
+done
+exec /usr/bin/flock "$@"
+EOF
+chmod 755 "$work/bbflock/flock"
+export PATH="$work/bbflock:$PATH"
 if [ -e /tmp/zlyme-ota ]; then
 	fail "/tmp/zlyme-ota is present, so S28 would defer for a reason this test does not cover"
 fi
@@ -93,5 +109,63 @@ if [ -e "$work/s28-ran" ]; then
 	fail "S28 started a session while cleanup was unresolved"
 fi
 grep -q 'pak cleanup unresolved' "$work/s28.out" || fail "S28 did not report the latch"
+
+# The latch appears after the first check and before the lock is held.
+rm -f "$work/latch" "$work/recheck"
+ZLYME_FRONTEND=$front \
+ZLYME_PAK_CLEANUP_FAILED=$work/latch \
+ZLYME_SESSION_LOCK=$work/lock2 \
+ZLYME_SESSION_BEFORE_LOCK="printf '%s\n' 125 > '$work/latch'" \
+ZLYME_SESSION_AFTER_LOCK=ran \
+ZLYME_SESSION_AFTER_LOCK_LOG=$work/recheck \
+	sh "$session"
+if [ -s "$work/recheck" ]; then
+	fail "the session continued after the latch appeared"
+fi
+if [ -e "$work/ran" ]; then
+	fail "the rechecked latch started a frontend"
+fi
+
+nof=$work/nof
+mkdir -p "$nof"
+for _c in basename mkdir printf readlink stat; do
+	ln -s "$(command -v "$_c")" "$nof/$_c"
+done
+rc=0
+PATH=$nof \
+	ZLYME_FRONTEND=$front \
+	ZLYME_PAK_CLEANUP_FAILED=$work/absent-latch \
+	ZLYME_SESSION_LOCK=$work/lock3 \
+	ZLYME_SESSION_AFTER_LOCK=ran \
+	ZLYME_SESSION_AFTER_LOCK_LOG=$work/nolock \
+	/bin/sh "$session" >"$work/nolock.out" 2>&1 || rc=$?
+[ "$rc" -ne 0 ] || fail "a missing flock command started the session"
+grep -q 'session lock is unavailable' "$work/nolock.out" || fail "a missing flock command was a different failure ($(cat "$work/nolock.out"))"
+if [ -s "$work/nolock" ]; then
+	fail "a missing flock command reached the locked section"
+fi
+
+# A child must not keep the lock after the session exits.
+rm -f "$work/probe" "$work/latch"
+ZLYME_FRONTEND=$front \
+ZLYME_PAK_CLEANUP_FAILED=$work/absent-latch \
+ZLYME_SESSION_LOCK=$work/lock4 \
+ZLYME_SESSION_AFTER_LOCK=holder \
+ZLYME_SESSION_FD_PROBE=$work/probe \
+	sh "$session"
+i=0
+while [ "$i" -lt 50 ]; do
+	if [ -s "$work/probe" ]; then
+		break
+	fi
+	sleep 0.02
+	i=$((i + 1))
+done
+if grep -F "$work/lock4" "$work/probe"; then
+	fail "a session child inherited the lock"
+fi
+if ! flock -n "$work/lock4" true; then
+	fail "a session child kept the lock after the session exited"
+fi
 
 echo "session latch ok"

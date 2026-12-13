@@ -61,9 +61,19 @@ zlyme_bios_key() {
 	romlib=$1
 	run=${ZLYME_RUN_DIR:-/run/zlyme}
 	gen=0
-	if [ -r "$run/bios-generation" ]; then
-		gen=$(tr -cd '0-9' < "$run/bios-generation")
-		[ -n "$gen" ] || gen=0
+	if [ -f "$run/bios-generation" ] && [ ! -L "$run/bios-generation" ]; then
+		_gline=
+		IFS= read -r _gline < "$run/bios-generation" || _gline=
+		case "$_gline" in
+			''|*[!0-9]*) _gline= ;;
+			0*) [ "$_gline" = 0 ] || _gline= ;;
+		esac
+		if [ -n "$_gline" ] && [ "${#_gline}" -le 10 ] && [ "$_gline" -le 2147483647 ]; then
+			_grest=$(tail -n +2 "$run/bios-generation" 2>/dev/null || true)
+			if [ -z "$_grest" ]; then
+				gen=$_gline
+			fi
+		fi
 	fi
 	libs=${ZLYME_LIBRARIES_FILE:-/run/zlyme/libraries}
 	if [ -r "$libs" ]; then

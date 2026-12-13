@@ -29,26 +29,78 @@ fi
 # recovery. The latch is not a command. A second start, including a
 # compatibility name, does not open the panel or recreate the permit.
 _latch=${ZLYME_PAK_CLEANUP_FAILED:-/run/zlyme/pak-cleanup-failed}
-if [ -e "$_latch" ] || [ -L "$_latch" ]; then
-	echo "zlyme-session: pak cleanup unresolved; frontend not started" >&2
-	exit 0
-fi
-# Held until this process exits. A concurrent start does not become a
-# second graphical session.
 _lock=${ZLYME_SESSION_LOCK:-/run/zlyme/session.lock}
-if command -v flock >/dev/null 2>&1; then
+_session_latch_set() {
+	[ -e "$_latch" ] || [ -L "$_latch" ]
+}
+if [ "${ZLYME_SESSION_LOCK_HELD:-}" != 1 ]; then
+	if _session_latch_set; then
+		echo "zlyme-session: pak cleanup unresolved; frontend not started" >&2
+		exit 0
+	fi
+	if ! command -v flock >/dev/null 2>&1; then
+		echo "zlyme-session: session lock is unavailable" >&2
+		exit 1
+	fi
 	mkdir -p "$(dirname "$_lock")" || exit 1
-	exec 9>>"$_lock" || exit 1
-	if ! flock -n 9; then
+	# Host tests plant the latch after this check and before the lock.
+	# A boot does not set this.
+	if [ -n "${ZLYME_SESSION_BEFORE_LOCK:-}" ]; then
+		sh -c "$ZLYME_SESSION_BEFORE_LOCK" || exit 1
+	fi
+	# BusyBox flock is [-sxun] only. -E is util-linux and the image's
+	# applet rejects it. The parent keeps the lock until this script
+	# exits. The child drops the inherited descriptor.
+	_marker=$(mktemp "${_lock}.held.XXXXXX") || exit 1
+	ZLYME_SESSION_LOCK_HELD=1
+	ZLYME_SESSION_LOCK_MARKER=$_marker
+	export ZLYME_SESSION_LOCK_HELD ZLYME_SESSION_LOCK_MARKER
+	flock -n "$_lock" "$0" "$@"
+	_rc=$?
+	if [ "$_rc" -ne 0 ] && [ ! -s "$_marker" ]; then
+		rm -f "$_marker"
 		echo "zlyme-session: session already running" >&2
 		exit 0
 	fi
+	rm -f "$_marker"
+	exit "$_rc"
+fi
+# The marker distinguishes a lock conflict from a later session failure.
+# BusyBox flock does not run this script when the lock is busy.
+if [ -n "${ZLYME_SESSION_LOCK_MARKER:-}" ]; then
+	printf '%s\n' held > "$ZLYME_SESSION_LOCK_MARKER" || exit 1
+fi
+# Drop every descriptor that still names the lock file. flock's parent
+# holds the same file, so closing these does not release the lock.
+_lock_ino=$(stat -c %i "$_lock" 2>/dev/null || true)
+for _fd in /proc/self/fd/*; do
+	_n=${_fd##*/}
+	case "$_n" in
+		''|*[!0-9]*|0|1|2) continue ;;
+	esac
+	_target=$(readlink "$_fd" 2>/dev/null || true)
+	_ino=
+	if [ -n "$_lock_ino" ]; then
+		_ino=$(stat -L -c %i "$_fd" 2>/dev/null || true)
+	fi
+	if [ "$_target" = "$_lock" ] || { [ -n "$_lock_ino" ] && [ "$_ino" = "$_lock_ino" ]; }; then
+		eval "exec ${_n}>&-"
+	fi
+done
+unset _fd _target _n
+if _session_latch_set; then
+	echo "zlyme-session: pak cleanup unresolved; frontend not started" >&2
+	exit 0
 fi
 # Host tests stop once the lock is held, before any card setup.
 # A boot does not set this.
 if [ -n "${ZLYME_SESSION_AFTER_LOCK:-}" ]; then
 	if [ -n "${ZLYME_SESSION_AFTER_LOCK_LOG:-}" ]; then
 		printf '%s\n' "$ZLYME_SESSION_AFTER_LOCK" >> "$ZLYME_SESSION_AFTER_LOCK_LOG"
+	fi
+	if [ -n "${ZLYME_SESSION_FD_PROBE:-}" ]; then
+		sh -c 'for _f in /proc/self/fd/*; do readlink "$_f" 2>/dev/null || true; done; sleep 2' \
+			> "$ZLYME_SESSION_FD_PROBE" 2>/dev/null &
 	fi
 	if [ -n "${ZLYME_SESSION_LOCK_HOLD:-}" ]; then
 		sleep "$ZLYME_SESSION_LOCK_HOLD"

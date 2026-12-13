@@ -21,6 +21,14 @@ publish
 printf '%s\n' 'nope' > "$work/run/bios-generation"
 publish
 [ "$(cat "$work/run/bios-generation")" = 1 ] || fail "a non-numeric generation was incremented"
+printf '%s\n' '12abc' > "$work/run/bios-generation"
+publish
+[ "$(cat "$work/run/bios-generation")" = 1 ] || fail "digits inside other text were treated as the counter"
+printf '%s\n' 2147483646 > "$work/run/bios-generation"
+publish
+[ "$(cat "$work/run/bios-generation")" = 2147483647 ] || fail "the last accepted counter was rejected"
+publish
+[ "$(cat "$work/run/bios-generation")" = 1 ] || fail "the counter did not wrap to a readable value"
 [ "$(cat "$work/run/library-generation")" = 1 ] || fail "the compatibility name diverged"
 
 rm -f "$work/run/library-generation"
@@ -30,6 +38,29 @@ publish
 [ "$(cat "$work/run/bios-generation")" = 5 ] || fail "a valid generation was not incremented"
 [ -L "$work/run/library-generation" ] || fail "a regular library-generation file was kept"
 [ "$(cat "$work/run/library-generation")" = 5 ] || fail "the two names disagree"
+
+# The alias cannot replace a directory. The counter must stay put.
+printf '%s\n' 7 > "$work/run/bios-generation"
+rm -f "$work/run/library-generation"
+mkdir "$work/run/library-generation"
+if publish; then
+	fail "publication succeeded when the alias could not be installed"
+fi
+[ "$(cat "$work/run/bios-generation")" = 7 ] || fail "a failed alias advanced the counter ($(cat "$work/run/bios-generation"))"
+rm -rf "$work/run/library-generation"
+ln -s bios-generation "$work/run/library-generation"
+
+# No lock command, no write.
+printf '%s\n' 3 > "$work/run/bios-generation"
+nof=$work/nof
+mkdir -p "$nof"
+for _c in mkdir printf; do
+	ln -s "$(command -v "$_c")" "$nof/$_c"
+done
+if ZLYME_STORAGE_PATH=$nof ZLYME_STORAGE_RUN=$work/run ZLYME_STORAGE_PUBLISH_ONLY=1 "$storage"; then
+	fail "publication ran without flock"
+fi
+[ "$(cat "$work/run/bios-generation")" = 3 ] || fail "an unlocked publish changed the counter"
 
 # Publication cannot create the directory.
 rm -rf "$work/blocked"

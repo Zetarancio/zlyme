@@ -221,51 +221,105 @@ is_usb_disk() {
 }
 
 # One generation identity. bios-generation is the file readers already
-# use. library-generation is a symlink to that name. The write is
-# locked and replaced as a whole file. A failed publish leaves the
-# previous value and does not signal NextUI.
+# use. library-generation is a symlink to that name. The whole value
+# must be a decimal integer. Digits pulled out of other text are not a
+# generation. A failed publish leaves the previous value and does not
+# signal NextUI.
+zlyme_generation_value() {
+	_gf=$1
+	_line=
+	[ -f "$_gf" ] && [ ! -L "$_gf" ] || return 1
+	IFS= read -r _line < "$_gf" || return 1
+	case "$_line" in
+		''|*[!0-9]*) return 1 ;;
+	esac
+	case "$_line" in
+		0*) [ "$_line" = 0 ] || return 1 ;;
+	esac
+	[ "${#_line}" -le 10 ] || return 1
+	[ "$_line" -le 2147483647 ] || return 1
+	# A second line, or a missing newline, is not the stored integer.
+	_rest=$(tail -n +2 "$_gf" 2>/dev/null || true)
+	[ -z "$_rest" ] || return 1
+	printf '%s\n' "$_line"
+}
+
 publish_library_generation() {
 	rundir=${ZLYME_STORAGE_RUN:-/run/zlyme}
 	mkdir -p "$rundir" || return 1
 	gen=$rundir/bios-generation
+	alias=$rundir/library-generation
 	[ -d "$gen" ] && return 1
-	_locked=0
-	if command -v flock >/dev/null 2>&1; then
-		exec 8>>"$rundir/generation.lock" || return 1
-		flock 8 || return 1
-		_locked=1
+	if ! command -v flock >/dev/null 2>&1; then
+		return 1
 	fi
+	exec 8>>"$rundir/generation.lock" || return 1
+	flock 8 || return 1
 	n=0
-	if [ -f "$gen" ] && [ ! -L "$gen" ]; then
-		n=$(tr -cd '0-9' < "$gen" || true)
-		[ -n "$n" ] || n=0
+	if [ -f "$gen" ] && zlyme_generation_value "$gen" >/dev/null 2>&1; then
+		n=$(zlyme_generation_value "$gen")
+	fi
+	# 2147483647 is the last value the reader accepts. The next publish
+	# starts again at 1 instead of storing a number the reader rejects.
+	if [ "$n" -ge 2147483647 ]; then
+		n=0
 	fi
 	n=$((n + 1))
 	tmp=$(mktemp "$rundir/bios-generation.XXXXXX") || {
-		[ "$_locked" = 1 ] && flock -u 8
+		flock -u 8
 		return 1
 	}
 	if ! printf '%s\n' "$n" > "$tmp"; then
 		rm -f "$tmp"
-		[ "$_locked" = 1 ] && flock -u 8
+		flock -u 8
 		return 1
 	fi
-	if ! mv -f "$tmp" "$gen"; then
-		rm -f "$tmp"
-		[ "$_locked" = 1 ] && flock -u 8
-		return 1
-	fi
-	if [ -L "$rundir/library-generation" ] \
-		&& [ "$(readlink "$rundir/library-generation")" = bios-generation ]; then
+	# The alias has to be installable before the counter moves.
+	newalias=
+	if [ -L "$alias" ] && [ "$(readlink "$alias")" = bios-generation ]; then
 		:
 	else
-		rm -f "$rundir/library-generation"
-		if ! ln -s bios-generation "$rundir/library-generation"; then
-			[ "$_locked" = 1 ] && flock -u 8
+		newalias=$rundir/library-generation.new
+		rm -f "$newalias"
+		if ! ln -s bios-generation "$newalias"; then
+			rm -f "$tmp" "$newalias"
+			flock -u 8
 			return 1
 		fi
 	fi
-	[ "$_locked" = 1 ] && flock -u 8
+	old=
+	if [ -f "$gen" ] && [ ! -L "$gen" ]; then
+		old=$(mktemp "$rundir/bios-generation.old.XXXXXX") || {
+			rm -f "$tmp" "$newalias"
+			flock -u 8
+			return 1
+		}
+		if ! cp "$gen" "$old"; then
+			rm -f "$tmp" "$newalias" "$old"
+			flock -u 8
+			return 1
+		fi
+	fi
+	if ! mv -f "$tmp" "$gen"; then
+		rm -f "$tmp" "$newalias" "$old"
+		flock -u 8
+		return 1
+	fi
+	if [ -n "$newalias" ]; then
+		if ! mv -f "$newalias" "$alias" \
+			|| [ "$(readlink "$alias" 2>/dev/null || true)" != bios-generation ]; then
+			rm -f "$newalias"
+			if [ -n "$old" ]; then
+				mv -f "$old" "$gen" || rm -f "$gen"
+			else
+				rm -f "$gen"
+			fi
+			flock -u 8
+			return 1
+		fi
+	fi
+	rm -f "$old"
+	flock -u 8
 	return 0
 }
 
