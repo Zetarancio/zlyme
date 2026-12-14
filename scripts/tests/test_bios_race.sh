@@ -2,7 +2,7 @@
 # A library rescan must not delete a BIOS view that a launch is publishing.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
-libsh=$ROOT/package/system/nextui/zlyme/zlyme-library.sh
+libsh=$ROOT/package/system/zlyme-session/zlyme-library.sh
 storage=$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-storage
 if grep -q 'rm -rf /run/zlyme/bios-cache' "$storage"; then
 	echo "storage still deletes the BIOS cache" >&2

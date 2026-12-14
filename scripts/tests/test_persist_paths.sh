@@ -22,7 +22,7 @@ printf 'progress' > "$lib/flash_data/storage/game"
 printf '%s\n' "$lib" > "$work/libs"
 out=$(ZLYME_RUFFLE_DRY=1 ZLYME_STATE_ROOT=$work/os \
 	ZLYME_LAUNCH_PREP_SH=$ROOT/package/system/zlyme-session/launch-prep.sh \
-	ZLYME_LIBRARY_SH=$ROOT/package/system/nextui/zlyme/zlyme-library.sh \
+	ZLYME_LIBRARY_SH=$ROOT/package/system/zlyme-session/zlyme-library.sh \
 	ZLYME_LIBRARIES_FILE=$work/libs \
 	ZLYME_RUN_DIR=$work/run \
 	ZLYME_BIOS_PY=$ROOT/board/my355/fsoverlay/usr/share/zlyme/bios-union.py \

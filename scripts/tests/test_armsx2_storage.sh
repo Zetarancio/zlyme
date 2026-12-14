@@ -141,7 +141,7 @@ printf '%s\n%s\n' "$card_a" "$card_b" >"$work/libraries"
 run=$work/run
 mkdir -p "$run"
 out=$(ZLYME_ARMSX2_DRY=1 \
-	ZLYME_LIBRARY_SH="$ROOT/package/system/nextui/zlyme/zlyme-library.sh" \
+	ZLYME_LIBRARY_SH="$ROOT/package/system/zlyme-session/zlyme-library.sh" \
 	ZLYME_LIBRARIES_FILE="$work/libraries" \
 	ZLYME_RUN_DIR="$run" \
 	ZLYME_BIOS_PY="$ROOT/board/my355/fsoverlay/usr/share/zlyme/bios-union.py" \

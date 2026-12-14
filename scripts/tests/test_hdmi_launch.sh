@@ -105,7 +105,7 @@ XDG_CONFIG_HOME=$work/cfg \
 	sh "$ROOT/package/system/nextui/zlyme/ra-run.sh" -L "$work/sys/mgba_libretro.so" "$work/game.gb" >/dev/null
 [ ! -s "$work/hdmi.cfg" ] || fail "gate off wrote a RetroArch mode"
 
-grep -q 'zlyme_hdmi_apply' "$ROOT/package/system/nextui/zlyme/pak-launch.sh" \
+grep -q 'zlyme_hdmi_apply' "$ROOT/package/system/zlyme-session/pak-launch.sh" \
 	|| fail "pak launch does not apply the policy"
 grep -q 'zlyme_hdmi_apply' "$ROOT/package/system/zlyme-session/zlyme-session" \
 	|| fail "the frontend session does not apply the policy"

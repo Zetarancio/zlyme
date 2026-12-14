@@ -51,13 +51,25 @@ logs_wanted() {
 	command -v zlyme-ctl >/dev/null 2>&1 && zlyme-ctl want logs
 }
 
+# Preparation is required before any log open. A failed log must not
+# skip it, including when this file is sourced under set -e.
+# shellcheck disable=SC1091
+if [ -r /usr/share/zlyme/launch-prep.sh ]; then
+	. /usr/share/zlyme/launch-prep.sh
+elif [ -r "${ZLYME_LAUNCH_PREP_SH:-}" ]; then
+	. "$ZLYME_LAUNCH_PREP_SH"
+elif [ -n "${ROM:-}" ]; then
+	echo "zlyme: launch preparation is missing" >&2
+	exit 1
+fi
+
 if logs_wanted; then
 	tag=${EMU_TAG:-}
 	if [ -z "$tag" ]; then
 		tag=$(basename "$(dirname "$0")" .pak)
 	fi
 	_logroot=${ZLYME_LOG_ROOT:-/storage/.logs}
-	mkdir -p "$_logroot/paks"
+	mkdir -p "$_logroot/paks" || true
 	export LOGS_PATH="$_logroot/paks"
 	export ZLYME_PAK_LOG="$LOGS_PATH/${tag}.log"
 	trim_completed "$ZLYME_PAK_LOG"
@@ -73,15 +85,4 @@ if logs_wanted; then
 		printf '%s\n' "=== ${tag} $(date -u +%Y-%m-%dT%H:%M:%SZ) ${_up} $ROM ===" >> "$ZLYME_PAK_LOG"
 		exec >>"$ZLYME_PAK_LOG" 2>&1
 	fi
-fi
-
-# Preparation is required. Logging above is not.
-# shellcheck disable=SC1091
-if [ -r /usr/share/zlyme/launch-prep.sh ]; then
-	. /usr/share/zlyme/launch-prep.sh
-elif [ -r "${ZLYME_LAUNCH_PREP_SH:-}" ]; then
-	. "$ZLYME_LAUNCH_PREP_SH"
-elif [ -n "${ROM:-}" ]; then
-	echo "zlyme: launch preparation is missing" >&2
-	exit 1
 fi

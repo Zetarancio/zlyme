@@ -2,7 +2,7 @@
 # Phase 9K host checks: BIOS union, save root, Splore visibility, clock.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
-LIB="$ROOT/package/system/nextui/zlyme/zlyme-library.sh"
+LIB="$ROOT/package/system/zlyme-session/zlyme-library.sh"
 CLEAN="$ROOT/package/system/nextui/zlyme/zlyme-game-cleanup.sh"
 SPLORE="$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-pico-splore"
 CARD="$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-card-defaults"

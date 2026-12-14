@@ -17,7 +17,7 @@ for root in "$work/storage" "$work/sd2" "$work/media/OTG"; do
 	printf 'swf' > "$root/Roms/Flash (FLASH)/Game.swf"
 	printf '%s\n' "$root" >> "$work/libs"
 done
-libsh=$ROOT/package/system/nextui/zlyme/zlyme-library.sh
+libsh=$ROOT/package/system/zlyme-session/zlyme-library.sh
 mkdir -p "$work/os"
 launch() {
 	rom=$1

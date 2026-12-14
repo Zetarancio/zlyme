@@ -2,7 +2,7 @@
 # Host checks for the ZLYME1 launch file. No device and no /storage writes.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
-LAUNCH=$ROOT/package/system/nextui/zlyme/pak-launch.sh
+LAUNCH=$ROOT/package/system/zlyme-session/pak-launch.sh
 SESSION=$ROOT/package/system/zlyme-session/zlyme-session
 AUDIO=$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-audio
 RA=$ROOT/package/system/nextui/zlyme/ra-run.sh
@@ -123,7 +123,7 @@ export ZLYME_PROXY_GET=$work/proxy-get
 
 cc=${CC:-gcc}
 "$cc" -std=gnu99 -Wall -Wextra -Werror -o "$work/bin/zlyme-pak-spawn" \
-	"$ROOT/package/system/nextui/zlyme/zlyme-pak-spawn.c"
+	"$ROOT/package/system/zlyme-session/zlyme-pak-spawn.c"
 "$cc" -std=gnu99 -Wall -Wextra -Werror -o "$work/lq" "$LQT" "$LQ"
 "$work/lq" >/dev/null
 

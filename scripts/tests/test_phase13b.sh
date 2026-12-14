@@ -175,17 +175,17 @@ grep -q 'paks/Tools' "$ROOT/package/system/nextui/nextui.mk" \
 # Quit from the menu is RetroArch's own exit. MENU+START asks the
 # identity-pinned spawn waiter to perform bounded TERM/KILL cleanup.
 grep -q 'exec retroarch --appendconfig' "$RA" || fail "ra-run no longer execs retroarch"
-if grep -q 'retroarch' "$ROOT/package/system/nextui/zlyme/zlyme-pak-hotkey.c"; then
+if grep -q 'retroarch' "$ROOT/package/system/zlyme-session/zlyme-pak-hotkey.c"; then
 	fail "the emergency hotkey special-cases RetroArch"
 fi
 grep -q 'SYS_pidfd_send_signal, waiter_fd, SIGTERM' \
-	"$ROOT/package/system/nextui/zlyme/zlyme-pak-hotkey.c" ||
+	"$ROOT/package/system/zlyme-session/zlyme-pak-hotkey.c" ||
 	fail "emergency exit no longer signals the owned waiter"
 grep -q 'signal_session(leader, starttime, SIGTERM)' \
-	"$ROOT/package/system/nextui/zlyme/zlyme-pak-spawn.c" ||
+	"$ROOT/package/system/zlyme-session/zlyme-pak-spawn.c" ||
 	fail "spawn waiter no longer sends session TERM"
 grep -q 'signal_session(leader, starttime, SIGKILL)' \
-	"$ROOT/package/system/nextui/zlyme/zlyme-pak-spawn.c" ||
+	"$ROOT/package/system/zlyme-session/zlyme-pak-spawn.c" ||
 	fail "spawn waiter no longer sends session KILL"
 grep -q 'exec ra-run -L' "$ROOT/package/system/nextui/paks/Emus/GB.pak/launch.sh" \
 	|| fail "a game launcher no longer passes a core and ROM"
@@ -204,7 +204,7 @@ grep -q '^Dreamcast.AutoLoadState = yes$' \
 	"$ROOT/board/my355/fsoverlay/usr/share/zlyme/emu-defaults/flycast/emu.cfg" \
 	|| fail "flycast seed missed auto load"
 fly=$ROOT/package/system/nextui/paks/Emus/DC.pak/launch.sh
-pak_launch=$ROOT/package/system/nextui/zlyme/pak-launch.sh
+pak_launch=$ROOT/package/system/zlyme-session/pak-launch.sh
 mkdir -p "$work/fly-bin" "$work/fly-home" "$work/fly-xdg/flycast" \
 	"$work/fly-bios" "$work/fly-saves" "$work/fly-roms"
 : > "$work/fly-roms/game.cdi"

@@ -434,6 +434,11 @@ exec_pak "$1" "$2"' "$_helper" "$_exe" "$_rom" >> "$_log" 2>&1 &
 		_i=$((_i + 1))
 		sleep 0.05
 	done
+	if [ "$_ready" = 1 ]; then
+		_pak_pub=${ZLYME_PAK_LEADER:-/run/zlyme/pak-leader}
+		mkdir -p "$(dirname "$_pak_pub")" 2>/dev/null || true
+		printf '%s\n' "$_pak_leader_file" > "$_pak_pub"
+	fi
 	if [ "$_ready" != 1 ]; then
 		reject_pak_spawn "pak session was not created"
 		return $?
@@ -476,6 +481,10 @@ reject_pak_spawn() {
 	_wait_st=0
 	kill "$_pak_waiter" 2>/dev/null || true
 	wait "$_pak_waiter" || _wait_st=$?
+	_pak_pub=${ZLYME_PAK_LEADER:-/run/zlyme/pak-leader}
+	if [ "$(cat "$_pak_pub" 2>/dev/null)" = "$_pak_leader_file" ]; then
+		rm -f "$_pak_pub"
+	fi
 	rm -f "$_pak_leader_file"
 	_pak_waiter=
 	_pak_pid=
@@ -651,6 +660,10 @@ run_pak_cmd() {
 	if [ -n "${_pak_waiter:-}" ]; then
 		# shellcheck disable=SC2034
 		wait "$_pak_waiter" || st=$?
+	fi
+	_pak_pub=${ZLYME_PAK_LEADER:-/run/zlyme/pak-leader}
+	if [ "$(cat "$_pak_pub" 2>/dev/null)" = "${_pak_leader_file:-}" ]; then
+		rm -f "$_pak_pub"
 	fi
 	rm -f "${_pak_leader_file:-}"
 	if [ -n "$_tw" ]; then

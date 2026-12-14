@@ -42,9 +42,9 @@ grep -F -q '# pause = mod' "$menu" || fail "the example config still says pause 
 if grep -F -q 'kPadDefaults' "$menu"; then
 	fail "the pause patch changes A and B"
 fi
-grep -q 'BTN_MODE' "$ROOT/package/system/nextui/zlyme/hotkey_logic.h" \
+grep -q 'BTN_MODE' "$ROOT/package/system/zlyme-session/hotkey_logic.h" \
 	|| fail "MENU+START no longer watches the guide button"
-grep -q 'return \*menu && \*start' "$ROOT/package/system/nextui/zlyme/hotkey_logic.h" \
+grep -q 'return \*menu && \*start' "$ROOT/package/system/zlyme-session/hotkey_logic.h" \
 	|| fail "MENU+START no longer needs both buttons"
 grep -q 'sdl2 alsa-lib' "$mk" || fail "dependencies changed"
 grep -q -- '-DDSPERATE_JIT=ON' "$mk" || fail "JIT is off"

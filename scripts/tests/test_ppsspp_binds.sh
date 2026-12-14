@@ -8,7 +8,7 @@ fail() {
 	exit 1
 }
 psp=$ROOT/package/system/nextui/paks/Emus/PSP.pak/launch.sh
-pak=$ROOT/package/system/nextui/zlyme/pak-launch.sh
+pak=$ROOT/package/system/zlyme-session/pak-launch.sh
 binds=$ROOT/package/system/nextui/zlyme/ppsspp-binds.sh
 pm=$ROOT/package/system/portmaster/zlyme-portmaster-mounts.sh
 mounts_lib=$ROOT/board/my355/fsoverlay/usr/share/zlyme/mounts.sh

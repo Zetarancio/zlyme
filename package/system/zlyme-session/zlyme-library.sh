@@ -40,28 +40,17 @@ zlyme_library_root() {
 		printf '%s\n' "$best"
 		return 0
 	fi
+	# zlyme-storage publishes the registry before a dependent launch.
+	# A missing or unreadable list is not a card, including /storage.
 	if [ -r "$libs" ]; then
 		echo "zlyme: library is unknown for $p" >&2
-		return 1
+	else
+		echo "zlyme: library list is not available for $p" >&2
 	fi
-	case "$p" in
-		/storage|/storage/*)
-			printf '%s\n' /storage
-			;;
-		/mnt/sd2|/mnt/sd2/*)
-			printf '%s\n' /mnt/sd2
-			;;
-		/mnt/media/*)
-			printf '%s\n' "$(printf '%s' "$p" | awk -F/ '{ print "/" $2 "/" $3 "/" $4 }')"
-			;;
-		*)
-			echo "zlyme: library is unknown for $p" >&2
-			return 1
-			;;
-	esac
+	return 1
 }
 
-# Active library roots. Missing registry means the main card only.
+# Active library roots. The registry is the list. No file is not /storage.
 zlyme_each_library() {
 	libs=${ZLYME_LIBRARIES_FILE:-/run/zlyme/libraries}
 	if [ -r "$libs" ]; then
@@ -71,7 +60,8 @@ zlyme_each_library() {
 		done < "$libs"
 		return 0
 	fi
-	printf '%s\n' /storage
+	echo "zlyme: library list is not available" >&2
+	return 1
 }
 
 # One cached view per generation, library list, and winning card.

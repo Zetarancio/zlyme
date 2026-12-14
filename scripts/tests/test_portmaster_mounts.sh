@@ -7,7 +7,7 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 EXEC=$ROOT/package/system/portmaster/zlyme-portmaster-exec
 CLEAN=$ROOT/package/system/portmaster/zlyme-portmaster-cleanup
-LIB=$ROOT/package/system/nextui/zlyme/zlyme-library.sh
+LIB=$ROOT/package/system/zlyme-session/zlyme-library.sh
 SESSION=$ROOT/package/system/zlyme-session/zlyme-session
 work=$(mktemp -d)
 finish() {
@@ -314,7 +314,7 @@ status=0
 
 # The session sources pak-launch.sh. Cleanup runs after the spawn
 # helper returns, which is after the pak session is empty.
-LAUNCH=$ROOT/package/system/nextui/zlyme/pak-launch.sh
+LAUNCH=$ROOT/package/system/zlyme-session/pak-launch.sh
 awk '
 	/^portmaster_cleanup\(\)/ { next }
 	/portmaster_cleanup/ {

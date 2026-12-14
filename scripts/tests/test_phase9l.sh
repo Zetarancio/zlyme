@@ -2,7 +2,7 @@
 # Phase 9L: one resolve per launch, cached BIOS, defaults, format UI.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
-LIB="$ROOT/package/system/nextui/zlyme/zlyme-library.sh"
+LIB="$ROOT/package/system/zlyme-session/zlyme-library.sh"
 PY="$ROOT/board/my355/fsoverlay/usr/share/zlyme/bios-union.py"
 DEF="$ROOT/package/system/nextui/emu-defaults.txt"
 td=$(mktemp -d)

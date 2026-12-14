@@ -540,6 +540,38 @@ static int child_status(int st)
 	return 1;
 }
 
+static int reap_recorded(const char *path)
+{
+	FILE *fp;
+	int leader;
+	int waiter;
+	unsigned long long start;
+	unsigned long long waiter_start;
+	int busy;
+
+	fp = fopen(path, "r");
+	if (!fp)
+		return 125;
+	if (fscanf(fp, "%d %llu %d %llu", &leader, &start, &waiter,
+		   &waiter_start) != 4) {
+		fclose(fp);
+		return 125;
+	}
+	fclose(fp);
+	if (leader <= 1)
+		return 125;
+	if (signal_session((pid_t)leader, start, SIGTERM) != 0 &&
+	    session_busy((pid_t)leader, start) < 0)
+		return 125;
+	if (signal_session((pid_t)leader, start, SIGKILL) != 0 &&
+	    session_busy((pid_t)leader, start) < 0)
+		return 125;
+	busy = session_busy((pid_t)leader, start);
+	if (busy != 0)
+		return 125;
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	int fds[2];
@@ -549,6 +581,8 @@ int main(int argc, char **argv)
 	struct proc_info waiter;
 	struct sigaction sa;
 
+	if (argc == 3 && strcmp(argv[1], "--reap") == 0)
+		return reap_recorded(argv[2]);
 	if (argc < 3 || argv[1][0] == '\0')
 		return 2;
 

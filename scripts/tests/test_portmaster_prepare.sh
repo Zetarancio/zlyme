@@ -169,7 +169,7 @@ mkdir -p "$usb" "$storage/Roms/Ports (PORTS)" "$sd2/Roms/Ports (PORTS)" \
 printf '%s\n' "$storage" "$sd2" "$usb" > "$work/libraries"
 usb_mount=$(printf '%s' "$usb" | sed 's/ /\\040/g')
 printf '/dev/fake %s fake rw 0 0\n' "$sd2" "$usb_mount" > "$work/mounts"
-export ZLYME_TEST_LIBRARY=$ROOT/package/system/nextui/zlyme/zlyme-library.sh
+export ZLYME_TEST_LIBRARY=$ROOT/package/system/zlyme-session/zlyme-library.sh
 export ZLYME_TEST_BIND=$work/bind.log
 export ZLYME_TEST_LAUNCHED=$work/port-launched
 export ZLYME_TEST_UNBIND=$work/unbind.log

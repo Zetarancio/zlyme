@@ -3,7 +3,7 @@
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 LOGS="$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-logs"
-PAK="$ROOT/package/system/nextui/zlyme/pak-log.sh"
+PAK="$ROOT/package/system/zlyme-session/pak-log.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 

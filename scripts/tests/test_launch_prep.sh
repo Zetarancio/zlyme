@@ -4,8 +4,8 @@
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 PREP=$ROOT/package/system/zlyme-session/launch-prep.sh
-LOG=$ROOT/package/system/nextui/zlyme/pak-log.sh
-LIB=$ROOT/package/system/nextui/zlyme/zlyme-library.sh
+LOG=$ROOT/package/system/zlyme-session/pak-log.sh
+LIB=$ROOT/package/system/zlyme-session/zlyme-library.sh
 GB=$ROOT/package/system/nextui/paks/Emus/GB.pak/launch.sh
 fail() { echo "launch-prep: $*" >&2; exit 1; }
 
@@ -42,28 +42,46 @@ zlyme_library_for() {
 	n=\$((n + 1))
 	printf '%s\n' "\$n" > "$work/count"
 	export BIOS_PATH=/b SAVES_PATH=/s
+	ZLYME_RESOLVED_ROM=\$1
+	export ZLYME_RESOLVED_ROM
 	return 0
 }
 EOF
-ROM="$work/lib/Roms/GB/game.gb" \
-	ZLYME_LIBRARY_SH=$work/count-lib.sh \
+one=$work/lib/Roms/GB/game.gb
+two=$work/lib/Roms/GB/other.gb
+printf 'y' > "$two"
+ROM="$one" ZLYME_LIBRARY_SH=$work/count-lib.sh \
 	sh -c '. "$1"; . "$1"' sh "$PREP"
-[ "$(cat "$work/count")" = 1 ] || fail "preparation ran twice ($(cat "$work/count"))"
+[ "$(cat "$work/count")" = 1 ] || fail "the same ROM prepared twice ($(cat "$work/count"))"
+ROM="$two" ZLYME_LIBRARY_SH=$work/count-lib.sh \
+	sh -c '. "$1"' sh "$PREP"
+[ "$(cat "$work/count")" = 2 ] || fail "a second ROM reused the first preparation ($(cat "$work/count"))"
 
-# Logging off still prepares. An unwritable log does not skip it.
-mkdir -p "$work/logs"
-printf '%s\n' x > "$work/notdir"
+# Logging is requested and the log cannot be opened. Preparation still runs.
+mkdir -p "$work/logs/paks/GB.log"
 rc=0
-ROM="$work/lib/Roms/GB/game.gb" \
+ROM="$one" EMU_TAG=GB ZLYME_LOG_FORCE=1 \
 	ZLYME_LAUNCH_PREP_SH=$PREP \
 	ZLYME_LIBRARY_SH=$LIB \
 	ZLYME_LIBRARIES_FILE=$work/libs \
 	ZLYME_RUN_DIR=$work/run \
 	ZLYME_BIOS_PY=$ROOT/board/my355/fsoverlay/usr/share/zlyme/bios-union.py \
-	ZLYME_LOG_ROOT=$work/notdir \
-	sh -c '. "$1"; printf "%s\n" "$BIOS_PATH"' sh "$LOG" >"$work/bios.out" || rc=$?
+	ZLYME_LOG_ROOT=$work/logs \
+	sh -c 'set -eu; . "$1"; printf "%s\n" "$BIOS_PATH"' sh "$LOG" >"$work/bios.out" || rc=$?
 [ "$rc" -eq 0 ] || fail "an unwritable log skipped preparation"
+if [ -f "$work/logs/paks/GB.log" ]; then
+	fail "a directory was treated as an opened log"
+fi
 grep -q "$work/run/bios-cache" "$work/bios.out" || fail "preparation did not set the BIOS path ($(cat "$work/bios.out"))"
+
+# No registry is not the OS card.
+rc=0
+ROM=/storage/Roms/GB/game.gb \
+	ZLYME_LIBRARY_SH=$LIB \
+	ZLYME_LIBRARIES_FILE=$work/no-such-list \
+	sh -c '. "$1"' sh "$PREP" >/dev/null 2>"$work/noreg.err" || rc=$?
+[ "$rc" -ne 0 ] || fail "a missing library list selected a card"
+grep -q 'library list is not available' "$work/noreg.err" || fail "missing list was reported as a matched card ($(cat "$work/noreg.err"))"
 
 # The stock launcher calls preparation even when pak-log.sh is absent.
 grep -q 'ZLYME_LAUNCH_PREP_SH' "$GB" || fail "GB does not call launch preparation"

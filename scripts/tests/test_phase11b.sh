@@ -196,7 +196,7 @@ if grep -E 'rm -rf "\$prefix"|rm -rf "\$(prefix_dir)"' "$WINE_PREFIX" >/dev/null
 fi
 grep -q 'zlyme-wine-prefix prepare' "$WINE_LAUNCH" || fail "launcher prepare"
 grep -q 'zlyme-weston-run wine' "$WINE_LAUNCH" || fail "weston"
-LAUNCH=$ROOT/package/system/nextui/zlyme/pak-launch.sh
+LAUNCH=$ROOT/package/system/zlyme-session/pak-launch.sh
 grep -q '/usr/sbin/zlyme-wine-prefix' "$LAUNCH" || fail "wine prefix helper"
 awk '
 	/wait "\$_pak_waiter"/ { seen = 1 }

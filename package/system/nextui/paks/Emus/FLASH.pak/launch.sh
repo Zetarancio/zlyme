@@ -39,7 +39,10 @@ if [ -z "${library:-}" ]; then
 		library=$(zlyme_library_root "$ROM")
 	fi
 fi
-[ -n "${library:-}" ] || library=/storage
+if [ -z "${library:-}" ]; then
+	echo "ruffle: library is unknown" >&2
+	exit 1
+fi
 
 data=$library/Saves/FLASH/flash_data
 flash=$(dirname "$ROM")

@@ -66,13 +66,6 @@ define NEXTUI_BUILD_CMDS
 		-o $(@D)/zlyme-bcsh \
 		$(NEXTUI_PKGDIR)/zlyme/zlyme-bcsh.c \
 		-L$(@D) -lmsettings $(TARGET_LDFLAGS) -lrt -ldrm
-	$(TARGET_CC) $(TARGET_CFLAGS) -Wall -Wextra -Werror -std=gnu99 \
-		-I$(BR2_EXTERNAL_ZLYME_PATH)/package/system/zlyme-input \
-		-o $(@D)/zlyme-pak-hotkey \
-		$(NEXTUI_PKGDIR)/zlyme/zlyme-pak-hotkey.c
-	$(TARGET_CC) $(TARGET_CFLAGS) -Wall -Wextra -Werror -std=gnu99 \
-		-o $(@D)/zlyme-pak-spawn \
-		$(NEXTUI_PKGDIR)/zlyme/zlyme-pak-spawn.c
 	$(TARGET_CC) $(TARGET_CFLAGS) -Wall -Wextra \
 		-I$(NEXTUI_PKGDIR)/zlyme/gamepad-ff \
 		-o $(@D)/zlyme-gamepad-ff \
@@ -161,8 +154,6 @@ define NEXTUI_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(@D)/nextval.elf $(TARGET_DIR)/usr/bin/nextval.elf
 	$(INSTALL) -D -m 0755 $(@D)/libmsettings.so $(TARGET_DIR)/usr/lib/libmsettings.so
 	$(INSTALL) -D -m 0755 $(@D)/zlyme-bcsh $(TARGET_DIR)/usr/sbin/zlyme-bcsh
-	$(INSTALL) -D -m 0755 $(@D)/zlyme-pak-hotkey $(TARGET_DIR)/usr/sbin/zlyme-pak-hotkey
-	$(INSTALL) -D -m 0755 $(@D)/zlyme-pak-spawn $(TARGET_DIR)/usr/sbin/zlyme-pak-spawn
 	$(INSTALL) -D -m 0755 $(@D)/zlyme-gamepad-ff $(TARGET_DIR)/usr/sbin/zlyme-gamepad-ff
 	rm -f $(TARGET_DIR)/usr/bin/keymon.elf \
 		$(TARGET_DIR)/usr/bin/minarch.elf \
@@ -195,14 +186,6 @@ define NEXTUI_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/sbin/zlyme-stock-seed
 	$(INSTALL) -D -m 0755 $(NEXTUI_PKGDIR)/zlyme/zlyme-core-sync \
 		$(TARGET_DIR)/usr/sbin/zlyme-core-sync
-	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/zlyme/pak-input.sh \
-		$(TARGET_DIR)/usr/share/zlyme/pak-input.sh
-	$(INSTALL) -D -m 0755 $(NEXTUI_PKGDIR)/zlyme/drm-release.py \
-		$(TARGET_DIR)/usr/bin/zlyme-drm-release
-	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/zlyme/pak-log.sh \
-		$(TARGET_DIR)/usr/share/nextui/bin/pak-log.sh
-	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/zlyme/pak-launch.sh \
-		$(TARGET_DIR)/usr/share/nextui/bin/pak-launch.sh
 	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/zlyme/ppsspp-binds.sh \
 		$(TARGET_DIR)/usr/share/nextui/bin/ppsspp-binds.sh
 	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/zlyme/flycast-binds.sh \
@@ -244,11 +227,7 @@ define NEXTUI_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/share/nextui/emu-alts.txt
 	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/emu-defaults.txt \
 		$(TARGET_DIR)/usr/share/nextui/emu-defaults.txt
-	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/zlyme/zlyme-library.sh \
-		$(TARGET_DIR)/usr/share/nextui/bin/zlyme-library.sh
 	rm -f $(TARGET_DIR)/usr/share/nextui/bin/zlyme-migrate-tree.sh
-	$(INSTALL) -D -m 0755 $(NEXTUI_PKGDIR)/zlyme/zlyme-library.sh \
-		$(TARGET_DIR)/usr/sbin/zlyme-library
 	$(INSTALL) -D -m 0755 $(NEXTUI_PKGDIR)/zlyme/zlyme-game-cleanup.sh \
 		$(TARGET_DIR)/usr/sbin/zlyme-game-cleanup
 	$(INSTALL) -D -m 0755 $(@D)/show.elf \

@@ -11,7 +11,7 @@ dol=$ROOT/package/emulators/libretro-dolphin/start_dolphin.sh
 dbinds=$ROOT/package/emulators/libretro-dolphin/dolphin-binds.sh
 dc=$ROOT/package/system/nextui/paks/Emus/DC.pak/launch.sh
 fbinds=$ROOT/package/system/nextui/zlyme/flycast-binds.sh
-pak=$ROOT/package/system/nextui/zlyme/pak-launch.sh
+pak=$ROOT/package/system/zlyme-session/pak-launch.sh
 pm=$ROOT/package/system/portmaster/zlyme-portmaster-mounts.sh
 mounts_lib=$ROOT/board/my355/fsoverlay/usr/share/zlyme/mounts.sh
 
