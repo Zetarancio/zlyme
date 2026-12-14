@@ -50,7 +50,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
-      - uses: justinthelaw/maximize-github-runner-space@bbaad53e5c844645ef54d9309adf96be46ab159e # v0.12.4
+      - uses: justinthelaw/maximize-github-runner-space@1405e66dd76b2abd1af227ecae08ffcea76a934d # v0.12.5
         continue-on-error: true
         with:
           skip-components: docker-engine
