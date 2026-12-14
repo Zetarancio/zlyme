@@ -112,7 +112,9 @@ case "${1:-}" in
 		;;
 	unblank)
 		rm -f "$blank"
-		step=$(read_saved) || exit 1
+		if ! step=$(read_saved); then
+			step=5
+		fi
 		apply_panel "$step" || exit 1
 		;;
 	*)

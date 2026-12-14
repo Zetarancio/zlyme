@@ -12,6 +12,11 @@ export ZLYME_BRIGHTNESS_FILE=$work/saved
 export ZLYME_BRIGHTNESS_BLANK=$work/blank
 [ "$( "$bin" get )" = 5 ] || fail "a missing preference was not the product default"
 [ ! -e "$work/saved" ] || fail "get created a preference"
+"$bin" blank
+[ "$(cat "$work/panel")" = 0 ] || fail "blanking left the panel on"
+"$bin" unblank
+[ "$(cat "$work/panel")" = 96 ] || fail "unblank did not restore the product default"
+[ ! -e "$work/saved" ] || fail "unblank created a preference"
 "$bin" set 4
 [ "$(cat "$work/panel")" = 64 ] || fail "step 4 did not write 64"
 [ "$(cat "$work/saved")" = 4 ] || fail "step 4 was not saved"
