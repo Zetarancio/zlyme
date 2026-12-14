@@ -26,8 +26,18 @@ pin=$(sed -n 's/^NEXTUI_VERSION = //p' "$ROOT/package/system/nextui/nextui.mk" |
 printf '%s\n' "$pin" | grep -Eq '^[0-9a-f]{40}$' || fail "NextUI pin is not a commit"
 next=${ZLYME_NEXTUI_SRC:-$ROOT/../NextUI}
 if [ -f "$next/workspace/all/nextui/nextui.c" ]; then
-	got=$(git -C "$next" rev-parse HEAD 2>/dev/null || true)
-	[ "$got" = "$pin" ] || fail "NextUI checkout is not the selected pin"
+	# The Art Book job runs this repository as root inside the build
+	# image. Git refuses a checkout owned by the runner unless this
+	# command names that directory. A different path stays untrusted.
+	next=$(CDPATH= cd -- "$next" && pwd -P)
+	pin_err=$(mktemp)
+	if ! got=$(git -C "$next" -c "safe.directory=$next" rev-parse --verify HEAD 2>"$pin_err"); then
+		detail=$(tr '\n' ' ' < "$pin_err")
+		rm -f "$pin_err"
+		fail "could not read the NextUI checkout: $detail"
+	fi
+	rm -f "$pin_err"
+	[ "$got" = "$pin" ] || fail "NextUI checkout $got is not the selected pin"
 	grep -q 'zlyme_recent_bg_choice' "$next/workspace/all/nextui/nextui.c" \
 		|| fail "Recently Played no longer uses the firmware picture"
 	grep -q 'zlyme_recent_user_path' "$next/workspace/all/nextui/nextui.c" \
