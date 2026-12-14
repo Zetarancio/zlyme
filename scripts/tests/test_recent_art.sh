@@ -24,7 +24,7 @@ fi
 # the selected frontend. The pin is not artwork metadata.
 pin=$(sed -n 's/^NEXTUI_VERSION = //p' "$ROOT/package/system/nextui/nextui.mk" | tr -d '[:space:]')
 printf '%s\n' "$pin" | grep -Eq '^[0-9a-f]{40}$' || fail "NextUI pin is not a commit"
-next=${ZLYME_NEXTUI_SRC:-$ROOT/NextUI}
+next=${ZLYME_NEXTUI_SRC:-$ROOT/../NextUI}
 if [ -f "$next/workspace/all/nextui/nextui.c" ]; then
 	got=$(git -C "$next" rev-parse HEAD 2>/dev/null || true)
 	[ "$got" = "$pin" ] || fail "NextUI checkout is not the selected pin"
