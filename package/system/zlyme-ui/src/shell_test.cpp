@@ -70,6 +70,14 @@ int main() {
            "back kept the game index as the system row");
     zlyme::apply_action(&lists, zlyme::Action::Back, fake_status, &reads);
     expect(lists.screen == zlyme::Screen::Home && lists.row == 0, "back from the library kept a system row");
+    zlyme::Model wide;
+    wide.screen = zlyme::Screen::Games;
+    wide.list_count = 40;
+    for (int i = 0; i < 20; ++i)
+        zlyme::apply_action(&wide, zlyme::Action::Down, fake_status, &reads);
+    expect(wide.row == 20, "down stopped early in a long list");
+    expect(wide.row >= wide.window && wide.row < wide.window + zlyme::kListWindow,
+           "the selection left the visible window");
     expect(zlyme::rml_text("A<B>&\"{}") == "A&lt;B&gt;&amp;&quot;&#123;&#125;",
            "a title was not inserted as text");
     zlyme::note_status(&model, -1, false, 5, true);

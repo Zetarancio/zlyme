@@ -8,6 +8,7 @@ void enter_list(Model* model, Screen screen, int row) {
     model->screen = screen;
     model->row = row;
     model->list_count = 0;
+    model->window = 0;
 }
 
 }  // namespace
@@ -55,6 +56,7 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
             model->system_index = model->row;
             enter_list(model, Screen::Games, 0);
         }
+        reveal_selection(model);
         return;
     }
     if (action == Action::Back)
@@ -79,6 +81,25 @@ void note_status(Model* model, int volume, bool volume_ok, int brightness, bool 
         model->status.brightness_state = Reading::Missing;
     }
     model->status.known = volume_ok || brightness_ok;
+}
+
+void reveal_selection(Model* model) {
+    if (model == nullptr || model->list_count <= 0) {
+        if (model != nullptr)
+            model->window = 0;
+        return;
+    }
+    if (model->row >= model->list_count)
+        model->row = model->list_count - 1;
+    if (model->row < 0)
+        model->row = 0;
+    if (model->window < 0 || model->row < model->window)
+        model->window = model->row;
+    else if (model->row >= model->window + kListWindow)
+        model->window = model->row - kListWindow + 1;
+    const int max_start = model->list_count > kListWindow ? model->list_count - kListWindow : 0;
+    if (model->window > max_start)
+        model->window = max_start;
 }
 
 std::string rml_text(const std::string& text) {

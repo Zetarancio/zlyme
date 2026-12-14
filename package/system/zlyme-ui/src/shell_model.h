@@ -27,6 +27,7 @@ struct Model {
     // 0 means the current list has no selectable row. The shell fills this
     // after a scan. A placeholder line is not a system.
     int list_count = 0;
+    int window = 0;
     int system_index = 0;
     Status status{};
     int status_reads = 0;
@@ -35,7 +36,13 @@ struct Model {
 
 using ReadStatus = Status (*)(void* ctx);
 
+constexpr int kListWindow = 8;
+
 void apply_action(Model* model, Action action, ReadStatus read, void* ctx);
+
+// Keep the selected row inside the visible window. An empty list does
+// not clear a row that is waiting for the next scan.
+void reveal_selection(Model* model);
 
 // Volume and brightness are independent. A missing volume does not clear brightness.
 void note_status(Model* model, int volume, bool volume_ok, int brightness, bool brightness_ok);

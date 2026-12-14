@@ -4,6 +4,8 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
+#include <cstdlib>
 #include <mutex>
 #include <thread>
 
@@ -28,17 +30,47 @@ CommandResult run_bounded(const char* const* args, int timeout_ms, int max_bytes
     const auto start = std::chrono::steady_clock::now();
     bool exited = false;
     int code = -1;
+    bool saw_eof = output == nullptr;
+    auto take_output = [&] {
+        if (output == nullptr || saw_eof)
+            return false;
+        char buf[64];
+        const bool at_cap = static_cast<int>(result.output.size()) >= max_bytes;
+        const size_t want = at_cap ? 1 : static_cast<size_t>(max_bytes - static_cast<int>(result.output.size()));
+        const size_t got = SDL_ReadIO(output, buf, want > sizeof buf ? sizeof buf : want);
+        if (got == 0) {
+            const SDL_IOStatus io = SDL_GetIOStatus(output);
+            if (io == SDL_IO_STATUS_EOF)
+                saw_eof = true;
+            else if (io == SDL_IO_STATUS_ERROR)
+                result.io_error = true;
+            return false;
+        }
+        if (at_cap) {
+            result.truncated = true;
+            return true;
+        }
+        const size_t room = static_cast<size_t>(max_bytes - static_cast<int>(result.output.size()));
+        if (got > room) {
+            result.output.append(buf, room);
+            result.truncated = true;
+        } else {
+            result.output.append(buf, got);
+        }
+        return true;
+    };
+    auto drain = [&] {
+        int spins = 0;
+        while (!saw_eof && !result.io_error && spins < 10000) {
+            if (!take_output()) {
+                if (saw_eof || result.io_error)
+                    break;
+                SDL_Delay(1);
+                spins += 1;
+            }
+        }
+    };
     while (!exited) {
-        auto take_output = [&] {
-            if (output == nullptr || static_cast<int>(result.output.size()) >= max_bytes)
-                return;
-            char buf[64];
-            const int room = max_bytes - static_cast<int>(result.output.size());
-            const size_t want = static_cast<size_t>(room) < sizeof buf ? static_cast<size_t>(room) : sizeof buf;
-            const size_t got = SDL_ReadIO(output, buf, want);
-            if (got > 0)
-                result.output.append(buf, got < want ? got : want);
-        };
         take_output();
         exited = SDL_WaitProcess(process, false, &code);
         if (exited)
@@ -47,46 +79,59 @@ CommandResult run_bounded(const char* const* args, int timeout_ms, int max_bytes
                                  std::chrono::steady_clock::now() - start)
                                  .count();
         if ((cancel != nullptr && cancel->load()) || elapsed >= timeout_ms) {
-            SDL_KillProcess(process, true);
+            if (!SDL_KillProcess(process, true))
+                result.kill_failed = true;
             result.killed = true;
-            take_output();
-            SDL_WaitProcess(process, true, &code);
+            drain();
+            if (!SDL_WaitProcess(process, true, &code))
+                result.wait_failed = true;
             exited = true;
             break;
         }
-        SDL_Delay(10);
+        if (!saw_eof)
+            SDL_Delay(10);
     }
+    drain();
+    if (!exited && !SDL_WaitProcess(process, true, &code))
+        result.wait_failed = true;
     result.finished = true;
     result.status = code;
     SDL_DestroyProcess(process);
     return result;
 }
 
-namespace {
-
-int parse_number(const CommandResult& result, int max_value) {
-    if (!result.finished || result.killed || result.status != 0)
-        return -1;
-    if (result.output.empty())
-        return -1;
-    int value = 0;
-    bool any = false;
-    for (char ch : result.output) {
-        if (ch == '\n' || ch == '\r' || ch == ' ')
-            break;
+bool parse_tool_number(const CommandResult& result, int max_value, int* value) {
+    if (value == nullptr)
+        return false;
+    *value = -1;
+    if (!result.finished || result.killed || result.truncated || result.io_error || result.kill_failed ||
+        result.wait_failed || result.status != 0)
+        return false;
+    std::string text = result.output;
+    if (!text.empty() && text.back() == '\n')
+        text.pop_back();
+    if (!text.empty() && text.back() == '\r')
+        text.pop_back();
+    if (text.empty())
+        return false;
+    std::int64_t parsed = 0;
+    for (char ch : text) {
         if (ch < '0' || ch > '9')
-            return -1;
-        any = true;
-        value = value * 10 + (ch - '0');
-        if (value > max_value)
-            return -1;
+            return false;
+        parsed = parsed * 10 + (ch - '0');
+        if (parsed > max_value)
+            return false;
     }
-    if (!any)
-        return -1;
-    return value;
+    *value = static_cast<int>(parsed);
+    return true;
 }
 
-}  // namespace
+std::string status_tool(const char* name) {
+    const char* root = std::getenv("ZLYME_UI_TOOL_ROOT");
+    if (root != nullptr && root[0] != '\0')
+        return std::string(root) + "/" + name;
+    return std::string("/usr/sbin/") + name;
+}
 
 struct StatusWorker::Impl {
     std::mutex mu;
@@ -117,14 +162,22 @@ StatusWorker::StatusWorker() : impl_(new Impl) {
                 impl_->running = true;
                 generation = impl_->generation;
             }
-            const char* volume_args[] = {"zlyme-audio", "getSystemVolume", nullptr};
-            const char* bright_args[] = {"zlyme-brightness", "get", nullptr};
+            const std::string volume_bin = status_tool("zlyme-audio");
+            const std::string bright_bin = status_tool("zlyme-brightness");
+            const char* volume_args[] = {volume_bin.c_str(), "getSystemVolume", nullptr};
+            const char* bright_args[] = {bright_bin.c_str(), "get", nullptr};
             const CommandResult volume = run_bounded(volume_args, kTimeoutMs, kMaxBytes, &impl_->stop);
             const CommandResult bright = run_bounded(bright_args, kTimeoutMs, kMaxBytes, &impl_->stop);
             StatusQuery query;
             query.generation = generation;
-            const int volume_value = parse_number(volume, 100);
-            const int bright_value = parse_number(bright, 10);
+            const int volume_value = [&] {
+                int parsed = -1;
+                return parse_tool_number(volume, 100, &parsed) ? parsed : -1;
+            }();
+            const int bright_value = [&] {
+                int parsed = -1;
+                return parse_tool_number(bright, 10, &parsed) ? parsed : -1;
+            }();
             query.volume_ok = volume_value >= 0;
             query.brightness_ok = bright_value >= 0;
             if (query.volume_ok)

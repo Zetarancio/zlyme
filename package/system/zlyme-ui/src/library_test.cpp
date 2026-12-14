@@ -1,9 +1,13 @@
 #include "library.h"
 
+#include <chrono>
 #include <cstdio>
+#include <cstdlib>
+#include <dirent.h>
 #include <fstream>
 #include <string>
 #include <sys/stat.h>
+#include <unistd.h>
 
 static int fails;
 
@@ -29,7 +33,56 @@ static void mkpath(const std::string& path) {
     mkdir(path.c_str(), 0755);
 }
 
+static void rm_tree(const std::string& path) {
+    struct stat st;
+    if (lstat(path.c_str(), &st) != 0)
+        return;
+    if (S_ISLNK(st.st_mode) || !S_ISDIR(st.st_mode)) {
+        unlink(path.c_str());
+        return;
+    }
+    DIR* handle = opendir(path.c_str());
+    if (handle != nullptr) {
+        while (dirent* ent = readdir(handle)) {
+            const std::string name = ent->d_name;
+            if (name == "." || name == "..")
+                continue;
+            rm_tree(path + "/" + name);
+        }
+        closedir(handle);
+    }
+    rmdir(path.c_str());
+}
+
+static int games_named(const zlyme::LibraryView& view, const std::string& name) {
+    int count = 0;
+    for (const zlyme::GameRow& game : view.games) {
+        if (game.name == name)
+            count += 1;
+    }
+    return count;
+}
+
+static int rss_kb() {
+    std::ifstream in("/proc/self/status");
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.compare(0, 6, "VmRSS:") == 0) {
+            int value = 0;
+            for (char ch : line) {
+                if (ch >= '0' && ch <= '9')
+                    value = value * 10 + (ch - '0');
+            }
+            return value;
+        }
+    }
+    return -1;
+}
+
 int main() {
+    const char* systems = std::getenv("ZLYME_SYSTEMS_DIR");
+    if (systems == nullptr || systems[0] == '\0')
+        return 1;
     char dir[] = "/tmp/zlyme-lib-XXXXXX";
     if (mkdtemp(dir) == nullptr)
         return 1;
@@ -39,35 +92,165 @@ int main() {
     mkpath(a + "/Roms/Game Boy (GB)");
     mkpath(b + "/Roms/Game Boy (GB)");
     mkpath(a + "/Roms/Empty (E)");
+    mkpath(a + "/roms/Other (GB)");
+    mkpath(a + "/Roms/Sony PlayStation (PS)");
+    mkpath(a + "/Roms/Game Boy (GB)/Imgs");
+    mkpath(a + "/Roms/Game Boy (GB)/nested");
     write_file(a + "/Roms/Game Boy (GB)/same.gb", "a");
-    write_file(b + "/Roms/Game Boy (GB)/same.gb", "b");
+    write_file(a + "/Roms/Game Boy (GB)/nested/same.gb", "a2");
+    write_file(b + "/Roms/Game Boy (GB)/same.gb", "bbbb");
     write_file(a + "/Roms/Game Boy (GB)/.hidden.gb", "no");
+    write_file(a + "/Roms/Game Boy (GB)/_skip.gb", "no");
+    write_file(a + "/Roms/Game Boy (GB)/skip.gb.disabled", "no");
+    write_file(a + "/Roms/Game Boy (GB)/note.txt", "no");
+    write_file(a + "/Roms/Game Boy (GB)/map.txt", "renamed.gb\tRenamed\n");
+    write_file(a + "/Roms/Game Boy (GB)/renamed.gb", "r");
+    write_file(a + "/roms/Other (GB)/extra.gb", "no");
+    write_file(a + "/Roms/Sony PlayStation (PS)/Game.cue", "cue");
+    write_file(a + "/Roms/Sony PlayStation (PS)/Game.bin", "bin");
+    write_file(a + "/Roms/Game Boy (GB)/Imgs/shot.png", "png");
     mkpath(a + "/Roms/Game Boy (GB)/not-a-rom");
-    write_file(root + "/libraries", a + "\n" + b + "\n");
+    write_file(root + "/libraries", a + "\n" + b + "\n" + root + "/missing-card\n");
     write_file(root + "/bios-generation", "3\n");
 
-    const zlyme::LibraryView view = zlyme::scan_libraries(root + "/libraries", root + "/bios-generation");
-    expect(view.registry_ok, "registry was not read");
-    expect(view.generation == 3, "generation was not read");
+    const zlyme::LibraryView view =
+        zlyme::scan_libraries(root + "/libraries", root + "/bios-generation", systems);
+    expect(view.registry_ok && view.catalog_ok, "registry or catalog was not read");
+    expect(view.generation_kind == zlyme::GenerationKind::Value && view.generation == 3,
+           "generation 3 was not a value");
     expect(!view.empty, "games were missed");
-    int same = 0;
+    expect(view.partial, "a missing card was ignored");
+    expect(view.systems.size() == 2, "systems were not grouped by tag");
+    expect(games_named(view, "same.gb") == 3, "a repeated title was collapsed");
+    int labels = 0;
+    std::string first_label;
+    bool labels_differ = false;
     for (const zlyme::GameRow& game : view.games) {
-        if (game.name == "same.gb")
-            same += 1;
-        expect(game.path.find(game.library) == 0, "identity dropped the library");
+        if (game.name != "same.gb")
+            continue;
+        labels += 1;
+        if (first_label.empty())
+            first_label = game.distinction;
+        else if (game.distinction != first_label)
+            labels_differ = true;
+        expect(!game.distinction.empty(), "a repeated title had no distinction");
     }
-    expect(same == 2, "the same title on two cards collapsed");
-    expect(view.systems.size() >= 2, "system rows were dropped");
+    expect(labels == 3 && labels_differ, "repeated titles on one card looked identical");
+    expect(games_named(view, "extra.gb") == 0, "a second ROM spelling was scanned");
+    expect(games_named(view, "note.txt") == 0, "a text file was a game");
+    expect(games_named(view, "Renamed") == 1, "map.txt did not rename the game");
+    expect(games_named(view, "Game.bin") == 0 && games_named(view, "Game.cue") == 1,
+           "a companion disc was listed beside its cue");
+    int distinguished = 0;
+    for (const zlyme::GameRow& game : view.games) {
+        if (game.name == "same.gb" && !game.distinction.empty())
+            distinguished += 1;
+        expect(game.path.find(game.library) == 0, "the launch path left its library");
+        expect(game.relative.find(game.name == "Renamed" ? "renamed.gb" : game.name) != std::string::npos ||
+                   game.name == "Renamed",
+               "the relative path lost the file");
+    }
+    expect(distinguished == 3, "repeated titles were not distinguished");
+    expect(zlyme::find_system(view, "GB") == 0 || zlyme::find_system(view, "PS") >= 0, "tags were dropped");
+    const int gb = zlyme::find_system(view, "GB");
+    expect(gb >= 0, "GB was not a system");
+    const int same_row = zlyme::find_game_row(view, "GB", a, "Roms/Game Boy (GB)/same.gb", 1, 0, false);
+    expect(same_row >= 0, "the path identity was not found");
+    const zlyme::GameRow* same = nullptr;
+    int seen = 0;
+    for (const zlyme::GameRow& game : view.games) {
+        if (game.tag != "GB")
+            continue;
+        if (seen == same_row)
+            same = &game;
+        seen += 1;
+    }
+    expect(same != nullptr && same->bytes == 1, "the saved size was wrong");
+    if (same != nullptr) {
+        expect(zlyme::find_game_row(view, "GB", a, same->relative, same->bytes, same->mtime, true) == same_row,
+               "an unchanged file was dropped after a generation change");
+        expect(zlyme::find_game_row(view, "GB", a, same->relative, 99, same->mtime, true) == -1,
+               "a replaced file kept the old row");
+    }
 
-    const zlyme::LibraryView missing = zlyme::scan_libraries(root + "/absent", root + "/bios-generation");
-    expect(!missing.registry_ok, "a missing registry looked like an empty library");
-    expect(missing.games.empty(), "a missing registry invented games");
+    const zlyme::LibraryView missing =
+        zlyme::scan_libraries(root + "/absent", root + "/bios-generation", systems);
+    expect(!missing.registry_ok && missing.games.empty(), "a missing registry invented games");
 
     write_file(root + "/empty-list", "");
-    const zlyme::LibraryView empty = zlyme::scan_libraries(root + "/empty-list", root + "/missing-gen");
-    expect(empty.registry_ok && empty.empty, "an empty registry was not empty");
-    expect(empty.generation == 0, "a missing generation was not zero");
+    const zlyme::LibraryView empty =
+        zlyme::scan_libraries(root + "/empty-list", root + "/missing-gen", systems);
+    expect(empty.registry_ok && empty.empty && !empty.partial, "an empty registry was not empty");
+    expect(empty.generation_kind == zlyme::GenerationKind::Absent, "a missing generation looked like zero");
 
+    write_file(root + "/zero", "0\n");
+    const zlyme::Publication zero = zlyme::read_publication(root + "/empty-list", root + "/zero");
+    expect(zero.kind == zlyme::GenerationKind::Value && zero.generation == 0, "zero was invalid");
+    write_file(root + "/bad-zero", "00\n");
+    write_file(root + "/overflow", "2147483648\n");
+    write_file(root + "/max", "2147483647\n");
+    write_file(root + "/text", "nope\n");
+    write_file(root + "/nonewline", "3");
+    expect(zlyme::read_publication(root + "/empty-list", root + "/bad-zero").kind ==
+               zlyme::GenerationKind::Invalid,
+           "leading zeros were a generation");
+    expect(zlyme::read_publication(root + "/empty-list", root + "/overflow").kind ==
+               zlyme::GenerationKind::Invalid,
+           "an overflowing generation was accepted");
+    expect(zlyme::read_publication(root + "/empty-list", root + "/max").generation == 2147483647,
+           "the last generation was rejected");
+    expect(zlyme::read_publication(root + "/empty-list", root + "/text").kind == zlyme::GenerationKind::Invalid,
+           "text was a generation");
+    expect(zlyme::read_publication(root + "/empty-list", root + "/nonewline").kind ==
+               zlyme::GenerationKind::Invalid,
+           "a generation without a newline was accepted");
+
+    mkpath(root + "/linked-card/real/Game Boy (GB)");
+    write_file(root + "/linked-card/real/Game Boy (GB)/link.gb", "l");
+    symlink("real", (root + "/linked-card/Roms").c_str());
+    write_file(root + "/link-libraries", root + "/linked-card\n");
+    write_file(root + "/link-gen", "1\n");
+    const zlyme::LibraryView linked =
+        zlyme::scan_libraries(root + "/link-libraries", root + "/link-gen", systems);
+    expect(games_named(linked, "link.gb") == 0, "a symlinked ROM directory was walked");
+
+    mkpath(root + "/only-caps/ROMS/Game Boy (GB)");
+    write_file(root + "/only-caps/ROMS/Game Boy (GB)/caps.gb", "c");
+    write_file(root + "/caps-libraries", root + "/only-caps\n");
+    const zlyme::LibraryView caps =
+        zlyme::scan_libraries(root + "/caps-libraries", root + "/link-gen", systems);
+    expect(games_named(caps, "caps.gb") == 1, "ROMS was not a supported spelling");
+
+    write_file(root + "/bios-generation", "4\n");
+    expect(!zlyme::same_publication(view.seen, zlyme::read_publication(root + "/libraries", root + "/bios-generation")),
+           "a generation change still matched the scan");
+
+    std::atomic<bool> cancel{true};
+    const zlyme::LibraryView stopped =
+        zlyme::scan_libraries(root + "/libraries", root + "/bios-generation", systems, &cancel);
+    expect(stopped.cancelled && stopped.games.empty(), "a cancelled scan kept going");
+
+    mkpath(root + "/wide/Roms/Game Boy (GB)");
+    for (int i = 0; i < 2000; ++i) {
+        char name[32];
+        std::snprintf(name, sizeof name, "g%04d.gb", i);
+        write_file(root + "/wide/Roms/Game Boy (GB)/" + name, "x");
+    }
+    write_file(root + "/wide-libraries", root + "/wide\n");
+    write_file(root + "/wide-gen", "2\n");
+    const int before = rss_kb();
+    const auto started = std::chrono::steady_clock::now();
+    const zlyme::LibraryView wide =
+        zlyme::scan_libraries(root + "/wide-libraries", root + "/wide-gen", systems);
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                             std::chrono::steady_clock::now() - started)
+                             .count();
+    const int after = rss_kb();
+    expect(wide.games.size() == 2000 && wide.systems.size() == 1, "the large library was incomplete");
+    std::printf("library large host_ms=%lld rss_before_kb=%d rss_after_kb=%d games=%zu\n",
+                static_cast<long long>(elapsed), before, after, wide.games.size());
+
+    rm_tree(root);
     if (fails)
         return 1;
     std::printf("library scan ok\n");

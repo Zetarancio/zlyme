@@ -50,10 +50,14 @@ printf '%s\n' 5
 EOF
 chmod +x "$work/zlyme-audio" "$work/zlyme-brightness"
 PATH="$work:$PATH" \
+	ZLYME_UI_TOOL_ROOT="$work" \
+	ZLYME_SYSTEMS_DIR="$ROOT/package/system/zlyme-systems" \
 	ZLYME_UI_THEME="$ROOT/package/system/zlyme-ui/theme" \
 	ZLYME_UI_RENDER_DRIVER="${ZLYME_UI_RENDER_DRIVER:-software}" \
 	timeout 20 "$work/zlyme-ui" --shell --demo --screenshot "$work/frame.png" >"$work/out" 2>"$work/err"
 PATH="$work:$PATH" \
+	ZLYME_UI_TOOL_ROOT="$work" \
+	ZLYME_SYSTEMS_DIR="$ROOT/package/system/zlyme-systems" \
 	ZLYME_UI_THEME="$ROOT/package/system/zlyme-ui/theme" \
 	ZLYME_UI_RENDER_DRIVER="${ZLYME_UI_RENDER_DRIVER:-software}" \
 	ZLYME_UI_INPUT=pad \
@@ -62,19 +66,42 @@ grep -q 'screen status volume=40 brightness=5' "$work/pad.err" || fail "pad inpu
 grep -q 'screen home' "$work/err" || fail "home was not shown"
 grep -q 'screen status volume=40 brightness=5' "$work/err" || fail "status was not shown ($(cat "$work/err"))"
 [ -s "$work/frame.png" ] || fail "screenshot was not written"
-mkdir -p "$work/card/Roms/A}}{{ (ZZ)"
-printf 'fixture\n' > "$work/card/Roms/A}}{{ (ZZ)/a}}{{b.txt"
-printf '%s\n' "$work/card" > "$work/libraries"
+mkdir -p "$work/card/Roms/A}}{{ (GB)" "$work/other/Roms/A}}{{ (GB)"
+printf 'fixture\n' > "$work/card/Roms/A}}{{ (GB)/a}}{{b.gb"
+printf 'other\n' > "$work/other/Roms/A}}{{ (GB)/a}}{{b.gb"
+printf 'no\n' > "$work/card/Roms/A}}{{ (GB)/note.txt"
+printf 'no\n' > "$work/card/Roms/A}}{{ (GB)/.hidden.gb"
+printf '%s\n' "$work/card" "$work/other" > "$work/libraries"
 printf '%s\n' 1 > "$work/generation"
 PATH="$work:$PATH" \
+	ZLYME_UI_TOOL_ROOT="$work" \
+	ZLYME_SYSTEMS_DIR="$ROOT/package/system/zlyme-systems" \
 	ZLYME_UI_THEME="$ROOT/package/system/zlyme-ui/theme" \
 	ZLYME_UI_RENDER_DRIVER="${ZLYME_UI_RENDER_DRIVER:-software}" \
 	ZLYME_UI_INPUT=library \
 	ZLYME_LIBRARIES_FILE="$work/libraries" \
 	ZLYME_BIOS_GENERATION="$work/generation" \
 	timeout 20 "$work/zlyme-ui" --shell --demo >"$work/lib.out" 2>"$work/lib.err"
-grep -q 'screen library rows=1 painted=1' "$work/lib.err" || fail "library list was not painted ($(cat "$work/lib.err"))"
-grep -q 'screen games rows=1 painted=1' "$work/lib.err" || fail "game list was not painted ($(cat "$work/lib.err"))"
+grep -q 'screen library rows=1 row=0 window=0 painted=1' "$work/lib.err" || fail "library list was not painted ($(cat "$work/lib.err"))"
+grep -q 'screen games rows=2 row=0 window=0 painted=2' "$work/lib.err" || fail "game list was not painted ($(cat "$work/lib.err"))"
+mkdir -p "$work/wide/Roms/Game Boy (GB)"
+i=0
+while [ "$i" -lt 2000 ]; do
+	printf 'x\n' > "$work/wide/Roms/Game Boy (GB)/g$(printf '%04d' "$i").gb"
+	i=$((i + 1))
+done
+printf '%s\n' "$work/wide" > "$work/wide-libraries"
+printf '%s\n' 2 > "$work/wide-gen"
+PATH="$work:$PATH" \
+	ZLYME_UI_TOOL_ROOT="$work" \
+	ZLYME_SYSTEMS_DIR="$ROOT/package/system/zlyme-systems" \
+	ZLYME_UI_THEME="$ROOT/package/system/zlyme-ui/theme" \
+	ZLYME_UI_RENDER_DRIVER="${ZLYME_UI_RENDER_DRIVER:-software}" \
+	ZLYME_UI_INPUT=scroll \
+	ZLYME_LIBRARIES_FILE="$work/wide-libraries" \
+	ZLYME_BIOS_GENERATION="$work/wide-gen" \
+	timeout 20 "$work/zlyme-ui" --shell --demo >"$work/wide.out" 2>"$work/wide.err"
+grep -q 'screen games rows=2000 row=30 window=23 painted=8' "$work/wide.err" || fail "large list was not bounded ($(tail -n 5 "$work/wide.err"))"
 grep -q 'shell exit status 0' "$work/lib.err" || fail "library demo did not exit"
 cp -f "$work/frame.png" /tmp/zlyme-ui-status.png
 echo "zlyme-ui host ok"

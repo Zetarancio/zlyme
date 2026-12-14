@@ -22,14 +22,23 @@
 #include <SDL3/SDL.h>
 
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <utility>
 #include <vector>
+
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/inotify.h>
+#include <unistd.h>
 
 namespace zlyme {
 namespace {
@@ -213,11 +222,36 @@ std::string reading_text(const char* label, Reading state, int value) {
     return std::string(label) + " pending";
 }
 
+struct ScanState {
+    std::mutex mu;
+    std::condition_variable cv;
+    std::atomic<bool> cancel{false};
+    std::atomic<bool> done{false};
+    bool drop = false;
+    std::uint64_t id = 0;
+    LibraryView view;
+};
+
 LibraryView library_view;
 bool library_ready = false;
 std::mutex library_mu;
 std::thread library_thread;
+std::shared_ptr<ScanState> scan_state;
 std::atomic<bool> library_scanning{false};
+std::atomic<bool> library_refresh{false};
+bool library_retry = false;
+std::uint64_t request_id = 0;
+std::uint64_t library_serial = 0;
+std::uint64_t applied_serial = 0;
+std::string selected_tag;
+std::string selected_library;
+std::string selected_relative;
+std::uint64_t selected_bytes = 0;
+std::int64_t selected_mtime = 0;
+GenerationKind selected_kind = GenerationKind::Absent;
+int selected_generation = 0;
+std::thread watch_thread;
+int watch_wake = -1;
 
 std::string registry_path() {
     if (const char* env = std::getenv("ZLYME_LIBRARIES_FILE"))
@@ -231,32 +265,222 @@ std::string generation_path() {
     return "/run/zlyme/bios-generation";
 }
 
-void request_library(StatusWorker* worker, bool force) {
-    {
-        std::lock_guard<std::mutex> lock(library_mu);
-        if (library_scanning.load())
-            return;
-        if (library_ready && !force)
-            return;
-        library_scanning.store(true);
-        library_ready = false;
+std::string systems_dir() {
+    if (const char* env = std::getenv("ZLYME_SYSTEMS_DIR"))
+        return env;
+    return "/usr/share/zlyme/systems";
+}
+
+const GameRow* game_at(const std::string& tag, int index) {
+    int seen = 0;
+    for (const GameRow& game : library_view.games) {
+        if (game.tag != tag)
+            continue;
+        if (seen == index)
+            return &game;
+        seen += 1;
     }
+    return nullptr;
+}
+
+int games_for(const std::string& tag) {
+    int count = 0;
+    for (const GameRow& game : library_view.games) {
+        if (game.tag == tag)
+            count += 1;
+    }
+    return count;
+}
+
+void request_library(StatusWorker* worker, bool force) {
+    if (library_scanning.load())
+        return;
+    if (library_ready && !force && !library_retry)
+        return;
+    library_retry = false;
     if (library_thread.joinable())
         library_thread.join();
-    library_thread = std::thread([worker] {
-        LibraryView view = scan_libraries(registry_path(), generation_path());
+    auto state = std::make_shared<ScanState>();
+    state->id = ++request_id;
+    scan_state = state;
+    library_scanning.store(true);
+    {
+        std::lock_guard<std::mutex> lock(library_mu);
+        library_ready = false;
+    }
+    dirty = true;
+    library_thread = std::thread([state, worker] {
+        LibraryView view = scan_libraries(registry_path(), generation_path(), systems_dir(), &state->cancel);
+        const bool drop = state->cancel.load() || view.cancelled || view.stale ||
+                          !same_publication(view.seen, read_publication(registry_path(), generation_path()));
         {
-            std::lock_guard<std::mutex> lock(library_mu);
-            library_view = std::move(view);
-            library_ready = true;
-            library_scanning.store(false);
+            std::lock_guard<std::mutex> lock(state->mu);
+            state->drop = drop;
+            if (!drop)
+                state->view = std::move(view);
         }
-        if (worker != nullptr && worker->event_type() != 0) {
+        state->done.store(true);
+        state->cv.notify_all();
+        if (!state->cancel.load() && worker != nullptr && worker->event_type() != 0) {
             SDL_Event event{};
             event.type = worker->event_type();
             SDL_PushEvent(&event);
         }
     });
+}
+
+void take_library() {
+    if (scan_state == nullptr || !scan_state->done.load())
+        return;
+    LibraryView view;
+    bool drop = false;
+    const std::uint64_t id = scan_state->id;
+    {
+        std::lock_guard<std::mutex> lock(scan_state->mu);
+        drop = scan_state->drop;
+        view = std::move(scan_state->view);
+    }
+    if (library_thread.joinable())
+        library_thread.join();
+    scan_state.reset();
+    library_scanning.store(false);
+    if (drop || id != request_id) {
+        library_retry = true;
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lock(library_mu);
+        library_view = std::move(view);
+        library_ready = true;
+    }
+    library_serial += 1;
+    dirty = true;
+}
+
+void stop_library() {
+    if (scan_state != nullptr)
+        scan_state->cancel.store(true);
+    if (scan_state != nullptr) {
+        std::unique_lock<std::mutex> lock(scan_state->mu);
+        scan_state->cv.wait_for(lock, std::chrono::milliseconds(400), [&] { return scan_state->done.load(); });
+    }
+    if (library_thread.joinable()) {
+        if (scan_state != nullptr && scan_state->done.load())
+            library_thread.join();
+        else {
+            // A blocked directory read cannot be killed. The thread
+            // keeps only this ScanState. It does not touch the shell.
+            library_thread.detach();
+        }
+    }
+    scan_state.reset();
+    library_scanning.store(false);
+}
+
+void start_watch(StatusWorker* worker) {
+    int pipe_fd[2];
+    if (pipe(pipe_fd) != 0)
+        return;
+    const int inotify_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    if (inotify_fd < 0) {
+        close(pipe_fd[0]);
+        close(pipe_fd[1]);
+        return;
+    }
+    const auto watch_dir = [&](const std::string& path) {
+        const auto slash = path.find_last_of('/');
+        const std::string dir = slash == std::string::npos ? std::string(".") : path.substr(0, slash);
+        inotify_add_watch(inotify_fd, dir.c_str(),
+                          IN_CLOSE_WRITE | IN_MOVED_TO | IN_DELETE | IN_CREATE | IN_ATTRIB);
+    };
+    watch_dir(registry_path());
+    watch_dir(generation_path());
+    watch_wake = pipe_fd[1];
+    const int read_fd = pipe_fd[0];
+    const auto leaf = [](const std::string& path) {
+        const auto slash = path.find_last_of('/');
+        return slash == std::string::npos ? path : path.substr(slash + 1);
+    };
+    const std::string registry_name = leaf(registry_path());
+    const std::string generation_name = leaf(generation_path());
+    watch_thread = std::thread([inotify_fd, read_fd, worker, registry_name, generation_name] {
+        for (;;) {
+            pollfd fds[2];
+            fds[0].fd = read_fd;
+            fds[0].events = POLLIN;
+            fds[0].revents = 0;
+            fds[1].fd = inotify_fd;
+            fds[1].events = POLLIN;
+            fds[1].revents = 0;
+            if (poll(fds, 2, -1) < 0) {
+                if (errno == EINTR)
+                    continue;
+                break;
+            }
+            if ((fds[0].revents & POLLIN) != 0)
+                break;
+            char buf[4096];
+            bool relevant = false;
+            ssize_t got = 0;
+            while ((got = read(inotify_fd, buf, sizeof buf)) > 0) {
+                for (ssize_t offset = 0; offset < got;) {
+                    const auto* event = reinterpret_cast<const inotify_event*>(buf + offset);
+                    if (event->len > 0) {
+                        const std::string name(event->name);
+                        if (name == registry_name || name == generation_name)
+                            relevant = true;
+                    }
+                    offset += static_cast<ssize_t>(sizeof(inotify_event) + event->len);
+                }
+            }
+            if (!relevant)
+                continue;
+            library_refresh.store(true);
+            if (worker != nullptr && worker->event_type() != 0) {
+                SDL_Event event{};
+                event.type = worker->event_type();
+                SDL_PushEvent(&event);
+            }
+        }
+        close(inotify_fd);
+        close(read_fd);
+    });
+}
+
+void stop_watch() {
+    if (watch_wake >= 0) {
+        const char wake = 1;
+        if (write(watch_wake, &wake, 1) < 0) {
+        }
+        close(watch_wake);
+        watch_wake = -1;
+    }
+    if (watch_thread.joinable())
+        watch_thread.join();
+}
+
+void remember_selection() {
+    std::lock_guard<std::mutex> lock(library_mu);
+    if (!library_ready)
+        return;
+    if (model.screen == Screen::Library) {
+        if (model.row >= 0 && model.row < static_cast<int>(library_view.systems.size()))
+            selected_tag = library_view.systems[static_cast<size_t>(model.row)].tag;
+        return;
+    }
+    if (model.screen != Screen::Games)
+        return;
+    if (model.system_index < 0 || model.system_index >= static_cast<int>(library_view.systems.size()))
+        return;
+    selected_tag = library_view.systems[static_cast<size_t>(model.system_index)].tag;
+    if (const GameRow* game = game_at(selected_tag, model.row)) {
+        selected_library = game->library;
+        selected_relative = game->relative;
+        selected_bytes = game->bytes;
+        selected_mtime = game->mtime;
+        selected_kind = library_view.generation_kind;
+        selected_generation = library_view.generation;
+    }
 }
 
 bool sync_lists() {
@@ -265,17 +489,34 @@ bool sync_lists() {
     if (model.screen != Screen::Library && model.screen != Screen::Games)
         return current;
     int count = 0;
-    if (current && library_view.registry_ok) {
-        if (model.screen == Screen::Library) {
-            count = static_cast<int>(library_view.systems.size());
-        } else if (model.system_index >= 0 &&
-                   model.system_index < static_cast<int>(library_view.systems.size())) {
-            const SystemRow& system = library_view.systems[static_cast<size_t>(model.system_index)];
-            for (const GameRow& game : library_view.games) {
-                if (game.library == system.library && game.folder == system.folder)
-                    count += 1;
+    if (current && library_view.registry_ok && library_view.catalog_ok) {
+        if (library_serial != applied_serial) {
+            if (!selected_tag.empty()) {
+                const bool generation_changed = library_view.generation_kind != selected_kind ||
+                                                library_view.generation != selected_generation;
+                const int system = find_system(library_view, selected_tag);
+            if (model.screen == Screen::Library)
+                model.row = system >= 0 ? system : 0;
+            if (model.screen == Screen::Games) {
+                if (system < 0) {
+                    model.system_index = -1;
+                    model.row = 0;
+                } else {
+                    model.system_index = system;
+                    const int restored =
+                        find_game_row(library_view, selected_tag, selected_library, selected_relative,
+                                      selected_bytes, selected_mtime, generation_changed);
+                    model.row = restored >= 0 ? restored : 0;
+                }
             }
+            }
+            applied_serial = library_serial;
         }
+        if (model.screen == Screen::Library)
+            count = static_cast<int>(library_view.systems.size());
+        else if (model.system_index >= 0 &&
+                 model.system_index < static_cast<int>(library_view.systems.size()))
+            count = games_for(library_view.systems[static_cast<size_t>(model.system_index)].tag);
     }
     model.list_count = count;
     if (count <= 0)
@@ -284,6 +525,7 @@ bool sync_lists() {
         model.row = count - 1;
     else if (model.row < 0)
         model.row = 0;
+    reveal_selection(&model);
     return current;
 }
 
@@ -291,42 +533,45 @@ std::string list_rml(Screen screen) {
     std::lock_guard<std::mutex> lock(library_mu);
     if (!library_ready || library_scanning.load())
         return "<div class=\"line\">Library pending</div>";
-    if (!library_view.registry_ok)
+    if (!library_view.registry_ok || !library_view.catalog_ok)
         return "<div class=\"line\">Libraries unavailable</div>";
-    if (screen == Screen::Library) {
-        if (library_view.systems.empty())
-            return "<div class=\"line\">No systems</div>";
-        std::string body;
-        for (int i = 0; i < static_cast<int>(library_view.systems.size()); ++i) {
-            const SystemRow& system = library_view.systems[static_cast<size_t>(i)];
-            body += "<div class=\"row";
-            if (i == model.row)
-                body += " selected";
-            body += "\">";
-            body += rml_text(system.folder);
-            body += "</div>";
-        }
+    if (library_view.systems.empty())
+        return library_view.partial ? "<div class=\"line\">Libraries unavailable</div>"
+                                     : "<div class=\"line\">No systems</div>";
+    auto row_text = [](int index, const std::string& text) {
+        if (index < model.window || index >= model.window + kListWindow)
+            return std::string();
+        std::string body = "<div class=\"row";
+        if (index == model.row)
+            body += " selected";
+        body += "\">";
+        body += rml_text(text);
+        body += "</div>";
         return body;
+    };
+    if (screen == Screen::Library) {
+        std::string body;
+        for (int i = 0; i < static_cast<int>(library_view.systems.size()); ++i)
+            body += row_text(i, library_view.systems[static_cast<size_t>(i)].title);
+        return body.empty() ? "<div class=\"line\">No systems</div>" : body;
     }
     if (model.system_index < 0 || model.system_index >= static_cast<int>(library_view.systems.size()))
         return "<div class=\"line\">No games</div>";
-    const SystemRow& system = library_view.systems[static_cast<size_t>(model.system_index)];
+    const std::string tag = library_view.systems[static_cast<size_t>(model.system_index)].tag;
     std::string body;
     int shown = 0;
     for (const GameRow& game : library_view.games) {
-        if (game.library != system.library || game.folder != system.folder)
+        if (game.tag != tag)
             continue;
-        body += "<div class=\"row";
-        if (shown == model.row)
-            body += " selected";
-        body += "\">";
-        body += rml_text(game.name);
-        body += "</div>";
+        std::string label = game.name;
+        if (!game.distinction.empty())
+            label += "  " + game.distinction;
+        body += row_text(shown, label);
         shown += 1;
     }
     if (shown == 0)
         return "<div class=\"line\">No games</div>";
-    return body;
+    return body.empty() ? "<div class=\"line\">No games</div>" : body;
 }
 
 void show_screen(Rml::ElementDocument* document) {
@@ -465,6 +710,7 @@ int shell_main(int argc, char** argv) {
     open_current_pads(&pads);
     StatusWorker worker;
     active_worker = &worker;
+    start_watch(&worker);
     int status = 0;
     bool rml = false;
     Rml::SetSystemInterface(Backend::GetSystemInterface());
@@ -510,18 +756,25 @@ int shell_main(int argc, char** argv) {
     bool shot = screenshot.empty();
     const char* input_mode = std::getenv("ZLYME_UI_INPUT");
     const bool pad_input = input_mode != nullptr && std::strcmp(input_mode, "pad") == 0;
-    const bool library_input = input_mode != nullptr && std::strcmp(input_mode, "library") == 0;
+            const bool library_input = input_mode != nullptr && std::strcmp(input_mode, "library") == 0;
+            const bool scroll_input = input_mode != nullptr && std::strcmp(input_mode, "scroll") == 0;
+            const bool browse_input = library_input || scroll_input;
+            int scroll_sent = 0;
     if (status == 0) {
         while (!model.quit) {
             frame_painted = false;
+            take_library();
+            if (library_refresh.exchange(false))
+                library_retry = true;
             sync_lists();
             drain_pads(&pads, &worker);
             if (!Backend::ProcessEvents(context, on_key, false))
                 break;
             drain_pads(&pads, &worker);
+            remember_selection();
             const bool in_lists = model.screen == Screen::Library || model.screen == Screen::Games;
             if (in_lists)
-                request_library(&worker, !library_visit);
+                request_library(&worker, !library_visit || library_retry);
             library_visit = in_lists;
             const bool library_current = sync_lists();
             if (in_lists && library_current != library_painted) {
@@ -550,7 +803,7 @@ int shell_main(int argc, char** argv) {
                                  model.status.brightness_state != Reading::Pending;
             const bool library_done = sync_lists();
             const bool library_finished =
-                library_input && library_done && library_painted &&
+                library_input && !scroll_input && library_done && library_painted &&
                 (model.screen == Screen::Games ||
                  (model.screen == Screen::Library && model.list_count == 0));
             const bool want_shot = demo && settled && !screenshot.empty() && !shot;
@@ -563,7 +816,7 @@ int shell_main(int argc, char** argv) {
                 model.quit = true;
             std::cerr << "zlyme-ui: screen " << screen_name();
             if (model.screen == Screen::Library || model.screen == Screen::Games) {
-                std::cerr << " rows=" << model.list_count;
+                std::cerr << " rows=" << model.list_count << " row=" << model.row << " window=" << model.window;
                 if (frame_painted)
                     std::cerr << " painted=" << frame_nodes;
                 else
@@ -587,7 +840,7 @@ int shell_main(int argc, char** argv) {
                 if (pad_input) {
                     push_pad(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
                     push_pad(SDL_GAMEPAD_BUTTON_SOUTH);
-                } else if (library_input) {
+                } else if (browse_input) {
                     push_key(SDLK_RETURN);
                 } else {
                     push_key(SDLK_DOWN);
@@ -595,12 +848,20 @@ int shell_main(int argc, char** argv) {
                 }
                 continue;
             }
-            if (demo && library_input && library_painted && model.screen == Screen::Library &&
+            if (demo && browse_input && library_painted && model.screen == Screen::Library &&
                 model.list_count > 0 && !games_sent) {
                 games_sent = true;
                 push_key(SDLK_RETURN);
                 continue;
             }
+            if (demo && scroll_input && library_painted && model.screen == Screen::Games && scroll_sent < 30 &&
+                model.list_count > 30) {
+                scroll_sent += 1;
+                push_key(SDLK_DOWN);
+                continue;
+            }
+            if (demo && scroll_input && library_painted && model.screen == Screen::Games && scroll_sent >= 30)
+                model.quit = true;
             if (model.quit)
                 continue;
             if (dirty)
@@ -611,7 +872,9 @@ int shell_main(int argc, char** argv) {
             const auto start = static_cast<std::uint64_t>(SDL_GetTicks());
             const Deadline deadline = next_deadline(context->GetNextUpdateDelay(), start);
             int wait = wait_ms(deadline, static_cast<std::uint64_t>(SDL_GetTicks()));
-            if (wait < 0 && (worker.event_type() == 0 || worker.busy() || library_scanning))
+            const bool scan_ready = scan_state != nullptr && scan_state->done.load();
+            if (wait < 0 && (worker.event_type() == 0 || worker.busy() || library_scanning.load() ||
+                             library_refresh.load() || scan_ready))
                 wait = 50;
             if (wait == 0)
                 continue;
@@ -625,8 +888,8 @@ int shell_main(int argc, char** argv) {
             }
         }
     }
-    if (library_thread.joinable())
-        library_thread.join();
+    stop_watch();
+    stop_library();
     active_worker = nullptr;
     worker.stop();
     if (document != nullptr)

@@ -24,7 +24,24 @@ int main() {
 
     const char* long_args[] = {"/bin/echo", "0123456789abcdef", nullptr};
     const zlyme::CommandResult limited = zlyme::run_bounded(long_args, 1000, 4);
-    expect(limited.finished && limited.output.size() <= 4, "output exceeded the cap");
+    expect(limited.finished && limited.truncated && limited.output.size() <= 4, "output exceeded the cap");
+    int parsed = -1;
+    zlyme::CommandResult good;
+    good.finished = true;
+    good.status = 0;
+    good.output = "40\n";
+    expect(zlyme::parse_tool_number(good, 100, &parsed) && parsed == 40, "a volume record was rejected");
+    good.output = "40 extra\n";
+    expect(!zlyme::parse_tool_number(good, 100, &parsed), "a prefix of a record was accepted");
+    good.output = "101\n";
+    expect(!zlyme::parse_tool_number(good, 100, &parsed), "a volume above 100 was accepted");
+    good.output = "5\n";
+    expect(zlyme::parse_tool_number(good, 10, &parsed) && parsed == 5, "a brightness record was rejected");
+    good.truncated = true;
+    expect(!zlyme::parse_tool_number(good, 10, &parsed), "a truncated number was accepted");
+    good.truncated = false;
+    good.status = 1;
+    expect(!zlyme::parse_tool_number(good, 10, &parsed), "a failing command parsed as a number");
 
     const char* bad_args[] = {"/bin/echo", "nope", nullptr};
     const zlyme::CommandResult bad = zlyme::run_bounded(bad_args, 1000, 32);

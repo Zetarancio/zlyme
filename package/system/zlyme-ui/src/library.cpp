@@ -3,106 +3,547 @@
 #include <dirent.h>
 #include <sys/stat.h>
 
+#include <algorithm>
+#include <cctype>
 #include <fstream>
-#include <sstream>
+#include <map>
+#include <utility>
 
 namespace zlyme {
 namespace {
 
-bool is_regular(const std::string& path) {
-    struct stat st;
-    if (stat(path.c_str(), &st) != 0)
-        return false;
-    return S_ISREG(st.st_mode);
+constexpr int kScanDepth = 8;
+
+std::string lower_copy(std::string text) {
+    for (char& ch : text)
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    return text;
 }
 
-bool is_dir(const std::string& path) {
+bool hidden_name(const std::string& name) {
+    if (name.empty() || name[0] == '.' || name[0] == '_')
+        return true;
+    if (name == "map.txt")
+        return true;
+    const std::string lower = lower_copy(name);
+    const std::string suffix = ".disabled";
+    return lower.size() >= suffix.size() &&
+           lower.compare(lower.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
+bool junk_dir(const std::string& name) {
+    return name == "Imgs" || name == "imgs" || name == "images" || name == "manuals" ||
+           name == "videos" || name == "media" || name == "boxart" || name == "artwork";
+}
+
+bool companion_dir_name(const std::string& name) {
+    return name == "PSP" || name == "PPSSPP" || name == "SYSTEM" || name == "SAVEDATA" ||
+           name == "CHEATS" || name == "TEXTURES" || name == "PPSSPP_STATE";
+}
+
+std::string base_name(const std::string& path) {
+    const auto slash = path.find_last_of('/');
+    if (slash == std::string::npos)
+        return path;
+    return path.substr(slash + 1);
+}
+
+std::string stem_name(const std::string& name) {
+    const auto dot = name.find_last_of('.');
+    if (dot == std::string::npos)
+        return name;
+    return name.substr(0, dot);
+}
+
+std::string extension_of(const std::string& name) {
+    const auto dot = name.find_last_of('.');
+    if (dot == std::string::npos || dot + 1 >= name.size())
+        return {};
+    return lower_copy(name.substr(dot + 1));
+}
+
+std::string tag_of(const std::string& name) {
+    const auto open = name.rfind('(');
+    const auto close = name.rfind(')');
+    if (open == std::string::npos || close == std::string::npos || close < open)
+        return {};
+    return name.substr(open + 1, close - open - 1);
+}
+
+bool lstat_at(const std::string& path, struct stat* st) {
+    return lstat(path.c_str(), st) == 0;
+}
+
+bool is_link(const struct stat& st) {
+    return S_ISLNK(st.st_mode);
+}
+
+bool regular_file(const std::string& path, struct stat* st) {
+    if (!lstat_at(path, st) || is_link(*st))
+        return false;
+    return S_ISREG(st->st_mode);
+}
+
+bool real_dir(const std::string& path) {
     struct stat st;
-    if (stat(path.c_str(), &st) != 0)
+    if (!lstat_at(path, &st) || is_link(st))
         return false;
     return S_ISDIR(st.st_mode);
 }
 
-int read_generation(const std::string& path) {
-    std::ifstream in(path);
-    if (!in)
-        return 0;
-    std::string line;
-    if (!std::getline(in, line))
-        return 0;
-    if (line.empty() || line.size() > 10)
-        return 0;
-    int value = 0;
-    for (char ch : line) {
-        if (ch < '0' || ch > '9')
-            return 0;
-        value = value * 10 + (ch - '0');
+std::string read_regular(const std::string& path, bool* ok) {
+    struct stat st;
+    if (!regular_file(path, &st)) {
+        *ok = false;
+        return {};
     }
-    if (value < 0 || value > 2147483647)
-        return 0;
-    return value;
-}
-
-void scan_system(const std::string& library, const std::string& folder, LibraryView* view) {
-    const std::string dir = library + "/" + folder;
-    DIR* handle = opendir(dir.c_str());
-    if (handle == nullptr)
-        return;
-    view->systems.push_back(SystemRow{library, folder});
-    while (dirent* ent = readdir(handle)) {
-        const std::string name = ent->d_name;
-        if (name.empty() || name[0] == '.')
-            continue;
-        const std::string path = dir + "/" + name;
-        if (!is_regular(path))
-            continue;
-        view->games.push_back(GameRow{library, folder, name, path});
-        view->empty = false;
-    }
-    closedir(handle);
-}
-
-void scan_root(const std::string& library, LibraryView* view) {
-    for (const char* roms : {"Roms", "roms"}) {
-        const std::string base = library + "/" + roms;
-        if (!is_dir(base))
-            continue;
-        DIR* handle = opendir(base.c_str());
-        if (handle == nullptr)
-            continue;
-        while (dirent* ent = readdir(handle)) {
-            const std::string folder = ent->d_name;
-            if (folder.empty() || folder[0] == '.')
-                continue;
-            const std::string path = base + "/" + folder;
-            if (!is_dir(path))
-                continue;
-            scan_system(library, roms + std::string("/") + folder, view);
-        }
-        closedir(handle);
-    }
-}
-
-}  // namespace
-
-LibraryView scan_libraries(const std::string& registry, const std::string& generation_file) {
-    LibraryView view;
-    view.generation = read_generation(generation_file);
-    std::ifstream in(registry);
+    std::ifstream in(path, std::ios::binary);
     if (!in) {
-        view.registry_ok = false;
-        return view;
+        *ok = false;
+        return {};
     }
-    view.registry_ok = true;
+    std::string body((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    *ok = static_cast<bool>(in) || in.eof();
+    return body;
+}
+
+GenerationKind parse_generation(const std::string& path, int* value) {
+    struct stat st;
+    if (!lstat_at(path, &st))
+        return GenerationKind::Absent;
+    if (is_link(st) || !S_ISREG(st.st_mode))
+        return GenerationKind::Invalid;
+    std::ifstream in(path, std::ios::binary);
+    if (!in)
+        return GenerationKind::Invalid;
+    std::string body((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    if (body.empty() || body.back() != '\n')
+        return GenerationKind::Invalid;
+    body.pop_back();
+    if (body.empty() || body.find('\n') != std::string::npos)
+        return GenerationKind::Invalid;
+    if (body.size() > 10 || (body.size() > 1 && body[0] == '0'))
+        return GenerationKind::Invalid;
+    std::uint64_t parsed = 0;
+    for (char ch : body) {
+        if (ch < '0' || ch > '9')
+            return GenerationKind::Invalid;
+        parsed = parsed * 10u + static_cast<unsigned>(ch - '0');
+        if (parsed > 2147483647u)
+            return GenerationKind::Invalid;
+    }
+    *value = static_cast<int>(parsed);
+    return GenerationKind::Value;
+}
+
+struct Catalog {
+    bool ok = false;
+    std::map<std::string, std::string> titles;
+    std::vector<std::string> order;
+    std::map<std::string, std::vector<std::string>> extensions;
+};
+
+std::map<std::string, std::string> load_map(const std::string& path) {
+    std::map<std::string, std::string> out;
+    struct stat st;
+    if (!regular_file(path, &st))
+        return out;
+    std::ifstream in(path);
     std::string line;
     while (std::getline(in, line)) {
         if (!line.empty() && line.back() == '\r')
             line.pop_back();
-        if (line.empty())
+        if (line.empty() || line[0] == '#')
             continue;
-        scan_root(line, &view);
+        const auto tab = line.find('\t');
+        if (tab == std::string::npos || tab == 0)
+            continue;
+        out[line.substr(0, tab)] = line.substr(tab + 1);
     }
+    return out;
+}
+
+Catalog load_catalog(const std::string& dir) {
+    Catalog catalog;
+    bool dirs_ok = false;
+    const std::string dirs = read_regular(dir + "/rom-dirs.txt", &dirs_ok);
+    bool exts_ok = false;
+    const std::string exts = read_regular(dir + "/rom-exts.txt", &exts_ok);
+    if (!dirs_ok || !exts_ok)
+        return catalog;
+    std::string line;
+    for (char ch : dirs) {
+        if (ch == '\n') {
+            if (!line.empty() && line[0] != '#') {
+                const std::string tag = tag_of(line);
+                if (!tag.empty() && catalog.titles.find(tag) == catalog.titles.end()) {
+                    catalog.titles[tag] = line;
+                    catalog.order.push_back(tag);
+                }
+            }
+            line.clear();
+        } else if (ch != '\r') {
+            line.push_back(ch);
+        }
+    }
+    line.clear();
+    for (char ch : exts) {
+        if (ch != '\n') {
+            if (ch != '\r')
+                line.push_back(ch);
+            continue;
+        }
+        if (!line.empty() && line[0] != '#') {
+            const auto colon = line.find(':');
+            if (colon != std::string::npos) {
+                std::string tag = line.substr(0, colon);
+                std::string rest = line.substr(colon + 1);
+                std::vector<std::string> list;
+                std::string word;
+                for (char item : rest) {
+                    if (item == ' ' || item == '\t') {
+                        if (!word.empty()) {
+                            list.push_back(lower_copy(word));
+                            word.clear();
+                        }
+                    } else {
+                        word.push_back(item);
+                    }
+                }
+                if (!word.empty())
+                    list.push_back(lower_copy(word));
+                if (!tag.empty() && !list.empty())
+                    catalog.extensions[tag] = std::move(list);
+            }
+        }
+        line.clear();
+    }
+    catalog.ok = !catalog.titles.empty() && !catalog.extensions.empty();
+    return catalog;
+}
+
+bool allowed_ext(const Catalog& catalog, const std::string& tag, const std::string& name) {
+    const auto found = catalog.extensions.find(tag);
+    if (found == catalog.extensions.end())
+        return false;
+    const std::string ext = extension_of(name);
+    if (ext.empty())
+        return false;
+    return std::find(found->second.begin(), found->second.end(), ext) != found->second.end();
+}
+
+bool file_exists(const std::string& path) {
+    struct stat st;
+    return regular_file(path, &st);
+}
+
+bool companion_disc(const std::string& dir, const std::string& name) {
+    const std::string ext = extension_of(name);
+    if (ext != "bin" && ext != "img" && ext != "iso" && ext != "raw")
+        return false;
+    const std::string stem = stem_name(name);
+    return file_exists(dir + "/" + stem + ".cue") || file_exists(dir + "/" + stem + ".m3u") ||
+           file_exists(dir + "/" + stem + ".ccd");
+}
+
+bool companion_folder(const std::string& parent, const std::string& name) {
+    if (companion_dir_name(name))
+        return true;
+    return file_exists(parent + "/" + name + ".m3u");
+}
+
+bool easyrpg_dir(const std::string& path, const std::string& name) {
+    if (lower_copy(name).size() >= 8 &&
+        lower_copy(name).compare(lower_copy(name).size() - 8, 8, ".easyrpg") == 0)
+        return true;
+    return file_exists(path + "/RPG_RT.ldb") || file_exists(path + "/RPG_RT.LDB");
+}
+
+bool pico_bios(const std::string& root) {
+    const char* dirs[] = {"/Bios/PICO", "/Bios/PICO/aarch64", "/Bios/PICO-8", "/Bios"};
+    for (const char* rel : dirs) {
+        const std::string dir = root + rel;
+        if (file_exists(dir + "/pico8_64") && file_exists(dir + "/pico8.dat"))
+            return true;
+    }
+    return false;
+}
+
+struct Collected {
+    std::vector<GameRow> games;
+    bool unreadable = false;
+};
+
+void scan_tree(const Catalog& catalog, const std::string& library, const std::string& dir,
+               const std::string& relative, const std::string& tag, int depth, Collected* out,
+               std::atomic<bool>* cancel) {
+    if (depth > kScanDepth || (cancel != nullptr && cancel->load()))
+        return;
+    DIR* handle = opendir(dir.c_str());
+    if (handle == nullptr) {
+        out->unreadable = true;
+        return;
+    }
+    const auto aliases = load_map(dir + "/map.txt");
+    while (dirent* ent = readdir(handle)) {
+        if (cancel != nullptr && cancel->load())
+            break;
+        const std::string name = ent->d_name;
+        if (name.empty() || name == "." || name == ".." || hidden_name(name))
+            continue;
+        const std::string path = dir + "/" + name;
+        const std::string rel = relative.empty() ? name : relative + "/" + name;
+        struct stat st;
+        if (!lstat_at(path, &st) || is_link(st))
+            continue;
+        if (S_ISDIR(st.st_mode)) {
+            if (junk_dir(name) || companion_folder(dir, name))
+                continue;
+            if (tag == "PORTS")
+                continue;
+            if (tag == "EASYRPG" && easyrpg_dir(path, name)) {
+                GameRow game;
+                game.library = library;
+                game.relative = rel;
+                game.tag = tag;
+                game.path = path;
+                game.name = name;
+                const auto alias = aliases.find(name);
+                if (alias != aliases.end())
+                    game.name = alias->second;
+                if (!hidden_name(game.name)) {
+                    game.bytes = 0;
+                    game.mtime = static_cast<std::int64_t>(st.st_mtime);
+                    out->games.push_back(std::move(game));
+                }
+                continue;
+            }
+            scan_tree(catalog, library, path, rel, tag, depth + 1, out, cancel);
+            continue;
+        }
+        if (!S_ISREG(st.st_mode))
+            continue;
+        if (!allowed_ext(catalog, tag, name) || companion_disc(dir, name))
+            continue;
+        GameRow game;
+        game.library = library;
+        game.relative = rel;
+        game.tag = tag;
+        game.path = path;
+        game.name = name;
+        const auto alias = aliases.find(name);
+        if (alias != aliases.end())
+            game.name = alias->second;
+        if (hidden_name(game.name))
+            continue;
+        game.bytes = static_cast<std::uint64_t>(st.st_size);
+        game.mtime = static_cast<std::int64_t>(st.st_mtime);
+        out->games.push_back(std::move(game));
+    }
+    closedir(handle);
+}
+
+std::string roms_dir(const std::string& root) {
+    for (const char* spelling : {"Roms", "roms", "ROMS"}) {
+        const std::string path = root + "/" + spelling;
+        if (real_dir(path))
+            return path;
+    }
+    return {};
+}
+
+std::string folder_of(const std::string& relative) {
+    const auto slash = relative.find_last_of('/');
+    if (slash == std::string::npos)
+        return relative;
+    return relative.substr(0, slash);
+}
+
+void mark_distinctions(std::vector<GameRow>* games) {
+    std::map<std::pair<std::string, std::string>, int> counts;
+    for (const GameRow& game : *games)
+        counts[{game.tag, lower_copy(game.name)}] += 1;
+    for (GameRow& game : *games) {
+        if (counts[{game.tag, lower_copy(game.name)}] < 2)
+            continue;
+        const std::string base = base_name(game.library);
+        game.distinction = (base.empty() ? game.library : base) + " " + folder_of(game.relative);
+    }
+    std::map<std::tuple<std::string, std::string, std::string>, int> labels;
+    for (const GameRow& game : *games) {
+        if (!game.distinction.empty())
+            labels[{game.tag, lower_copy(game.name), game.distinction}] += 1;
+    }
+    for (GameRow& game : *games) {
+        if (game.distinction.empty())
+            continue;
+        if (labels[{game.tag, lower_copy(game.name), game.distinction}] > 1)
+            game.distinction = game.library + " " + folder_of(game.relative);
+    }
+}
+
+bool game_less(const GameRow& a, const GameRow& b) {
+    const std::string an = lower_copy(a.name);
+    const std::string bn = lower_copy(b.name);
+    if (an != bn)
+        return an < bn;
+    if (a.library != b.library)
+        return a.library < b.library;
+    return a.relative < b.relative;
+}
+
+}  // namespace
+
+Publication read_publication(const std::string& registry, const std::string& generation_file) {
+    Publication publication;
+    bool ok = false;
+    publication.registry = read_regular(registry, &ok);
+    publication.registry_ok = ok;
+    publication.kind = parse_generation(generation_file, &publication.generation);
+    return publication;
+}
+
+bool same_publication(const Publication& a, const Publication& b) {
+    return a.kind == b.kind && a.generation == b.generation && a.registry_ok == b.registry_ok &&
+           a.registry == b.registry;
+}
+
+LibraryView scan_libraries(const std::string& registry, const std::string& generation_file,
+                           const std::string& systems_dir, std::atomic<bool>* cancel) {
+    LibraryView view;
+    const Publication started = read_publication(registry, generation_file);
+    view.seen = started;
+    view.generation_kind = started.kind;
+    view.generation = started.generation;
+    view.registry_ok = started.registry_ok;
+    const Catalog catalog = load_catalog(systems_dir);
+    view.catalog_ok = catalog.ok;
+    if (!started.registry_ok || !catalog.ok) {
+        view.partial = !catalog.ok;
+        view.stale = !same_publication(started, read_publication(registry, generation_file));
+        view.seen = read_publication(registry, generation_file);
+        return view;
+    }
+    bool pico = false;
+    std::string registry_text = started.registry;
+    if (!registry_text.empty() && registry_text.back() != '\n')
+        registry_text.push_back('\n');
+    std::string line;
+    for (char ch : registry_text) {
+        if (ch != '\n') {
+            if (ch != '\r')
+                line.push_back(ch);
+            continue;
+        }
+        if (!line.empty()) {
+            RootReport report;
+            report.path = line;
+            if (cancel != nullptr && cancel->load()) {
+                view.cancelled = true;
+                break;
+            }
+            struct stat st;
+            if (!lstat_at(line, &st)) {
+                report.state = "missing";
+                view.partial = true;
+            } else if (is_link(st) || !S_ISDIR(st.st_mode)) {
+                report.state = is_link(st) ? "symlink" : "unreadable";
+                view.partial = true;
+            } else {
+                if (pico_bios(line))
+                    pico = true;
+                const std::string roms = roms_dir(line);
+                if (roms.empty()) {
+                    report.state = "empty";
+                } else {
+                    DIR* handle = opendir(roms.c_str());
+                    if (handle == nullptr) {
+                        report.state = "unreadable";
+                        view.partial = true;
+                    } else {
+                        report.state = "ok";
+                        while (dirent* ent = readdir(handle)) {
+                            if (cancel != nullptr && cancel->load()) {
+                                view.cancelled = true;
+                                break;
+                            }
+                            const std::string folder = ent->d_name;
+                            if (hidden_name(folder))
+                                continue;
+                            const std::string path = roms + "/" + folder;
+                            struct stat folder_st;
+                            if (!lstat_at(path, &folder_st) || is_link(folder_st) || !S_ISDIR(folder_st.st_mode))
+                                continue;
+                            const std::string tag = tag_of(folder);
+                            if (catalog.titles.find(tag) == catalog.titles.end())
+                                continue;
+                            Collected collected;
+                            const std::string relative = base_name(roms) + "/" + folder;
+                            scan_tree(catalog, line, path, relative, tag, 0, &collected, cancel);
+                            if (collected.unreadable)
+                                view.partial = true;
+                            view.games.insert(view.games.end(), collected.games.begin(), collected.games.end());
+                        }
+                        closedir(handle);
+                    }
+                }
+            }
+            view.roots.push_back(std::move(report));
+        }
+        line.clear();
+        if (view.cancelled)
+            break;
+    }
+    if (!pico) {
+        view.games.erase(std::remove_if(view.games.begin(), view.games.end(),
+                                         [](const GameRow& game) { return game.tag == "PICO"; }),
+                         view.games.end());
+    }
+    mark_distinctions(&view.games);
+    std::sort(view.games.begin(), view.games.end(), game_less);
+    for (const std::string& tag : catalog.order) {
+        const bool any = std::any_of(view.games.begin(), view.games.end(),
+                                      [&](const GameRow& game) { return game.tag == tag; });
+        if (!any)
+            continue;
+        SystemRow system;
+        system.tag = tag;
+        system.title = catalog.titles.at(tag);
+        view.systems.push_back(std::move(system));
+    }
+    view.empty = view.games.empty();
+    const Publication ended = read_publication(registry, generation_file);
+    view.stale = !same_publication(started, ended);
+    view.seen = ended;
+    view.generation_kind = ended.kind;
+    view.generation = ended.generation;
+    view.registry_ok = ended.registry_ok;
     return view;
+}
+
+int find_system(const LibraryView& view, const std::string& tag) {
+    for (int i = 0; i < static_cast<int>(view.systems.size()); ++i) {
+        if (view.systems[static_cast<size_t>(i)].tag == tag)
+            return i;
+    }
+    return -1;
+}
+
+int find_game_row(const LibraryView& view, const std::string& tag, const std::string& library,
+                  const std::string& relative, std::uint64_t bytes, std::int64_t mtime,
+                  bool generation_changed) {
+    int row = 0;
+    for (const GameRow& game : view.games) {
+        if (game.tag != tag)
+            continue;
+        if (game.library == library && game.relative == relative) {
+            if (generation_changed && (game.bytes != bytes || game.mtime != mtime))
+                return -1;
+            return row;
+        }
+        row += 1;
+    }
+    return -1;
 }
 
 }  // namespace zlyme

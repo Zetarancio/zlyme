@@ -27,7 +27,7 @@ Exact parity with NextUI is not a requirement. A disposition is a plan, and the 
 
 | id | disposition | gate | note |
 | --- | --- | --- | --- |
-| games.library, fe.enum | redesign | 21E | Library roots come from `/run/zlyme/libraries`. The index is rebuilt in the new frontend. |
+| games.library, fe.enum | redesign | 21E | Roots come from `/run/zlyme/libraries`. The shell filters with `zlyme-systems` and does not follow symlinks. |
 | games.identity | keep | 21C3, 21E | `zlyme-library.sh` selects library and tag. See `dec.identity`. |
 | games.bios-saves | keep; extraction is replace | 21C3 | The mandatory preparation leaves `pak-log.sh`. |
 | games.collections, fe.collection | keep | 21E | One path per line under the existing Collections folder. No production writer exists. |
@@ -35,10 +35,10 @@ Exact parity with NextUI is not a requirement. A disposition is a plan, and the 
 | games.favorites | open | 21E | `dec.favorites`. |
 | games.resume, fe.resume, fe.autoresume | open | 21E | `dec.resume`. Candidate to retire. |
 | games.artwork, fe.art | keep | 21E | Artbook package, library `.media`, folder backgrounds. |
-| games.aliases, fe.alias, fe.ext | keep | 21E | `map.txt` and the curated launcher map. No new cores. |
-| games.playlists, fe.cue | open | 21E | Disc switching still needs a device check. |
+| games.aliases, fe.alias, fe.ext | keep | 21E | `map.txt` is applied. The launcher tables live in `zlyme-systems`. No new cores. Launch is not wired. |
+| games.playlists, fe.cue | open | 21E | A cue or m3u is one row and its companion disc is hidden. The disc list is not implemented. |
 | fe.empty | open | 21E | The predicate was not read line by line. |
-| fe.merged | keep | 21E | Same-tag folders on several cards share a view. Identity stays per path. |
+| fe.merged | keep | 21E | Same-tag folders share one shell row. Identity stays the library plus the path. |
 | fe.last | redesign | 21E | Runtime state, `st.rt.last`. |
 | games.preferences, fe.prefs | redesign | 21F, 21H | State `st.fe.prefs`. MENU+Y is replaced by the new menu. |
 | games.launch | replace | 21C1, 21C3 | Queue, DRM release, governor, return. |
@@ -47,7 +47,7 @@ Exact parity with NextUI is not a requirement. A disposition is a plan, and the 
 | fe.select | n/a | none | The quickswitcher screen is replaced. |
 | fe.menu | redesign | 21F | The approved Quick Menu. |
 | fe.chords | keep | 21F | X resumes, power sleeps, MENU is the brightness modifier. FN1–FN3 do not exist on the Flip. |
-| fe.pico, fe.easyrpg | open | 21E | Launcher-specific cases not traced. |
+| fe.pico, fe.easyrpg | open | 21E | PICO is listed only with `pico8_64` and `pico8.dat`. Splore carts are not listed. An EasyRPG game directory is a row. |
 | fe.rescan | replace | 21C1 | `SIGUSR1` to the frontend becomes a neutral notification. |
 | fe.first | replace; measured | 21C1, 21B, 21I | The boot order is accepted. The new frontend's first frame is measured. |
 | fe.hud, status.battery | redesign | 21D, 21I | NextUI's percentage is a setting that defaults to on. The approved default theme always shows it. |
@@ -267,7 +267,7 @@ Engineering decisions, each with a recommended default in the review ledger:
 
 ## Evidence limits
 
-No card was read, so nothing here says what a card contains. The trees that emulators create under the legacy `HOME` were not enumerated. Crash behavior of a rename on the storage volume was not tested. Allowed ranges of retained settings were not re-read. The Moonlight UI's real state location and the program that reaches the Bluetooth rate limit were not traced to the end. The unlock writer is Minarch, which this recipe does not build. Whether a card holds a ledger was not read. On 2026-12-14, `zlyme-ui --shell` is an opt-in labelled shell with a read-only system and game list. 21D is not hardware-accepted. The fallback face is the packaged DejaVu Sans named in the phase plan. Launch is not implemented.
+No card was read, so nothing here says what a card contains. The trees that emulators create under the legacy `HOME` were not enumerated. Crash behavior of a rename on the storage volume was not tested. Allowed ranges of retained settings were not re-read. The Moonlight UI's real state location and the program that reaches the Bluetooth rate limit were not traced to the end. The unlock writer is Minarch, which this recipe does not build. Whether a card holds a ledger was not read. On 2026-12-14, `zlyme-ui --shell` is an opt-in labelled shell with a read-only grouped system and game list. 21D is not hardware-accepted. The fallback face is the packaged DejaVu Sans named in the phase plan. Its Buildroot license metadata names MIT and Bitstream-Vera. Launch is not implemented. Hosted source CI still sets `ZLYME_UDEV_NAMESPACE=0` and does not run the synthetic udev event.
 
 ## 21A4 decisions
 
