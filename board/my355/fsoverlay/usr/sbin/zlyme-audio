@@ -1104,10 +1104,10 @@ apply-jack)
 	apply_jack
 	;;
 reapply)
-	rm -f "${ZLYME_AUDIO_HOLD:-/run/zlyme/audio-hold}"
 	seed_levels || exit 1
 	v=$(volume) || exit 1
 	publish_meta zlyme.volume "$v"
+	rm -f "${ZLYME_AUDIO_HOLD:-/run/zlyme/audio-hold}"
 	spawn_apply
 	printf '%s\n' "$v"
 	;;
