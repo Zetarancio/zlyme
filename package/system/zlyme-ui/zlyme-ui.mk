@@ -15,7 +15,7 @@ ZLYME_UI_SITE_METHOD = local
 # own Bitstream Vera/Arev notices (theme/FONT-PROVENANCE).
 ZLYME_UI_LICENSE = MIT, Bitstream-Vera
 ZLYME_UI_LICENSE_FILES = LICENSE theme/DejaVu-LICENSE
-ZLYME_UI_DEPENDENCIES = rmlui sdl3 sdl3_image freetype
+ZLYME_UI_DEPENDENCIES = rmlui sdl3 sdl3_image freetype zlyme-systems
 
 define ZLYME_UI_BUILD_CMDS
 	$(TARGET_CXX) $(TARGET_CXXFLAGS) -Wall -Wextra -Werror -std=c++17 \
