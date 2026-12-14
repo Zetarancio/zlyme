@@ -204,15 +204,47 @@ native_emulator_listed() {
 	' "$_defs/emu-alts.txt"
 }
 
-native_core_present() {
+native_core_file() {
 	_id=$1
-	_cores=${ZLYME_CORES_PATH:-${CORES_PATH:-/usr/lib/libretro}}
+	_dir=$2
 	_alt=
-	[ "$_id" = native ] && return 0
-	[ -f "$_cores/${_id}_libretro.so" ] && [ ! -L "$_cores/${_id}_libretro.so" ] && return 0
+	[ -n "$_dir" ] || return 1
+	[ -f "$_dir/${_id}_libretro.so" ] && [ ! -L "$_dir/${_id}_libretro.so" ] && return 0
 	_alt=$(printf '%s' "$_id" | tr '_' '-')
 	[ "$_alt" != "$_id" ] || return 1
-	[ -f "$_cores/${_alt}_libretro.so" ] && [ ! -L "$_cores/${_alt}_libretro.so" ]
+	[ -f "$_dir/${_alt}_libretro.so" ] && [ ! -L "$_dir/${_alt}_libretro.so" ]
+}
+
+# "-" is not an override. native needs the Pico runtime file.
+# A libretro core is accepted from the user directory before the system
+# directory. A pak that does not call ra-run is a standalone launcher.
+native_backend_ok() {
+	_tag=$1
+	_id=$2
+	_pak=
+	_rt=
+	[ "$_id" = "-" ] && return 0
+	native_emulator_listed "$_tag" "$_id" || return 1
+	if [ "$_id" = native ]; then
+		_rt=${ZLYME_PICO_RUNTIME:-/usr/share/zlyme/pico-runtime.sh}
+		[ -r "$_rt" ] || return 1
+		# shellcheck disable=SC1090
+		. "$_rt"
+		zlyme_pico_any
+		return
+	fi
+	if native_core_file "$_id" "${ZLYME_RA_USER_CORES:-}"; then
+		return 0
+	fi
+	if native_core_file "$_id" "${ZLYME_CORES_PATH:-${CORES_PATH:-/usr/lib/libretro}}"; then
+		return 0
+	fi
+	_pak=${ZLYME_EMU_PAK_ROOT:-/usr/share/nextui/paks/Emus}/$_tag.pak/launch.sh
+	[ -f "$_pak" ] && [ ! -L "$_pak" ] || return 1
+	if grep -q ra-run "$_pak"; then
+		return 1
+	fi
+	return 0
 }
 
 native_copy_publication() {
@@ -279,9 +311,8 @@ native_identity_ok() {
 	[ "$_live" = "$_generation" ] || return 1
 	_tag=$(basename "$(dirname "$_exe")")
 	_tag=${_tag%.pak}
-	native_emulator_listed "$_tag" "$_emulator" || return 1
+	native_backend_ok "$_tag" "$_emulator" || return 1
 	if [ "$_emulator" != "-" ]; then
-		native_core_present "$_emulator" || return 1
 		ZLYME_LAUNCH_EMU=$_emulator
 		export ZLYME_LAUNCH_EMU
 	else

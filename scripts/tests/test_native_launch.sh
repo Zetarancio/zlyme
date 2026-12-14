@@ -127,6 +127,59 @@ printf 'not a record\n' > "$work/meta"
 if native_launch_ok "$token" "$work/meta" "$exe" "$rom"; then
 	fail "invalid metadata was accepted"
 fi
+printf 'PICO native\nP8 fake08\nNDS dsperate\nMD picodrive\n' >> "$work/systems/emu-defaults.txt"
+printf 'MD picodrive genesis_plus_gx\n' >> "$work/systems/emu-alts.txt"
+mkdir -p "$work/paks/NDS.pak" "$work/paks/PICO.pak" "$work/paks/MD.pak" "$work/user-cores"
+printf '%s\n' 'exec start_dsperate "$1"' > "$work/paks/NDS.pak/launch.sh"
+printf '%s\n' 'if [ "$ZLYME_EMU_CORE" = native ]; then exec pico8 "$1"; fi' > "$work/paks/PICO.pak/launch.sh"
+printf '%s\n' 'exec ra-run -L "$CORES_PATH/${EMU_EXE}_libretro.so" "$1"' >> "$work/paks/PICO.pak/launch.sh"
+printf '%s\n' 'exec ra-run -L "$CORES_PATH/${EMU_EXE}_libretro.so" "$1"' > "$work/paks/MD.pak/launch.sh"
+export ZLYME_EMU_PAK_ROOT=$work/paks
+export ZLYME_PICO_RUNTIME=$ROOT/board/my355/fsoverlay/usr/share/zlyme/pico-runtime.sh
+printf '%s\n' "$work/pico-lib" > "$work/pico-libs"
+export ZLYME_PICO_LIBRARIES=$work/pico-libs
+if native_backend_ok PICO native; then
+	fail "native PICO-8 was accepted without its runtime"
+fi
+mkdir -p "$work/pico-lib/Bios/PICO"
+: > "$work/pico-lib/Bios/PICO/pico8_64"
+: > "$work/pico-lib/Bios/PICO/pico8.dat"
+native_backend_ok PICO native || fail "native PICO-8 was rejected when the runtime pair exists"
+native_backend_ok NDS dsperate || fail "the standalone NDS launcher was rejected"
+if native_backend_ok MD picodrive; then
+	fail "a libretro core was accepted without its file"
+fi
+: > "$work/user-cores/picodrive_libretro.so"
+export ZLYME_RA_USER_CORES=$work/user-cores
+native_backend_ok MD picodrive || fail "a user core was not preferred"
+mkdir -p "$work/bin"
+cat > "$work/bin/retroarch" << EOF
+#!/bin/sh
+printf '%s\n' "\$*" > "$work/ra-argv"
+exit 0
+EOF
+chmod +x "$work/bin/retroarch"
+export PATH="$work/bin:$PATH"
+export XDG_CONFIG_HOME=$work/cfg
+export ZLYME_EMU_CORE=picodrive
+export ZLYME_RA_SYSTEM_CORES=$work/cores
+export ZLYME_RA_MINUI=$work/minui.cfg
+cat > "$work/bin/zlyme-ra-policy" << 'EOF'
+#!/bin/sh
+printf '%s\n' 'video_fullscreen = "true"'
+EOF
+chmod +x "$work/bin/zlyme-ra-policy"
+export ZLYME_RA_POLICY=$work/bin/zlyme-ra-policy
+# The production script resolves -L before exec. A missing system core
+# falls through to the request; the user core is selected first.
+if ! ZLYME_INPUT_SYS=$work/empty-sys ZLYME_UDEV_DATA=$work/empty-udev \
+	sh "$ROOT/package/system/nextui/zlyme/ra-run.sh" -L "$work/cores/missing_libretro.so" "$rom" \
+	> "$work/ra-out" 2>"$work/ra-err"; then
+	echo "ra-run failed: $(cat "$work/ra-err")" >&2
+	fail "ra-run did not reach the stub retroarch"
+fi
+grep -F "$work/user-cores/picodrive_libretro.so" "$work/ra-argv" >/dev/null \
+	|| fail "ra-run did not pass the user core ($(cat "$work/ra-argv"))"
 native_clear_request "$work/launch"
 if [ -e "$work/launch" ] || [ -e "$work/launch.meta" ]; then
 	fail "clearing a request left a file"
