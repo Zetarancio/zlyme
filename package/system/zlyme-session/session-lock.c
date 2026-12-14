@@ -162,8 +162,47 @@ int main(int argc, char **argv)
 		fprintf(stderr, "zlyme-session: pak cleanup unresolved; frontend not started\n");
 		return 0;
 	}
+	{
+		const char *owner = getenv("ZLYME_SESSION_OWNER");
+		char parent[256];
+		char *slash;
+		int ofd;
+
+		if (!owner || !owner[0])
+			owner = "/run/zlyme/session-owner";
+		if (snprintf(parent, sizeof parent, "%s", owner) >= (int)sizeof parent) {
+			fprintf(stderr, "zlyme-session: session lock failed: name too long\n");
+			return 1;
+		}
+		slash = strrchr(parent, '/');
+		if (slash && slash != parent) {
+			*slash = '\0';
+			if (mkdir(parent, 0755) != 0 && errno != EEXIST) {
+				fprintf(stderr, "zlyme-session: session lock failed: %s\n",
+					strerror(errno));
+				return 1;
+			}
+		}
+		ofd = open(owner, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOCTTY, 0644);
+		if (ofd < 0) {
+			fprintf(stderr, "zlyme-session: pak cleanup unresolved; frontend not started\n");
+			return 0;
+		}
+		if (write(ofd, "open\n", 5) != 5) {
+			close(ofd);
+			unlink(owner);
+			fprintf(stderr, "zlyme-session: session lock failed: owner record\n");
+			return 1;
+		}
+		close(ofd);
+	}
 	pid = fork();
 	if (pid < 0) {
+		const char *owner = getenv("ZLYME_SESSION_OWNER");
+
+		if (!owner || !owner[0])
+			owner = "/run/zlyme/session-owner";
+		unlink(owner);
 		fprintf(stderr, "zlyme-session: session lock failed: %s\n", strerror(errno));
 		return 1;
 	}
@@ -201,6 +240,14 @@ int main(int argc, char **argv)
 		if (setpgid(script_pid, script_pid) != 0 && errno != EACCES)
 			_exit(127);
 		for (;;) {
+			if (parent_died) {
+				signal(SIGTERM, SIG_IGN);
+				kill(-script_pid, SIGKILL);
+				while (waitpid(script_pid, &status, 0) < 0 && errno == EINTR)
+					;
+				reap_detached(latch);
+				_exit(143);
+			}
 			if (waitpid(script_pid, &status, 0) == script_pid)
 				break;
 			if (errno == EINTR && parent_died) {
@@ -226,7 +273,13 @@ int main(int argc, char **argv)
 	}
 	if (waitpid(pid, &status, 0) < 0)
 		return 1;
-	if (WIFEXITED(status))
+	if (WIFEXITED(status) && WEXITSTATUS(status) != 143) {
+		const char *owner = getenv("ZLYME_SESSION_OWNER");
+
+		if (!owner || !owner[0])
+			owner = "/run/zlyme/session-owner";
+		unlink(owner);
 		return WEXITSTATUS(status);
+	}
 	return 1;
 }

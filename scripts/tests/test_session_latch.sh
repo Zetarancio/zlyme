@@ -11,6 +11,7 @@ trap 'rm -rf "$work"' EXIT
 cc -Wall -Wextra -Werror -o "$work/zlyme-session" \
 	"$ROOT/package/system/zlyme-session/session-lock.c"
 export ZLYME_SESSION_SCRIPT=$session
+export ZLYME_SESSION_OWNER=$work/session-owner
 if [ -e /tmp/zlyme-ota ]; then
 	fail "/tmp/zlyme-ota is present, so S28 would defer for a reason this test does not cover"
 fi
@@ -201,6 +202,21 @@ wait "$parent" 2>/dev/null || true
 if ! flock -n "$work/lock-death" true; then
 	fail "the lock stayed held after the holder died"
 fi
+[ -e "$work/session-owner" ] || fail "holder death cleared the session owner"
+: > "$work/after-death"
+cat > "$work/after" << EOF
+#!/bin/sh
+printf '%s\n' ran > "$work/after-death"
+EOF
+chmod +x "$work/after"
+ZLYME_SESSION_SCRIPT=$work/after \
+ZLYME_PAK_CLEANUP_FAILED=$work/absent-latch \
+ZLYME_SESSION_LOCK=$work/lock-after \
+	"$work/zlyme-session"
+if [ -s "$work/after-death" ]; then
+	fail "a new session started after the holder died"
+fi
+rm -f "$work/session-owner"
 
 # A setsid process is outside the script group. An unreaped leader
 # leaves the latch. The process itself is not killed as a side effect.

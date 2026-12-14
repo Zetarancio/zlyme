@@ -390,7 +390,13 @@ exec_pak() {
 spawn_pak() {
 	_exe=$1
 	_rom=${2-}
-	_helper=${ZLYME_PAK_LAUNCH_SH:-/usr/share/nextui/bin/pak-launch.sh}
+	if [ -n "${ZLYME_PAK_LAUNCH_SH:-}" ]; then
+		_helper=$ZLYME_PAK_LAUNCH_SH
+	elif [ -r /usr/share/zlyme/pak-launch.sh ]; then
+		_helper=/usr/share/zlyme/pak-launch.sh
+	else
+		_helper=/usr/share/nextui/bin/pak-launch.sh
+	fi
 	_log=${SESSION_LOG:-/tmp/nextui-session.txt}
 	_pak_pid=
 	_pak_waiter=
