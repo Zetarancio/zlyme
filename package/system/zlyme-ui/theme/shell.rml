@@ -10,7 +10,11 @@
 </div>
 <div id="library" class="hidden">
 <div class="title">Library</div>
-<div class="line">Games are not listed yet.</div>
+<div id="system-list"></div>
+</div>
+<div id="games" class="hidden">
+<div class="title">Games</div>
+<div id="game-list"></div>
 </div>
 <div id="status" class="hidden">
 <div class="title">Status</div>

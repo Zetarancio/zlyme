@@ -5,7 +5,7 @@
 
 namespace zlyme {
 
-enum class Screen { Home, Library, Status };
+enum class Screen { Home, Library, Games, Status };
 
 enum class Action { Up, Down, Confirm, Back, Quit, Tick };
 
@@ -22,6 +22,8 @@ struct Status {
 struct Model {
     Screen screen = Screen::Home;
     int row = 0;
+    int list_count = 1;
+    int system_index = 0;
     Status status{};
     int status_reads = 0;
     bool quit = false;

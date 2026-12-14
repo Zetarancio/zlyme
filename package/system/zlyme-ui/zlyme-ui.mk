@@ -26,6 +26,9 @@ define ZLYME_UI_BUILD_CMDS
 		-I$(@D)/src \
 		-c -o $(@D)/os-status.o $(@D)/src/os_status.cpp
 	$(TARGET_CXX) $(TARGET_CXXFLAGS) -Wall -Wextra -Werror -std=c++17 \
+		-I$(@D)/src \
+		-c -o $(@D)/library.o $(@D)/src/library.cpp
+	$(TARGET_CXX) $(TARGET_CXXFLAGS) -Wall -Wextra -Werror -std=c++17 \
 		-I$(@D)/src -I$(RMLUI_DIR)/Backends \
 		-c -o $(@D)/shell-view.o $(@D)/src/shell_view.cpp
 	$(TARGET_CXX) $(TARGET_CXXFLAGS) -Wall -Wextra -Werror -std=c++17 \
@@ -44,7 +47,7 @@ define ZLYME_UI_BUILD_CMDS
 		-I$(RMLUI_DIR)/Backends \
 		-c -o $(@D)/backend.o $(RMLUI_DIR)/Backends/RmlUi_Backend_SDL_SDLrenderer.cpp
 	$(TARGET_CXX) -o $(@D)/zlyme-ui $(@D)/tracer.o $(@D)/screenshot.o \
-		$(@D)/shell-model.o $(@D)/shell-view.o $(@D)/os-status.o \
+		$(@D)/shell-model.o $(@D)/shell-view.o $(@D)/os-status.o $(@D)/library.o \
 		$(@D)/platform.o $(@D)/renderer.o $(@D)/backend.o \
 		$(TARGET_LDFLAGS) -lrmlui -lSDL3_image -lSDL3 -lfreetype -pthread
 endef
@@ -53,6 +56,8 @@ define ZLYME_UI_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(@D)/zlyme-ui $(TARGET_DIR)/usr/bin/zlyme-ui
 	$(INSTALL) -D -m 0644 $(@D)/theme/shell.rml $(TARGET_DIR)/usr/share/zlyme/ui/shell.rml
 	$(INSTALL) -D -m 0644 $(@D)/theme/shell.rcss $(TARGET_DIR)/usr/share/zlyme/ui/shell.rcss
+	$(INSTALL) -D -m 0644 $(@D)/theme/DejaVuSans.ttf $(TARGET_DIR)/usr/share/zlyme/ui/DejaVuSans.ttf
+	$(INSTALL) -D -m 0644 $(@D)/theme/DejaVu-LICENSE $(TARGET_DIR)/usr/share/zlyme/ui/DejaVu-LICENSE
 endef
 
 $(eval $(generic-package))

@@ -5,6 +5,7 @@
 
 #include "shell_view.h"
 
+#include "library.h"
 #include "shell_model.h"
 
 #include "deadline.h"
@@ -22,9 +23,11 @@
 
 #include <atomic>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -208,6 +211,108 @@ std::string reading_text(const char* label, Reading state, int value) {
     return std::string(label) + " pending";
 }
 
+LibraryView library_view;
+bool library_ready = false;
+std::mutex library_mu;
+std::thread library_thread;
+std::atomic<bool> library_scanning{false};
+
+std::string registry_path() {
+    if (const char* env = std::getenv("ZLYME_LIBRARIES_FILE"))
+        return env;
+    return "/run/zlyme/libraries";
+}
+
+std::string generation_path() {
+    if (const char* env = std::getenv("ZLYME_BIOS_GENERATION"))
+        return env;
+    return "/run/zlyme/bios-generation";
+}
+
+void request_library(StatusWorker* worker) {
+    {
+        std::lock_guard<std::mutex> lock(library_mu);
+        if (library_ready || library_scanning.load())
+            return;
+        library_scanning.store(true);
+    }
+    if (library_thread.joinable())
+        library_thread.join();
+    library_thread = std::thread([worker] {
+        LibraryView view = scan_libraries(registry_path(), generation_path());
+        {
+            std::lock_guard<std::mutex> lock(library_mu);
+            library_view = std::move(view);
+            library_ready = true;
+            library_scanning.store(false);
+        }
+        if (worker != nullptr && worker->event_type() != 0) {
+            SDL_Event event{};
+            event.type = worker->event_type();
+            SDL_PushEvent(&event);
+        }
+    });
+}
+
+void sync_lists() {
+    std::lock_guard<std::mutex> lock(library_mu);
+    if (model.screen == Screen::Library)
+        model.list_count = library_view.systems.empty() ? 1 : static_cast<int>(library_view.systems.size());
+    else if (model.screen == Screen::Games) {
+        int count = 0;
+        if (model.system_index >= 0 && model.system_index < static_cast<int>(library_view.systems.size())) {
+            const SystemRow& system = library_view.systems[static_cast<size_t>(model.system_index)];
+            for (const GameRow& game : library_view.games) {
+                if (game.library == system.library && game.folder == system.folder)
+                    count += 1;
+            }
+        }
+        model.list_count = count > 0 ? count : 1;
+    }
+}
+
+std::string list_rml(Screen screen) {
+    std::lock_guard<std::mutex> lock(library_mu);
+    if (!library_ready)
+        return "<div class=\"line\">Library pending</div>";
+    if (!library_view.registry_ok)
+        return "<div class=\"line\">Libraries unavailable</div>";
+    if (screen == Screen::Library) {
+        if (library_view.systems.empty())
+            return "<div class=\"line\">No systems</div>";
+        std::string body;
+        for (int i = 0; i < static_cast<int>(library_view.systems.size()); ++i) {
+            const SystemRow& system = library_view.systems[static_cast<size_t>(i)];
+            body += "<div class=\"row";
+            if (i == model.row)
+                body += " selected";
+            body += "\">";
+            body += system.folder;
+            body += "</div>";
+        }
+        return body;
+    }
+    if (model.system_index < 0 || model.system_index >= static_cast<int>(library_view.systems.size()))
+        return "<div class=\"line\">No games</div>";
+    const SystemRow& system = library_view.systems[static_cast<size_t>(model.system_index)];
+    std::string body;
+    int shown = 0;
+    for (const GameRow& game : library_view.games) {
+        if (game.library != system.library || game.folder != system.folder)
+            continue;
+        body += "<div class=\"row";
+        if (shown == model.row)
+            body += " selected";
+        body += "\">";
+        body += game.name;
+        body += "</div>";
+        shown += 1;
+    }
+    if (shown == 0)
+        return "<div class=\"line\">No games</div>";
+    return body;
+}
+
 void show_screen(Rml::ElementDocument* document) {
     auto page = [&](const char* id, bool on) {
         if (Rml::Element* element = document->GetElementById(id))
@@ -215,18 +320,23 @@ void show_screen(Rml::ElementDocument* document) {
     };
     page("home", model.screen == Screen::Home);
     page("library", model.screen == Screen::Library);
+    page("games", model.screen == Screen::Games);
     page("status", model.screen == Screen::Status);
     if (Rml::Element* row = document->GetElementById("row-library"))
         row->SetClass("selected", model.screen == Screen::Home && model.row == 0);
     if (Rml::Element* row = document->GetElementById("row-status"))
         row->SetClass("selected", model.screen == Screen::Home && model.row == 1);
+    if (Rml::Element* list = document->GetElementById("system-list"))
+        list->SetInnerRML(list_rml(Screen::Library));
+    if (Rml::Element* list = document->GetElementById("game-list"))
+        list->SetInnerRML(list_rml(Screen::Games));
     if (Rml::Element* line = document->GetElementById("volume"))
         line->SetInnerRML(reading_text("Volume", model.status.volume_state, model.status.volume));
     if (Rml::Element* line = document->GetElementById("brightness"))
         line->SetInnerRML(reading_text("Brightness", model.status.brightness_state, model.status.brightness));
 }
 
-bool present(std::string* err) {
+bool present(bool capture_frame, const std::string& path, bool* captured, std::string* err) {
     int count = 0;
     SDL_Window** windows = SDL_GetWindows(&count);
     if (windows == nullptr || count != 1 || windows[0] == nullptr) {
@@ -239,36 +349,24 @@ bool present(std::string* err) {
     if (renderer == nullptr) {
         *err = "the window has no renderer";
         return false;
+    }
+    if (capture_frame && captured != nullptr && !*captured) {
+        SDL_Surface* surface = SDL_RenderReadPixels(renderer, nullptr);
+        if (surface == nullptr) {
+            *err = SDL_GetError();
+            return false;
+        }
+        const bool saved = save_png_exclusive(surface, path, err);
+        SDL_DestroySurface(surface);
+        if (!saved)
+            return false;
+        *captured = true;
     }
     if (!SDL_RenderPresent(renderer)) {
         *err = SDL_GetError();
         return false;
     }
     return true;
-}
-
-bool capture(const std::string& path, std::string* err) {
-    int count = 0;
-    SDL_Window** windows = SDL_GetWindows(&count);
-    if (windows == nullptr || count != 1 || windows[0] == nullptr) {
-        SDL_free(windows);
-        *err = "renderer identity is ambiguous";
-        return false;
-    }
-    SDL_Renderer* renderer = SDL_GetRenderer(windows[0]);
-    SDL_free(windows);
-    if (renderer == nullptr) {
-        *err = "the window has no renderer";
-        return false;
-    }
-    SDL_Surface* surface = SDL_RenderReadPixels(renderer, nullptr);
-    if (surface == nullptr) {
-        *err = SDL_GetError();
-        return false;
-    }
-    const bool saved = save_png_exclusive(surface, path, err);
-    SDL_DestroySurface(surface);
-    return saved;
 }
 
 void push_key(SDL_Keycode key) {
@@ -279,9 +377,18 @@ void push_key(SDL_Keycode key) {
     SDL_PushEvent(&event);
 }
 
+void push_pad(SDL_GamepadButton button) {
+    SDL_Event event{};
+    event.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+    event.gbutton.button = button;
+    SDL_PushEvent(&event);
+}
+
 const char* screen_name() {
     if (model.screen == Screen::Library)
         return "library";
+    if (model.screen == Screen::Games)
+        return "games";
     if (model.screen == Screen::Status)
         return "status";
     return "home";
@@ -335,10 +442,12 @@ int shell_main(int argc, char** argv) {
         rml = true;
     }
     if (rml) {
-        if (const char* font = std::getenv("ZLYME_UI_FONT")) {
-            if (font[0] != '\0' && !Rml::LoadFontFace(font))
-                std::cerr << "zlyme-ui: font was not loaded\n";
-        }
+        const char* font_env = std::getenv("ZLYME_UI_FONT");
+        const std::string font = (font_env != nullptr && font_env[0] != '\0')
+                                      ? font_env
+                                      : theme_dir() + "/DejaVuSans.ttf";
+        if (!Rml::LoadFontFace(font))
+            std::cerr << "zlyme-ui: font was not loaded\n";
     }
     Rml::Context* context = nullptr;
     if (status == 0) {
@@ -364,6 +473,9 @@ int shell_main(int argc, char** argv) {
     bool shot = screenshot.empty();
     if (status == 0) {
         while (!model.quit) {
+            if (model.screen == Screen::Library || model.screen == Screen::Games)
+                request_library(&worker);
+            sync_lists();
             drain_pads(&pads, &worker);
             if (!Backend::ProcessEvents(context, on_key, false))
                 break;
@@ -383,11 +495,17 @@ int shell_main(int argc, char** argv) {
             Backend::BeginFrame();
             context->Render();
             std::string err;
-            if (!present(&err)) {
+            const bool settled = model.screen == Screen::Status &&
+                                 model.status.volume_state != Reading::Pending &&
+                                 model.status.brightness_state != Reading::Pending;
+            const bool want_shot = demo && settled && !screenshot.empty() && !shot;
+            if (!present(want_shot, screenshot, &shot, &err)) {
                 std::cerr << "zlyme-ui: " << err << '\n';
                 status = 1;
                 break;
             }
+            if (demo && settled && (screenshot.empty() || shot))
+                model.quit = true;
             std::cerr << "zlyme-ui: screen " << screen_name();
             if (model.screen == Screen::Status) {
                 std::cerr << " volume=" << (model.status.volume_state == Reading::Ready
@@ -404,17 +522,14 @@ int shell_main(int argc, char** argv) {
             }
             if (demo && presented && !demo_sent) {
                 demo_sent = true;
-                push_key(SDLK_DOWN);
-                push_key(SDLK_RETURN);
-                continue;
-            }
-            if (demo && model.screen == Screen::Status && model.status.known && !shot) {
-                if (!capture(screenshot, &err)) {
-                    std::cerr << "zlyme-ui: " << err << '\n';
-                    status = 1;
+                const char* input = std::getenv("ZLYME_UI_INPUT");
+                if (input != nullptr && std::strcmp(input, "pad") == 0) {
+                    push_pad(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+                    push_pad(SDL_GAMEPAD_BUTTON_SOUTH);
+                } else {
+                    push_key(SDLK_DOWN);
+                    push_key(SDLK_RETURN);
                 }
-                shot = true;
-                model.quit = true;
                 continue;
             }
             if (dirty)
@@ -424,7 +539,9 @@ int shell_main(int argc, char** argv) {
                 continue;
             const auto start = static_cast<std::uint64_t>(SDL_GetTicks());
             const Deadline deadline = next_deadline(context->GetNextUpdateDelay(), start);
-            const int wait = wait_ms(deadline, static_cast<std::uint64_t>(SDL_GetTicks()));
+            int wait = wait_ms(deadline, static_cast<std::uint64_t>(SDL_GetTicks()));
+            if (wait < 0 && (worker.event_type() == 0 || worker.busy() || library_scanning))
+                wait = 50;
             if (wait == 0)
                 continue;
             if (wait < 0) {
@@ -437,6 +554,8 @@ int shell_main(int argc, char** argv) {
             }
         }
     }
+    if (library_thread.joinable())
+        library_thread.join();
     active_worker = nullptr;
     worker.stop();
     if (document != nullptr)
