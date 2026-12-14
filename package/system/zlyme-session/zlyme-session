@@ -517,10 +517,10 @@ while [ -f "$EXEC_PATH" ]; do
 			# against an unresolved game or an unreadable /proc.
 			if pak_cleanup_failed "$st"; then
 				echo "$(/usr/bin/zlyme-logstamp) pak cleanup unresolved; frontend stopped" >> "$SESSION_LOG"
-				printf '%s\n' "$st" > /run/zlyme/pak-cleanup-failed
+				printf '%s\n' "$st" > "$_latch" 2>/dev/null || true
 				rm -f "$EXEC_PATH"
 				snapshot_logs
-				break
+				exit 125
 			fi
 			# minui-list B/menu is 2/3, not a crash. 143/137 is MENU+Start.
 			# shellcheck disable=SC2154 # st is set by run_pak_cmd

@@ -211,7 +211,7 @@ EOF
 chmod +x "$work/after"
 ZLYME_SESSION_SCRIPT=$work/after \
 ZLYME_PAK_CLEANUP_FAILED=$work/absent-latch \
-ZLYME_SESSION_LOCK=$work/lock-after \
+ZLYME_SESSION_LOCK=$work/lock-death \
 	"$work/zlyme-session"
 if [ -s "$work/after-death" ]; then
 	fail "a new session started after the holder died"
@@ -273,12 +273,72 @@ EOF
 chmod +x "$work/second"
 ZLYME_SESSION_SCRIPT=$work/second \
 ZLYME_PAK_CLEANUP_FAILED=$work/detach-latch \
-ZLYME_SESSION_LOCK=$work/lock-detach2 \
+ZLYME_SESSION_LOCK=$work/lock-detach \
 	"$work/zlyme-session"
 if [ -s "$work/second-ran" ]; then
 	fail "a new session started while cleanup was unresolved"
 fi
 kill "$detached" 2>/dev/null || true
 wait "$parent" 2>/dev/null || true
+
+# A new boot. An orderly zero exit removes the owner. A non-zero exit,
+# and a zero exit that leaves the cleanup latch, do not.
+rm -f "$work/session-owner" "$work/orderly-ran"
+cat > "$work/orderly" << EOF
+#!/bin/sh
+printf '%s\n' ran > "$work/orderly-ran"
+exit 0
+EOF
+chmod +x "$work/orderly"
+ZLYME_SESSION_SCRIPT=$work/orderly \
+ZLYME_PAK_CLEANUP_FAILED=$work/absent-latch \
+ZLYME_SESSION_LOCK=$work/lock-orderly \
+	"$work/zlyme-session"
+[ -s "$work/orderly-ran" ] || fail "an orderly session did not run"
+[ ! -e "$work/session-owner" ] || fail "an orderly exit left the session owner"
+: > "$work/orderly-ran"
+ZLYME_SESSION_SCRIPT=$work/orderly \
+ZLYME_PAK_CLEANUP_FAILED=$work/absent-latch \
+ZLYME_SESSION_LOCK=$work/lock-orderly \
+	"$work/zlyme-session"
+[ -s "$work/orderly-ran" ] || fail "the next session did not start after an orderly exit"
+[ ! -e "$work/session-owner" ] || fail "the second orderly exit left the session owner"
+
+cat > "$work/fail-script" << EOF
+#!/bin/sh
+exit 1
+EOF
+chmod +x "$work/fail-script"
+: > "$work/fail-ran"
+rc=0
+ZLYME_SESSION_SCRIPT=$work/fail-script \
+ZLYME_PAK_CLEANUP_FAILED=$work/absent-latch \
+ZLYME_SESSION_LOCK=$work/lock-orderly \
+	"$work/zlyme-session" || rc=$?
+[ "$rc" -ne 0 ] || fail "a failed session reported success"
+[ -e "$work/session-owner" ] || fail "a failed session cleared the owner"
+: > "$work/orderly-ran"
+ZLYME_SESSION_SCRIPT=$work/orderly \
+ZLYME_PAK_CLEANUP_FAILED=$work/absent-latch \
+ZLYME_SESSION_LOCK=$work/lock-orderly \
+	"$work/zlyme-session"
+if [ -s "$work/orderly-ran" ]; then
+	fail "a session started while the previous exit was not orderly"
+fi
+
+rm -f "$work/session-owner"
+cat > "$work/latched" << EOF
+#!/bin/sh
+printf '%s\n' 125 > "$work/exit-latch"
+exit 0
+EOF
+chmod +x "$work/latched"
+rc=0
+ZLYME_SESSION_SCRIPT=$work/latched \
+ZLYME_PAK_CLEANUP_FAILED=$work/exit-latch \
+ZLYME_SESSION_LOCK=$work/lock-orderly \
+	"$work/zlyme-session" || rc=$?
+[ "$rc" -ne 0 ] || fail "a zero exit with a cleanup latch reported success"
+[ -e "$work/session-owner" ] || fail "a zero exit with a cleanup latch cleared the owner"
 
 echo "session latch ok"

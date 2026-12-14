@@ -273,16 +273,18 @@ int main(int argc, char **argv)
 	}
 	if (waitpid(pid, &status, 0) < 0)
 		return 1;
-	/* Only a zero exit is an orderly session end. A signal, a
-	 * failed start, or status 143 leaves the owner record so the
-	 * next start stays closed until reboot clears /run. */
-	if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+	/* Only a zero exit with no cleanup latch is an orderly session
+	 * end. A signal, a failed start, status 125, status 143, or a
+	 * latch that is already present leaves the owner record. Reboot
+	 * clears /run. */
+	if (WIFEXITED(status) && WEXITSTATUS(status) == 0 &&
+	    !latch_set(latch)) {
 		const char *owner = getenv("ZLYME_SESSION_OWNER");
 
 		if (!owner || !owner[0])
 			owner = "/run/zlyme/session-owner";
 		unlink(owner);
-		return WEXITSTATUS(status);
+		return 0;
 	}
 	return 1;
 }

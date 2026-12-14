@@ -667,11 +667,15 @@ run_pak_cmd() {
 		# shellcheck disable=SC2034
 		wait "$_pak_waiter" || st=$?
 	fi
-	_pak_pub=${ZLYME_PAK_LEADER:-/run/zlyme/pak-leader}
-	if [ "$(cat "$_pak_pub" 2>/dev/null)" = "${_pak_leader_file:-}" ]; then
-		rm -f "$_pak_pub"
+	# An unresolved waiter keeps the leader path. Removing it before
+	# the session exits would leave nothing for a later reap to find.
+	if ! pak_cleanup_failed "$st"; then
+		_pak_pub=${ZLYME_PAK_LEADER:-/run/zlyme/pak-leader}
+		if [ "$(cat "$_pak_pub" 2>/dev/null)" = "${_pak_leader_file:-}" ]; then
+			rm -f "$_pak_pub"
+		fi
+		rm -f "${_pak_leader_file:-}"
 	fi
-	rm -f "${_pak_leader_file:-}"
 	if [ -n "$_tw" ]; then
 		kill "$_tw" 2>/dev/null || true
 		wait "$_tw" 2>/dev/null || true
