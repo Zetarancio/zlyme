@@ -29,6 +29,7 @@ Model model;
 bool dirty = true;
 std::atomic<bool> quit_key{false};
 std::atomic<bool> accept_pad{false};
+std::atomic<int> pending_pad{-1};
 
 struct OpenPad {
     SDL_JoystickID id;
@@ -113,31 +114,24 @@ bool watch_pad(void* /*userdata*/, SDL_Event* event) {
         return false;
     if (event == nullptr || event->type != SDL_EVENT_GAMEPAD_BUTTON_DOWN)
         return false;
-    Action action = Action::Tick;
+    int action = -1;
     switch (event->gbutton.button) {
     case SDL_GAMEPAD_BUTTON_DPAD_UP:
-        action = Action::Up;
+        action = static_cast<int>(Action::Up);
         break;
     case SDL_GAMEPAD_BUTTON_DPAD_DOWN:
-        action = Action::Down;
+        action = static_cast<int>(Action::Down);
         break;
     case SDL_GAMEPAD_BUTTON_SOUTH:
-        action = Action::Confirm;
+        action = static_cast<int>(Action::Confirm);
         break;
     case SDL_GAMEPAD_BUTTON_EAST:
-        action = Action::Back;
+        action = static_cast<int>(Action::Back);
         break;
     default:
         return false;
     }
-    const Screen before = model.screen;
-    const int row = model.row;
-    const bool known = model.status.known;
-    apply_action(&model, action, read_for_model, nullptr);
-    if (model.quit)
-        quit_key.store(true);
-    if (model.screen != before || model.row != row || model.status.known != known)
-        dirty = true;
+    pending_pad.store(action);
     return false;
 }
 
@@ -234,6 +228,17 @@ int shell_main() {
     if (status == 0) {
         while (!model.quit && !quit_key.load()) {
             refresh_gamepads(&pads);
+            const int pad = pending_pad.exchange(-1);
+            if (pad >= 0) {
+                const Screen before = model.screen;
+                const int row = model.row;
+                const bool known = model.status.known;
+                apply_action(&model, static_cast<Action>(pad), read_for_model, nullptr);
+                if (model.quit)
+                    quit_key.store(true);
+                if (model.screen != before || model.row != row || model.status.known != known)
+                    dirty = true;
+            }
             apply_action(&model, Action::Tick, read_for_model, nullptr);
             if (dirty) {
                 if (document != nullptr)

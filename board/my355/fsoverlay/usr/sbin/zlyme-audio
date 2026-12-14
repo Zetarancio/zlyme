@@ -279,7 +279,7 @@ _nodes_from_wpctl() {
 	# wpctl prints " │  *   56. name" under Audio → Sinks.
 	# The first number-dot on that line is the node id. The volume
 	# "0.09" is later on the same line. Video has its own Sinks heading.
-	ids=$("${ZLYME_WPCTL:-wpctl}" status 2>/dev/null | awk '
+	ids=$("${ZLYME_WPCTL:-wpctl}" status 8>&- 2>/dev/null | awk '
 		/^Audio$/ { audio = 1; next }
 		/^Video$/ { audio = 0; on = 0; next }
 		audio && /Sinks:/ { on = 1; next }
@@ -290,7 +290,7 @@ _nodes_from_wpctl() {
 	') || return 1
 	[ -n "$ids" ] || return 1
 	for id in $ids; do
-		props=$("${ZLYME_WPCTL:-wpctl}" inspect "$id" 2>/dev/null) || continue
+		props=$("${ZLYME_WPCTL:-wpctl}" inspect "$id" 8>&- 2>/dev/null) || continue
 		class=$(printf '%s\n' "$props" | sed -n 's/.*media.class = "\([^"]*\)".*/\1/p' | head -n 1)
 		[ "$class" = "Audio/Sink" ] || continue
 		name=$(printf '%s\n' "$props" | sed -n 's/.*node.name = "\([^"]*\)".*/\1/p' | head -n 1)
