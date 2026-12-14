@@ -30,7 +30,7 @@ NEXTUI_SITE_METHOD = git
 NEXTUI_LICENSE = LicenseRef-PolyForm-Noncommercial-1.0.0
 NEXTUI_LICENSE_FILES = LICENSE NOTICE
 NEXTUI_INSTALL_STAGING = YES
-NEXTUI_DEPENDENCIES = sdl2 sdl2_image sdl2_ttf libpng freetype zlib libsamplerate openssl libdrm libcurl libglib2 zlyme-artbook zlyme-hdmi zlyme-session
+NEXTUI_DEPENDENCIES = sdl2 sdl2_image sdl2_ttf libpng freetype zlib libsamplerate openssl libdrm libcurl libglib2 zlyme-artbook zlyme-hdmi zlyme-session zlyme-systems
 
 # Workspace directory from the selected device (Config.in). my355 today.
 NEXTUI_PLATFORM = $(call qstrip,$(BR2_PACKAGE_NEXTUI_PLATFORM))
@@ -176,6 +176,8 @@ define NEXTUI_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/share/nextui/paks/Tools/Autocal.pak \
 		"$(TARGET_DIR)/usr/share/nextui/paks/Tools/Joystick Calibration.pak" \
 		$(TARGET_DIR)/usr/share/nextui/paks/Emus/RUFFLE.pak
+	# Compatibility copies. The tables live in zlyme-systems. These
+	# paths follow the symlinks in this package directory.
 	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/rom-dirs.txt \
 		$(TARGET_DIR)/usr/share/nextui/rom-dirs.txt
 	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/rom-exts.txt \

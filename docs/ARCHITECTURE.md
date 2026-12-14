@@ -292,6 +292,8 @@ Mounted libraries are the lines in `/run/zlyme/libraries`. A USB library is `/mn
 - `$library/Saves` for saves. Existing saves are searched on every mounted library. The game card wins a duplicate, and a new save is created on the game card;
 - `$library/Bios` for BIOS files. The running game sees a union of those folders. A duplicate path uses the copy on the game card.
 
+The curated system names, ROM extensions, and emulator mappings are `package/system/zlyme-systems`, installed at `/usr/share/zlyme/systems/`. NextUI still reads `/usr/share/nextui/rom-dirs.txt`, `rom-exts.txt`, `emu-defaults.txt`, and `emu-alts.txt`. Those copies are installed from the same files. The native shell reads the neutral directory. It does not launch from the mappings.
+
 User media is not configuration. Music and podcasts stay `/storage/Music` and `/storage/Podcasts`. Installed cheats stay `/storage/Cheats`. ZcrapeGoat state stays `/storage/.config/ZcrapeGoat`.
 
 Transient POSIX-only data belongs under `/run` or `/tmp`. Samba's live private database stays `/tmp/samba-lib` because exFAT cannot store the mode bits that database needs. The NT hash export is `/storage/.config/zlyme/samba.account`. That file is not the live database. Samba 4.24.6 writes uid 0 into the smbpasswd export. `zlyme-samba-auth` rewrites that field to the unix uid before the file is kept and before import. `S70samba` creates `/var/run/samba` before `smbd`, because `smbd` does not create that parent, and it reports failure if `smbd` does not stay running. SSH, Samba, and Syncthing also stay down while the Wi-Fi flag is off. Their own enable flags stay.

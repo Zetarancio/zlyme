@@ -1,0 +1,12 @@
+The five tables in this directory are the curated Zlyme lists that used to
+live in package/system/nextui. The bytes were moved. They were not rewritten
+and they were not taken from the PolyForm NextUI tree.
+
+rom-exts.txt says its extensions are a trimmed Knulli es_systems.yml list.
+That YAML is not in this package. The comment stays with the table. This
+move does not relicense Knulli's file and does not add a new grant.
+
+package/system/nextui still has symlinks to these files so existing NextUI
+install rules and tests keep one source. The image path
+/usr/share/nextui/*.txt remains the temporary compatibility copy.
+/usr/share/zlyme/systems/ is the neutral install.
