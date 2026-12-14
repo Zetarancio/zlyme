@@ -9,8 +9,9 @@
 # Fonts, icons, version, wifi/bt stubs stay on squashfs. Stock Tools
 # and Emus are copied onto the card from the image glob.
 
-# The lock holder dies with SIGTERM to this process group. The
-# frontend is a child of this shell, so the signal has to reach it.
+# Direct SIGTERM. The lock supervisor kills this group itself when
+# the lock holder dies; a shell trap does not run while a command
+# is in the foreground.
 trap 'trap - TERM; kill -- -$$ 2>/dev/null; exit 143' TERM
 
 # The selected frontend. NextUI remains the default. The tracer is not it.

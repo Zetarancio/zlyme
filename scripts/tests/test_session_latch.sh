@@ -157,11 +157,10 @@ fi
 # then free for the next start.
 cat > "$work/sleeper" << EOF
 #!/bin/sh
-trap 'trap - TERM; kill -- -\$\$ 2>/dev/null; exit 143' TERM
 printf '%s\n' "\$\$" > "$work/childpid"
 sleep 30 &
 printf '%s\n' "\$!" > "$work/grandpid"
-wait
+sleep 30
 EOF
 chmod +x "$work/sleeper"
 ZLYME_SESSION_SCRIPT=$work/sleeper \

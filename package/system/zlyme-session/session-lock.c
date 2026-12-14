@@ -24,6 +24,18 @@ static int latch_set(const char *path)
 	return 0;
 }
 
+/* The lock holder is our parent. When it dies, this process group has
+ * to go with it, including a frontend the shell is waiting on. A shell
+ * trap does not run during that wait.
+ */
+static void kill_group(int sig)
+{
+	(void)sig;
+	signal(SIGTERM, SIG_IGN);
+	kill(0, SIGKILL);
+	_exit(143);
+}
+
 int main(int argc, char **argv)
 {
 	const char *script = getenv("ZLYME_SESSION_SCRIPT");
@@ -91,22 +103,38 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	if (pid == 0) {
-		/*
-		 * The parent holds the only lock descriptor. If that process
-		 * dies, this script must die with it. Otherwise the lock is
-		 * gone and the session loop is still running.
-		 */
+		pid_t script_pid;
+
 		if (setpgid(0, 0) != 0)
 			_exit(127);
 		if (prctl(PR_SET_PDEATHSIG, SIGTERM) != 0)
 			_exit(127);
 		if (getppid() == 1)
 			_exit(127);
+		if (signal(SIGTERM, kill_group) == SIG_ERR)
+			_exit(127);
 		close(fd);
-		execl("/bin/sh", "sh", script, (char *)NULL);
-		fprintf(stderr, "zlyme-session: cannot start the session script: %s\n",
-			strerror(errno));
-		_exit(127);
+		script_pid = fork();
+		if (script_pid < 0)
+			_exit(127);
+		if (script_pid == 0) {
+			signal(SIGTERM, SIG_DFL);
+			execl("/bin/sh", "sh", script, (char *)NULL);
+			fprintf(stderr, "zlyme-session: cannot start the session script: %s\n",
+				strerror(errno));
+			_exit(127);
+		}
+		for (;;) {
+			if (waitpid(script_pid, &status, 0) < 0) {
+				if (errno == EINTR)
+					continue;
+				_exit(1);
+			}
+			break;
+		}
+		if (WIFEXITED(status))
+			_exit(WEXITSTATUS(status));
+		_exit(1);
 	}
 	if (waitpid(pid, &status, 0) < 0)
 		return 1;
