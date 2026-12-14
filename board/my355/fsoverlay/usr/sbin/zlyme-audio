@@ -654,7 +654,7 @@ seed_levels() {
 		legacy=$(python3 - "$path" << 'PY'
 import struct, sys
 data = open(sys.argv[1], "rb").read()
-if len(data) != 32:
+if len(data) != 36:
     sys.exit(0)
 ver, _b, hp, sp = struct.unpack_from("<4i", data, 0)
 if ver != 2 or not (0 <= sp <= 20 and 0 <= hp <= 20):
