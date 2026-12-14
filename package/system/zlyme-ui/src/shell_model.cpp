@@ -28,10 +28,13 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
     }
     if (action == Action::Menu) {
         if (model->screen == Screen::Quick) {
-            model->screen = Screen::Home;
-            model->row = 2;
-            model->list_count = 3;
+            model->screen = model->quick_from;
+            model->row = model->quick_from_row;
+            model->list_count = model->quick_from_count;
         } else {
+            model->quick_from = model->screen;
+            model->quick_from_row = model->row;
+            model->quick_from_count = model->list_count;
             model->screen = Screen::Quick;
             model->row = 0;
             model->list_count = 7;
@@ -48,6 +51,9 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
         else if (action == Action::Confirm && model->row == 0)
             enter_list(model, Screen::Library, 0);
         else if (action == Action::Confirm && model->row == 2) {
+            model->quick_from = Screen::Home;
+            model->quick_from_row = 2;
+            model->quick_from_count = 3;
             model->screen = Screen::Quick;
             model->row = 0;
             model->list_count = 7;
@@ -103,9 +109,9 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
         else if (action == Action::Down && model->row + 1 < count)
             model->row += 1;
         else if (action == Action::Back) {
-            model->screen = Screen::Home;
-            model->row = 2;
-            model->list_count = 3;
+            model->screen = model->quick_from;
+            model->row = model->quick_from_row;
+            model->list_count = model->quick_from_count;
         }
         return;
     }

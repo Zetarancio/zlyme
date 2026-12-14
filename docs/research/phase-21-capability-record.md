@@ -54,7 +54,7 @@ Exact parity with NextUI is not a requirement. A disposition is a plan, and the 
 
 ### Quick Menu and status
 
-Seven exclusive controls: five toggles (Wi-Fi, Bluetooth, SSH, Samba, Syncthing) and two adjustments (volume, brightness). Settings keeps the detail pages. Current source, 2026-12-14: the host Quick Menu calls those owners and reports saved flags and command results. A finished command is not hardware readback and is not a connection. This is not device acceptance.
+Seven exclusive controls: five toggles (Wi-Fi, Bluetooth, SSH, Samba, Syncthing) and two adjustments (volume, brightness). Settings keeps the detail pages. Current source, 2026-12-14: the host Quick Menu calls those owners and reports saved flags and command results. A finished command is not hardware readback and is not a connection. Each row keeps its own result. A failed or unrecognized `zlyme-ctl get` does not enable the service. Closing the menu returns to the screen that opened it. This is not device acceptance.
 
 | id | disposition | gate | note |
 | --- | --- | --- | --- |

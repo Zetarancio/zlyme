@@ -838,4 +838,29 @@ int find_game_row(const LibraryView& view, const std::string& tag, const std::st
     return -1;
 }
 
+std::string collection_entry_key(const CollectionEntry& entry) {
+    if (!entry.missing && !entry.ambiguous && !entry.relative.empty())
+        return entry.library + "\n" + entry.relative;
+    return std::string("line\n") + entry.name;
+}
+
+int find_collection_entry(const LibraryView& view, const std::string& owner,
+                          const std::string& collection, const std::string& key, int occurrence) {
+    if (occurrence < 0 || key.empty() || owner.empty() || collection.empty())
+        return -1;
+    int index = 0;
+    int seen = 0;
+    for (const CollectionEntry& entry : view.collections) {
+        if (entry.owner != owner || entry.collection != collection)
+            continue;
+        if (collection_entry_key(entry) == key) {
+            if (seen == occurrence)
+                return index;
+            seen += 1;
+        }
+        index += 1;
+    }
+    return -1;
+}
+
 }  // namespace zlyme

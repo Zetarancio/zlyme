@@ -111,4 +111,11 @@ int find_system(const LibraryView& view, const std::string& tag);
 int find_game_row(const LibraryView& view, const std::string& tag, const std::string& library,
                   const std::string& relative, const std::string& volume_id, bool generation_changed);
 
+// Index within one collection, or -1. key distinguishes a resolved game
+// from a missing line. occurrence is the nth identical key, so repeated
+// lines stay distinct. Same-name collections on another owner do not match.
+int find_collection_entry(const LibraryView& view, const std::string& owner,
+                          const std::string& collection, const std::string& key, int occurrence);
+std::string collection_entry_key(const CollectionEntry& entry);
+
 }  // namespace zlyme

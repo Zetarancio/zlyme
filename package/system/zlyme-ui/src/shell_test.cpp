@@ -99,6 +99,15 @@ int main() {
     expect(menu.screen == zlyme::Screen::Quick && menu.row == 0, "the menu button did not open quick");
     zlyme::apply_action(&menu, zlyme::Action::Menu, fake_status, &reads);
     expect(menu.screen == zlyme::Screen::Home, "the menu button did not close quick");
+    zlyme::Model games;
+    games.screen = zlyme::Screen::Games;
+    games.row = 4;
+    games.list_count = 9;
+    zlyme::apply_action(&games, zlyme::Action::Menu, fake_status, &reads);
+    expect(games.screen == zlyme::Screen::Quick, "menu did not open quick from games");
+    zlyme::apply_action(&games, zlyme::Action::Back, fake_status, &reads);
+    expect(games.screen == zlyme::Screen::Games && games.row == 4 && games.list_count == 9,
+           "closing quick did not return to the game list");
     expect(zlyme::keeps_unavailable_selection(zlyme::Screen::Details, zlyme::Action::Down),
            "down on details was allowed to replace an unavailable game");
     expect(zlyme::keeps_unavailable_selection(zlyme::Screen::Details, zlyme::Action::Up),

@@ -227,6 +227,19 @@ int main() {
         mine_owners += 1;
     }
     expect(mine_owners >= 2 && mine_split, "same-name collections on two libraries were merged");
+    const std::string mine_key = a + "\nRoms/Game Boy (GB)/same.gb";
+    int mine_hits = 0;
+    for (const zlyme::CollectionEntry& entry : named.collections) {
+        if (entry.owner == a && entry.collection == "Mine" && zlyme::collection_entry_key(entry) == mine_key)
+            mine_hits += 1;
+    }
+    expect(mine_hits == 1, "the collection entry key was not stable");
+    expect(zlyme::find_collection_entry(named, a, "Mine", mine_key, 0) == 0,
+           "the first collection entry was not found by identity");
+    expect(zlyme::find_collection_entry(named, a, "Mine", mine_key, 1) == -1,
+           "a missing repeat of a collection entry was invented");
+    expect(zlyme::find_collection_entry(named, b, "Mine", mine_key, 0) == -1,
+           "a collection entry was found on the other card");
 
     const zlyme::LibraryView missing =
         zlyme::scan_libraries(root + "/absent", root + "/bios-generation", systems);

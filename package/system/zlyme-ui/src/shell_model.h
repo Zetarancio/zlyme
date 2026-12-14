@@ -31,6 +31,10 @@ struct Model {
     int system_index = 0;
     int collection_index = 0;
     int collection_row = 0;
+    // Where Quick Menu was opened from. Closing it returns here.
+    Screen quick_from = Screen::Home;
+    int quick_from_row = 2;
+    int quick_from_count = 3;
     bool collections_first = false;
     Screen back_screen = Screen::Home;
     Status status{};

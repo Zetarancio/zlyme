@@ -53,9 +53,9 @@ bool open_collection_entry();
 void start_quick(int row, int direction);
 void stop_quick();
 void cycle_emulator(int direction);
-std::vector<std::string> emulator_choices(const std::string& tag);
+std::vector<std::string> emulator_choices(const std::string& tag, bool fresh = false);
 void apply_return_record();
-std::string quick_state = "A command result is not a hardware reading";
+std::string quick_lines[7] = {"unread", "unread", "unread", "unread", "unread", "unread", "unread"};
 std::mutex quick_mu;
 std::thread quick_thread;
 std::atomic<bool> quick_running{false};
@@ -347,6 +347,9 @@ std::string selected_relative;
 std::string selected_volume;
 std::string selected_collection_owner;
 std::string selected_collection_name;
+std::string selected_entry_key;
+int selected_entry_seen = -1;
+bool return_pending = false;
 std::string chosen_emulator;
 std::string chosen_key;
 GenerationKind selected_kind = GenerationKind::Absent;
@@ -438,6 +441,9 @@ void apply_return_record() {
     static bool consumed = false;
     if (consumed)
         return;
+    const char* session = std::getenv("ZLYME_UI_SESSION");
+    if (session == nullptr || std::strcmp(session, "1") != 0)
+        return;
     const char* env = std::getenv("ZLYME_UI_RETURN");
     const std::string path = (env != nullptr && env[0] != '\0') ? env : "/run/zlyme/ui-return";
     std::ifstream in(path);
@@ -462,6 +468,9 @@ void apply_return_record() {
     }
     in.close();
     unlink(path.c_str());
+    return_pending = false;
+    if (library.empty() || relative.empty() || volume.empty() || tag.empty())
+        return;
     const int system = find_system(library_view, tag);
     const int row = system < 0 ? -1 : find_game_row(library_view, tag, library, relative, volume, true);
     selected_tag = tag;
@@ -686,6 +695,30 @@ void remember_selection() {
             selected_collection_owner = owner;
             selected_collection_name = name;
         }
+        if (model.screen == Screen::Collection && model.row >= 0) {
+            int at = 0;
+            for (const CollectionEntry& entry : library_view.collections) {
+                if (entry.owner != owner || entry.collection != name)
+                    continue;
+                if (at == model.row) {
+                    selected_entry_key = collection_entry_key(entry);
+                    int prior = 0;
+                    int walk = 0;
+                    for (const CollectionEntry& earlier : library_view.collections) {
+                        if (earlier.owner != owner || earlier.collection != name)
+                            continue;
+                        if (walk == at)
+                            break;
+                        if (collection_entry_key(earlier) == selected_entry_key)
+                            prior += 1;
+                        walk += 1;
+                    }
+                    selected_entry_seen = prior;
+                    break;
+                }
+                at += 1;
+            }
+        }
         return;
     }
     if (model.screen != Screen::Games && model.screen != Screen::Details)
@@ -750,6 +783,15 @@ bool sync_lists() {
                     model.collection_index = restored;
                     if (model.screen == Screen::Collections)
                         model.row = restored;
+                    if (model.screen == Screen::Collection && !selected_entry_key.empty()) {
+                        const int entry_row = find_collection_entry(library_view, selected_collection_owner,
+                                                                    selected_collection_name, selected_entry_key,
+                                                                    selected_entry_seen);
+                        if (entry_row < 0)
+                            selection_held = true;
+                        else
+                            model.row = entry_row;
+                    }
                 }
             }
             applied_serial = library_serial;
@@ -1035,12 +1077,21 @@ bool open_collection_entry() {
         std::string owner;
         if (!collection_identity(model.collection_index, &owner, &wanted))
             blocked = true;
+        int which = model.row;
+        if (!selected_entry_key.empty()) {
+            const int found = find_collection_entry(library_view, owner, wanted, selected_entry_key,
+                                                    selected_entry_seen);
+            if (found < 0)
+                blocked = true;
+            else
+                which = found;
+        }
         int index = 0;
         const CollectionEntry* chosen = nullptr;
         for (const CollectionEntry& entry : library_view.collections) {
             if (entry.owner != owner || entry.collection != wanted)
                 continue;
-            if (index == model.row)
+            if (index == which)
                 chosen = &entry;
             index += 1;
         }
@@ -1075,6 +1126,25 @@ void stop_quick() {
         quick_thread.join();
 }
 
+bool flag_known(const std::string& text, bool* enabled) {
+    if (text == "on" || text == "1" || text == "yes") {
+        *enabled = true;
+        return true;
+    }
+    if (text == "off" || text == "0" || text == "no") {
+        *enabled = false;
+        return true;
+    }
+    return false;
+}
+
+const char* flag_label(const std::string& text) {
+    bool enabled = false;
+    if (!flag_known(text, &enabled))
+        return "saved unread";
+    return enabled ? "saved on" : "saved off";
+}
+
 bool command_ok(const CommandResult& result) {
     return result.started && result.finished && result.status == 0 && !result.killed && !result.truncated &&
            !result.io_error && !result.wait_failed && !result.kill_failed;
@@ -1087,10 +1157,11 @@ std::string command_text(const CommandResult& result) {
     return text;
 }
 
-void store_quick(const std::string& text, std::uint32_t event_type) {
+void store_quick(int row, const std::string& text, std::uint32_t event_type) {
     {
         std::lock_guard<std::mutex> lock(quick_mu);
-        quick_state = text;
+        if (row >= 0 && row < 7)
+            quick_lines[row] = text;
     }
     quick_running.store(false);
     quick_dirty.store(true);
@@ -1128,12 +1199,13 @@ void start_quick(int row, int direction) {
     quick_expect.store(true);
     {
         std::lock_guard<std::mutex> lock(quick_mu);
-        quick_state = "pending";
+        if (row >= 0 && row < 7)
+            quick_lines[row] = "pending";
     }
     const std::uint32_t event_type = active_worker != nullptr ? active_worker->event_type() : 0;
     quick_thread = std::thread([row, direction, event_type] {
         if (quick_cancel.load()) {
-            store_quick("cancelled", event_type);
+            store_quick(row, "cancelled", event_type);
             return;
         }
         std::string text = "unavailable";
@@ -1143,7 +1215,7 @@ void start_quick(int row, int direction) {
             const std::string value = row == 0 ? (direction < 0 ? "-5" : "+5") : (direction < 0 ? "-1" : "+1");
             const CommandResult set = run_tool(bin, verb, value, 64, 1500);
             if (quick_cancel.load()) {
-                store_quick("cancelled", event_type);
+                store_quick(row, "cancelled", event_type);
                 return;
             }
             const CommandResult got = run_tool(bin, row == 0 ? "getSystemVolume" : "get", "", 32, 1500);
@@ -1165,15 +1237,19 @@ void start_quick(int row, int direction) {
             const std::string ctl = status_tool("zlyme-ctl");
             const std::string name = wifi ? "wifi" : "bluetooth";
             const CommandResult saved = run_tool(ctl, "get", name, 32, 1500);
-            const std::string current = command_text(saved);
-            const bool turn_on = current != "on";
+            bool enabled = false;
+            if (!command_ok(saved) || !flag_known(command_text(saved), &enabled)) {
+                store_quick(row, "readback failed", event_type);
+                return;
+            }
+            const bool turn_on = !enabled;
             const std::string apply = status_tool(wifi ? "zlyme-wifi" : "zlyme-bluetooth");
             const std::string verb = wifi ? (turn_on ? "enable" : "disable") : (turn_on ? "adapter-on" : "adapter-off");
             if (!wifi) {
                 const char* set_args[] = {ctl.c_str(), "set", name.c_str(), turn_on ? "on" : "off", nullptr};
                 const CommandResult set = run_bounded(set_args, 1500, 32, &quick_cancel);
                 if (!command_ok(set)) {
-                    store_quick("command failed", event_type);
+                    store_quick(row, "command failed", event_type);
                     return;
                 }
             }
@@ -1186,7 +1262,7 @@ void start_quick(int row, int direction) {
                 wifi ? run_tool(apply, verb, "", 256, radio_ms) : run_tool(apply, verb, "", 64, radio_ms);
             const CommandResult again = run_tool(ctl, "get", name, 32, 1500);
             const std::string now = command_ok(again) ? command_text(again) : std::string();
-            const char* saved_text = now == "on" ? "saved on" : now == "off" ? "saved off" : "saved unread";
+            const char* saved_text = flag_label(now);
             if (wifi) {
                 if (!command_ok(ran)) {
                     text = std::string(saved_text) + "; command failed";
@@ -1207,18 +1283,23 @@ void start_quick(int row, int direction) {
             const char* name = names[row - 4];
             const std::string ctl = status_tool("zlyme-ctl");
             const CommandResult saved = run_tool(ctl, "get", name, 32, 1500);
-            const bool turn_on = command_text(saved) != "on";
+            bool enabled = false;
+            if (!command_ok(saved) || !flag_known(command_text(saved), &enabled)) {
+                store_quick(row, "readback failed", event_type);
+                return;
+            }
+            const bool turn_on = !enabled;
             const char* set_args[] = {ctl.c_str(), "set", name, turn_on ? "on" : "off", nullptr};
             const CommandResult set = run_bounded(set_args, 1500, 32, &quick_cancel);
             const std::string services = status_tool("zlyme-net-services");
             const CommandResult applied = command_ok(set) ? run_tool(services, "apply", name, 64, 1500) : CommandResult{};
             const CommandResult again = run_tool(ctl, "get", name, 32, 1500);
             const std::string now = command_ok(again) ? command_text(again) : std::string();
-            const char* saved_text = now == "on" ? "saved on" : now == "off" ? "saved off" : "saved unread";
+            const char* saved_text = flag_label(now);
             const char* apply_text = command_ok(applied) ? "apply finished" : "apply failed";
             text = std::string(saved_text) + "; " + apply_text;
         }
-        store_quick(text, event_type);
+        store_quick(row, text, event_type);
     });
 }
 
@@ -1229,14 +1310,13 @@ std::string cores_dir() {
     return "/usr/lib/libretro";
 }
 
-bool core_file(const std::string& id) {
-    if (id == "native")
-        return true;
+bool so_present(const std::string& dir, const std::string& id) {
+    if (dir.empty() || id.empty())
+        return false;
     auto present = [](const std::string& path) {
         struct stat st;
         return lstat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode) && !S_ISLNK(st.st_mode);
     };
-    const std::string dir = cores_dir();
     if (present(dir + "/" + id + "_libretro.so"))
         return true;
     std::string swapped = id;
@@ -1246,7 +1326,42 @@ bool core_file(const std::string& id) {
     return swapped != id && present(dir + "/" + swapped + "_libretro.so");
 }
 
-std::vector<std::string> emulator_choices(const std::string& tag) {
+bool pico_runtime_present(bool fresh) {
+    static bool ok = false;
+    static bool have = false;
+    if (!fresh && have)
+        return ok;
+    const char* args[] = {"/bin/sh", "-c",
+                          ". \"${ZLYME_PICO_RUNTIME:-/usr/share/zlyme/pico-runtime.sh}\"; zlyme_pico_any",
+                          nullptr};
+    const CommandResult result = run_bounded(args, 1500, 64, nullptr);
+    ok = result.started && result.finished && result.status == 0 && !result.killed && !result.truncated;
+    have = true;
+    return ok;
+}
+
+bool standalone_pak(const std::string& tag) {
+    const std::string pak = pak_root() + "/" + tag + ".pak/launch.sh";
+    std::ifstream in(pak);
+    if (!in)
+        return false;
+    const std::string body((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    return body.find("ra-run") == std::string::npos;
+}
+
+bool launcher_available(const std::string& tag, const std::string& id, bool fresh = false) {
+    if (id == "native")
+        return pico_runtime_present(fresh);
+    if (const char* user = std::getenv("ZLYME_RA_USER_CORES")) {
+        if (user[0] != '\0' && so_present(user, id))
+            return true;
+    }
+    if (so_present(cores_dir(), id))
+        return true;
+    return standalone_pak(tag);
+}
+
+std::vector<std::string> emulator_choices(const std::string& tag, bool fresh) {
     std::vector<std::string> choices;
     auto take = [&](const std::string& path, bool first_only) {
         std::ifstream in(path);
@@ -1261,7 +1376,7 @@ std::vector<std::string> emulator_choices(const std::string& tag) {
             for (char ch : rest) {
                 if (ch == ' ' || ch == '\t') {
                     if (!word.empty()) {
-                        if (core_file(word))
+                        if (launcher_available(tag, word, fresh))
                             choices.push_back(word);
                         word.clear();
                         if (first_only)
@@ -1271,7 +1386,7 @@ std::vector<std::string> emulator_choices(const std::string& tag) {
                     word.push_back(ch);
                 }
             }
-            if (!word.empty() && core_file(word))
+            if (!word.empty() && launcher_available(tag, word, fresh))
                 choices.push_back(word);
             return;
         }
@@ -1338,13 +1453,37 @@ bool try_launch() {
     }
     const std::string key = game->library + "\n" + game->relative + "\n" + game->volume_id;
     std::string emulator = "-";
+    const std::vector<std::string> choices = emulator_choices(game->tag, true);
+    std::string shown;
+    if (!choices.empty())
+        shown = choices[0];
     if (chosen_key == key && !chosen_emulator.empty())
-        emulator = chosen_emulator;
-    else {
-        const std::vector<std::string> choices = emulator_choices(game->tag);
-        if (!choices.empty())
-            emulator = choices[0];
+        shown = chosen_emulator;
+    if (!shown.empty() && !launcher_available(game->tag, shown, true)) {
+        close(meta_fd);
+        unlink(meta_tmp.c_str());
+        unlink(dest.c_str());
+        return false;
     }
+    std::string table_default;
+    {
+        std::ifstream defaults(systems_dir() + "/emu-defaults.txt");
+        std::string row;
+        while (std::getline(defaults, row)) {
+            if (row.empty() || row[0] == '#')
+                continue;
+            if (row.compare(0, game->tag.size() + 1, game->tag + " ") != 0)
+                continue;
+            const auto end = row.find_first_of(" \t", game->tag.size() + 1);
+            table_default = row.substr(game->tag.size() + 1,
+                                       end == std::string::npos ? std::string::npos : end - (game->tag.size() + 1));
+            break;
+        }
+    }
+    if (chosen_key == key && !chosen_emulator.empty())
+        emulator = shown;
+    else if (!shown.empty() && shown != table_default)
+        emulator = shown;
     const std::string meta = std::string("token=") + token + "\nexe=" + pak + "\nrom=" + game->path +
                              "\nvolume=" + game->volume_id + "\ngeneration=" +
                              std::to_string(library_view.generation) + "\nlibrary=" + game->library +
@@ -1389,7 +1528,8 @@ void show_screen(Rml::ElementDocument* document) {
         std::string state;
         {
             std::lock_guard<std::mutex> lock(quick_mu);
-            state = quick_state;
+            if (model.row >= 0 && model.row < 7)
+                state = quick_lines[model.row];
         }
         body->SetInnerRML("<div class=\"line\">" + rml_text(text) + "</div><div class=\"line\">" +
                           rml_text(state) + "</div>");
@@ -1591,6 +1731,15 @@ int shell_main(int argc, char** argv) {
             const bool scroll_input = input_mode != nullptr && std::strcmp(input_mode, "scroll") == 0;
             const bool browse_input = library_input || scroll_input;
             int scroll_sent = 0;
+    if (const char* session = std::getenv("ZLYME_UI_SESSION")) {
+        if (std::strcmp(session, "1") == 0) {
+            const char* env = std::getenv("ZLYME_UI_RETURN");
+            const std::string path = (env != nullptr && env[0] != '\0') ? env : "/run/zlyme/ui-return";
+            std::ifstream pending(path);
+            if (pending)
+                return_pending = true;
+        }
+    }
     if (status == 0) {
         while (!model.quit) {
             frame_painted = false;
@@ -1611,7 +1760,9 @@ int shell_main(int argc, char** argv) {
             const bool in_lists = model.screen == Screen::Library || model.screen == Screen::Games ||
                                   model.screen == Screen::Details || model.screen == Screen::Collections ||
                                   model.screen == Screen::Collection;
-            if (in_lists)
+            if (return_pending)
+                request_library(&worker, true);
+            else if (in_lists)
                 request_library(&worker, !library_visit || library_retry);
             library_visit = in_lists;
             const bool library_current = sync_lists();
