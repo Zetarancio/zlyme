@@ -48,20 +48,36 @@ static void trim_field(char *s)
 		s[--n] = '\0';
 }
 
+/* ZLYME_PREFS_FILE, else the OS file when it exists, else an existing
+ * NextUI file, else the OS file for a new write. The legacy file is
+ * the transitional copy until 21H. One path is written. The lock is
+ * that directory's .zlyme-prefs.lock. zlyme-library.sh and
+ * zlyme-game-cleanup.sh use the same order. */
 static const char *prefs_path(void)
 {
 	const char *env = getenv("ZLYME_PREFS_FILE");
+	const char *cfg;
 	const char *shared;
-	static char buf[MAX_PATH];
+	static char canon[MAX_PATH];
+	static char legacy[MAX_PATH];
+	struct stat st;
 
 	if (env && env[0])
 		return env;
+	cfg = getenv("ZLYME_CFG");
+	if (!cfg || !cfg[0])
+		cfg = "/storage/.config/zlyme";
+	if (snprintf(canon, sizeof(canon), "%s/zlyme-prefs.txt", cfg) >= (int)sizeof(canon))
+		return PREFS_FILE;
+	if (stat(canon, &st) == 0 && S_ISREG(st.st_mode))
+		return canon;
 	shared = getenv("SHARED_USERDATA_PATH");
-	if (shared && shared[0]) {
-		if (snprintf(buf, sizeof(buf), "%s/zlyme-prefs.txt", shared) < (int)sizeof(buf))
-			return buf;
-	}
-	return PREFS_FILE;
+	if (!shared || !shared[0])
+		shared = "/storage/.config/nextui/shared";
+	if (snprintf(legacy, sizeof(legacy), "%s/zlyme-prefs.txt", shared) < (int)sizeof(legacy) &&
+	    stat(legacy, &st) == 0 && S_ISREG(st.st_mode))
+		return legacy;
+	return canon;
 }
 
 static int prefs_dir(char *buf, size_t n)

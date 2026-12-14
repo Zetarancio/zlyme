@@ -5,7 +5,27 @@
 # Sets: library, BIOS_PATH, SAVES_PATH, ZLYME_GOVERNOR, ZLYME_EMU_CORE
 # HOME / XDG stay whatever the session exported (OS card).
 
-ZLYME_PREFS="${ZLYME_PREFS_FILE:-${SHARED_USERDATA_PATH:-/storage/.config/nextui/shared}/zlyme-prefs.txt}"
+# ZLYME_PREFS_FILE, else the OS file when it exists, else an existing
+# NextUI file, else the OS file for a new write. The same order is in
+# zlyme_prefs.c and zlyme-game-cleanup.sh. The legacy file retires at 21H.
+zlyme_prefs_file() {
+	_pf_canon=${ZLYME_CFG:-/storage/.config/zlyme}/zlyme-prefs.txt
+	_pf_legacy=${SHARED_USERDATA_PATH:-/storage/.config/nextui/shared}/zlyme-prefs.txt
+	if [ -n "${ZLYME_PREFS_FILE:-}" ]; then
+		printf '%s\n' "$ZLYME_PREFS_FILE"
+		return 0
+	fi
+	if [ -f "$_pf_canon" ]; then
+		printf '%s\n' "$_pf_canon"
+		return 0
+	fi
+	if [ -f "$_pf_legacy" ]; then
+		printf '%s\n' "$_pf_legacy"
+		return 0
+	fi
+	printf '%s\n' "$_pf_canon"
+}
+ZLYME_PREFS=$(zlyme_prefs_file)
 
 zlyme_library_root() {
 	p=$1
