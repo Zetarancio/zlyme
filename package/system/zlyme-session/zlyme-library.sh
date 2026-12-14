@@ -402,7 +402,11 @@ zlyme_library_for() {
 				fi
 				;;
 		esac
+		_explicit_emu=${ZLYME_LAUNCH_EMU:-}
 		zlyme_pref_lookup "$tag" "$rel" "$rom_key"
+		if [ -n "$_explicit_emu" ]; then
+			ZLYME_EMU_CORE=$_explicit_emu
+		fi
 		[ -n "${EMU_TAG:-}" ] || EMU_TAG=$tag
 		export EMU_TAG
 	fi

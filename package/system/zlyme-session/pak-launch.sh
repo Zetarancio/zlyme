@@ -732,6 +732,12 @@ launch_with_reload() {
 	_lr_exe=$1
 	_lr_rom=${2-}
 	_lr_flag=${ZLYME_SINK_RELOAD:-/tmp/zlyme-sink-reload}
+	if command -v zlyme_before_pak >/dev/null 2>&1; then
+		zlyme_before_pak "$_lr_exe" "$_lr_rom" || {
+			st=1
+			return
+		}
+	fi
 	run_pak_cmd "$_lr_exe" "$_lr_rom"
 	while [ -f "$_lr_flag" ]; do
 		rm -f "$_lr_flag"
@@ -740,6 +746,12 @@ launch_with_reload() {
 		fi
 		if command -v zlyme-audio >/dev/null 2>&1; then
 			eval "$(zlyme-audio export 2>/dev/null)" || true
+		fi
+		if command -v zlyme_before_pak >/dev/null 2>&1; then
+			zlyme_before_pak "$_lr_exe" "$_lr_rom" || {
+				st=1
+				break
+			}
 		fi
 		run_pak_cmd "$_lr_exe" "$_lr_rom"
 	done

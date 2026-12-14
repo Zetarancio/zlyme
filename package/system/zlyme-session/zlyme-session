@@ -48,21 +48,6 @@ invoke_frontend() {
 	fi
 }
 
-# Test seam. Boot does not set this. It runs the real argv once and
-# does not copy card paks or loop.
-if [ "${ZLYME_SESSION_PROBE:-}" = 1 ]; then
-	probe_root=${ZLYME_SESSION_ROOT:?}
-	if [ "$(basename "$frontend")" = zlyme-ui ]; then
-		probe_token=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
-		printf '%s\n' "$probe_token" > "$probe_root/token"
-		export ZLYME_UI_LAUNCH_TOKEN="$probe_token"
-		export ZLYME_UI_LAUNCH_TOKEN_FILE="$probe_root/token"
-		export ZLYME_UI_SESSION=1
-	fi
-	invoke_frontend "$frontend" > "$probe_root/out" 2>&1
-	exit $?
-fi
-
 # Unresolved pak cleanup. /run is cleared by a reboot, which is the
 # recovery. The lock holder already checked this. Check again before
 # the permit, in case it appeared while the lock was being taken.
@@ -70,6 +55,14 @@ _latch=${ZLYME_PAK_CLEANUP_FAILED:-/run/zlyme/pak-cleanup-failed}
 if [ -e "$_latch" ] || [ -L "$_latch" ]; then
 	echo "zlyme-session: pak cleanup unresolved; frontend not started" >&2
 	exit 0
+fi
+# Test seam. Boot does not set this. The session lock and the cleanup
+# latch above still apply. It runs the real argv once and does not copy
+# card paks or loop.
+if [ "${ZLYME_SESSION_PROBE:-}" = 1 ]; then
+	probe_root=${ZLYME_SESSION_ROOT:?}
+	invoke_frontend "$frontend" > "$probe_root/out" 2>&1
+	exit $?
 fi
 # Host tests stop once the lock is held, before any card setup.
 # A boot does not set this.
@@ -406,52 +399,13 @@ if [ ! -r "$_pak_launch" ]; then
 fi
 # shellcheck disable=SC1090
 . "$_pak_launch"
-
-# Companion to a ZLYME1 record from the native shell. NextUI does not
-# write this file. A missing or mismatched field does not start the pak.
-native_launch_ok() {
-	meta=$1
-	want_exe=$2
-	want_rom=$3
-	[ -f "$meta" ] || return 1
-	token=
-	exe=
-	rom=
-	volume=
-	generation=
-	while IFS= read -r line || [ -n "$line" ]; do
-		case "$line" in
-			token=*) token=${line#token=} ;;
-			exe=*) exe=${line#exe=} ;;
-			rom=*) rom=${line#rom=} ;;
-			volume=*) volume=${line#volume=} ;;
-			generation=*) generation=${line#generation=} ;;
-		esac
-	done < "$meta"
-	[ -n "$token" ] && [ "$token" = "${ZLYME_UI_LAUNCH_TOKEN:-}" ] || return 1
-	[ "$exe" = "$want_exe" ] && [ "$rom" = "$want_rom" ] || return 1
-	[ -e "$rom" ] && [ ! -L "$rom" ] || return 1
-	[ -n "$volume" ] && [ "$volume" != "-" ] && [ "$volume" != ambiguous ] || return 1
-	gen_file=${ZLYME_BIOS_GENERATION:-/run/zlyme/bios-generation}
-	[ -f "$gen_file" ] || return 1
-	live_gen=
-	IFS= read -r live_gen < "$gen_file" || return 1
-	[ "$generation" = "$live_gen" ] || return 1
-	vol_file=${ZLYME_LIBRARY_VOLUMES:-/run/zlyme/library-volumes}
-	[ -f "$vol_file" ] || return 1
-	found=
-	while IFS= read -r vline || [ -n "$vline" ]; do
-		root=${vline%%	*}
-		id=${vline#*	}
-		case "$rom" in
-			"$root"|"$root"/*)
-				[ "$id" = "$volume" ] || return 1
-				found=1
-				;;
-		esac
-	done < "$vol_file"
-	[ "$found" = 1 ]
-}
+_native_launch=${ZLYME_NATIVE_LAUNCH_SH:-/usr/share/zlyme/native-launch.sh}
+if [ ! -r "$_native_launch" ]; then
+	echo "zlyme-session: native launch check missing" >&2
+	exit 1
+fi
+# shellcheck disable=SC1090
+. "$_native_launch"
 
 # List and return-to-frontend clocks. A pak's launch.sh applies its
 # own profile after nextui.elf has exited, so this cannot race it.
@@ -527,6 +481,70 @@ NEXT_PATH=/tmp/next
 touch "$EXEC_PATH"
 cd /storage
 
+mint_ui_token() {
+	ui_token_file=${ZLYME_UI_LAUNCH_TOKEN_FILE:-/run/zlyme/ui-launch-token}
+	ui_token=
+	if [ -L "$ui_token_file" ] || [ -d "$ui_token_file" ]; then
+		return 1
+	fi
+	_tokendir=$(dirname "$ui_token_file")
+	mkdir -p "$_tokendir" || return 1
+	ui_token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n') || return 1
+	case "$ui_token" in
+		*[!0-9a-f]*|'') return 1 ;;
+	esac
+	[ "${#ui_token}" -eq 32 ] || return 1
+	_tokentmp=$(mktemp "$_tokendir/ui-launch-token.XXXXXX") || return 1
+	if ! printf '%s\n' "$ui_token" > "$_tokentmp"; then
+		rm -f "$_tokentmp"
+		return 1
+	fi
+	if ! mv -f "$_tokentmp" "$ui_token_file"; then
+		rm -f "$_tokentmp"
+		return 1
+	fi
+	export ZLYME_UI_LAUNCH_TOKEN="$ui_token"
+	export ZLYME_UI_LAUNCH_TOKEN_FILE="$ui_token_file"
+	rm -f "$NEXT_PATH" "$NEXT_PATH.meta"
+}
+
+clear_ui_token() {
+	unset ZLYME_UI_LAUNCH_TOKEN
+	if [ -n "${ui_token_file:-}" ]; then
+		rm -f "$ui_token_file"
+	fi
+}
+
+# Runs in this shell, immediately before each pak start, including a
+# sink relaunch. The emulator does not inherit the frontend token.
+zlyme_before_pak() {
+	[ "$(basename "$frontend")" = zlyme-ui ] || return 0
+	[ -n "${native_rom:-}" ] || return 1
+	[ "$1" = "${exe:-}" ] && [ "$2" = "$native_rom" ] || return 1
+	nt_check_exe=$1
+	native_identity_ok "$1" "$native_rom" "$native_volume" "$native_generation" \
+		"$native_library" "$native_relative" "$native_emulator" || return 1
+	native_started=1
+	return 0
+}
+
+write_ui_return() {
+	_ret=${ZLYME_UI_RETURN:-/run/zlyme/ui-return}
+	_retdir=$(dirname "$_ret")
+	mkdir -p "$_retdir" || return 1
+	_rettmp=$(mktemp "$_retdir/ui-return.XXXXXX") || return 1
+	if ! printf 'library=%s\nrelative=%s\nvolume=%s\ntag=%s\ngeneration=%s\n' \
+		"$native_library" "$native_relative" "$native_volume" "$native_tag" \
+		"$native_generation" > "$_rettmp"; then
+		rm -f "$_rettmp"
+		return 1
+	fi
+	if ! mv -f "$_rettmp" "$_ret"; then
+		rm -f "$_rettmp"
+		return 1
+	fi
+}
+
 boot_loop=1
 while [ -f "$EXEC_PATH" ]; do
 	# Tools/paks write /tmp/last.txt. Restoring into a .pak shows launch.sh
@@ -568,34 +586,46 @@ while [ -f "$EXEC_PATH" ]; do
 		. "$_hdmi_sh"
 		zlyme_hdmi_apply || true
 	fi
+	unset ZLYME_LAUNCH_EMU
+	native_rom=
+	native_started=0
+	token_failed=0
 	if [ "$(basename "$frontend")" = zlyme-ui ]; then
-		ui_token=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
-		ui_token_file=${ZLYME_UI_LAUNCH_TOKEN_FILE:-/run/zlyme/ui-launch-token}
-		mkdir -p "$(dirname "$ui_token_file")" 2>/dev/null || true
-		printf '%s\n' "$ui_token" > "$ui_token_file" 2>/dev/null || true
-		export ZLYME_UI_LAUNCH_TOKEN="$ui_token"
-		export ZLYME_UI_LAUNCH_TOKEN_FILE="$ui_token_file"
-		rm -f "$NEXT_PATH" "$NEXT_PATH.meta"
+		if ! mint_ui_token; then
+			echo "zlyme-session: launch authorization was not created" >> "$SESSION_LOG"
+			native_clear_request "$NEXT_PATH"
+			token_failed=1
+		fi
 	fi
-	invoke_frontend "$frontend" >> /tmp/nextui.txt 2>&1
+	if [ "$token_failed" -eq 0 ]; then
+		invoke_frontend "$frontend" >> /tmp/nextui.txt 2>&1
+	fi
+	clear_ui_token
 	snapshot_logs
-	if [ "$(basename "$frontend")" = zlyme-ui ] && [ ! -f "$NEXT_PATH" ]; then
-		rm -f "$EXEC_PATH"
-		exit 0
-	fi
 	if [ -f "$NEXT_PATH" ]; then
 		rm -f /tmp/poweroff /tmp/reboot
 		if ! read_launch "$NEXT_PATH" 2>>"$SESSION_LOG"; then
-			rm -f "$NEXT_PATH" "$NEXT_PATH.meta"
+			native_clear_request "$NEXT_PATH"
 			command -v show.elf >/dev/null 2>&1 && show.elf "Launch rejected" 3
-		elif [ "$(basename "$frontend")" = zlyme-ui ] && ! native_launch_ok "$NEXT_PATH.meta" "$LAUNCH_EXE" "$LAUNCH_ROM"; then
+		elif [ "$(basename "$frontend")" = zlyme-ui ] && ! native_launch_ok "$ui_token" "$NEXT_PATH.meta" "$LAUNCH_EXE" "$LAUNCH_ROM"; then
 			echo "$(/usr/bin/zlyme-logstamp) native launch rejected" >> "$SESSION_LOG"
-			rm -f "$NEXT_PATH" "$NEXT_PATH.meta"
+			native_clear_request "$NEXT_PATH"
 			command -v show.elf >/dev/null 2>&1 && show.elf "Launch rejected" 3
 		else
 			exe="$LAUNCH_EXE"
 			rom="$LAUNCH_ROM"
-			rm -f "$NEXT_PATH"
+			if [ "$(basename "$frontend")" = zlyme-ui ]; then
+				native_rom=$nt_rom
+				native_volume=$nt_volume
+				native_generation=$nt_generation
+				native_library=$nt_library
+				native_relative=$nt_relative
+				native_emulator=$nt_emulator
+				native_tag=$(basename "$(dirname "$exe")")
+				native_tag=${native_tag%.pak}
+			fi
+			native_clear_request "$NEXT_PATH"
+			unset ZLYME_UI_LAUNCH_TOKEN
 			echo "$(/usr/bin/zlyme-logstamp) RUN $exe" >> "$SESSION_LOG"
 			# Splash still holds fb0 on the first game after boot.
 			# NextUI dropping DRM then lets RA modeset fail with
@@ -625,6 +655,9 @@ while [ -f "$EXEC_PATH" ]; do
 				command -v show.elf >/dev/null 2>&1 && show.elf "Pak failed ($st)" 3
 			fi
 			snapshot_logs
+			if [ "$native_started" = 1 ]; then
+				write_ui_return || echo "$(/usr/bin/zlyme-logstamp) return record failed" >> "$SESSION_LOG"
+			fi
 			killall -9 pico8_64 minui-list minui-presenter zcrapegoat 2>/dev/null || true
 			sleep 0.2
 			# Settings/paks use the same /tmp/reboot flag as nextui.elf.
@@ -667,5 +700,12 @@ while [ -f "$EXEC_PATH" ]; do
 		fi
 		reboot -f
 		break
+	fi
+	if [ "$(basename "$frontend")" = zlyme-ui ]; then
+		rm -f "$EXEC_PATH"
+		if [ "$token_failed" = 1 ]; then
+			exit 1
+		fi
+		exit 0
 	fi
 done

@@ -44,6 +44,8 @@ define ZLYME_SESSION_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/share/zlyme/pak-launch.sh
 	$(INSTALL) -D -m 0644 $(@D)/zlyme-library.sh \
 		$(TARGET_DIR)/usr/share/zlyme/zlyme-library.sh
+	$(INSTALL) -D -m 0644 $(@D)/native-launch.sh \
+		$(TARGET_DIR)/usr/share/zlyme/native-launch.sh
 	$(INSTALL) -D -m 0755 $(@D)/zlyme-library.sh \
 		$(TARGET_DIR)/usr/sbin/zlyme-library
 	ln -sf zlyme-session $(TARGET_DIR)/usr/sbin/nextui-session

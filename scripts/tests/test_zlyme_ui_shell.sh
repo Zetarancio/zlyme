@@ -39,3 +39,4 @@ grep -q -- '--shell' "$work/probe/argv" || {
 	echo "the native session did not pass --shell ($(cat "$work/probe/argv"))" >&2
 	exit 1
 }
+sh "$ROOT/scripts/tests/test_native_launch.sh"
