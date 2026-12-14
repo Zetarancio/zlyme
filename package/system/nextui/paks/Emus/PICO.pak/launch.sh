@@ -5,6 +5,12 @@ PAK_DIR="$(dirname "$0")"
 EMU_TAG=$(basename "$PAK_DIR" .pak)
 ROM="$1"
 # Comment out to skip this pak's log (About → System logs).
+# Library preparation is not logging. A missing log script must not skip it.
+if [ -n "${ROM:-}" ]; then
+	_prep=${ZLYME_LAUNCH_PREP_SH:-/usr/share/zlyme/launch-prep.sh}
+	# shellcheck disable=SC1090
+	. "$_prep" || exit 1
+fi
 [ -r /usr/share/nextui/bin/pak-log.sh ] && . /usr/share/nextui/bin/pak-log.sh
 SDCARD_PATH="${SDCARD_PATH:-/storage}"
 SHARED_USERDATA_PATH="${SHARED_USERDATA_PATH:-$SDCARD_PATH/.config/nextui/shared}"

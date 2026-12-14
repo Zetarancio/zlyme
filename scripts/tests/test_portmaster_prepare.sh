@@ -175,6 +175,7 @@ export ZLYME_TEST_LAUNCHED=$work/port-launched
 export ZLYME_TEST_UNBIND=$work/unbind.log
 export ZLYME_PM_PREPARE=$PREPARE
 export ZLYME_LIBRARY_SH=$work/port-library.sh
+export ZLYME_LAUNCH_PREP_SH=$ROOT/package/system/zlyme-session/launch-prep.sh
 cat > "$ZLYME_LIBRARY_SH" << 'EOF'
 . "$ZLYME_TEST_LIBRARY"
 zlyme_library_for() {

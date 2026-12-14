@@ -1,10 +1,9 @@
 # Mandatory launch preparation. Logging is not this file.
-# A second source in the same shell does not prepare twice.
+# A second source in the same shell does not prepare the same ROM twice.
+# An empty ROM does not mark preparation done, so a later ROM still prepares.
 if [ "${ZLYME_LAUNCH_PREP_DONE:-}" = 1 ]; then
 	return 0 2>/dev/null || exit 0
 fi
-ZLYME_LAUNCH_PREP_DONE=1
-export ZLYME_LAUNCH_PREP_DONE
 if [ -z "${ROM:-}" ]; then
 	return 0 2>/dev/null || exit 0
 fi
@@ -26,3 +25,5 @@ if ! zlyme_library_for "$ROM"; then
 	echo "zlyme: launch setup failed for $ROM" >&2
 	exit 1
 fi
+ZLYME_LAUNCH_PREP_DONE=1
+export ZLYME_LAUNCH_PREP_DONE

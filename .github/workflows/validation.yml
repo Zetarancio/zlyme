@@ -67,6 +67,7 @@ jobs:
           sh scripts/tests/test_library_generation.sh
           sh scripts/tests/test_brightness.sh
           sh scripts/tests/test_audio_levels.sh
+          sh scripts/tests/test_launch_prep.sh
 
   artbook-changes:
     runs-on: ubuntu-24.04

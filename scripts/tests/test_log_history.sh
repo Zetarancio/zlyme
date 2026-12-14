@@ -310,9 +310,11 @@ dd if=/dev/zero bs=1024 count=1100 of="$ob/logs/paks/OPENBOR/OpenBOR.log" 2>/dev
 printf '%s\n' 'OB-TAIL' >> "$ob/logs/paks/OPENBOR/OpenBOR.log"
 printf '%s\n' 'SAVE' > "$ob/saves/slot"
 printf '%s\n' 'SHOT' > "$ob/state/ScreenShots/a.png"
+printf '%s\n' 'return 0 2>/dev/null || exit 0' > "$work/prep-ok.sh"
 PATH="$ob/bin:$PATH" \
 	USERDATA_PATH="$ob/state" SAVES_PATH="$ob/saves" BIOS_PATH="$ob/bios" \
 	LOGS_PATH="$ob/logs/paks" ZLYME_PAK_LOG="$ob/logs/paks/OPENBOR.log" \
+	ZLYME_LAUNCH_PREP_SH=$work/prep-ok.sh \
 	"$ROOT/package/system/nextui/paks/Emus/OPENBOR.pak/launch.sh" "$ob/game.pak"
 grep -q 'OB-TAIL' "$ob/logs/paks/OPENBOR/OpenBOR.log"
 _obsz=$(wc -c < "$ob/logs/paks/OPENBOR/OpenBOR.log" | tr -d ' ')

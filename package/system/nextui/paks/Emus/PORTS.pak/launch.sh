@@ -7,6 +7,12 @@ if [ -z "$ROM" ] || [ ! -f "$ROM" ]; then
 	exit 1
 fi
 # Comment out to skip this pak's log (About → System logs).
+# Library preparation is not logging. A missing log script must not skip it.
+if [ -n "${ROM:-}" ]; then
+	_prep=${ZLYME_LAUNCH_PREP_SH:-/usr/share/zlyme/launch-prep.sh}
+	# shellcheck disable=SC1090
+	. "$_prep" || exit 1
+fi
 [ -r /usr/share/nextui/bin/pak-log.sh ] && . /usr/share/nextui/bin/pak-log.sh
 [ -r /usr/share/zlyme/pak-input.sh ] && . /usr/share/zlyme/pak-input.sh
 

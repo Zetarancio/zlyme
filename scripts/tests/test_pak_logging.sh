@@ -38,6 +38,10 @@ trap restore EXIT
 
 mkdir -p "$work/bin"
 export PATH="$work/bin:/usr/bin:/bin"
+cat > "$work/prep-ok.sh" << 'EOF'
+return 0 2>/dev/null || exit 0
+EOF
+export ZLYME_LAUNCH_PREP_SH=$work/prep-ok.sh
 
 # Every stock launcher uses the shared helper and does not open its own log.
 found=0
