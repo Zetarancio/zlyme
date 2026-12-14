@@ -66,6 +66,11 @@ jobs:
           sh scripts/tests/test_session_latch.sh
           sh scripts/tests/test_library_generation.sh
           sh scripts/tests/test_brightness.sh
+          # The audio regression executes the actual WirePlumber Lua hook.
+          if ! command -v lua >/dev/null 2>&1 && ! command -v lua5.4 >/dev/null 2>&1 && ! command -v luajit >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends lua5.4
+          fi
           sh scripts/tests/test_audio_levels.sh
           sh scripts/tests/test_launch_prep.sh
 
