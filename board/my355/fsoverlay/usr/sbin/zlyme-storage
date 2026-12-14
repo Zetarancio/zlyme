@@ -380,17 +380,32 @@ restore_one() {
 	rm -f "$_dest"
 }
 
-# The old generation must not describe a pair we could not put back.
+# $1 had_lib $2 lib snap $3 had_vol $4 vol snap $5 libraries $6 volumes.
+# Both restores run. A failure of the first does not skip the second.
+restore_pair() {
+	_lib_rc=0
+	_vol_rc=0
+	restore_one "$1" "$2" "$5" || _lib_rc=1
+	restore_one "$3" "$4" "$6" || _vol_rc=1
+	[ "$_lib_rc" -eq 0 ] && [ "$_vol_rc" -eq 0 ]
+}
+
+# A failed mktemp must not leave the old counter describing new files.
 invalidate_generation() {
 	_gen=$1
-	_tmp=$(mktemp "$(dirname "$_gen")/bios-generation.XXXXXX") || return 1
+	_tmp=$(mktemp "$(dirname "$_gen")/bios-generation.XXXXXX") || {
+		rm -f "$_gen"
+		echo "zlyme-storage: publication could not be invalidated" >&2
+		return 1
+	}
 	if ! printf '%s\n' invalid > "$_tmp"; then
-		rm -f "$_tmp"
+		rm -f "$_tmp" "$_gen"
+		echo "zlyme-storage: publication could not be invalidated" >&2
 		return 1
 	fi
 	if ! mv -f "$_tmp" "$_gen"; then
-		rm -f "$_tmp"
-		rm -f "$_gen"
+		rm -f "$_tmp" "$_gen"
+		echo "zlyme-storage: publication could not be invalidated" >&2
 		return 1
 	fi
 	return 0
@@ -443,14 +458,11 @@ publish_libraries() {
 		return 1
 	fi
 	[ "$_snap_rc" -eq 2 ] || had_vol=1
-	if ! write_libraries; then
-		rm -f "$lib_snap" "$vol_snap"
-		release_publication_lock
-		return 1
-	fi
-	if ! publish_library_generation; then
-		if ! restore_one "$had_lib" "$lib_snap" "$LIBRARIES" || ! restore_one "$had_vol" "$vol_snap" "$vol"; then
-			invalidate_generation "$rundir/bios-generation" || true
+	if ! write_libraries || ! publish_library_generation; then
+		if ! restore_pair "$had_lib" "$lib_snap" "$had_vol" "$vol_snap" "$LIBRARIES" "$vol"; then
+			if ! invalidate_generation "$rundir/bios-generation"; then
+				echo "zlyme-storage: publication rollback failed" >&2
+			fi
 		fi
 		rm -f "$lib_snap" "$vol_snap"
 		release_publication_lock
@@ -501,31 +513,14 @@ write_libraries() {
 		rm -f "$tmp" "$vtmp"
 		return 1
 	}
-	prev=$(mktemp "$(dirname "$LIBRARIES")/libraries.prev.XXXXXX") || {
-		rm -f "$tmp" "$vtmp"
-		return 1
-	}
-	if [ -f "$LIBRARIES" ] && [ ! -L "$LIBRARIES" ]; then
-		cp -a "$LIBRARIES" "$prev" || {
-			rm -f "$tmp" "$vtmp" "$prev"
-			return 1
-		}
-	fi
 	if ! mv -f "$tmp" "$LIBRARIES"; then
-		rm -f "$tmp" "$vtmp" "$prev"
+		rm -f "$tmp" "$vtmp"
 		return 1
 	fi
 	if ! mv -f "$vtmp" "$vol"; then
-		rm -f "$vtmp" "$tmp"
-		if [ -s "$prev" ]; then
-			mv -f "$prev" "$LIBRARIES" || rm -f "$LIBRARIES"
-		else
-			rm -f "$LIBRARIES"
-		fi
-		rm -f "$prev"
+		rm -f "$vtmp"
 		return 1
 	fi
-	rm -f "$prev"
 }
 
 extra_mounted() {

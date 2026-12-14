@@ -158,6 +158,42 @@ if ZLYME_MOUNTS_LIB=$pub/missing-mounts pub_env "$storage" libraries >/dev/null;
 fi
 [ "$(cat "$pub/libraries")" = OLD ] || fail "a missing mount helper replaced the path list"
 
+# The path list is replaced before the sidecar. A sidecar mv failure must
+# put the previous path list back. The outer owner restores both files.
+cat > "$pub/bin/mv" << 'EOF'
+#!/bin/sh
+last=
+for arg in "$@"; do
+	last=$arg
+done
+case "$last" in
+	*/volumes)
+		_n=0
+		[ -f "$ZLYME_VOL_MV_COUNT" ] && _n=$(cat "$ZLYME_VOL_MV_COUNT")
+		_n=$((_n + 1))
+		printf '%s\n' "$_n" > "$ZLYME_VOL_MV_COUNT"
+		[ $((_n % 2)) -eq 1 ] && exit 1
+		;;
+esac
+exec /bin/mv "$@"
+EOF
+chmod 755 "$pub/bin/mv"
+export ZLYME_VOL_MV_COUNT=$pub/vol-mv-count
+printf 'OLD\n' > "$pub/libraries"
+printf '/storage\told\n' > "$pub/volumes"
+if pub_env "$storage" libraries >/dev/null; then
+	fail "publication succeeded when the sidecar could not be replaced"
+fi
+[ "$(cat "$pub/libraries")" = OLD ] || fail "a sidecar failure left the new path list ($(cat "$pub/libraries"))"
+[ "$(cat "$pub/volumes")" = '/storage	old' ] || fail "a sidecar failure replaced the volume file"
+[ "$(cat "$pub/run/bios-generation")" = 4 ] || fail "a sidecar failure advanced the generation"
+: > "$pub/libraries"
+if pub_env "$storage" libraries >/dev/null; then
+	fail "publication succeeded when restoring an empty path list"
+fi
+[ -f "$pub/libraries" ] || fail "an empty path list was deleted instead of restored"
+[ ! -s "$pub/libraries" ] || fail "an empty path list was replaced ($(cat "$pub/libraries"))"
+
 grep -q 'kill -USR1' "$storage" || fail "NextUI SIGUSR1 adapter was removed"
 if grep -q 'rm -rf /run/zlyme/bios-cache' "$storage"; then
 	fail "storage deletes the BIOS cache"
