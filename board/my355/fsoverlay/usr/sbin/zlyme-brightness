@@ -2,9 +2,10 @@
 # Panel steps for the Miyoo Flip. The saved step is the user preference.
 # The backlight file is the effective hardware value. HDMI and blanking
 # suppress the panel write and do not change the saved step.
-# A one-time legacy seed, when ZLYME_BRIGHTNESS_LEGACY names a file,
-# retires with zlyme-migrate-45. This command does not look for that
-# file itself.
+# The product default step is 5. get and apply do not create a
+# preference. set is the write. A missing file is not a search of
+# legacy settings. Import of an existing step belongs to the
+# transitional client and retires with zlyme-migrate-45.
 set -eu
 raw="8 16 32 48 64 96 128 160 192 224 255"
 backlight=${ZLYME_BACKLIGHT:-/sys/class/backlight/backlight/brightness}
@@ -53,26 +54,7 @@ read_saved() {
 			return 0
 		fi
 	fi
-	leg=${ZLYME_BRIGHTNESS_LEGACY:-}
-	if [ -n "$leg" ] && [ -f "$leg" ] && [ ! -L "$leg" ]; then
-		s=$(python3 - "$leg" << 'PY'
-import struct, sys
-data = open(sys.argv[1], "rb").read()
-if len(data) != 36:
-    sys.exit(0)
-ver, br = struct.unpack_from("<2i", data, 0)
-if ver == 2 and 0 <= br <= 10:
-    print(br)
-PY
-		) || s=
-		if valid_step "$s"; then
-			write_saved "$s" || return 1
-			printf '%s\n' "$s"
-			return 0
-		fi
-	fi
-	write_saved 2 || return 1
-	printf '%s\n' 2
+	return 1
 }
 
 write_saved() {
@@ -101,7 +83,18 @@ apply_panel() {
 
 case "${1:-}" in
 	get)
-		read_saved
+		if ! read_saved; then
+			printf '%s\n' 5
+		fi
+		;;
+	has)
+		read_saved >/dev/null
+		;;
+	apply)
+		if ! step=$(read_saved); then
+			step=5
+		fi
+		apply_panel "$step" || exit 1
 		;;
 	set)
 		valid_step "${2:-}" || exit 1
@@ -123,7 +116,7 @@ case "${1:-}" in
 		apply_panel "$step" || exit 1
 		;;
 	*)
-		echo "usage: zlyme-brightness {get|set 0-10|blank|unblank}" >&2
+		echo "usage: zlyme-brightness {get|has|apply|set 0-10|blank|unblank}" >&2
 		exit 1
 		;;
 esac

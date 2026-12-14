@@ -10,8 +10,8 @@ printf '%s\n' 16 > "$work/panel"
 export ZLYME_BACKLIGHT=$work/panel
 export ZLYME_BRIGHTNESS_FILE=$work/saved
 export ZLYME_BRIGHTNESS_BLANK=$work/blank
-[ "$( "$bin" get )" = 2 ] || fail "a missing preference was not the default"
-[ "$(cat "$work/saved")" = 2 ] || fail "the default was not saved"
+[ "$( "$bin" get )" = 5 ] || fail "a missing preference was not the product default"
+[ ! -e "$work/saved" ] || fail "get created a preference"
 "$bin" set 4
 [ "$(cat "$work/panel")" = 64 ] || fail "step 4 did not write 64"
 [ "$(cat "$work/saved")" = 4 ] || fail "step 4 was not saved"
