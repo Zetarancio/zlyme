@@ -51,11 +51,11 @@ define ZLYME_SESSION_INSTALL_TARGET_CMDS
 	# Stock paks still source the NextUI bin directory. These links
 	# retire at 21J1 with that pak tree.
 	$(INSTALL) -d $(TARGET_DIR)/usr/share/nextui/bin
-	ln -sfn ../../../zlyme/pak-log.sh \
+	ln -sfn ../../zlyme/pak-log.sh \
 		$(TARGET_DIR)/usr/share/nextui/bin/pak-log.sh
-	ln -sfn ../../../zlyme/pak-launch.sh \
+	ln -sfn ../../zlyme/pak-launch.sh \
 		$(TARGET_DIR)/usr/share/nextui/bin/pak-launch.sh
-	ln -sfn ../../../zlyme/zlyme-library.sh \
+	ln -sfn ../../zlyme/zlyme-library.sh \
 		$(TARGET_DIR)/usr/share/nextui/bin/zlyme-library.sh
 endef
 
