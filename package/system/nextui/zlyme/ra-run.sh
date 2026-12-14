@@ -73,7 +73,16 @@ write_minui_ra() {
 		exit 1
 	fi
 	umask 077
-	"$_policy" > "$MINUI_RA"
+	_tmp=$(mktemp "${MINUI_RA}.XXXXXX") || exit 1
+	if ! "$_policy" > "$_tmp"; then
+		rm -f "$_tmp"
+		echo "ra-run: zlyme-ra-policy failed" >&2
+		exit 1
+	fi
+	if ! mv -f "$_tmp" "$MINUI_RA"; then
+		rm -f "$_tmp"
+		exit 1
+	fi
 }
 
 write_minui_ra

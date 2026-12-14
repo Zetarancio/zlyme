@@ -212,7 +212,7 @@ The importer reads legacy files and does not write them. A generation commits on
 | O3 | Timezone is a TZif file, a zone-name file, and an index in `minuisettings.txt`. | 21C2 |
 | O4 | `zlyme-keylidmon` writes `msettings.bin` under a frontend-named directory. | 21C2 |
 | O5 | `ra-run.sh` calls `zlyme-ra-policy` and does not parse settings or search the source tree. The policy command reads the OS `ra-policy` file when it exists. Otherwise it still reads `minuisettings.txt`. `zlyme-card-defaults` still edits that file. The fallback retires at 21J1. | 21J1 |
-| O6 | Readers and writers share one file and `.zlyme-prefs.lock` in that file's directory. `ZLYME_PREFS_FILE` wins when set. Otherwise the OS file is used when it exists, and a new write creates it. An existing NextUI `zlyme-prefs.txt` is used only while the OS file is absent. The bytes are not moved in this phase. | 21H |
+| O6 | Readers and writers share one file and `.zlyme-prefs.lock` in that file's directory. The path chosen when the lock is taken is the path written. `ZLYME_PREFS_FILE` wins when set. Otherwise the OS file is used when it exists, and a new write creates it. An existing NextUI `zlyme-prefs.txt` is used only while the OS file is absent. The bytes are not moved in this phase. | 21H |
 | O7 | The achievements account, with a plaintext password, shares a file with appearance settings. | 21F, 21H |
 | O8 | The Settings backup takes all of `/storage/.config`. See K3. | 21H |
 | O9 | Contrast and saturation are stored and then forced to zero at every start. | 21C2 |

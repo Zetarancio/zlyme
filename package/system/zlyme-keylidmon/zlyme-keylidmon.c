@@ -308,12 +308,7 @@ static void apply_vol(int up)
 
 static void apply_bri(int up)
 {
-	int v = GetBrightness();
-
-	if (up && v < BRIGHTNESS_MAX)
-		SetBrightness(v + 1);
-	else if (!up && v > 0)
-		SetBrightness(v - 1);
+	ZLYME_adjustBrightness(up ? 1 : -1);
 }
 
 struct menu_pad {

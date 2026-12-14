@@ -117,8 +117,60 @@ case "${1:-}" in
 		fi
 		apply_panel "$step" || exit 1
 		;;
+	adjust)
+		req=${2:-}
+		case "$req" in
+			[+-]*) ;;
+			*)
+				echo "zlyme-brightness: invalid step '${req}'" >&2
+				exit 1
+				;;
+		esac
+		sign=${req%"${req#[+-]}"}
+		delta=${req#[+-]}
+		case "$delta" in
+			''|*[!0-9]*)
+				echo "zlyme-brightness: invalid step '${req}'" >&2
+				exit 1
+				;;
+		esac
+		if [ "$delta" -gt 10 ]; then
+			echo "zlyme-brightness: invalid step '${req}'" >&2
+			exit 1
+		fi
+		dir=$(dirname "$pref")
+		mkdir -p "$dir" || exit 1
+		exec 6>>"$dir/brightness.flock" || exit 1
+		if ! flock 6; then
+			exec 6>&-
+			exit 1
+		fi
+		if ! step=$(read_saved); then
+			step=5
+		fi
+		if [ "$sign" = + ]; then
+			step=$((step + delta))
+		else
+			step=$((step - delta))
+		fi
+		if [ "$step" -lt 0 ]; then
+			step=0
+		fi
+		if [ "$step" -gt 10 ]; then
+			step=10
+		fi
+		if ! write_saved "$step"; then
+			flock -u 6
+			exec 6>&-
+			exit 1
+		fi
+		flock -u 6
+		exec 6>&-
+		apply_panel "$step" || exit 1
+		printf '%s\n' "$step"
+		;;
 	*)
-		echo "usage: zlyme-brightness {get|has|apply|set 0-10|blank|unblank}" >&2
+		echo "usage: zlyme-brightness {get|has|apply|set 0-10|adjust [+-]N|blank|unblank}" >&2
 		exit 1
 		;;
 esac

@@ -37,6 +37,8 @@ static time_t prefs_mtime_sec;
 static long prefs_mtime_nsec;
 static off_t prefs_size = -1;
 static int prefs_lock_fd = -1;
+static char prefs_pinned[MAX_PATH];
+static int prefs_pin;
 
 static void trim_field(char *s)
 {
@@ -62,6 +64,8 @@ static const char *prefs_path(void)
 	static char legacy[MAX_PATH];
 	struct stat st;
 
+	if (prefs_pin && prefs_pinned[0])
+		return prefs_pinned;
 	if (env && env[0])
 		return env;
 	cfg = getenv("ZLYME_CFG");
@@ -136,17 +140,34 @@ static int prefs_lock(void)
 
 	if (prefs_lock_fd >= 0)
 		return 0;
-	if (prefs_dir(dir, sizeof(dir)) != 0)
+	if (snprintf(prefs_pinned, sizeof(prefs_pinned), "%s", prefs_path()) >= (int)sizeof(prefs_pinned))
 		return -1;
-	if (mkdir(dir, 0755) != 0 && errno != EEXIST)
+	prefs_pin = 1;
+	if (prefs_dir(dir, sizeof(dir)) != 0) {
+		prefs_pin = 0;
+		prefs_pinned[0] = '\0';
 		return -1;
-	if (snprintf(path, sizeof(path), "%s/.zlyme-prefs.lock", dir) >= (int)sizeof(path))
+	}
+	if (mkdir(dir, 0755) != 0 && errno != EEXIST) {
+		prefs_pin = 0;
+		prefs_pinned[0] = '\0';
 		return -1;
+	}
+	if (snprintf(path, sizeof(path), "%s/.zlyme-prefs.lock", dir) >= (int)sizeof(path)) {
+		prefs_pin = 0;
+		prefs_pinned[0] = '\0';
+		return -1;
+	}
 	fd = open(path, O_CREAT | O_RDWR, 0644);
-	if (fd < 0)
+	if (fd < 0) {
+		prefs_pin = 0;
+		prefs_pinned[0] = '\0';
 		return -1;
+	}
 	if (flock(fd, LOCK_EX) != 0) {
 		close(fd);
+		prefs_pin = 0;
+		prefs_pinned[0] = '\0';
 		return -1;
 	}
 	prefs_lock_fd = fd;
@@ -160,6 +181,8 @@ static void prefs_unlock(void)
 	flock(prefs_lock_fd, LOCK_UN);
 	close(prefs_lock_fd);
 	prefs_lock_fd = -1;
+	prefs_pin = 0;
+	prefs_pinned[0] = '\0';
 }
 
 void prefsReload(void)

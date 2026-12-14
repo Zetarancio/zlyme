@@ -20,6 +20,17 @@ export ZLYME_BRIGHTNESS_BLANK=$work/blank
 "$bin" set 4
 [ "$(cat "$work/panel")" = 64 ] || fail "step 4 did not write 64"
 [ "$(cat "$work/saved")" = 4 ] || fail "step 4 was not saved"
+out=$("$bin" adjust +1)
+[ "$out" = 5 ] || fail "adjust +1 returned $out"
+[ "$(cat "$work/saved")" = 5 ] || fail "adjust +1 did not save 5"
+[ "$(cat "$work/panel")" = 96 ] || fail "adjust +1 did not write 96"
+out=$("$bin" adjust +9)
+[ "$out" = 10 ] || fail "adjust did not clamp at 10"
+if "$bin" adjust '+1+1'; then
+	fail "a malformed brightness step was accepted"
+fi
+[ "$(cat "$work/saved")" = 10 ] || fail "a rejected adjust changed the preference"
+"$bin" set 4
 printf '%s\n' 8 > "$work/panel"
 [ "$( "$bin" get )" = 4 ] || fail "get followed the panel instead of the saved step"
 if "$bin" set 11; then
