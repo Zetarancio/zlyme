@@ -11,8 +11,10 @@
 ZLYME_UI_VERSION = local
 ZLYME_UI_SITE = $(BR2_EXTERNAL_ZLYME_PATH)/package/system/zlyme-ui
 ZLYME_UI_SITE_METHOD = local
-ZLYME_UI_LICENSE = MIT
-ZLYME_UI_LICENSE_FILES = LICENSE
+# Original frontend code is MIT. The bundled DejaVu Sans face has its
+# own Bitstream Vera/Arev notices (theme/FONT-PROVENANCE).
+ZLYME_UI_LICENSE = MIT, Bitstream-Vera
+ZLYME_UI_LICENSE_FILES = LICENSE theme/DejaVu-LICENSE
 ZLYME_UI_DEPENDENCIES = rmlui sdl3 sdl3_image freetype
 
 define ZLYME_UI_BUILD_CMDS
