@@ -38,6 +38,31 @@ if [ ! -x "$frontend" ]; then
 	exit 0
 fi
 
+# The product frontend is invoked with no arguments. The native shell
+# is opt-in and only starts when the first argument is --shell.
+invoke_frontend() {
+	if [ "$(basename "$1")" = zlyme-ui ]; then
+		"$1" --shell
+	else
+		"$1"
+	fi
+}
+
+# Test seam. Boot does not set this. It runs the real argv once and
+# does not copy card paks or loop.
+if [ "${ZLYME_SESSION_PROBE:-}" = 1 ]; then
+	probe_root=${ZLYME_SESSION_ROOT:?}
+	if [ "$(basename "$frontend")" = zlyme-ui ]; then
+		probe_token=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
+		printf '%s\n' "$probe_token" > "$probe_root/token"
+		export ZLYME_UI_LAUNCH_TOKEN="$probe_token"
+		export ZLYME_UI_LAUNCH_TOKEN_FILE="$probe_root/token"
+		export ZLYME_UI_SESSION=1
+	fi
+	invoke_frontend "$frontend" > "$probe_root/out" 2>&1
+	exit $?
+fi
+
 # Unresolved pak cleanup. /run is cleared by a reboot, which is the
 # recovery. The lock holder already checked this. Check again before
 # the permit, in case it appeared while the lock was being taken.
@@ -382,6 +407,52 @@ fi
 # shellcheck disable=SC1090
 . "$_pak_launch"
 
+# Companion to a ZLYME1 record from the native shell. NextUI does not
+# write this file. A missing or mismatched field does not start the pak.
+native_launch_ok() {
+	meta=$1
+	want_exe=$2
+	want_rom=$3
+	[ -f "$meta" ] || return 1
+	token=
+	exe=
+	rom=
+	volume=
+	generation=
+	while IFS= read -r line || [ -n "$line" ]; do
+		case "$line" in
+			token=*) token=${line#token=} ;;
+			exe=*) exe=${line#exe=} ;;
+			rom=*) rom=${line#rom=} ;;
+			volume=*) volume=${line#volume=} ;;
+			generation=*) generation=${line#generation=} ;;
+		esac
+	done < "$meta"
+	[ -n "$token" ] && [ "$token" = "${ZLYME_UI_LAUNCH_TOKEN:-}" ] || return 1
+	[ "$exe" = "$want_exe" ] && [ "$rom" = "$want_rom" ] || return 1
+	[ -e "$rom" ] && [ ! -L "$rom" ] || return 1
+	[ -n "$volume" ] && [ "$volume" != "-" ] && [ "$volume" != ambiguous ] || return 1
+	gen_file=${ZLYME_BIOS_GENERATION:-/run/zlyme/bios-generation}
+	[ -f "$gen_file" ] || return 1
+	live_gen=
+	IFS= read -r live_gen < "$gen_file" || return 1
+	[ "$generation" = "$live_gen" ] || return 1
+	vol_file=${ZLYME_LIBRARY_VOLUMES:-/run/zlyme/library-volumes}
+	[ -f "$vol_file" ] || return 1
+	found=
+	while IFS= read -r vline || [ -n "$vline" ]; do
+		root=${vline%%	*}
+		id=${vline#*	}
+		case "$rom" in
+			"$root"|"$root"/*)
+				[ "$id" = "$volume" ] || return 1
+				found=1
+				;;
+		esac
+	done < "$vol_file"
+	[ "$found" = 1 ]
+}
+
 # List and return-to-frontend clocks. A pak's launch.sh applies its
 # own profile after nextui.elf has exited, so this cannot race it.
 apply_frontend_governor() {
@@ -497,12 +568,29 @@ while [ -f "$EXEC_PATH" ]; do
 		. "$_hdmi_sh"
 		zlyme_hdmi_apply || true
 	fi
-	"$frontend" >> /tmp/nextui.txt 2>&1
+	if [ "$(basename "$frontend")" = zlyme-ui ]; then
+		ui_token=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
+		ui_token_file=${ZLYME_UI_LAUNCH_TOKEN_FILE:-/run/zlyme/ui-launch-token}
+		mkdir -p "$(dirname "$ui_token_file")" 2>/dev/null || true
+		printf '%s\n' "$ui_token" > "$ui_token_file" 2>/dev/null || true
+		export ZLYME_UI_LAUNCH_TOKEN="$ui_token"
+		export ZLYME_UI_LAUNCH_TOKEN_FILE="$ui_token_file"
+		rm -f "$NEXT_PATH" "$NEXT_PATH.meta"
+	fi
+	invoke_frontend "$frontend" >> /tmp/nextui.txt 2>&1
 	snapshot_logs
+	if [ "$(basename "$frontend")" = zlyme-ui ] && [ ! -f "$NEXT_PATH" ]; then
+		rm -f "$EXEC_PATH"
+		exit 0
+	fi
 	if [ -f "$NEXT_PATH" ]; then
 		rm -f /tmp/poweroff /tmp/reboot
 		if ! read_launch "$NEXT_PATH" 2>>"$SESSION_LOG"; then
-			rm -f "$NEXT_PATH"
+			rm -f "$NEXT_PATH" "$NEXT_PATH.meta"
+			command -v show.elf >/dev/null 2>&1 && show.elf "Launch rejected" 3
+		elif [ "$(basename "$frontend")" = zlyme-ui ] && ! native_launch_ok "$NEXT_PATH.meta" "$LAUNCH_EXE" "$LAUNCH_ROM"; then
+			echo "$(/usr/bin/zlyme-logstamp) native launch rejected" >> "$SESSION_LOG"
+			rm -f "$NEXT_PATH" "$NEXT_PATH.meta"
 			command -v show.elf >/dev/null 2>&1 && show.elf "Launch rejected" 3
 		else
 			exe="$LAUNCH_EXE"

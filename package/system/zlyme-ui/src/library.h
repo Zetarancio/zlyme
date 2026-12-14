@@ -16,6 +16,9 @@ struct Publication {
     int generation = 0;
     bool registry_ok = false;
     std::string registry;
+    // Bytes of library-volumes at the same moment. Empty when the file
+    // is absent. A change here makes the publication different.
+    std::string volumes;
 };
 
 // One logical system. Folders with the same tag share this row.
@@ -75,6 +78,13 @@ struct LibraryView {
 
 Publication read_publication(const std::string& registry, const std::string& generation_file);
 bool same_publication(const Publication& a, const Publication& b);
+
+// Default is the library-volumes file beside the registry. ZLYME_LIBRARY_VOLUMES overrides it.
+std::string library_volumes_path(const std::string& registry);
+
+// Empty when the sidecar has no row. "-" when the publisher could not read an id.
+// "ambiguous" when that UUID is used by more than one root.
+std::string volume_id_of(const std::string& volumes_file, const std::string& library);
 
 // systems_dir holds rom-dirs.txt and rom-exts.txt. A missing registry
 // is not an empty card. Symlinks are not followed. The scan is stale

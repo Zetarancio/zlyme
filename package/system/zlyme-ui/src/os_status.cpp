@@ -75,8 +75,9 @@ CommandResult run_bounded(const char* const* args, int timeout_ms, int max_bytes
         SDL_Delay(10);
     }
     if (exited) {
-        while (take_output()) {
-        }
+        int reads = 0;
+        while (!expired() && reads < 1000 && take_output())
+            reads += 1;
     }
     if (!exited) {
         if (!SDL_KillProcess(process, true))

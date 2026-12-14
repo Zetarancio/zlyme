@@ -25,13 +25,17 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
     if (model->screen == Screen::Home) {
         if (action == Action::Up && model->row > 0)
             model->row -= 1;
-        else if (action == Action::Down && model->row < 1)
+        else if (action == Action::Down && model->row < 2)
             model->row += 1;
         else if (action == Action::Back)
             model->quit = true;
         else if (action == Action::Confirm && model->row == 0)
             enter_list(model, Screen::Library, 0);
-        else if (action == Action::Confirm && model->row == 1) {
+        else if (action == Action::Confirm && model->row == 2) {
+            model->screen = Screen::Quick;
+            model->row = 0;
+            model->list_count = 2;
+        } else if (action == Action::Confirm && model->row == 1) {
             model->screen = Screen::Status;
             if (read != nullptr) {
                 model->status = read(ctx);
@@ -74,6 +78,18 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
             enter_list(model, Screen::Collection, 0);
         }
         reveal_selection(model);
+        return;
+    }
+    if (model->screen == Screen::Quick) {
+        const int count = 2;
+        if (action == Action::Up && model->row > 0)
+            model->row -= 1;
+        else if (action == Action::Down && model->row + 1 < count)
+            model->row += 1;
+        else if (action == Action::Back) {
+            model->screen = Screen::Home;
+            model->row = 2;
+        }
         return;
     }
     if (model->screen == Screen::Details) {

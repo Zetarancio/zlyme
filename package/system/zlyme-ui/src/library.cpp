@@ -504,12 +504,58 @@ Publication read_publication(const std::string& registry, const std::string& gen
     publication.registry = read_regular(registry, &ok);
     publication.registry_ok = ok;
     publication.kind = parse_generation(generation_file, &publication.generation);
+    bool volumes_ok = false;
+    publication.volumes = read_regular(library_volumes_path(registry), &volumes_ok);
+    if (!volumes_ok)
+        publication.volumes.clear();
     return publication;
+}
+
+std::string library_volumes_path(const std::string& registry) {
+    if (const char* env = std::getenv("ZLYME_LIBRARY_VOLUMES")) {
+        if (env[0] != '\0')
+            return env;
+    }
+    const auto slash = registry.find_last_of('/');
+    if (slash == std::string::npos)
+        return "library-volumes";
+    return registry.substr(0, slash) + "/library-volumes";
+}
+
+std::string volume_id_of(const std::string& volumes_file, const std::string& library) {
+    bool ok = false;
+    const std::string body = read_regular(volumes_file, &ok);
+    if (!ok)
+        return {};
+    std::map<std::string, std::string> ids;
+    std::map<std::string, int> uses;
+    std::string line;
+    for (char ch : body) {
+        if (ch != '\n') {
+            if (ch != '\r')
+                line.push_back(ch);
+            continue;
+        }
+        const auto tab = line.find('\t');
+        if (tab != std::string::npos && tab > 0) {
+            const std::string id = line.substr(tab + 1);
+            ids[line.substr(0, tab)] = id;
+            if (!id.empty() && id != "-")
+                uses[id] += 1;
+        }
+        line.clear();
+    }
+    const auto found = ids.find(library);
+    if (found == ids.end())
+        return {};
+    if (found->second != "-" && uses[found->second] > 1)
+        return "ambiguous";
+    return found->second;
 }
 
 bool same_publication(const Publication& a, const Publication& b) {
     return a.kind == b.kind && a.generation == b.generation && a.registry_ok == b.registry_ok &&
-           a.registry == b.registry;
+           a.registry == b.registry && a.volumes == b.volumes;
 }
 
 LibraryView scan_libraries(const std::string& registry, const std::string& generation_file,
@@ -617,13 +663,7 @@ LibraryView scan_libraries(const std::string& registry, const std::string& gener
     }
     std::map<std::string, std::string> volumes;
     std::map<std::string, int> volume_uses;
-    const char* volume_env = std::getenv("ZLYME_LIBRARY_VOLUMES");
-    std::string volume_file = (volume_env != nullptr && volume_env[0] != '\0') ? volume_env : std::string();
-    if (volume_file.empty()) {
-        const auto slash = registry.find_last_of('/');
-        volume_file = (slash == std::string::npos ? std::string("library-volumes")
-                                                   : registry.substr(0, slash) + "/library-volumes");
-    }
+    const std::string volume_file = library_volumes_path(registry);
     {
         bool volume_ok = false;
         const std::string body = read_regular(volume_file, &volume_ok);

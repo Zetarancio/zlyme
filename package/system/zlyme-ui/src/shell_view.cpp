@@ -50,6 +50,14 @@ Model model;
 bool dirty = true;
 bool try_launch();
 bool open_collection_entry();
+void start_quick(int row);
+void stop_quick();
+std::string quick_state = "command result is not a hardware reading";
+std::mutex quick_mu;
+std::thread quick_thread;
+std::atomic<bool> quick_running{false};
+std::atomic<bool> quick_dirty{false};
+std::atomic<bool> quick_cancel{false};
 bool frame_painted = false;
 int frame_nodes = 0;
 std::atomic<bool> accept_pad{false};
@@ -181,6 +189,11 @@ bool on_key(Rml::Context* /*context*/, Rml::Input::KeyIdentifier key, int /*modi
         dirty = true;
         return false;
     }
+    if (model.screen == Screen::Quick && action == Action::Confirm) {
+        start_quick(model.row);
+        dirty = true;
+        return false;
+    }
     apply_action(&model, action, begin_pending, nullptr);
     dirty = true;
     return false;
@@ -224,6 +237,11 @@ void apply_note(const Note& note, std::vector<OpenPad>* pads, StatusWorker* work
     }
     if (model.screen == Screen::Collection && action == Action::Confirm) {
         open_collection_entry();
+        dirty = true;
+        return;
+    }
+    if (model.screen == Screen::Quick && action == Action::Confirm) {
+        start_quick(model.row);
         dirty = true;
         return;
     }
@@ -781,25 +799,13 @@ bool launch_still_valid(const GameRow& game) {
     if (!same_publication(library_view.seen, now))
         return false;
     struct stat st;
-    if (lstat(game.path.c_str(), &st) != 0 || S_ISLNK(st.st_mode) || !S_ISREG(st.st_mode))
+    if (lstat(game.path.c_str(), &st) != 0 || S_ISLNK(st.st_mode))
         return false;
-    if (!game.volume_id.empty() && game.volume_id != "-" && game.volume_id != "ambiguous") {
-        const char* env = std::getenv("ZLYME_LIBRARY_VOLUMES");
-        const std::string file = (env != nullptr && env[0] != '\0') ? env : std::string();
-        if (!file.empty()) {
-            std::ifstream in(file);
-            std::string line;
-            bool found = false;
-            while (std::getline(in, line)) {
-                const auto tab = line.find('\t');
-                if (tab != std::string::npos && line.substr(0, tab) == game.library &&
-                    line.substr(tab + 1) == game.volume_id)
-                    found = true;
-            }
-            if (!found)
-                return false;
-        }
-    }
+    if (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode))
+        return false;
+    const std::string id = volume_id_of(library_volumes_path(registry_path()), game.library);
+    if (id.empty() || id == "-" || id == "ambiguous" || id != game.volume_id)
+        return false;
     return true;
 }
 
@@ -854,6 +860,51 @@ bool open_collection_entry() {
     return false;
 }
 
+void stop_quick() {
+    quick_cancel.store(true);
+    if (quick_thread.joinable())
+        quick_thread.join();
+}
+
+void start_quick(int row) {
+    if (quick_running.load())
+        return;
+    if (quick_thread.joinable())
+        quick_thread.join();
+    quick_cancel.store(false);
+    quick_running.store(true);
+    const std::string bin = row == 0 ? status_tool("zlyme-audio") : status_tool("zlyme-brightness");
+    const std::string verb = row == 0 ? "setSystemVolume" : "adjust";
+    const std::string value = row == 0 ? "+5" : "+1";
+    {
+        std::lock_guard<std::mutex> lock(quick_mu);
+        quick_state = "pending";
+    }
+    const Uint32 event_type = active_worker != nullptr ? active_worker->event_type() : 0;
+    quick_thread = std::thread([bin, verb, value, event_type] {
+        const char* args[] = {bin.c_str(), verb.c_str(), value.c_str(), nullptr};
+        const CommandResult result = run_bounded(args, 1500, 64, &quick_cancel);
+        std::string text = "unavailable";
+        if (result.started)
+            text = (result.finished && result.status == 0 && !result.killed && !result.truncated) ? "command accepted"
+                                                                                                  : "command failed";
+        {
+            std::lock_guard<std::mutex> lock(quick_mu);
+            quick_state = text;
+        }
+        quick_running.store(false);
+        quick_dirty.store(true);
+        if (!wake_live.load() || event_type == 0)
+            return;
+        std::lock_guard<std::mutex> wake(sdl_wake_mu);
+        if (!wake_live.load())
+            return;
+        SDL_Event event{};
+        event.type = event_type;
+        SDL_PushEvent(&event);
+    });
+}
+
 bool try_launch() {
     std::lock_guard<std::mutex> lock(library_mu);
     const GameRow* game = selected_game();
@@ -865,10 +916,42 @@ bool try_launch() {
     struct stat st;
     if (lstat(pak.c_str(), &st) != 0 || !S_ISREG(st.st_mode) || S_ISLNK(st.st_mode))
         return false;
+    const char* token = std::getenv("ZLYME_UI_LAUNCH_TOKEN");
+    const char* token_file = std::getenv("ZLYME_UI_LAUNCH_TOKEN_FILE");
+    if (token == nullptr || token[0] == '\0' || token_file == nullptr || token_file[0] == '\0')
+        return false;
+    std::ifstream token_in(token_file);
+    std::string token_line;
+    if (!std::getline(token_in, token_line) || token_line != token)
+        return false;
     const char* dest_env = std::getenv("ZLYME_LAUNCH_FILE");
     const std::string dest = (dest_env != nullptr && dest_env[0] != '\0') ? dest_env : "/tmp/next";
     std::string error;
-    return write_launch_record(dest, pak, game->path, &error);
+    if (!write_launch_record(dest, pak, game->path, &error))
+        return false;
+    const std::string meta_path = dest + ".meta";
+    std::string meta_tmp = meta_path + ".XXXXXX";
+    const int meta_fd = mkstemp(meta_tmp.data());
+    if (meta_fd < 0) {
+        unlink(dest.c_str());
+        return false;
+    }
+    const std::string meta = std::string("token=") + token + "\nexe=" + pak + "\nrom=" + game->path +
+                             "\nvolume=" + game->volume_id + "\ngeneration=" +
+                             std::to_string(library_view.generation) + "\n";
+    if (write(meta_fd, meta.data(), meta.size()) != static_cast<ssize_t>(meta.size())) {
+        close(meta_fd);
+        unlink(meta_tmp.c_str());
+        unlink(dest.c_str());
+        return false;
+    }
+    close(meta_fd);
+    if (rename(meta_tmp.c_str(), meta_path.c_str()) != 0) {
+        unlink(meta_tmp.c_str());
+        unlink(dest.c_str());
+        return false;
+    }
+    return true;
 }
 
 void show_screen(Rml::ElementDocument* document) {
@@ -883,10 +966,23 @@ void show_screen(Rml::ElementDocument* document) {
     page("collection", model.screen == Screen::Collection);
     page("details", model.screen == Screen::Details);
     page("status", model.screen == Screen::Status);
+    page("quick", model.screen == Screen::Quick);
     if (Rml::Element* row = document->GetElementById("row-library"))
         row->SetClass("selected", model.screen == Screen::Home && model.row == 0);
     if (Rml::Element* row = document->GetElementById("row-status"))
         row->SetClass("selected", model.screen == Screen::Home && model.row == 1);
+    if (Rml::Element* row = document->GetElementById("row-quick"))
+        row->SetClass("selected", model.screen == Screen::Home && model.row == 2);
+    if (Rml::Element* body = document->GetElementById("quick-body")) {
+        const std::string text = model.row == 0 ? "Volume up" : "Brightness up";
+        std::string state;
+        {
+            std::lock_guard<std::mutex> lock(quick_mu);
+            state = quick_state;
+        }
+        body->SetInnerRML("<div class=\"line\">" + rml_text(text) + "</div><div class=\"line\">" +
+                          rml_text(state) + "</div>");
+    }
     if (Rml::Element* list = document->GetElementById("system-list"))
         list->SetInnerRML(list_rml(Screen::Library));
     if (Rml::Element* list = document->GetElementById("game-list"))
@@ -992,6 +1088,8 @@ const char* screen_name() {
         return "details";
     if (model.screen == Screen::Status)
         return "status";
+    if (model.screen == Screen::Quick)
+        return "quick";
     return "home";
 }
 
@@ -1086,6 +1184,8 @@ int shell_main(int argc, char** argv) {
         while (!model.quit) {
             frame_painted = false;
             take_library();
+            if (quick_dirty.exchange(false))
+                dirty = true;
             if (library_refresh.exchange(false))
                 library_retry = true;
             sync_lists();
@@ -1214,6 +1314,7 @@ int shell_main(int argc, char** argv) {
     }
     stop_watch();
     stop_library();
+    stop_quick();
     active_worker = nullptr;
     worker.stop();
     if (document != nullptr)

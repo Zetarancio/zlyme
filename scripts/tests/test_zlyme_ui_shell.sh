@@ -22,3 +22,20 @@ if ! ZLYME_UI_SESSION=1 ZLYME_FRONTEND="$work/front/zlyme-ui" sh "$ROOT/package/
 	echo "the development frontend was rejected" >&2
 	exit 1
 fi
+cat > "$work/front/zlyme-ui" << 'EOF'
+#!/bin/sh
+printf '%s\n' "$0" "$@" > "${ZLYME_ARGV_LOG:?}"
+exit 0
+EOF
+chmod +x "$work/front/zlyme-ui"
+mkdir -p "$work/probe"
+if ! ZLYME_UI_SESSION=1 ZLYME_SESSION_PROBE=1 ZLYME_SESSION_ROOT="$work/probe" \
+	ZLYME_ARGV_LOG="$work/probe/argv" ZLYME_FRONTEND="$work/front/zlyme-ui" \
+	sh "$ROOT/package/system/zlyme-session/zlyme-session"; then
+	echo "the native session did not invoke the shell" >&2
+	exit 1
+fi
+grep -q -- '--shell' "$work/probe/argv" || {
+	echo "the native session did not pass --shell ($(cat "$work/probe/argv"))" >&2
+	exit 1
+}

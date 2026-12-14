@@ -244,6 +244,12 @@ zlyme_generation_value() {
 	printf '%s\n' "$_line"
 }
 
+generation_unlock() {
+	if [ "${ZLYME_GENERATION_LOCK_HELD:-}" != 1 ]; then
+		flock -u 8
+	fi
+}
+
 publish_library_generation() {
 	rundir=${ZLYME_STORAGE_RUN:-/run/zlyme}
 	mkdir -p "$rundir" || return 1
@@ -253,8 +259,10 @@ publish_library_generation() {
 	if ! command -v flock >/dev/null 2>&1; then
 		return 1
 	fi
-	exec 8>>"$rundir/generation.lock" || return 1
-	flock 8 || return 1
+	if [ "${ZLYME_GENERATION_LOCK_HELD:-}" != 1 ]; then
+		exec 8>>"$rundir/generation.lock" || return 1
+		flock 8 || return 1
+	fi
 	n=0
 	if [ -f "$gen" ] && zlyme_generation_value "$gen" >/dev/null 2>&1; then
 		n=$(zlyme_generation_value "$gen")
@@ -268,7 +276,7 @@ publish_library_generation() {
 	# A directory, or a symlink to one, must not receive the new file
 	# inside it. BusyBox mv does that when the destination is a directory.
 	if [ -d "$alias" ]; then
-		flock -u 8
+		generation_unlock
 		return 1
 	fi
 	if [ -L "$alias" ] && [ "$(readlink "$alias")" = bios-generation ]; then
@@ -276,47 +284,40 @@ publish_library_generation() {
 	else
 		if [ -e "$alias" ] || [ -L "$alias" ]; then
 			rm -f "$alias" || {
-				flock -u 8
+				generation_unlock
 				return 1
 			}
 		fi
 		# The name may dangle until the counter below is published.
 		if ! ln -s bios-generation "$alias"; then
-			flock -u 8
+			generation_unlock
 			return 1
 		fi
 	fi
 	if [ ! -L "$alias" ] || [ "$(readlink "$alias")" != bios-generation ]; then
-		flock -u 8
+		generation_unlock
 		return 1
 	fi
 	tmp=$(mktemp "$rundir/bios-generation.XXXXXX") || {
-		flock -u 8
+		generation_unlock
 		return 1
 	}
 	if ! printf '%s\n' "$n" > "$tmp"; then
 		rm -f "$tmp"
-		flock -u 8
+		generation_unlock
 		return 1
 	fi
 	if ! mv -f "$tmp" "$gen"; then
 		rm -f "$tmp"
-		flock -u 8
+		generation_unlock
 		return 1
 	fi
-	flock -u 8
+	generation_unlock
 	return 0
 }
 
-rescan_nextui() {
-	# Libraries are already current. Sync the Splore row before NextUI
-	# is told to reread the ROM folders.
-	# Bump the BIOS generation. Do not delete a cache or staging tree
-	# a launch may be publishing. The same path can be a different card.
+notify_library_change() {
 	rundir=${ZLYME_STORAGE_RUN:-/run/zlyme}
-	if ! publish_library_generation; then
-		return 1
-	fi
 	rm -f "$rundir/bios"
 	if [ -x /usr/sbin/zlyme-pico-splore ]; then
 		/usr/sbin/zlyme-pico-splore || true
@@ -330,12 +331,40 @@ rescan_nextui() {
 	kill -USR1 $pid 2>/dev/null || true
 }
 
-# The generation bump is the publication. Skip it when the volume
-# sidecar cannot be replaced, and drop a stale sidecar in that case.
-publish_libraries() {
-	if write_libraries; then
-		rescan_nextui
+rescan_nextui() {
+	# Libraries are already current. Sync the Splore row before NextUI
+	# is told to reread the ROM folders.
+	# Bump the BIOS generation. Do not delete a cache or staging tree
+	# a launch may be publishing. The same path can be a different card.
+	if ! publish_library_generation; then
+		return 1
 	fi
+	notify_library_change
+}
+
+# One lock covers the path list, the volume sidecar, and the generation
+# bump. The two renames are still separate. A reader that sees the new
+# generation must read both files again. A sidecar failure restores the
+# previous path list and does not bump.
+publish_libraries() {
+	rundir=${ZLYME_STORAGE_RUN:-/run/zlyme}
+	mkdir -p "$rundir" || return 1
+	exec 8>>"$rundir/generation.lock" || return 1
+	flock 8 || return 1
+	ZLYME_GENERATION_LOCK_HELD=1
+	if ! write_libraries; then
+		ZLYME_GENERATION_LOCK_HELD=
+		flock -u 8
+		return 1
+	fi
+	if ! publish_library_generation; then
+		ZLYME_GENERATION_LOCK_HELD=
+		flock -u 8
+		return 1
+	fi
+	ZLYME_GENERATION_LOCK_HELD=
+	flock -u 8
+	notify_library_change
 }
 
 write_libraries() {

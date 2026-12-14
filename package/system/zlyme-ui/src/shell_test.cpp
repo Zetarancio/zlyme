@@ -82,6 +82,13 @@ int main() {
     expect(wide.screen == zlyme::Screen::Details && wide.row == 20, "confirm did not keep the game");
     zlyme::apply_action(&wide, zlyme::Action::Back, fake_status, &reads);
     expect(wide.screen == zlyme::Screen::Games && wide.row == 20, "back did not return to the same game");
+    zlyme::Model menu;
+    zlyme::apply_action(&menu, zlyme::Action::Down, fake_status, &reads);
+    zlyme::apply_action(&menu, zlyme::Action::Down, fake_status, &reads);
+    zlyme::apply_action(&menu, zlyme::Action::Confirm, fake_status, &reads);
+    expect(menu.screen == zlyme::Screen::Quick && menu.row == 0, "confirm did not open quick");
+    zlyme::apply_action(&menu, zlyme::Action::Back, fake_status, &reads);
+    expect(menu.screen == zlyme::Screen::Home && menu.row == 2, "back did not return to quick");
     expect(zlyme::rml_text("A<B>&\"{}") == "A&lt;B&gt;&amp;&quot;&#123;&#125;",
            "a title was not inserted as text");
     zlyme::note_status(&model, -1, false, 5, true);

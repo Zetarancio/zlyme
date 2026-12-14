@@ -7,7 +7,7 @@
 
 namespace zlyme {
 
-enum class Screen { Home, Library, Games, Collections, Collection, Details, Status };
+enum class Screen { Home, Library, Games, Collections, Collection, Details, Status, Quick };
 
 enum class Action { Up, Down, Confirm, Back, Quit, Tick };
 
