@@ -1,26 +1,42 @@
 #!/bin/sh
-# The brightness command uses the panel steps and does not open NextUI settings.
+# Saved brightness is the preference. The panel is the effective value.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 bin=$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-brightness
 fail() { echo "brightness: $*" >&2; exit 1; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-printf '%s\n' 16 > "$work/brightness"
-[ "$(ZLYME_BACKLIGHT=$work/brightness "$bin" get)" = 1 ] || fail "16 was not step 1"
-ZLYME_BACKLIGHT=$work/brightness "$bin" set 4
-[ "$(cat "$work/brightness")" = 64 ] || fail "step 4 did not write 64"
-if ZLYME_BACKLIGHT=$work/brightness "$bin" set 11; then
+printf '%s\n' 16 > "$work/panel"
+export ZLYME_BACKLIGHT=$work/panel
+export ZLYME_BRIGHTNESS_FILE=$work/saved
+export ZLYME_BRIGHTNESS_BLANK=$work/blank
+[ "$( "$bin" get )" = 2 ] || fail "a missing preference was not the default"
+[ "$(cat "$work/saved")" = 2 ] || fail "the default was not saved"
+"$bin" set 4
+[ "$(cat "$work/panel")" = 64 ] || fail "step 4 did not write 64"
+[ "$(cat "$work/saved")" = 4 ] || fail "step 4 was not saved"
+printf '%s\n' 8 > "$work/panel"
+[ "$( "$bin" get )" = 4 ] || fail "get followed the panel instead of the saved step"
+if "$bin" set 11; then
 	fail "step 11 was accepted"
 fi
-[ "$(cat "$work/brightness")" = 64 ] || fail "a rejected step changed the panel"
+[ "$(cat "$work/saved")" = 4 ] || fail "a rejected step changed the preference"
+[ "$(cat "$work/panel")" = 8 ] || fail "a rejected step changed the panel"
 mkdir -p "$work/drm/card0-HDMI-A-1"
 printf '%s\n' connected > "$work/drm/card0-HDMI-A-1/status"
-ZLYME_BACKLIGHT=$work/brightness ZLYME_HDMI_SYSFS=$work/drm "$bin" set 0
-[ "$(cat "$work/brightness")" = 64 ] || fail "HDMI wrote the panel"
-if ZLYME_BACKLIGHT=$work/brightness ZLYME_HDMI_SYSFS=$work/drm "$bin" set 11; then
+ZLYME_HDMI_SYSFS=$work/drm "$bin" set 0
+[ "$(cat "$work/panel")" = 8 ] || fail "HDMI wrote the panel"
+[ "$(cat "$work/saved")" = 0 ] || fail "HDMI did not save the step"
+if ZLYME_HDMI_SYSFS=$work/drm "$bin" set 11; then
 	fail "HDMI accepted an invalid step"
 fi
+printf '%s\n' disconnected > "$work/drm/card0-HDMI-A-1/status"
+"$bin" set 4
+"$bin" blank
+[ "$(cat "$work/saved")" = 4 ] || fail "blanking changed the saved step"
+[ "$(cat "$work/panel")" = 0 ] || fail "blanking left the panel on"
+"$bin" unblank
+[ "$(cat "$work/panel")" = 64 ] || fail "unblank did not restore the saved step"
 if grep -q msettings "$bin"; then
 	fail "the brightness command knows the NextUI settings file"
 fi

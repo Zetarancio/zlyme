@@ -1,11 +1,16 @@
 #!/bin/sh
-# Brightness steps for the Miyoo Flip panel. The caller passes a step.
-# This does not read NextUI settings. Persistence of the step stays with
-# the current frontend until 21H.
+# Panel steps for the Miyoo Flip. The saved step is the user preference.
+# The backlight file is the effective hardware value. HDMI and blanking
+# suppress the panel write and do not change the saved step.
+# A one-time legacy seed, when ZLYME_BRIGHTNESS_LEGACY names a file,
+# retires with zlyme-migrate-45. This command does not look for that
+# file itself.
 set -eu
 raw="8 16 32 48 64 96 128 160 192 224 255"
 backlight=${ZLYME_BACKLIGHT:-/sys/class/backlight/backlight/brightness}
 sysfs=${ZLYME_HDMI_SYSFS:-/sys/class/drm}
+pref=${ZLYME_BRIGHTNESS_FILE:-${ZLYME_CFG:-/storage/.config/zlyme}/brightness}
+blank=${ZLYME_BRIGHTNESS_BLANK:-/run/zlyme/brightness-blank}
 
 hdmi_connected() {
 	for status in "$sysfs"/card*-HDMI-A-*/status; do
@@ -33,34 +38,92 @@ step_raw() {
 	return 1
 }
 
+valid_step() {
+	case "$1" in
+		''|*[!0-9]*) return 1 ;;
+	esac
+	[ "$1" -le 10 ]
+}
+
+read_saved() {
+	if [ -f "$pref" ] && [ ! -L "$pref" ]; then
+		s=$(tr -d ' \n' < "$pref" || true)
+		if valid_step "$s"; then
+			printf '%s\n' "$s"
+			return 0
+		fi
+	fi
+	leg=${ZLYME_BRIGHTNESS_LEGACY:-}
+	if [ -n "$leg" ] && [ -f "$leg" ] && [ ! -L "$leg" ]; then
+		s=$(python3 - "$leg" << 'PY'
+import struct, sys
+data = open(sys.argv[1], "rb").read()
+if len(data) != 36:
+    sys.exit(0)
+ver, br = struct.unpack_from("<2i", data, 0)
+if ver == 2 and 0 <= br <= 10:
+    print(br)
+PY
+		) || s=
+		if valid_step "$s"; then
+			write_saved "$s" || return 1
+			printf '%s\n' "$s"
+			return 0
+		fi
+	fi
+	write_saved 2 || return 1
+	printf '%s\n' 2
+}
+
+write_saved() {
+	dir=$(dirname "$pref")
+	mkdir -p "$dir" || return 1
+	tmp=$(mktemp "$dir/brightness.XXXXXX") || return 1
+	printf '%s\n' "$1" > "$tmp" || {
+		rm -f "$tmp"
+		return 1
+	}
+	mv -f "$tmp" "$pref"
+}
+
+apply_panel() {
+	step=$1
+	if [ -e "$blank" ]; then
+		return 0
+	fi
+	if hdmi_connected; then
+		return 0
+	fi
+	val=$(step_raw "$step") || return 1
+	[ -w "$backlight" ] || return 1
+	printf '%s\n' "$val" > "$backlight"
+}
+
 case "${1:-}" in
 	get)
-		[ -r "$backlight" ] || exit 1
-		cur=$(tr -d ' \n' < "$backlight")
-		best=0
-		bestd=999
-		i=0
-		for v in $raw; do
-			d=$((cur - v))
-			[ "$d" -lt 0 ] && d=$((-d))
-			if [ "$d" -lt "$bestd" ]; then
-				bestd=$d
-				best=$i
-			fi
-			i=$((i + 1))
-		done
-		printf '%s\n' "$best"
+		read_saved
 		;;
 	set)
-		val=$(step_raw "${2:-}") || exit 1
+		valid_step "${2:-}" || exit 1
+		write_saved "$2" || exit 1
+		apply_panel "$2" || exit 1
+		;;
+	blank)
+		mkdir -p "$(dirname "$blank")" || exit 1
+		: > "$blank"
 		if hdmi_connected; then
 			exit 0
 		fi
 		[ -w "$backlight" ] || exit 1
-		printf '%s\n' "$val" > "$backlight"
+		printf '%s\n' 0 > "$backlight"
+		;;
+	unblank)
+		rm -f "$blank"
+		step=$(read_saved) || exit 1
+		apply_panel "$step" || exit 1
 		;;
 	*)
-		echo "usage: zlyme-brightness {get|set 0-10}" >&2
+		echo "usage: zlyme-brightness {get|set 0-10|blank|unblank}" >&2
 		exit 1
 		;;
 esac

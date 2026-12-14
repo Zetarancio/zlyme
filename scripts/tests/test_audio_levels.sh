@@ -121,4 +121,24 @@ fi
 [ "$(cat "$work/cfg/audio.conf")" = "$before" ] || fail "a missing route changed the stored level"
 printf '%s\n' codec > "$work/rt/active"
 
+# A relative step uses the stored percent, and both keys are one write.
+sh "$AUDIO" setSystemVolume 40 >/dev/null
+before=$(cat "$work/cfg/audio.conf")
+out=$(sh "$AUDIO" setSystemVolume +5)
+[ "$out" = 45 ] || fail "relative +5 was $out"
+grep -q '^ZLYME_VOLUME_SPEAKER=45$' "$work/cfg/audio.conf" || fail "relative step missed the speaker"
+grep -q '^ZLYME_VOLUME=45$' "$work/cfg/audio.conf" || fail "relative step missed the effective level"
+# Sleep silence is a runtime flag. A later save does not clear it.
+mkdir -p "$work/run"
+ZLYME_AUDIO_HOLD=$work/run/hold sh "$AUDIO" hold 0
+[ "$(cat "$work/run/hold")" = 0 ] || fail "hold did not record silence"
+grep -q '^ZLYME_VOLUME=45$' "$work/cfg/audio.conf" || fail "hold rewrote the saved level"
+ZLYME_AUDIO_HOLD=$work/run/hold sh "$AUDIO" setSystemVolume 30 >/dev/null
+[ "$(cat "$work/run/hold")" = 0 ] || fail "a volume write cleared sleep silence"
+out=$(ZLYME_AUDIO_HOLD=$work/run/hold sh "$AUDIO" reapply)
+[ "$out" = 30 ] || fail "wake restored $out"
+[ ! -e "$work/run/hold" ] || fail "wake left the silence flag"
+grep -q '^ZLYME_VOLUME=30$' "$work/cfg/audio.conf" || fail "wake changed the saved level"
+[ "$before" != "$(cat "$work/cfg/audio.conf")" ] || fail "relative step did not change the file"
+
 echo "audio levels ok"

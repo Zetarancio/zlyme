@@ -78,6 +78,79 @@ save() {
 	rmdir "$lock" 2>/dev/null || true
 }
 
+# One replacement for every related key. Nested callers share the
+# mkdir lock so a later failure does not publish a prefix of the change.
+_audio_lock_depth=0
+state_lock() {
+	dir=$(dirname "$STATE")
+	if [ ! -d "$dir" ]; then
+		echo "$(basename "$0"): ${dir} is not there -- is the card mounted?" >&2
+		return 1
+	fi
+	if [ "${_audio_lock_depth:-0}" -gt 0 ]; then
+		_audio_lock_depth=$((_audio_lock_depth + 1))
+		return 0
+	fi
+	_state_lock="$dir/audio.conf.lock"
+	n=0
+	while ! mkdir "$_state_lock" 2>/dev/null; do
+		n=$((n + 1))
+		[ "$n" -gt 50 ] && return 1
+		sleep 0.02
+	done
+	_audio_lock_depth=1
+}
+
+state_unlock() {
+	if [ "${_audio_lock_depth:-0}" -gt 1 ]; then
+		_audio_lock_depth=$((_audio_lock_depth - 1))
+		return 0
+	fi
+	_audio_lock_depth=0
+	rmdir "${_state_lock:-}" 2>/dev/null || true
+}
+
+# Arguments are key value pairs. The caller may already hold state_lock.
+save_many() {
+	state_lock || return 1
+	dir=$(dirname "$STATE")
+	tmp=$(mktemp "$dir/audio.conf.XXXXXX") || {
+		state_unlock
+		return 1
+	}
+	if [ -r "$STATE" ]; then
+		cp -f "$STATE" "$tmp" || {
+			rm -f "$tmp"
+			state_unlock
+			return 1
+		}
+	else
+		: > "$tmp"
+	fi
+	while [ "$#" -ge 2 ]; do
+		key=$1
+		val=$2
+		shift 2
+		grep -v "^${key}=" "$tmp" > "$tmp.k" 2>/dev/null || : > "$tmp.k"
+		mv -f "$tmp.k" "$tmp" || {
+			rm -f "$tmp" "$tmp.k"
+			state_unlock
+			return 1
+		}
+		printf '%s=%s\n' "$key" "$val" >> "$tmp" || {
+			rm -f "$tmp"
+			state_unlock
+			return 1
+		}
+	done
+	if ! mv -f "$tmp" "$STATE"; then
+		rm -f "$tmp"
+		state_unlock
+		return 1
+	fi
+	state_unlock
+}
+
 drop_key() {
 	key=$1
 	[ -r "$STATE" ] || return 0
@@ -664,11 +737,9 @@ PY
 		) || legacy=
 		set -- $legacy
 		if [ -z "$sp" ] && [ -n "${1:-}" ]; then
-			save ZLYME_VOLUME_SPEAKER "$(( $1 * 5 ))" || return 1
 			sp=$(( $1 * 5 ))
 		fi
 		if [ -z "$hp" ] && [ -n "${2:-}" ]; then
-			save ZLYME_VOLUME_HEADPHONE "$(( $2 * 5 ))" || return 1
 			hp=$(( $2 * 5 ))
 		fi
 	fi
@@ -676,11 +747,21 @@ PY
 	if ! base=$(clamp_volume "$base"); then
 		base=40
 	fi
-	if [ -z "$sp" ]; then
-		save ZLYME_VOLUME_SPEAKER "$base" || return 1
+	[ -n "$sp" ] || sp=$base
+	[ -n "$hp" ] || hp=$base
+	# Re-read under the caller's lock. An existing key is not replaced.
+	cur_sp=$(saved ZLYME_VOLUME_SPEAKER || true)
+	cur_hp=$(saved ZLYME_VOLUME_HEADPHONE || true)
+	pair=
+	if [ -z "$cur_sp" ]; then
+		pair="$pair ZLYME_VOLUME_SPEAKER $sp"
 	fi
-	if [ -z "$hp" ]; then
-		save ZLYME_VOLUME_HEADPHONE "$base" || return 1
+	if [ -z "$cur_hp" ]; then
+		pair="$pair ZLYME_VOLUME_HEADPHONE $hp"
+	fi
+	if [ -n "$pair" ]; then
+		# shellcheck disable=SC2086
+		save_many $pair || return 1
 	fi
 }
 
@@ -730,6 +811,9 @@ apply_saved() {
 		exec 7>>"$state"
 		flock 7 || { exec 7>&-; exec 8>&-; return 0; }
 		want=$(saved ZLYME_VOLUME || true)
+		if held=$(hold_gain); then
+			want=$held
+		fi
 		flock -u 7
 		exec 7>&-
 		[ -n "$want" ] || break
@@ -739,7 +823,11 @@ apply_saved() {
 		apply_gain "$want" || true
 		exec 7>>"$state"
 		flock 7 || { exec 7>&-; exec 8>&-; return 0; }
-		now=$(saved ZLYME_VOLUME || true)
+		if held=$(hold_gain); then
+			now=$held
+		else
+			now=$(saved ZLYME_VOLUME || true)
+		fi
 		if [ "$now" = "$want" ]; then
 			exec 8>&-
 			flock -u 7
@@ -752,19 +840,31 @@ apply_saved() {
 	exec 8>&-
 }
 
+hold_gain() {
+	f=${ZLYME_AUDIO_HOLD:-/run/zlyme/audio-hold}
+	[ -f "$f" ] || return 1
+	[ ! -L "$f" ] || return 1
+	g=
+	read -r g < "$f" || return 1
+	clamp_volume "$g"
+}
+
 set_volume() {
 	v=$(clamp_volume "$1") || return 1
-	seed_levels || return 1
-	key=$(active_level_key) || return 1
-	cur=$(saved "$key" || true)
-	if [ "$cur" != "$v" ]; then
-		save "$key" "$v" || return 1
+	state_lock || return 1
+	seed_levels || {
+		state_unlock
+		return 1
+	}
+	key=$(active_level_key) || {
+		state_unlock
+		return 1
+	}
+	if ! save_many "$key" "$v" ZLYME_VOLUME "$v"; then
+		state_unlock
+		return 1
 	fi
-	if [ "$key" != ZLYME_VOLUME ]; then
-		if [ "$(saved ZLYME_VOLUME || true)" != "$v" ]; then
-			save ZLYME_VOLUME "$v" || return 1
-		fi
-	fi
+	state_unlock
 	# The volume hook reads this when a sink appears later. The sandbox
 	# cannot open the conf file.
 	publish_meta zlyme.volume "$v"
@@ -893,13 +993,14 @@ policy)
 	policy_role
 	;;
 hold)
-	# Apply a gain without rewriting the saved percent. Power-off uses
-	# this so the next boot is not left muted.
+	# Runtime silence. The saved percent is the user's level.
 	v=$(clamp_volume "$2") || exit 1
-	pipewire_up || {
-		echo "$(basename "$0"): PipeWire is not running" >&2
-		exit 1
-	}
+	hf=${ZLYME_AUDIO_HOLD:-/run/zlyme/audio-hold}
+	mkdir -p "$(dirname "$hf")" || exit 1
+	printf '%s\n' "$v" > "$hf" || exit 1
+	if ! pipewire_up; then
+		exit 0
+	fi
 	apply_gain "$v"
 	rc=$?
 	[ "$rc" -eq 2 ] && exit 0
@@ -956,10 +1057,12 @@ setSystemVolume)
 			[ "$new" -lt 0 ] && new=0
 			[ "$new" -gt 100 ] && new=100
 			set_volume "$new" || exit 1
+			volume
 			;;
 		*)
 			if echo "$v" | grep -qE '^[0-9]+$' && [ "$v" -le 100 ]; then
 				set_volume "$v" || exit 1
+				volume
 			else
 				echo "$(basename "$0"): invalid volume '${v}'" >&2
 				exit 1
@@ -1001,10 +1104,12 @@ apply-jack)
 	apply_jack
 	;;
 reapply)
+	rm -f "${ZLYME_AUDIO_HOLD:-/run/zlyme/audio-hold}"
 	seed_levels || exit 1
 	v=$(volume) || exit 1
 	publish_meta zlyme.volume "$v"
 	spawn_apply
+	printf '%s\n' "$v"
 	;;
 apply-route)
 	case "$2" in

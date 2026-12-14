@@ -302,15 +302,8 @@ static void sync_route(void)
 
 static void apply_vol(int up)
 {
-	int v;
-
 	sync_jack();
-	v = GetVolume();
-
-	if (up && v < VOLUME_MAX)
-		SetVolume(v + 1);
-	else if (!up && v > 0)
-		SetVolume(v - 1);
+	ZLYME_adjustVolume(up ? 1 : -1);
 }
 
 static void apply_bri(int up)
