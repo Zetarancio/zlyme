@@ -272,34 +272,60 @@ tail -n 1 "$work/meta" | grep -q 'zlyme.volume 0' || fail "route during sleep pu
 printf '%s\n' codec > "$work/rt/active"
 printf '%s\n' speaker > "$work/run/jack"
 
+# Migration during silence applies the hold gain, not the saved percent.
+speaker=$(grep '^ZLYME_VOLUME_SPEAKER=' "$work/cfg/audio.conf")
+: > "$work/gain"
+: > "$work/meta"
+PATH="$work/bin:$PATH" ZLYME_PW_RUNTIME=$work/rt ZLYME_AUDIO_HOLD=$work/run/hold \
+	ZLYME_PW_NODES=$work/nodes ZLYME_WPCTL=$work/bin/wpctl \
+	sh "$AUDIO" migrate-volume
+tail -n 1 "$work/meta" | grep -q 'zlyme.volume 0' || fail "migrate during sleep published the saved gain ($(cat "$work/meta"))"
+tail -n 1 "$work/gain" | grep -q ' 0$' || fail "migrate during sleep applied the saved gain ($(cat "$work/gain"))"
+grep -qx "$speaker" "$work/cfg/audio.conf" || fail "migrate during sleep changed the speaker level"
+
 # A worker already applying the saved gain must not be the last writer
-# after silence is established.
+# after silence is established. The worker and hold share one hold file.
+# The stub records a gain only after its delay, so a line is a completed apply.
 cat > "$work/bin/wpctl" << EOF
 #!/bin/sh
-printf '%s\n' "\$*" >> "$work/gain"
+printf '%s\n' start >> "$work/wp-phase"
 if [ ! -f "$work/wp-once" ]; then
 	touch "$work/wp-once"
 	sleep 0.4
 fi
+printf '%s\n' "\$*" >> "$work/gain"
 exit 0
 EOF
 chmod +x "$work/bin/wpctl"
-: > "$work/gain"
-rm -f "$work/run/hold" "$work/wp-once"
-PATH="$work/bin:$PATH" ZLYME_PW_RUNTIME=$work/rt \
-	ZLYME_PW_NODES=$work/nodes ZLYME_WPCTL=$work/bin/wpctl \
-	sh "$AUDIO" setSystemVolume 40 >/dev/null
 i=0
-while [ ! -s "$work/gain" ] && [ "$i" -lt 50 ]; do
+while [ "$i" -lt 50 ]; do
+	if flock -n "$work/rt/volume.life" true; then
+		break
+	fi
 	sleep 0.02
 	i=$((i + 1))
 done
-[ -s "$work/gain" ] || fail "the volume worker did not start"
+flock -n "$work/rt/volume.life" true || fail "an earlier worker still holds the volume lock"
+: > "$work/gain"
+rm -f "$work/run/hold" "$work/wp-once" "$work/wp-phase"
+PATH="$work/bin:$PATH" ZLYME_PW_RUNTIME=$work/rt ZLYME_AUDIO_HOLD=$work/run/hold \
+	ZLYME_PW_NODES=$work/nodes ZLYME_WPCTL=$work/bin/wpctl \
+	sh "$AUDIO" setSystemVolume 40 >/dev/null
+i=0
+while [ ! -s "$work/wp-phase" ] && [ "$i" -lt 50 ]; do
+	sleep 0.02
+	i=$((i + 1))
+done
+[ -s "$work/wp-phase" ] || fail "the volume worker did not start"
 PATH="$work/bin:$PATH" ZLYME_PW_RUNTIME=$work/rt ZLYME_AUDIO_HOLD=$work/run/hold \
 	ZLYME_PW_NODES=$work/nodes ZLYME_WPCTL=$work/bin/wpctl \
 	sh "$AUDIO" hold 0
-head -n 1 "$work/gain" | grep -q ' 0$' && fail "the worker had no in-flight gain to correct"
-tail -n 1 "$work/gain" | grep -q ' 0$' || fail "silence lost to the in-flight worker ($(cat "$work/gain"))"
+awk '
+	/ 0$/ { seen0 = 1; next }
+	seen0 { exit 1 }
+	{ nonzero = 1 }
+	END { if (!nonzero) exit 2 }
+' "$work/gain" || fail "a non-zero gain landed after silence ($(cat "$work/gain"))"
 grep -q '^ZLYME_VOLUME=40$' "$work/cfg/audio.conf" || fail "the in-flight worker changed the saved level"
 tail -n 1 "$work/meta" | grep -q 'zlyme.volume 0' || fail "the in-flight worker left a non-zero metadata"
 
@@ -314,5 +340,13 @@ out=$(PATH="$work/bin:$PATH" ZLYME_PW_RUNTIME=$work/rt ZLYME_AUDIO_HOLD=$work/ru
 [ ! -e "$work/run/hold" ] || fail "wake at zero left the silence flag"
 grep -q '^ZLYME_VOLUME=0$' "$work/cfg/audio.conf" || fail "wake at zero changed the saved level"
 tail -n 1 "$work/meta" | grep -q 'zlyme.volume 0' || fail "wake at zero published a different gain"
+
+mkdir -p "$work/blocked"
+mkdir "$work/blocked/audio.conf"
+printf 'ZLYME_CFG=%s\n' "$work/blocked" > "$work/blocked.conf"
+if ZLYME_CONF=$work/blocked.conf sh "$AUDIO" setSystemVolume 30 >/dev/null 2>&1; then
+	fail "an unreadable state was accepted"
+fi
+[ -d "$work/blocked/audio.conf" ] || fail "an unreadable state was replaced"
 
 echo "audio levels ok"
