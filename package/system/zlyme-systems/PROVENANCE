@@ -10,3 +10,9 @@ package/system/nextui still has symlinks to these files so existing NextUI
 install rules and tests keep one source. The image path
 /usr/share/nextui/*.txt remains the temporary compatibility copy.
 /usr/share/zlyme/systems/ is the neutral install.
+
+The MIT notice on this package is the Zlyme license for the package
+arrangement and the files as maintained here. It is not a new license
+grant for Knulli's es_systems.yml. That file is not in this tree. The
+comment at the top of rom-exts.txt remains the attribution. No Knulli
+revision was identified in this repository, so none is invented here.

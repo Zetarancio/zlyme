@@ -78,6 +78,10 @@ int main() {
     expect(wide.row == 20, "down stopped early in a long list");
     expect(wide.row >= wide.window && wide.row < wide.window + zlyme::kListWindow,
            "the selection left the visible window");
+    zlyme::apply_action(&wide, zlyme::Action::Confirm, fake_status, &reads);
+    expect(wide.screen == zlyme::Screen::Details && wide.row == 20, "confirm did not keep the game");
+    zlyme::apply_action(&wide, zlyme::Action::Back, fake_status, &reads);
+    expect(wide.screen == zlyme::Screen::Games && wide.row == 20, "back did not return to the same game");
     expect(zlyme::rml_text("A<B>&\"{}") == "A&lt;B&gt;&amp;&quot;&#123;&#125;",
            "a title was not inserted as text");
     zlyme::note_status(&model, -1, false, 5, true);

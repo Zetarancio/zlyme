@@ -34,6 +34,7 @@ c++ -std=c++17 -Wall -Wextra -Werror -DRMLUI_SDL_VERSION_MAJOR=3 \
 	$(pkg-config --cflags sdl3 freetype2) \
 	-o "$work/zlyme-ui" \
 	"$src/shell_model.cpp" "$src/shell_view.cpp" "$src/os_status.cpp" "$src/library.cpp" \
+	"$src/launch_record.cpp" \
 	"$src/screenshot_path.cpp" "$src/tracer.cpp" \
 	"$rmlui/Backends/RmlUi_Platform_SDL.cpp" \
 	"$rmlui/Backends/RmlUi_Renderer_SDL.cpp" \
@@ -81,7 +82,7 @@ PATH="$work:$PATH" \
 	ZLYME_UI_INPUT=library \
 	ZLYME_LIBRARIES_FILE="$work/libraries" \
 	ZLYME_BIOS_GENERATION="$work/generation" \
-	timeout 20 "$work/zlyme-ui" --shell --demo >"$work/lib.out" 2>"$work/lib.err"
+	timeout 20 "$work/zlyme-ui" --shell --demo --screenshot "$work/games.png" >"$work/lib.out" 2>"$work/lib.err"
 grep -q 'screen library rows=1 row=0 window=0 painted=1' "$work/lib.err" || fail "library list was not painted ($(cat "$work/lib.err"))"
 grep -q 'screen games rows=2 row=0 window=0 painted=2' "$work/lib.err" || fail "game list was not painted ($(cat "$work/lib.err"))"
 mkdir -p "$work/wide/Roms/Game Boy (GB)"
@@ -103,5 +104,7 @@ PATH="$work:$PATH" \
 	timeout 20 "$work/zlyme-ui" --shell --demo >"$work/wide.out" 2>"$work/wide.err"
 grep -q 'screen games rows=2000 row=30 window=23 painted=8' "$work/wide.err" || fail "large list was not bounded ($(tail -n 5 "$work/wide.err"))"
 grep -q 'shell exit status 0' "$work/lib.err" || fail "library demo did not exit"
+[ -s "$work/games.png" ] || fail "games screenshot was not written"
+cp -f "$work/games.png" /tmp/zlyme-ui-games.png
 cp -f "$work/frame.png" /tmp/zlyme-ui-status.png
 echo "zlyme-ui host ok"

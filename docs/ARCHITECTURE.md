@@ -292,7 +292,7 @@ Mounted libraries are the lines in `/run/zlyme/libraries`. A USB library is `/mn
 - `$library/Saves` for saves. Existing saves are searched on every mounted library. The game card wins a duplicate, and a new save is created on the game card;
 - `$library/Bios` for BIOS files. The running game sees a union of those folders. A duplicate path uses the copy on the game card.
 
-The curated system names, ROM extensions, and emulator mappings are `package/system/zlyme-systems`, installed at `/usr/share/zlyme/systems/`. NextUI still reads `/usr/share/nextui/rom-dirs.txt`, `rom-exts.txt`, `emu-defaults.txt`, and `emu-alts.txt`. Those copies are installed from the same files. The native shell reads the neutral directory. It does not launch from the mappings.
+The curated system names, ROM extensions, and emulator mappings are `package/system/zlyme-systems`, installed at `/usr/share/zlyme/systems/`. NextUI still reads `/usr/share/nextui/rom-dirs.txt`, `rom-exts.txt`, `emu-defaults.txt`, and `emu-alts.txt`. Those copies are installed from the same files. The native shell reads the neutral directory. It can write a `ZLYME1` launch record for an installed emulator pak. `zlyme-session` runs `zlyme-ui` only when `ZLYME_UI_SESSION=1`. NextUI remains the default frontend. `zlyme-storage` also writes `/run/zlyme/library-volumes`, one `path<TAB>uuid` line. `-` means the UUID was not read. A repeated UUID is ambiguous. The path list itself is still one root per line.
 
 User media is not configuration. Music and podcasts stay `/storage/Music` and `/storage/Podcasts`. Installed cheats stay `/storage/Cheats`. ZcrapeGoat state stays `/storage/.config/ZcrapeGoat`.
 

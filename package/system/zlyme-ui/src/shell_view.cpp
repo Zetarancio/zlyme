@@ -5,6 +5,7 @@
 
 #include "shell_view.h"
 
+#include "launch_record.h"
 #include "library.h"
 #include "shell_model.h"
 
@@ -26,6 +27,7 @@
 #include <condition_variable>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <iostream>
 #include <memory>
 #include <mutex>
@@ -38,6 +40,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/inotify.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace zlyme {
@@ -45,6 +48,8 @@ namespace {
 
 Model model;
 bool dirty = true;
+bool try_launch();
+bool open_collection_entry();
 bool frame_painted = false;
 int frame_nodes = 0;
 std::atomic<bool> accept_pad{false};
@@ -165,6 +170,17 @@ bool on_key(Rml::Context* /*context*/, Rml::Input::KeyIdentifier key, int /*modi
     default:
         return true;
     }
+    if (model.screen == Screen::Details && action == Action::Confirm) {
+        if (try_launch())
+            model.quit = true;
+        dirty = true;
+        return false;
+    }
+    if (model.screen == Screen::Collection && action == Action::Confirm) {
+        open_collection_entry();
+        dirty = true;
+        return false;
+    }
     apply_action(&model, action, begin_pending, nullptr);
     dirty = true;
     return false;
@@ -200,6 +216,17 @@ void apply_note(const Note& note, std::vector<OpenPad>* pads, StatusWorker* work
         action = Action::Confirm;
     else if (note.kind == PadNote::Back)
         action = Action::Back;
+    if (model.screen == Screen::Details && action == Action::Confirm) {
+        if (try_launch())
+            model.quit = true;
+        dirty = true;
+        return;
+    }
+    if (model.screen == Screen::Collection && action == Action::Confirm) {
+        open_collection_entry();
+        dirty = true;
+        return;
+    }
     apply_action(&model, action, begin_pending, worker);
     dirty = true;
 }
@@ -235,6 +262,8 @@ struct ScanState {
 LibraryView library_view;
 bool library_ready = false;
 std::mutex library_mu;
+std::mutex sdl_wake_mu;
+std::atomic<bool> wake_live{true};
 std::thread library_thread;
 std::shared_ptr<ScanState> scan_state;
 std::atomic<bool> library_scanning{false};
@@ -246,8 +275,7 @@ std::uint64_t applied_serial = 0;
 std::string selected_tag;
 std::string selected_library;
 std::string selected_relative;
-std::uint64_t selected_bytes = 0;
-std::int64_t selected_mtime = 0;
+std::string selected_volume;
 GenerationKind selected_kind = GenerationKind::Absent;
 int selected_generation = 0;
 std::thread watch_thread;
@@ -309,7 +337,8 @@ void request_library(StatusWorker* worker, bool force) {
         library_ready = false;
     }
     dirty = true;
-    library_thread = std::thread([state, worker] {
+    const Uint32 event_type = worker != nullptr ? worker->event_type() : 0;
+    library_thread = std::thread([state, event_type] {
         LibraryView view = scan_libraries(registry_path(), generation_path(), systems_dir(), &state->cancel);
         const bool drop = state->cancel.load() || view.cancelled || view.stale ||
                           !same_publication(view.seen, read_publication(registry_path(), generation_path()));
@@ -321,11 +350,14 @@ void request_library(StatusWorker* worker, bool force) {
         }
         state->done.store(true);
         state->cv.notify_all();
-        if (!state->cancel.load() && worker != nullptr && worker->event_type() != 0) {
-            SDL_Event event{};
-            event.type = worker->event_type();
-            SDL_PushEvent(&event);
-        }
+        if (!wake_live.load() || event_type == 0)
+            return;
+        std::lock_guard<std::mutex> wake(sdl_wake_mu);
+        if (!wake_live.load())
+            return;
+        SDL_Event event{};
+        event.type = event_type;
+        SDL_PushEvent(&event);
     });
 }
 
@@ -358,6 +390,10 @@ void take_library() {
 }
 
 void stop_library() {
+    wake_live.store(false);
+    {
+        std::lock_guard<std::mutex> wake(sdl_wake_mu);
+    }
     if (scan_state != nullptr)
         scan_state->cancel.store(true);
     if (scan_state != nullptr) {
@@ -464,8 +500,14 @@ void remember_selection() {
     if (!library_ready)
         return;
     if (model.screen == Screen::Library) {
-        if (model.row >= 0 && model.row < static_cast<int>(library_view.systems.size()))
-            selected_tag = library_view.systems[static_cast<size_t>(model.row)].tag;
+        int index = model.row;
+        if (model.collections_first) {
+            if (model.row == 0)
+                return;
+            index = model.row - 1;
+        }
+        if (index >= 0 && index < static_cast<int>(library_view.systems.size()))
+            selected_tag = library_view.systems[static_cast<size_t>(index)].tag;
         return;
     }
     if (model.screen != Screen::Games)
@@ -476,8 +518,7 @@ void remember_selection() {
     if (const GameRow* game = game_at(selected_tag, model.row)) {
         selected_library = game->library;
         selected_relative = game->relative;
-        selected_bytes = game->bytes;
-        selected_mtime = game->mtime;
+        selected_volume = game->volume_id;
         selected_kind = library_view.generation_kind;
         selected_generation = library_view.generation;
     }
@@ -486,17 +527,20 @@ void remember_selection() {
 bool sync_lists() {
     std::lock_guard<std::mutex> lock(library_mu);
     const bool current = library_ready && !library_scanning.load();
-    if (model.screen != Screen::Library && model.screen != Screen::Games)
+    const bool listing = model.screen == Screen::Library || model.screen == Screen::Games ||
+                         model.screen == Screen::Collections || model.screen == Screen::Collection;
+    if (!listing)
         return current;
     int count = 0;
     if (current && library_view.registry_ok && library_view.catalog_ok) {
+        model.collections_first = !library_view.collections.empty();
         if (library_serial != applied_serial) {
             if (!selected_tag.empty()) {
                 const bool generation_changed = library_view.generation_kind != selected_kind ||
                                                 library_view.generation != selected_generation;
                 const int system = find_system(library_view, selected_tag);
             if (model.screen == Screen::Library)
-                model.row = system >= 0 ? system : 0;
+                model.row = system >= 0 ? system + (model.collections_first ? 1 : 0) : 0;
             if (model.screen == Screen::Games) {
                 if (system < 0) {
                     model.system_index = -1;
@@ -505,7 +549,7 @@ bool sync_lists() {
                     model.system_index = system;
                     const int restored =
                         find_game_row(library_view, selected_tag, selected_library, selected_relative,
-                                      selected_bytes, selected_mtime, generation_changed);
+                                      selected_volume, generation_changed);
                     model.row = restored >= 0 ? restored : 0;
                 }
             }
@@ -513,9 +557,33 @@ bool sync_lists() {
             applied_serial = library_serial;
         }
         if (model.screen == Screen::Library)
-            count = static_cast<int>(library_view.systems.size());
-        else if (model.system_index >= 0 &&
-                 model.system_index < static_cast<int>(library_view.systems.size()))
+            count = static_cast<int>(library_view.systems.size()) + (model.collections_first ? 1 : 0);
+        else if (model.screen == Screen::Collections) {
+            std::string previous;
+            for (const CollectionEntry& entry : library_view.collections) {
+                if (entry.collection != previous) {
+                    count += 1;
+                    previous = entry.collection;
+                }
+            }
+        } else if (model.screen == Screen::Collection) {
+            std::string name;
+            int index = 0;
+            std::string previous;
+            for (const CollectionEntry& entry : library_view.collections) {
+                if (entry.collection != previous) {
+                    if (index == model.collection_index)
+                        name = entry.collection;
+                    index += 1;
+                    previous = entry.collection;
+                }
+            }
+            for (const CollectionEntry& entry : library_view.collections) {
+                if (entry.collection == name)
+                    count += 1;
+            }
+        } else if (model.system_index >= 0 &&
+                   model.system_index < static_cast<int>(library_view.systems.size()))
             count = games_for(library_view.systems[static_cast<size_t>(model.system_index)].tag);
     }
     model.list_count = count;
@@ -551,9 +619,50 @@ std::string list_rml(Screen screen) {
     };
     if (screen == Screen::Library) {
         std::string body;
+        int index = 0;
+        if (model.collections_first)
+            body += row_text(index++, "Collections");
         for (int i = 0; i < static_cast<int>(library_view.systems.size()); ++i)
-            body += row_text(i, library_view.systems[static_cast<size_t>(i)].title);
+            body += row_text(index++, library_view.systems[static_cast<size_t>(i)].title);
         return body.empty() ? "<div class=\"line\">No systems</div>" : body;
+    }
+    if (screen == Screen::Collections || screen == Screen::Collection) {
+        std::string body;
+        std::string wanted;
+        if (screen == Screen::Collection) {
+            int index = 0;
+            std::string previous;
+            for (const CollectionEntry& entry : library_view.collections) {
+                if (entry.collection == previous)
+                    continue;
+                if (index == model.collection_index)
+                    wanted = entry.collection;
+                index += 1;
+                previous = entry.collection;
+            }
+        }
+        int index = 0;
+        std::string previous;
+        for (const CollectionEntry& entry : library_view.collections) {
+            if (screen == Screen::Collections) {
+                if (entry.collection == previous)
+                    continue;
+                body += row_text(index, entry.collection);
+                previous = entry.collection;
+                index += 1;
+                continue;
+            }
+            if (entry.collection != wanted)
+                continue;
+            std::string label = entry.name;
+            if (entry.missing)
+                label += "  missing";
+            else if (entry.ambiguous)
+                label += "  ambiguous";
+            body += row_text(index, label);
+            index += 1;
+        }
+        return body.empty() ? "<div class=\"line\">No games</div>" : body;
     }
     if (model.system_index < 0 || model.system_index >= static_cast<int>(library_view.systems.size()))
         return "<div class=\"line\">No games</div>";
@@ -574,6 +683,194 @@ std::string list_rml(Screen screen) {
     return body.empty() ? "<div class=\"line\">No games</div>" : body;
 }
 
+std::string artbook_dir() {
+    if (const char* env = std::getenv("ZLYME_ARTBOOK_DIR"))
+        return env;
+    return "/usr/share/nextui/artbook/system";
+}
+
+std::string pak_root() {
+    if (const char* env = std::getenv("ZLYME_EMU_PAK_ROOT"))
+        return env;
+    return "/usr/share/nextui/paks/Emus";
+}
+
+bool regular_under(const std::string& path, std::uint64_t max_bytes) {
+    struct stat st;
+    if (lstat(path.c_str(), &st) != 0 || S_ISLNK(st.st_mode) || !S_ISREG(st.st_mode))
+        return false;
+    return st.st_size > 0 && static_cast<std::uint64_t>(st.st_size) <= max_bytes;
+}
+
+std::string system_art_unlocked() {
+    if (model.system_index < 0 || model.system_index >= static_cast<int>(library_view.systems.size()))
+        return {};
+    const std::string path = artbook_dir() + "/(" + library_view.systems[static_cast<size_t>(model.system_index)].tag + ").png";
+    return regular_under(path, 2 * 1024 * 1024) ? path : std::string();
+}
+
+std::string system_art_path() {
+    std::lock_guard<std::mutex> lock(library_mu);
+    return system_art_unlocked();
+}
+
+const GameRow* selected_game() {
+    if (model.system_index < 0 || model.system_index >= static_cast<int>(library_view.systems.size()))
+        return nullptr;
+    const std::string tag = library_view.systems[static_cast<size_t>(model.system_index)].tag;
+    return game_at(tag, model.row);
+}
+
+std::string game_art_path() {
+    std::lock_guard<std::mutex> lock(library_mu);
+    const GameRow* game = selected_game();
+    if (game == nullptr)
+        return {};
+    const auto slash = game->path.find_last_of('/');
+    if (slash == std::string::npos)
+        return {};
+    const std::string dir = game->path.substr(0, slash);
+    std::string stem = game->path.substr(slash + 1);
+    const auto dot = stem.find_last_of('.');
+    if (dot != std::string::npos)
+        stem = stem.substr(0, dot);
+    const std::string media = dir + "/.media/" + stem + ".png";
+    if (regular_under(media, 2 * 1024 * 1024))
+        return media;
+    return system_art_unlocked();
+}
+
+std::string detail_rml() {
+    std::lock_guard<std::mutex> lock(library_mu);
+    const GameRow* game = selected_game();
+    if (game == nullptr)
+        return "<div class=\"line\">No game</div>";
+    std::string body;
+    auto line = [&](const std::string& text) {
+        body += "<div class=\"line\">";
+        body += rml_text(text);
+        body += "</div>";
+    };
+    line(game->name);
+    line(game->tag + "  " + game->library);
+    if (!game->volume_id.empty())
+        line("volume " + game->volume_id);
+    line(game->relative);
+    {
+        std::ifstream defaults(systems_dir() + "/emu-defaults.txt");
+        std::ifstream alts(systems_dir() + "/emu-alts.txt");
+        std::string row;
+        while (std::getline(defaults, row)) {
+            if (row.compare(0, game->tag.size() + 1, game->tag + " ") == 0)
+                line("default " + row.substr(game->tag.size() + 1));
+        }
+        while (std::getline(alts, row)) {
+            if (row.compare(0, game->tag.size() + 1, game->tag + " ") == 0)
+                line("alternatives " + row.substr(game->tag.size() + 1));
+        }
+    }
+    const std::string pak = pak_root() + "/" + game->tag + ".pak/launch.sh";
+    struct stat st;
+    const bool installed = lstat(pak.c_str(), &st) == 0 && S_ISREG(st.st_mode) && !S_ISLNK(st.st_mode);
+    line(installed ? "Launch" : "Launcher not installed");
+    return body;
+}
+
+bool launch_still_valid(const GameRow& game) {
+    const Publication now = read_publication(registry_path(), generation_path());
+    if (!same_publication(library_view.seen, now))
+        return false;
+    struct stat st;
+    if (lstat(game.path.c_str(), &st) != 0 || S_ISLNK(st.st_mode) || !S_ISREG(st.st_mode))
+        return false;
+    if (!game.volume_id.empty() && game.volume_id != "-" && game.volume_id != "ambiguous") {
+        const char* env = std::getenv("ZLYME_LIBRARY_VOLUMES");
+        const std::string file = (env != nullptr && env[0] != '\0') ? env : std::string();
+        if (!file.empty()) {
+            std::ifstream in(file);
+            std::string line;
+            bool found = false;
+            while (std::getline(in, line)) {
+                const auto tab = line.find('\t');
+                if (tab != std::string::npos && line.substr(0, tab) == game.library &&
+                    line.substr(tab + 1) == game.volume_id)
+                    found = true;
+            }
+            if (!found)
+                return false;
+        }
+    }
+    return true;
+}
+
+bool open_collection_entry() {
+    std::string library;
+    std::string relative;
+    bool blocked = false;
+    {
+        std::lock_guard<std::mutex> lock(library_mu);
+        std::string wanted;
+        int which = 0;
+        std::string previous;
+        for (const CollectionEntry& entry : library_view.collections) {
+            if (entry.collection == previous)
+                continue;
+            if (which == model.collection_index)
+                wanted = entry.collection;
+            which += 1;
+            previous = entry.collection;
+        }
+        int index = 0;
+        const CollectionEntry* chosen = nullptr;
+        for (const CollectionEntry& entry : library_view.collections) {
+            if (entry.collection != wanted)
+                continue;
+            if (index == model.row)
+                chosen = &entry;
+            index += 1;
+        }
+        if (chosen == nullptr || chosen->missing || chosen->ambiguous)
+            blocked = true;
+        else {
+            library = chosen->library;
+            relative = chosen->relative;
+        }
+    }
+    if (blocked)
+        return false;
+    std::lock_guard<std::mutex> lock(library_mu);
+    for (int system = 0; system < static_cast<int>(library_view.systems.size()); ++system) {
+        const std::string tag = library_view.systems[static_cast<size_t>(system)].tag;
+        const int row = find_game_row(library_view, tag, library, relative, "", false);
+        if (row < 0)
+            continue;
+        model.collection_row = model.row;
+        model.system_index = system;
+        model.row = row;
+        model.back_screen = Screen::Collection;
+        model.screen = Screen::Details;
+        return true;
+    }
+    return false;
+}
+
+bool try_launch() {
+    std::lock_guard<std::mutex> lock(library_mu);
+    const GameRow* game = selected_game();
+    if (game == nullptr)
+        return false;
+    if (!launch_still_valid(*game))
+        return false;
+    const std::string pak = pak_root() + "/" + game->tag + ".pak/launch.sh";
+    struct stat st;
+    if (lstat(pak.c_str(), &st) != 0 || !S_ISREG(st.st_mode) || S_ISLNK(st.st_mode))
+        return false;
+    const char* dest_env = std::getenv("ZLYME_LAUNCH_FILE");
+    const std::string dest = (dest_env != nullptr && dest_env[0] != '\0') ? dest_env : "/tmp/next";
+    std::string error;
+    return write_launch_record(dest, pak, game->path, &error);
+}
+
 void show_screen(Rml::ElementDocument* document) {
     auto page = [&](const char* id, bool on) {
         if (Rml::Element* element = document->GetElementById(id))
@@ -582,6 +879,9 @@ void show_screen(Rml::ElementDocument* document) {
     page("home", model.screen == Screen::Home);
     page("library", model.screen == Screen::Library);
     page("games", model.screen == Screen::Games);
+    page("collections", model.screen == Screen::Collections);
+    page("collection", model.screen == Screen::Collection);
+    page("details", model.screen == Screen::Details);
     page("status", model.screen == Screen::Status);
     if (Rml::Element* row = document->GetElementById("row-library"))
         row->SetClass("selected", model.screen == Screen::Home && model.row == 0);
@@ -591,6 +891,22 @@ void show_screen(Rml::ElementDocument* document) {
         list->SetInnerRML(list_rml(Screen::Library));
     if (Rml::Element* list = document->GetElementById("game-list"))
         list->SetInnerRML(list_rml(Screen::Games));
+    if (Rml::Element* list = document->GetElementById("collection-list"))
+        list->SetInnerRML(list_rml(Screen::Collections));
+    if (Rml::Element* list = document->GetElementById("collection-games"))
+        list->SetInnerRML(list_rml(Screen::Collection));
+    if (Rml::Element* body = document->GetElementById("detail-body"))
+        body->SetInnerRML(detail_rml());
+    if (Rml::Element* art = document->GetElementById("system-art")) {
+        const std::string path = system_art_path();
+        art->SetAttribute("src", path);
+        art->SetClass("hidden", path.empty());
+    }
+    if (Rml::Element* art = document->GetElementById("game-art")) {
+        const std::string path = game_art_path();
+        art->SetAttribute("src", path);
+        art->SetClass("hidden", path.empty());
+    }
     frame_painted = false;
     frame_nodes = 0;
     const char* list_id = nullptr;
@@ -668,6 +984,12 @@ const char* screen_name() {
         return "library";
     if (model.screen == Screen::Games)
         return "games";
+    if (model.screen == Screen::Collections)
+        return "collections";
+    if (model.screen == Screen::Collection)
+        return "collection";
+    if (model.screen == Screen::Details)
+        return "details";
     if (model.screen == Screen::Status)
         return "status";
     return "home";
@@ -806,7 +1128,9 @@ int shell_main(int argc, char** argv) {
                 library_input && !scroll_input && library_done && library_painted &&
                 (model.screen == Screen::Games ||
                  (model.screen == Screen::Library && model.list_count == 0));
-            const bool want_shot = demo && settled && !screenshot.empty() && !shot;
+            const bool list_shot = demo && browse_input && library_painted &&
+                                   model.screen == Screen::Games && !screenshot.empty() && !shot;
+            const bool want_shot = ((demo && settled) || list_shot) && !screenshot.empty() && !shot;
             if (!present(want_shot, screenshot, &shot, &err)) {
                 std::cerr << "zlyme-ui: " << err << '\n';
                 status = 1;

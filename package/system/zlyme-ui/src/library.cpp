@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <fstream>
 #include <map>
 #include <utility>
@@ -237,19 +238,111 @@ bool file_exists(const std::string& path) {
     return regular_file(path, &st);
 }
 
-bool companion_disc(const std::string& dir, const std::string& name) {
-    const std::string ext = extension_of(name);
-    if (ext != "bin" && ext != "img" && ext != "iso" && ext != "raw")
+bool add_owned_path(std::map<std::string, bool>* owned, const std::string& dir, const std::string& reference) {
+    if (reference.empty() || reference.front() == '/' || reference.find('\\') != std::string::npos)
         return false;
-    const std::string stem = stem_name(name);
-    return file_exists(dir + "/" + stem + ".cue") || file_exists(dir + "/" + stem + ".m3u") ||
-           file_exists(dir + "/" + stem + ".ccd");
+    std::string relative;
+    std::string piece;
+    auto flush = [&] {
+        if (piece.empty() || piece == ".") {
+            piece.clear();
+            return true;
+        }
+        if (piece == "..")
+            return false;
+        relative += "/";
+        relative += piece;
+        piece.clear();
+        return true;
+    };
+    for (char ch : reference) {
+        if (ch == '/') {
+            if (!flush())
+                return false;
+        } else {
+            piece.push_back(ch);
+        }
+    }
+    if (!flush() || relative.empty())
+        return false;
+    (*owned)[dir + relative] = true;
+    return true;
+}
+
+void own_m3u(const std::string& dir, const std::string& path, std::map<std::string, bool>* owned) {
+    std::ifstream in(path);
+    std::string line;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r')
+            line.pop_back();
+        if (line.empty() || line[0] == '#')
+            continue;
+        add_owned_path(owned, dir, line);
+    }
+}
+
+void own_cue(const std::string& dir, const std::string& path, std::map<std::string, bool>* owned) {
+    std::ifstream in(path);
+    std::string line;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r')
+            line.pop_back();
+        std::string lower = lower_copy(line);
+        if (lower.compare(0, 5, "file ") != 0)
+            continue;
+        std::string rest = line.substr(5);
+        while (!rest.empty() && (rest.front() == ' ' || rest.front() == '\t'))
+            rest.erase(rest.begin());
+        std::string name;
+        if (!rest.empty() && rest.front() == '"') {
+            const auto end = rest.find('"', 1);
+            if (end == std::string::npos)
+                continue;
+            name = rest.substr(1, end - 1);
+        } else {
+            const auto end = rest.find_first_of(" \t");
+            name = end == std::string::npos ? rest : rest.substr(0, end);
+        }
+        add_owned_path(owned, dir, name);
+    }
+}
+
+std::map<std::string, bool> owned_members(const std::string& dir) {
+    std::map<std::string, bool> owned;
+    DIR* handle = opendir(dir.c_str());
+    if (handle == nullptr)
+        return owned;
+    while (dirent* ent = readdir(handle)) {
+        const std::string name = ent->d_name;
+        const std::string ext = extension_of(name);
+        if (ext != "m3u" && ext != "cue")
+            continue;
+        const std::string path = dir + "/" + name;
+        struct stat st;
+        if (!regular_file(path, &st))
+            continue;
+        if (ext == "m3u")
+            own_m3u(dir, path, &owned);
+        else
+            own_cue(dir, path, &owned);
+    }
+    closedir(handle);
+    return owned;
 }
 
 bool companion_folder(const std::string& parent, const std::string& name) {
     if (companion_dir_name(name))
         return true;
-    return file_exists(parent + "/" + name + ".m3u");
+    for (const char* ext : {".m3u", ".M3U"}) {
+        const std::string playlist = parent + "/" + name + ext;
+        if (!file_exists(playlist))
+            continue;
+        std::map<std::string, bool> owned;
+        own_m3u(parent, playlist, &owned);
+        if (!owned.empty())
+            return true;
+    }
+    return false;
 }
 
 bool easyrpg_dir(const std::string& path, const std::string& name) {
@@ -323,7 +416,7 @@ void scan_tree(const Catalog& catalog, const std::string& library, const std::st
         }
         if (!S_ISREG(st.st_mode))
             continue;
-        if (!allowed_ext(catalog, tag, name) || companion_disc(dir, name))
+        if (!allowed_ext(catalog, tag, name))
             continue;
         GameRow game;
         game.library = library;
@@ -341,6 +434,17 @@ void scan_tree(const Catalog& catalog, const std::string& library, const std::st
         out->games.push_back(std::move(game));
     }
     closedir(handle);
+    const auto owned = owned_members(dir);
+    if (owned.empty())
+        return;
+    out->games.erase(std::remove_if(out->games.begin(), out->games.end(),
+                                     [&](const GameRow& game) {
+                                         const std::string ext = extension_of(base_name(game.path));
+                                         if (ext == "m3u" || ext == "cue")
+                                             return false;
+                                         return owned.find(game.path) != owned.end();
+                                     }),
+                     out->games.end());
 }
 
 std::string roms_dir(const std::string& root) {
@@ -511,6 +615,103 @@ LibraryView scan_libraries(const std::string& registry, const std::string& gener
         system.title = catalog.titles.at(tag);
         view.systems.push_back(std::move(system));
     }
+    std::map<std::string, std::string> volumes;
+    std::map<std::string, int> volume_uses;
+    const char* volume_env = std::getenv("ZLYME_LIBRARY_VOLUMES");
+    std::string volume_file = (volume_env != nullptr && volume_env[0] != '\0') ? volume_env : std::string();
+    if (volume_file.empty()) {
+        const auto slash = registry.find_last_of('/');
+        volume_file = (slash == std::string::npos ? std::string("library-volumes")
+                                                   : registry.substr(0, slash) + "/library-volumes");
+    }
+    {
+        bool volume_ok = false;
+        const std::string body = read_regular(volume_file, &volume_ok);
+        if (volume_ok) {
+            std::string line;
+            for (char ch : body) {
+                if (ch != '\n') {
+                    if (ch != '\r')
+                        line.push_back(ch);
+                    continue;
+                }
+                const auto tab = line.find('\t');
+                if (tab != std::string::npos && tab > 0) {
+                    const std::string id = line.substr(tab + 1);
+                    volumes[line.substr(0, tab)] = id;
+                    if (!id.empty() && id != "-")
+                        volume_uses[id] += 1;
+                }
+                line.clear();
+            }
+        }
+    }
+    for (auto& item : volumes) {
+        if (item.second != "-" && volume_uses[item.second] > 1)
+            item.second = "ambiguous";
+    }
+    for (GameRow& game : view.games) {
+        const auto found = volumes.find(game.library);
+        if (found != volumes.end())
+            game.volume_id = found->second;
+    }
+    for (const RootReport& root : view.roots) {
+        if (root.state != "ok" && root.state != "empty")
+            continue;
+        const std::string folder = root.path + "/Collections";
+        if (!real_dir(folder))
+            continue;
+        DIR* handle = opendir(folder.c_str());
+        if (handle == nullptr)
+            continue;
+        std::vector<std::string> files;
+        while (dirent* ent = readdir(handle)) {
+            const std::string name = ent->d_name;
+            if (hidden_name(name) || extension_of(name) != "txt")
+                continue;
+            const std::string path = folder + "/" + name;
+            struct stat st;
+            if (regular_file(path, &st))
+                files.push_back(name);
+        }
+        closedir(handle);
+        std::sort(files.begin(), files.end());
+        for (const std::string& name : files) {
+            std::ifstream in(folder + "/" + name);
+            std::string line;
+            const std::string collection = stem_name(name);
+            while (std::getline(in, line)) {
+                if (!line.empty() && line.back() == '\r')
+                    line.pop_back();
+                if (line.empty() || line.find('\n') != std::string::npos)
+                    continue;
+                CollectionEntry entry;
+                entry.collection = collection;
+                int matches = 0;
+                const GameRow* found = nullptr;
+                for (const GameRow& game : view.games) {
+                    const bool hit = (!line.empty() && line.front() == '/' && game.path == line) ||
+                                     (line.front() != '/' && game.library == root.path && game.relative == line);
+                    if (!hit)
+                        continue;
+                    matches += 1;
+                    found = &game;
+                }
+                if (matches == 1 && found != nullptr) {
+                    entry.library = found->library;
+                    entry.relative = found->relative;
+                    entry.name = found->name;
+                } else if (matches > 1) {
+                    entry.ambiguous = true;
+                    entry.name = line;
+                } else {
+                    entry.missing = true;
+                    entry.name = line;
+                }
+                view.collections.push_back(std::move(entry));
+            }
+        }
+    }
     view.empty = view.games.empty();
     const Publication ended = read_publication(registry, generation_file);
     view.stale = !same_publication(started, ended);
@@ -530,15 +731,17 @@ int find_system(const LibraryView& view, const std::string& tag) {
 }
 
 int find_game_row(const LibraryView& view, const std::string& tag, const std::string& library,
-                  const std::string& relative, std::uint64_t bytes, std::int64_t mtime,
-                  bool generation_changed) {
+                  const std::string& relative, const std::string& volume_id, bool generation_changed) {
     int row = 0;
     for (const GameRow& game : view.games) {
         if (game.tag != tag)
             continue;
         if (game.library == library && game.relative == relative) {
-            if (generation_changed && (game.bytes != bytes || game.mtime != mtime))
-                return -1;
+            if (generation_changed) {
+                if (volume_id.empty() || volume_id == "-" || volume_id == "ambiguous" ||
+                    game.volume_id != volume_id)
+                    return -1;
+            }
             return row;
         }
         row += 1;

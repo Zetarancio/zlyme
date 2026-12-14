@@ -25,9 +25,9 @@ struct SystemRow {
     std::string title;
 };
 
-// library + relative is the path identity. bytes and mtime are how a
-// refresh tells a replaced file from the same path. The registry does
-// not publish a volume serial.
+// library + relative is the path on the current mount. volume_id is the
+// filesystem UUID from library-volumes when that id is unique. "-" and
+// "ambiguous" are not durable identities. Size and mtime are not.
 struct GameRow {
     std::string library;
     std::string relative;
@@ -35,8 +35,20 @@ struct GameRow {
     std::string name;
     std::string path;
     std::string distinction;
+    std::string volume_id;
     std::uint64_t bytes = 0;
     std::int64_t mtime = 0;
+};
+
+// One line of a collection file, in file order. A missing or ambiguous
+// path is not replaced with another game.
+struct CollectionEntry {
+    std::string collection;
+    std::string library;
+    std::string relative;
+    std::string name;
+    bool missing = false;
+    bool ambiguous = false;
 };
 
 struct RootReport {
@@ -58,6 +70,7 @@ struct LibraryView {
     std::vector<RootReport> roots;
     std::vector<SystemRow> systems;
     std::vector<GameRow> games;
+    std::vector<CollectionEntry> collections;
 };
 
 Publication read_publication(const std::string& registry, const std::string& generation_file);
@@ -72,9 +85,8 @@ LibraryView scan_libraries(const std::string& registry, const std::string& gener
 int find_system(const LibraryView& view, const std::string& tag);
 
 // Index among that system's games, or -1. A generation change restores
-// the row only when the path, size, and mtime still match.
+// the row only when the volume id is present, unique, and unchanged.
 int find_game_row(const LibraryView& view, const std::string& tag, const std::string& library,
-                  const std::string& relative, std::uint64_t bytes, std::int64_t mtime,
-                  bool generation_changed);
+                  const std::string& relative, const std::string& volume_id, bool generation_changed);
 
 }  // namespace zlyme

@@ -59,41 +59,49 @@ CommandResult run_bounded(const char* const* args, int timeout_ms, int max_bytes
         }
         return true;
     };
-    auto drain = [&] {
-        int spins = 0;
-        while (!saw_eof && !result.io_error && spins < 10000) {
-            if (!take_output()) {
-                if (saw_eof || result.io_error)
-                    break;
-                SDL_Delay(1);
-                spins += 1;
-            }
-        }
+    auto expired = [&] {
+        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                 std::chrono::steady_clock::now() - start)
+                                 .count();
+        return elapsed >= timeout_ms || (cancel != nullptr && cancel->load());
     };
-    while (!exited) {
+    while (!exited && !expired()) {
         take_output();
         exited = SDL_WaitProcess(process, false, &code);
         if (exited)
             break;
-        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                 std::chrono::steady_clock::now() - start)
-                                 .count();
-        if ((cancel != nullptr && cancel->load()) || elapsed >= timeout_ms) {
-            if (!SDL_KillProcess(process, true))
-                result.kill_failed = true;
-            result.killed = true;
-            drain();
-            if (!SDL_WaitProcess(process, true, &code))
-                result.wait_failed = true;
-            exited = true;
+        if (expired())
             break;
-        }
-        if (!saw_eof)
-            SDL_Delay(10);
+        SDL_Delay(10);
     }
-    drain();
-    if (!exited && !SDL_WaitProcess(process, true, &code))
-        result.wait_failed = true;
+    if (exited) {
+        while (take_output()) {
+        }
+    }
+    if (!exited) {
+        if (!SDL_KillProcess(process, true))
+            result.kill_failed = true;
+        result.killed = true;
+        for (int i = 0; i < 32 && !saw_eof && !result.io_error; ++i) {
+            if (!take_output())
+                break;
+        }
+        // SIGKILL needs a moment to become waitable. A failed kill
+        // does not wait. Two hundred milliseconds is the reap bound.
+        const auto reap_until = std::chrono::steady_clock::now() +
+                                std::chrono::milliseconds(result.kill_failed ? 0 : 200);
+        while (!exited) {
+            if (SDL_WaitProcess(process, false, &code)) {
+                exited = true;
+                break;
+            }
+            if (std::chrono::steady_clock::now() >= reap_until) {
+                result.wait_failed = true;
+                break;
+            }
+            SDL_Delay(10);
+        }
+    }
     result.finished = true;
     result.status = code;
     SDL_DestroyProcess(process);

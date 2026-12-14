@@ -106,12 +106,23 @@ int main() {
     write_file(a + "/Roms/Game Boy (GB)/map.txt", "renamed.gb\tRenamed\n");
     write_file(a + "/Roms/Game Boy (GB)/renamed.gb", "r");
     write_file(a + "/roms/Other (GB)/extra.gb", "no");
-    write_file(a + "/Roms/Sony PlayStation (PS)/Game.cue", "cue");
-    write_file(a + "/Roms/Sony PlayStation (PS)/Game.bin", "bin");
+    write_file(a + "/Roms/Sony PlayStation (PS)/Game.cue", "FILE \"Other.img\" BINARY\n");
+    write_file(a + "/Roms/Sony PlayStation (PS)/Other.img", "disc");
+    write_file(a + "/Roms/Sony PlayStation (PS)/Game.img", "bin");
+    write_file(a + "/Roms/Sony PlayStation (PS)/Bad.cue", "this is not a cue\n");
+    write_file(a + "/Roms/Sony PlayStation (PS)/Bad.img", "keep");
+    write_file(a + "/Roms/Sony PlayStation (PS)/List.m3u", "Weird Name.img\n../nope.img\n./Game.img\n");
+    mkpath(a + "/Roms/Sony PlayStation (PS)/sub");
+    write_file(a + "/Roms/Sony PlayStation (PS)/sub/Nested.img", "nest");
+    write_file(a + "/Roms/Sony PlayStation (PS)/Nest.m3u", "sub/Nested.img\n");
+    write_file(a + "/Roms/Sony PlayStation (PS)/Weird Name.img", "disc");
     write_file(a + "/Roms/Game Boy (GB)/Imgs/shot.png", "png");
     mkpath(a + "/Roms/Game Boy (GB)/not-a-rom");
     write_file(root + "/libraries", a + "\n" + b + "\n" + root + "/missing-card\n");
+    write_file(root + "/library-volumes", a + "\tuuid-a\n" + b + "\tuuid-b\n");
     write_file(root + "/bios-generation", "3\n");
+    mkpath(a + "/Collections");
+    write_file(a + "/Collections/Mine.txt", a + "/Roms/Game Boy (GB)/same.gb\nmissing.bin\n");
 
     const zlyme::LibraryView view =
         zlyme::scan_libraries(root + "/libraries", root + "/bios-generation", systems);
@@ -139,8 +150,12 @@ int main() {
     expect(games_named(view, "extra.gb") == 0, "a second ROM spelling was scanned");
     expect(games_named(view, "note.txt") == 0, "a text file was a game");
     expect(games_named(view, "Renamed") == 1, "map.txt did not rename the game");
-    expect(games_named(view, "Game.bin") == 0 && games_named(view, "Game.cue") == 1,
-           "a companion disc was listed beside its cue");
+    expect(games_named(view, "Other.img") == 0 && games_named(view, "Game.cue") == 1,
+           "a cue did not hide the file it names");
+    expect(games_named(view, "Bad.img") == 1, "a cue without FILE hid a rom");
+    expect(games_named(view, "Weird Name.img") == 0, "an m3u did not hide its member");
+    expect(games_named(view, "Game.img") == 0, "a ./ reference did not hide its file");
+    expect(games_named(view, "Nested.img") == 0, "a subdirectory member stayed listed");
     int distinguished = 0;
     for (const zlyme::GameRow& game : view.games) {
         if (game.name == "same.gb" && !game.distinction.empty())
@@ -154,7 +169,18 @@ int main() {
     expect(zlyme::find_system(view, "GB") == 0 || zlyme::find_system(view, "PS") >= 0, "tags were dropped");
     const int gb = zlyme::find_system(view, "GB");
     expect(gb >= 0, "GB was not a system");
-    const int same_row = zlyme::find_game_row(view, "GB", a, "Roms/Game Boy (GB)/same.gb", 1, 0, false);
+    int resolved = 0;
+    int missing_entries = 0;
+    for (const zlyme::CollectionEntry& entry : view.collections) {
+        if (entry.collection == "Mine" && !entry.missing && !entry.ambiguous &&
+            entry.relative == "Roms/Game Boy (GB)/same.gb")
+            resolved += 1;
+        if (entry.missing)
+            missing_entries += 1;
+        expect(!entry.ambiguous || entry.relative.empty(), "an ambiguous collection picked a game");
+    }
+    expect(resolved == 1 && missing_entries == 1, "the collection was not resolved in order");
+    const int same_row = zlyme::find_game_row(view, "GB", a, "Roms/Game Boy (GB)/same.gb", "uuid-a", false);
     expect(same_row >= 0, "the path identity was not found");
     const zlyme::GameRow* same = nullptr;
     int seen = 0;
@@ -167,10 +193,11 @@ int main() {
     }
     expect(same != nullptr && same->bytes == 1, "the saved size was wrong");
     if (same != nullptr) {
-        expect(zlyme::find_game_row(view, "GB", a, same->relative, same->bytes, same->mtime, true) == same_row,
-               "an unchanged file was dropped after a generation change");
-        expect(zlyme::find_game_row(view, "GB", a, same->relative, 99, same->mtime, true) == -1,
-               "a replaced file kept the old row");
+        expect(same->volume_id == "uuid-a", "the volume id was not kept");
+        expect(zlyme::find_game_row(view, "GB", a, same->relative, "uuid-a", true) == same_row,
+               "the same volume was dropped after a generation change");
+        expect(zlyme::find_game_row(view, "GB", a, same->relative, "", true) == -1,
+               "a missing volume id survived a generation change");
     }
 
     const zlyme::LibraryView missing =

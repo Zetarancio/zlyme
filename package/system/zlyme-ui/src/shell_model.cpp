@@ -40,7 +40,8 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
         }
         return;
     }
-    if (model->screen == Screen::Library || model->screen == Screen::Games) {
+    if (model->screen == Screen::Library || model->screen == Screen::Games ||
+        model->screen == Screen::Collections || model->screen == Screen::Collection) {
         const int count = model->list_count;
         if (action == Action::Up && count > 0 && model->row > 0)
             model->row -= 1;
@@ -48,15 +49,39 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
             model->row += 1;
         else if (action == Action::Back) {
             if (model->screen == Screen::Games)
-                enter_list(model, Screen::Library, model->system_index);
+                enter_list(model, Screen::Library, model->system_index + (model->collections_first ? 1 : 0));
+            else if (model->screen == Screen::Collection)
+                enter_list(model, Screen::Collections, model->collection_index);
+            else if (model->screen == Screen::Collections)
+                enter_list(model, Screen::Library, 0);
             else
                 enter_list(model, Screen::Home, 0);
         } else if (action == Action::Confirm && model->screen == Screen::Library &&
                    count > 0 && model->row >= 0 && model->row < count) {
-            model->system_index = model->row;
-            enter_list(model, Screen::Games, 0);
+            if (model->collections_first && model->row == 0)
+                enter_list(model, Screen::Collections, 0);
+            else {
+                model->system_index = model->row - (model->collections_first ? 1 : 0);
+                enter_list(model, Screen::Games, 0);
+            }
+        } else if (action == Action::Confirm && model->screen == Screen::Games &&
+                   count > 0 && model->row >= 0 && model->row < count) {
+            model->back_screen = Screen::Games;
+            model->screen = Screen::Details;
+        } else if (action == Action::Confirm && model->screen == Screen::Collections &&
+                   count > 0 && model->row >= 0 && model->row < count) {
+            model->collection_index = model->row;
+            enter_list(model, Screen::Collection, 0);
         }
         reveal_selection(model);
+        return;
+    }
+    if (model->screen == Screen::Details) {
+        if (action == Action::Back) {
+            model->screen = model->back_screen;
+            if (model->back_screen == Screen::Collection)
+                model->row = model->collection_row;
+        }
         return;
     }
     if (action == Action::Back)

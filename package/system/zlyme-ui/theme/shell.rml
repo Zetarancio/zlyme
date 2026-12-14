@@ -14,7 +14,21 @@
 </div>
 <div id="games" class="hidden">
 <div class="title">Games</div>
+<img id="system-art" class="art"/>
 <div id="game-list"></div>
+</div>
+<div id="collections" class="hidden">
+<div class="title">Collections</div>
+<div id="collection-list"></div>
+</div>
+<div id="collection" class="hidden">
+<div class="title">Collection</div>
+<div id="collection-games"></div>
+</div>
+<div id="details" class="hidden">
+<div class="title">Game</div>
+<img id="game-art" class="art"/>
+<div id="detail-body"></div>
 </div>
 <div id="status" class="hidden">
 <div class="title">Status</div>

@@ -330,6 +330,14 @@ rescan_nextui() {
 	kill -USR1 $pid 2>/dev/null || true
 }
 
+# The generation bump is the publication. Skip it when the volume
+# sidecar cannot be replaced, and drop a stale sidecar in that case.
+publish_libraries() {
+	if write_libraries; then
+		rescan_nextui
+	fi
+}
+
 write_libraries() {
 	need_mounts || return 0
 	mkdir -p "$(dirname "$LIBRARIES")"
@@ -345,8 +353,55 @@ write_libraries() {
 			mounts_has "$(mounts_file)" "$d" || continue
 			echo "$d"
 		done
-	} > "$tmp"
-	mv -f "$tmp" "$LIBRARIES"
+	} > "$tmp" || {
+		rm -f "$tmp"
+		return 1
+	}
+	# Both files are replaced together. A sidecar failure restores the
+	# previous path list and does not bump the generation.
+	vol=${ZLYME_LIBRARY_VOLUMES:-$(dirname "$LIBRARIES")/library-volumes}
+	vtmp=$(mktemp "$(dirname "$vol")/library-volumes.XXXXXX") || {
+		rm -f "$tmp"
+		return 1
+	}
+	while IFS= read -r root || [ -n "$root" ]; do
+		[ -n "$root" ] || continue
+		src=$(mounts_source "$(mounts_file)" "$root" 2>/dev/null || true)
+		id=-
+		if [ -n "$src" ] && command -v blkid >/dev/null 2>&1; then
+			raw=$(blkid "$src" 2>/dev/null || true)
+			parsed=$(printf '%s' "$raw" | sed -n 's/.*[[:space:]]UUID="\([^"]*\)".*/\1/p')
+			[ -n "$parsed" ] && id=$parsed
+		fi
+		printf '%s\t%s\n' "$root" "$id"
+	done < "$tmp" > "$vtmp" || {
+		rm -f "$tmp" "$vtmp"
+		return 1
+	}
+	prev=$(mktemp "$(dirname "$LIBRARIES")/libraries.prev.XXXXXX") || {
+		rm -f "$tmp" "$vtmp"
+		return 1
+	}
+	if [ -f "$LIBRARIES" ]; then
+		cp -a "$LIBRARIES" "$prev" || {
+			rm -f "$tmp" "$vtmp" "$prev"
+			return 1
+		}
+	fi
+	if ! mv -f "$tmp" "$LIBRARIES"; then
+		rm -f "$tmp" "$vtmp" "$prev"
+		return 1
+	fi
+	if ! mv -f "$vtmp" "$vol"; then
+		rm -f "$vtmp"
+		if [ -s "$prev" ]; then
+			mv -f "$prev" "$LIBRARIES"
+		else
+			rm -f "$LIBRARIES" "$prev"
+		fi
+		return 1
+	fi
+	rm -f "$prev"
 }
 
 extra_mounted() {
@@ -473,8 +528,7 @@ add_dev() {
 	# Already mounted: refresh the library list. The source compare is
 	# decoded so a space in another field cannot hide this device.
 	if mounts_has_source "$(mounts_file)" "$dev"; then
-		write_libraries
-		rescan_nextui
+		publish_libraries
 		return 0
 	fi
 	tmp=$(mktemp -d /tmp/zlyme-probe.XXXXXX) || return 0
@@ -484,8 +538,7 @@ add_dev() {
 	fi
 	ensure_media
 	place_volume "$dev" "$tmp" "$label" "$name"
-	write_libraries
-	rescan_nextui
+	publish_libraries
 }
 
 remove_dev() {
@@ -502,8 +555,7 @@ remove_dev() {
 			umount "$mp" 2>/dev/null || umount -l "$mp" 2>/dev/null || true
 			;;
 	esac
-	write_libraries
-	rescan_nextui
+	publish_libraries
 }
 
 scan_add() {
@@ -523,8 +575,7 @@ eject_extras() {
 		[ -d "$d" ] || continue
 		umount "$d" 2>/dev/null || umount -l "$d" 2>/dev/null || true
 	done
-	write_libraries
-	rescan_nextui
+	publish_libraries
 }
 
 status() {
@@ -554,8 +605,7 @@ fi
 case "${1:-}" in
 	start|scan)
 		scan_add
-		write_libraries
-		rescan_nextui
+		publish_libraries
 		;;
 	add)
 		[ -n "${2:-}" ] || exit 0
@@ -585,8 +635,7 @@ case "${1:-}" in
 		;;
 	bind|merge)
 		# leftover from mergerfs; just refresh the list
-		write_libraries
-		rescan_nextui
+		publish_libraries
 		;;
 	*)
 		echo "usage: $0 {start|add <dev>|remove <dev>|eject|status|classify <dev>|libraries}" >&2

@@ -30,18 +30,18 @@ Exact parity with NextUI is not a requirement. A disposition is a plan, and the 
 | games.library, fe.enum | redesign | 21E | Roots come from `/run/zlyme/libraries`. The shell filters with `zlyme-systems` and does not follow symlinks. |
 | games.identity | keep | 21C3, 21E | `zlyme-library.sh` selects library and tag. See `dec.identity`. |
 | games.bios-saves | keep; extraction is replace | 21C3 | The mandatory preparation leaves `pak-log.sh`. |
-| games.collections, fe.collection | keep | 21E | One path per line under the existing Collections folder. No production writer exists. |
+| games.collections, fe.collection | keep | 21E | `<library>/Collections/*.txt`, one path per line, file order. Missing and ambiguous lines are kept as such. No writer. |
 | games.recents, fe.recents | redesign | 21E, 21H | State `st.fe.recents`. |
 | games.favorites | open | 21E | `dec.favorites`. |
 | games.resume, fe.resume, fe.autoresume | open | 21E | `dec.resume`. Candidate to retire. |
-| games.artwork, fe.art | keep | 21E | Artbook package, library `.media`, folder backgrounds. |
+| games.artwork, fe.art | keep | 21E | Art Book `(TAG).png` stays in that package. ZcrapeGoat `.media/<file>.png` stays beside the ROM. Folder backgrounds are not wired. |
 | games.aliases, fe.alias, fe.ext | keep | 21E | `map.txt` is applied. The launcher tables live in `zlyme-systems`. No new cores. Launch is not wired. |
 | games.playlists, fe.cue | open | 21E | A cue or m3u is one row and its companion disc is hidden. The disc list is not implemented. |
 | fe.empty | open | 21E | The predicate was not read line by line. |
 | fe.merged | keep | 21E | Same-tag folders share one shell row. Identity stays the library plus the path. |
 | fe.last | redesign | 21E | Runtime state, `st.rt.last`. |
 | games.preferences, fe.prefs | redesign | 21F, 21H | State `st.fe.prefs`. MENU+Y is replaced by the new menu. |
-| games.launch | replace | 21C1, 21C3 | Queue, DRM release, governor, return. |
+| games.launch | replace | 21C1, 21C3 | The shell can write the existing ZLYME1 record. The supervisor still owns preparation and cleanup. A device launch is not accepted. |
 | games.vtree-select | app | 21G | VTree is the Files tool. |
 | games.search | open | 21E | No firmware search exists. A new feature, not parity. |
 | fe.select | n/a | none | The quickswitcher screen is replaced. |

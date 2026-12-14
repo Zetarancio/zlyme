@@ -20,6 +20,14 @@ trap 'trap - TERM; kill -- -$$ 2>/dev/null; exit 143' TERM
 frontend=${ZLYME_FRONTEND:-/usr/bin/nextui.elf}
 case $(basename "$frontend") in
 	nextui.elf|minui.elf) ;;
+	# Isolated development selection. The product default stays nextui.elf.
+	# The tracer is not accepted. ZLYME_UI_SESSION is not set by boot.
+	zlyme-ui)
+		if [ "${ZLYME_UI_SESSION:-}" != 1 ]; then
+			echo "zlyme-session: frontend $frontend is not the product frontend" >&2
+			exit 1
+		fi
+		;;
 	*)
 		echo "zlyme-session: frontend $frontend is not the product frontend" >&2
 		exit 1
