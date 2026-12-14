@@ -1,12 +1,16 @@
 #include "library.h"
 
 #include <chrono>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <dirent.h>
+#include <fcntl.h>
 #include <fstream>
 #include <string>
+#include <sys/file.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 static int fails;
@@ -198,7 +202,31 @@ int main() {
                "the same volume was dropped after a generation change");
         expect(zlyme::find_game_row(view, "GB", a, same->relative, "", true) == -1,
                "a missing volume id survived a generation change");
+        expect(zlyme::find_game_row(view, "GB", a, same->relative, "uuid-other", true) == -1,
+               "a replaced card resolved to the old row");
+        expect(zlyme::find_game_row(view, "GB", a, "Roms/Game Boy (GB)/gone.gb", "uuid-a", false) == -1,
+               "a removed game resolved to another row");
+        const int again = zlyme::find_game_row(view, "GB", a, same->relative, "uuid-a", false);
+        expect(again == same_row && again != zlyme::find_game_row(view, "GB", b, "Roms/Game Boy (GB)/same.gb",
+                                                                  "uuid-b", false),
+               "the same filename on two cards collapsed to one row");
     }
+    mkpath(b + "/Collections");
+    write_file(b + "/Collections/Mine.txt", "missing-b.bin\n");
+    const zlyme::LibraryView named =
+        zlyme::scan_libraries(root + "/libraries", root + "/bios-generation", systems);
+    int mine_owners = 0;
+    std::string mine_owner;
+    bool mine_split = false;
+    for (const zlyme::CollectionEntry& entry : named.collections) {
+        if (entry.collection != "Mine")
+            continue;
+        if (!mine_owner.empty() && mine_owner != entry.owner)
+            mine_split = true;
+        mine_owner = entry.owner;
+        mine_owners += 1;
+    }
+    expect(mine_owners >= 2 && mine_split, "same-name collections on two libraries were merged");
 
     const zlyme::LibraryView missing =
         zlyme::scan_libraries(root + "/absent", root + "/bios-generation", systems);
@@ -276,6 +304,45 @@ int main() {
     expect(wide.games.size() == 2000 && wide.systems.size() == 1, "the large library was incomplete");
     std::printf("library large host_ms=%lld rss_before_kb=%d rss_after_kb=%d games=%zu\n",
                 static_cast<long long>(elapsed), before, after, wide.games.size());
+
+    write_file(root + "/library-volumes", "not-a-row\n");
+    write_file(root + "/side-gen", "1\n");
+    const zlyme::Publication malformed = zlyme::read_publication(root + "/empty-list", root + "/side-gen");
+    expect(malformed.sidecar == zlyme::SidecarKind::Malformed, "a sidecar without a tab was accepted");
+    expect(zlyme::volume_id_from(malformed, root + "/wide").empty(), "a malformed sidecar produced an id");
+    write_file(root + "/library-volumes", std::string(root + "/wide") + "\tuuid\n" + root + "/other\tuuid\n");
+    const zlyme::Publication dup = zlyme::read_publication(root + "/empty-list", root + "/side-gen");
+    expect(zlyme::volume_id_from(dup, root + "/wide") == "ambiguous", "a repeated UUID was treated as unique");
+
+    const pid_t holder = fork();
+    if (holder == 0) {
+        const int fd = open((root + "/generation.lock").c_str(), O_RDWR | O_CREAT, 0644);
+        if (fd < 0 || flock(fd, LOCK_EX) != 0)
+            _exit(1);
+        sleep(2);
+        _exit(0);
+    }
+    expect(holder > 0, "the lock holder did not start");
+    bool held = false;
+    for (int i = 0; i < 50 && !held; ++i) {
+        const int fd = open((root + "/generation.lock").c_str(), O_RDWR);
+        if (fd >= 0) {
+            if (flock(fd, LOCK_SH | LOCK_NB) != 0)
+                held = true;
+            else
+                flock(fd, LOCK_UN);
+            close(fd);
+        }
+        if (!held)
+            usleep(10000);
+    }
+    const zlyme::Publication busy = zlyme::read_publication(root + "/empty-list", root + "/side-gen");
+    expect(held && busy.kind == zlyme::GenerationKind::Busy && !busy.registry_ok,
+           "a locked publication was read");
+    if (holder > 0) {
+        kill(holder, SIGTERM);
+        waitpid(holder, nullptr, 0);
+    }
 
     rm_tree(root);
     if (fails)

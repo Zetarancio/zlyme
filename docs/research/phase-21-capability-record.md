@@ -35,7 +35,7 @@ Exact parity with NextUI is not a requirement. A disposition is a plan, and the 
 | games.favorites | open | 21E | `dec.favorites`. |
 | games.resume, fe.resume, fe.autoresume | open | 21E | `dec.resume`. Candidate to retire. |
 | games.artwork, fe.art | keep | 21E | Art Book `(TAG).png` stays in that package. ZcrapeGoat `.media/<file>.png` stays beside the ROM. Folder backgrounds are not wired. |
-| games.aliases, fe.alias, fe.ext | keep | 21E | `map.txt` is applied. The launcher tables live in `zlyme-systems`. No new cores. Launch is not wired. |
+| games.aliases, fe.alias, fe.ext | keep | 21E | `map.txt` is applied. The launcher tables live in `zlyme-systems`. No new cores. The 2026-12-13 inventory did not wire launch. Correction, 2026-12-14: the host shell can write a `ZLYME1` record and name an installed core in the companion file. That is not a device session. |
 | games.playlists, fe.cue | open | 21E | A cue or m3u is one row and its companion disc is hidden. The disc list is not implemented. |
 | fe.empty | open | 21E | The predicate was not read line by line. |
 | fe.merged | keep | 21E | Same-tag folders share one shell row. Identity stays the library plus the path. |
@@ -54,7 +54,7 @@ Exact parity with NextUI is not a requirement. A disposition is a plan, and the 
 
 ### Quick Menu and status
 
-Seven exclusive controls: five toggles (Wi-Fi, Bluetooth, SSH, Samba, Syncthing) and two adjustments (volume, brightness). Settings keeps the detail pages.
+Seven exclusive controls: five toggles (Wi-Fi, Bluetooth, SSH, Samba, Syncthing) and two adjustments (volume, brightness). Settings keeps the detail pages. Current source, 2026-12-14: the host Quick Menu calls those owners and reports saved flags and command results. A finished command is not hardware readback and is not a connection. This is not device acceptance.
 
 | id | disposition | gate | note |
 | --- | --- | --- | --- |

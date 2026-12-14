@@ -9,15 +9,22 @@ namespace zlyme {
 
 // Absent: the generation file is not there. Invalid: it is not the
 // integer zlyme-storage publishes. Value includes a real zero.
-enum class GenerationKind { Absent, Invalid, Value };
+// Busy: the publication lock was not taken, so the bytes were not read.
+enum class GenerationKind { Absent, Invalid, Value, Busy };
+
+// Missing: no sidecar file. Empty: the file has no rows. Malformed: a
+// row is not one root and one id. Present: the rows were parsed.
+// A repeated UUID is Present and the id is "ambiguous", not a second root.
+enum class SidecarKind { Missing, Empty, Malformed, Present };
 
 struct Publication {
     GenerationKind kind = GenerationKind::Absent;
     int generation = 0;
     bool registry_ok = false;
     std::string registry;
-    // Bytes of library-volumes at the same moment. Empty when the file
-    // is absent. A change here makes the publication different.
+    SidecarKind sidecar = SidecarKind::Missing;
+    // Bytes of library-volumes copied under the same lock as the registry.
+    // Empty when the file is absent. A change here makes the publication different.
     std::string volumes;
 };
 
@@ -47,6 +54,9 @@ struct GameRow {
 // path is not replaced with another game.
 struct CollectionEntry {
     std::string collection;
+    // Library root that owns the collection file. The same name on
+    // another card is a different collection.
+    std::string owner;
     std::string library;
     std::string relative;
     std::string name;
@@ -82,9 +92,11 @@ bool same_publication(const Publication& a, const Publication& b);
 // Default is the library-volumes file beside the registry. ZLYME_LIBRARY_VOLUMES overrides it.
 std::string library_volumes_path(const std::string& registry);
 
-// Empty when the sidecar has no row. "-" when the publisher could not read an id.
+// Empty when the sidecar has no row, is missing, or is malformed.
+// "-" when the publisher could not read an id.
 // "ambiguous" when that UUID is used by more than one root.
 std::string volume_id_of(const std::string& volumes_file, const std::string& library);
+std::string volume_id_from(const Publication& publication, const std::string& library);
 
 // systems_dir holds rom-dirs.txt and rom-exts.txt. A missing registry
 // is not an empty card. Symlinks are not followed. The scan is stale

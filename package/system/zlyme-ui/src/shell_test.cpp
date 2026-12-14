@@ -86,9 +86,49 @@ int main() {
     zlyme::apply_action(&menu, zlyme::Action::Down, fake_status, &reads);
     zlyme::apply_action(&menu, zlyme::Action::Down, fake_status, &reads);
     zlyme::apply_action(&menu, zlyme::Action::Confirm, fake_status, &reads);
-    expect(menu.screen == zlyme::Screen::Quick && menu.row == 0, "confirm did not open quick");
+    expect(menu.screen == zlyme::Screen::Quick && menu.row == 0 && menu.list_count == 7,
+           "confirm did not open quick");
+    zlyme::apply_action(&menu, zlyme::Action::Down, fake_status, &reads);
+    expect(menu.row == 1, "quick did not move to the next control");
+    for (int i = 0; i < 10; ++i)
+        zlyme::apply_action(&menu, zlyme::Action::Down, fake_status, &reads);
+    expect(menu.row == 6, "quick moved past the seven controls");
     zlyme::apply_action(&menu, zlyme::Action::Back, fake_status, &reads);
     expect(menu.screen == zlyme::Screen::Home && menu.row == 2, "back did not return to quick");
+    zlyme::apply_action(&menu, zlyme::Action::Menu, fake_status, &reads);
+    expect(menu.screen == zlyme::Screen::Quick && menu.row == 0, "the menu button did not open quick");
+    zlyme::apply_action(&menu, zlyme::Action::Menu, fake_status, &reads);
+    expect(menu.screen == zlyme::Screen::Home, "the menu button did not close quick");
+    expect(zlyme::keeps_unavailable_selection(zlyme::Screen::Details, zlyme::Action::Down),
+           "down on details was allowed to replace an unavailable game");
+    expect(zlyme::keeps_unavailable_selection(zlyme::Screen::Details, zlyme::Action::Up),
+           "up on details was allowed to replace an unavailable game");
+    expect(!zlyme::keeps_unavailable_selection(zlyme::Screen::Games, zlyme::Action::Down),
+           "down in the game list cannot choose a row");
+    zlyme::Model unavailable;
+    unavailable.screen = zlyme::Screen::Games;
+    unavailable.list_count = 4;
+    unavailable.row = -1;
+    zlyme::reveal_selection(&unavailable);
+    expect(unavailable.row == -1, "an unavailable row became the first game");
+    zlyme::apply_action(&unavailable, zlyme::Action::Confirm, fake_status, &reads);
+    expect(unavailable.screen == zlyme::Screen::Games && unavailable.row == -1,
+           "confirm on an unavailable row opened another game");
+    zlyme::Model details;
+    details.screen = zlyme::Screen::Details;
+    details.back_screen = zlyme::Screen::Games;
+    details.row = -1;
+    details.list_count = 4;
+    zlyme::apply_action(&details, zlyme::Action::Left, fake_status, &reads);
+    zlyme::apply_action(&details, zlyme::Action::Right, fake_status, &reads);
+    expect(details.screen == zlyme::Screen::Details && details.row == -1,
+           "left or right replaced an unavailable game");
+    zlyme::apply_action(&details, zlyme::Action::Back, fake_status, &reads);
+    expect(details.screen == zlyme::Screen::Games && details.row == -1,
+           "back from an unavailable game selected the first row");
+    zlyme::apply_action(&details, zlyme::Action::Down, fake_status, &reads);
+    expect(details.screen == zlyme::Screen::Games && details.row == 0,
+           "down after leaving an unavailable game did not choose a row");
     expect(zlyme::rml_text("A<B>&\"{}") == "A&lt;B&gt;&amp;&quot;&#123;&#125;",
            "a title was not inserted as text");
     zlyme::note_status(&model, -1, false, 5, true);

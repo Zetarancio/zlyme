@@ -1,7 +1,10 @@
 #include "library.h"
 
 #include <dirent.h>
+#include <fcntl.h>
+#include <sys/file.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <cctype>
@@ -498,8 +501,84 @@ bool game_less(const GameRow& a, const GameRow& b) {
 
 }  // namespace
 
+std::string publication_lock_path(const std::string& generation_file) {
+    const auto slash = generation_file.find_last_of('/');
+    if (slash == std::string::npos)
+        return "generation.lock";
+    return generation_file.substr(0, slash) + "/generation.lock";
+}
+
+struct VolumeTable {
+    SidecarKind kind = SidecarKind::Missing;
+    std::map<std::string, std::string> ids;
+};
+
+VolumeTable parse_sidecar(const std::string& body, bool present) {
+    VolumeTable table;
+    if (!present) {
+        table.kind = SidecarKind::Missing;
+        return table;
+    }
+    if (body.empty()) {
+        table.kind = SidecarKind::Empty;
+        return table;
+    }
+    std::map<std::string, int> uses;
+    std::string line;
+    bool any = false;
+    auto finish = [&](const std::string& row) {
+        if (row.empty())
+            return true;
+        any = true;
+        const auto tab = row.find('\t');
+        if (tab == std::string::npos || tab == 0 || row.find('\t', tab + 1) != std::string::npos)
+            return false;
+        const std::string root = row.substr(0, tab);
+        const std::string id = row.substr(tab + 1);
+        if (id.empty() || table.ids.find(root) != table.ids.end())
+            return false;
+        table.ids.emplace(root, id);
+        if (id != "-")
+            uses[id] += 1;
+        return true;
+    };
+    for (char ch : body) {
+        if (ch == '\r')
+            continue;
+        if (ch != '\n') {
+            line.push_back(ch);
+            continue;
+        }
+        if (!finish(line)) {
+            table.kind = SidecarKind::Malformed;
+            table.ids.clear();
+            return table;
+        }
+        line.clear();
+    }
+    if (!line.empty() || !any) {
+        table.kind = line.empty() ? SidecarKind::Empty : SidecarKind::Malformed;
+        table.ids.clear();
+        return table;
+    }
+    for (auto& item : table.ids) {
+        if (item.second != "-" && uses[item.second] > 1)
+            item.second = "ambiguous";
+    }
+    table.kind = SidecarKind::Present;
+    return table;
+}
+
 Publication read_publication(const std::string& registry, const std::string& generation_file) {
     Publication publication;
+    const int fd = open(publication_lock_path(generation_file).c_str(),
+                        O_RDWR | O_CREAT | O_CLOEXEC | O_NOCTTY, 0644);
+    if (fd < 0 || flock(fd, LOCK_SH | LOCK_NB) != 0) {
+        if (fd >= 0)
+            close(fd);
+        publication.kind = GenerationKind::Busy;
+        return publication;
+    }
     bool ok = false;
     publication.registry = read_regular(registry, &ok);
     publication.registry_ok = ok;
@@ -508,6 +587,9 @@ Publication read_publication(const std::string& registry, const std::string& gen
     publication.volumes = read_regular(library_volumes_path(registry), &volumes_ok);
     if (!volumes_ok)
         publication.volumes.clear();
+    publication.sidecar = parse_sidecar(publication.volumes, volumes_ok).kind;
+    flock(fd, LOCK_UN);
+    close(fd);
     return publication;
 }
 
@@ -522,40 +604,28 @@ std::string library_volumes_path(const std::string& registry) {
     return registry.substr(0, slash) + "/library-volumes";
 }
 
+std::string volume_id_from(const Publication& publication, const std::string& library) {
+    const VolumeTable table = parse_sidecar(publication.volumes, publication.sidecar != SidecarKind::Missing);
+    if (table.kind != SidecarKind::Present)
+        return {};
+    const auto found = table.ids.find(library);
+    if (found == table.ids.end())
+        return {};
+    return found->second;
+}
+
 std::string volume_id_of(const std::string& volumes_file, const std::string& library) {
     bool ok = false;
     const std::string body = read_regular(volumes_file, &ok);
-    if (!ok)
-        return {};
-    std::map<std::string, std::string> ids;
-    std::map<std::string, int> uses;
-    std::string line;
-    for (char ch : body) {
-        if (ch != '\n') {
-            if (ch != '\r')
-                line.push_back(ch);
-            continue;
-        }
-        const auto tab = line.find('\t');
-        if (tab != std::string::npos && tab > 0) {
-            const std::string id = line.substr(tab + 1);
-            ids[line.substr(0, tab)] = id;
-            if (!id.empty() && id != "-")
-                uses[id] += 1;
-        }
-        line.clear();
-    }
-    const auto found = ids.find(library);
-    if (found == ids.end())
-        return {};
-    if (found->second != "-" && uses[found->second] > 1)
-        return "ambiguous";
-    return found->second;
+    Publication publication;
+    publication.volumes = ok ? body : std::string();
+    publication.sidecar = parse_sidecar(publication.volumes, ok).kind;
+    return volume_id_from(publication, library);
 }
 
 bool same_publication(const Publication& a, const Publication& b) {
     return a.kind == b.kind && a.generation == b.generation && a.registry_ok == b.registry_ok &&
-           a.registry == b.registry && a.volumes == b.volumes;
+           a.sidecar == b.sidecar && a.registry == b.registry && a.volumes == b.volumes;
 }
 
 LibraryView scan_libraries(const std::string& registry, const std::string& generation_file,
@@ -566,6 +636,10 @@ LibraryView scan_libraries(const std::string& registry, const std::string& gener
     view.generation_kind = started.kind;
     view.generation = started.generation;
     view.registry_ok = started.registry_ok;
+    if (started.kind == GenerationKind::Busy) {
+        view.stale = true;
+        return view;
+    }
     const Catalog catalog = load_catalog(systems_dir);
     view.catalog_ok = catalog.ok;
     if (!started.registry_ok || !catalog.ok) {
@@ -661,38 +735,12 @@ LibraryView scan_libraries(const std::string& registry, const std::string& gener
         system.title = catalog.titles.at(tag);
         view.systems.push_back(std::move(system));
     }
-    std::map<std::string, std::string> volumes;
-    std::map<std::string, int> volume_uses;
-    const std::string volume_file = library_volumes_path(registry);
-    {
-        bool volume_ok = false;
-        const std::string body = read_regular(volume_file, &volume_ok);
-        if (volume_ok) {
-            std::string line;
-            for (char ch : body) {
-                if (ch != '\n') {
-                    if (ch != '\r')
-                        line.push_back(ch);
-                    continue;
-                }
-                const auto tab = line.find('\t');
-                if (tab != std::string::npos && tab > 0) {
-                    const std::string id = line.substr(tab + 1);
-                    volumes[line.substr(0, tab)] = id;
-                    if (!id.empty() && id != "-")
-                        volume_uses[id] += 1;
-                }
-                line.clear();
-            }
-        }
-    }
-    for (auto& item : volumes) {
-        if (item.second != "-" && volume_uses[item.second] > 1)
-            item.second = "ambiguous";
-    }
+    const VolumeTable volumes = parse_sidecar(started.volumes, started.sidecar != SidecarKind::Missing);
     for (GameRow& game : view.games) {
-        const auto found = volumes.find(game.library);
-        if (found != volumes.end())
+        if (volumes.kind != SidecarKind::Present)
+            continue;
+        const auto found = volumes.ids.find(game.library);
+        if (found != volumes.ids.end())
             game.volume_id = found->second;
     }
     for (const RootReport& root : view.roots) {
@@ -727,6 +775,7 @@ LibraryView scan_libraries(const std::string& registry, const std::string& gener
                     continue;
                 CollectionEntry entry;
                 entry.collection = collection;
+                entry.owner = root.path;
                 int matches = 0;
                 const GameRow* found = nullptr;
                 for (const GameRow& game : view.games) {

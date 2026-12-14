@@ -13,6 +13,10 @@ void enter_list(Model* model, Screen screen, int row) {
 
 }  // namespace
 
+bool keeps_unavailable_selection(Screen screen, Action action) {
+    return screen == Screen::Details && (action == Action::Up || action == Action::Down);
+}
+
 void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
     if (model == nullptr || model->quit)
         return;
@@ -20,6 +24,18 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
         return;
     if (action == Action::Quit) {
         model->quit = true;
+        return;
+    }
+    if (action == Action::Menu) {
+        if (model->screen == Screen::Quick) {
+            model->screen = Screen::Home;
+            model->row = 2;
+            model->list_count = 3;
+        } else {
+            model->screen = Screen::Quick;
+            model->row = 0;
+            model->list_count = 7;
+        }
         return;
     }
     if (model->screen == Screen::Home) {
@@ -34,7 +50,7 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
         else if (action == Action::Confirm && model->row == 2) {
             model->screen = Screen::Quick;
             model->row = 0;
-            model->list_count = 2;
+            model->list_count = 7;
         } else if (action == Action::Confirm && model->row == 1) {
             model->screen = Screen::Status;
             if (read != nullptr) {
@@ -81,7 +97,7 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
         return;
     }
     if (model->screen == Screen::Quick) {
-        const int count = 2;
+        const int count = model->list_count > 0 ? model->list_count : 7;
         if (action == Action::Up && model->row > 0)
             model->row -= 1;
         else if (action == Action::Down && model->row + 1 < count)
@@ -89,6 +105,7 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
         else if (action == Action::Back) {
             model->screen = Screen::Home;
             model->row = 2;
+            model->list_count = 3;
         }
         return;
     }
@@ -130,10 +147,10 @@ void reveal_selection(Model* model) {
             model->window = 0;
         return;
     }
+    if (model->row < 0)
+        return;
     if (model->row >= model->list_count)
         model->row = model->list_count - 1;
-    if (model->row < 0)
-        model->row = 0;
     if (model->window < 0 || model->row < model->window)
         model->window = model->row;
     else if (model->row >= model->window + kListWindow)
