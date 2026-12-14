@@ -349,4 +349,20 @@ if ZLYME_CONF=$work/blocked.conf sh "$AUDIO" setSystemVolume 30 >/dev/null 2>&1;
 fi
 [ -d "$work/blocked/audio.conf" ] || fail "an unreadable state was replaced"
 
+# The final reapply can leave an asynchronous gain worker running.
+# Wait for the worker handoff and lifetime locks before the EXIT trap
+# removes its private runtime. Take the handoff lock first, as spawn_apply
+# does, and never wait for the lifetime lock while holding it.
+i=0
+while ! (
+	exec 7>>"$work/rt/volume.state"
+	flock -n 7 || exit 1
+	exec 8>>"$work/rt/volume.life"
+	flock -n 8
+); do
+	[ "$i" -lt 100 ] || fail "volume worker did not quiesce before fixture cleanup"
+	sleep 0.05
+	i=$((i + 1))
+done
+
 echo "audio levels ok"
