@@ -48,6 +48,10 @@ int main() {
     zlyme::apply_action(&model, zlyme::Action::Back, fake_status, &reads);
     zlyme::apply_action(&model, zlyme::Action::Back, fake_status, &reads);
     expect(model.quit, "back on home did not quit");
+    zlyme::note_status(&model, -1, false, 5, true);
+    expect(model.status.brightness_state == zlyme::Reading::Ready && model.status.brightness == 5,
+           "a failed volume query hid the brightness");
+    expect(model.status.volume_state == zlyme::Reading::Missing, "a failed volume query looked ready");
     if (fails)
         return 1;
     std::printf("zlyme-ui shell ok\n");

@@ -189,13 +189,8 @@ bool present_frame(bool capture, const std::string& path, bool* captured, std::s
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc >= 2 && std::string(argv[1]) == "--shell") {
-        if (argc != 2) {
-            std::cerr << "usage: zlyme-ui --shell\n";
-            return 2;
-        }
-        return zlyme::shell_main();
-    }
+    if (argc >= 2 && std::string(argv[1]) == "--shell")
+        return zlyme::shell_main(argc, argv);
     int frames = 0;
     std::string screenshot;
     if (!parse_args(argc, argv, &frames, &screenshot)) {

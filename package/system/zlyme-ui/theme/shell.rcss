@@ -1,0 +1,39 @@
+/* Foundation fallback. This is not the approved ZlymeUI theme. */
+
+body {
+	width: 640px;
+	height: 480px;
+	font-family: DejaVu Sans;
+	font-size: 28px;
+	color: #f4f1ea;
+	background-color: #1a1c1f;
+}
+
+.title {
+	display: block;
+	margin: 28px 32px 12px 32px;
+	color: #f4f1ea;
+}
+
+.row {
+	display: block;
+	margin: 8px 24px;
+	padding: 18px 20px;
+	background-color: #3d4450;
+	color: #f4f1ea;
+}
+
+.row.selected {
+	background-color: #d7d2c8;
+	color: #1a1c1f;
+}
+
+.hidden {
+	display: none;
+}
+
+.line {
+	display: block;
+	margin: 8px 32px;
+	color: #f4f1ea;
+}

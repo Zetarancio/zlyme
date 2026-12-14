@@ -267,7 +267,7 @@ Engineering decisions, each with a recommended default in the review ledger:
 
 ## Evidence limits
 
-No card was read, so nothing here says what a card contains. The trees that emulators create under the legacy `HOME` were not enumerated. Crash behavior of a rename on the storage volume was not tested. Allowed ranges of retained settings were not re-read. The Moonlight UI's real state location and the program that reaches the Bluetooth rate limit were not traced to the end. The unlock writer is Minarch, which this recipe does not build. Whether a card holds a ledger was not read.
+No card was read, so nothing here says what a card contains. The trees that emulators create under the legacy `HOME` were not enumerated. Crash behavior of a rename on the storage volume was not tested. Allowed ranges of retained settings were not re-read. The Moonlight UI's real state location and the program that reaches the Bluetooth rate limit were not traced to the end. The unlock writer is Minarch, which this recipe does not build. Whether a card holds a ledger was not read. On 2026-12-14, `zlyme-ui --shell` is an opt-in labelled shell in the existing package. 21D is not closed, and no font file was added.
 
 ## 21A4 decisions
 

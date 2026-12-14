@@ -1,0 +1,61 @@
+#!/bin/sh
+# Host execution of the same zlyme-ui shell the target package builds.
+# Requires host SDL 3, FreeType, a C++17 compiler, and cmake. It is not
+# in the source CI image. A missing display or font skips the screenshot
+# rather than claiming a device result.
+set -eu
+ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
+fail() { echo "zlyme-ui host: $*" >&2; exit 1; }
+pkg-config --exists sdl3 || fail "host SDL 3 is required"
+pkg-config --exists freetype2 || fail "host FreeType is required"
+command -v cmake >/dev/null 2>&1 || fail "cmake is required"
+font=${ZLYME_UI_FONT:-/usr/share/fonts/TTF/DejaVuSans.ttf}
+[ -r "$font" ] || fail "font not readable: $font"
+rmlui=$ROOT/output/build/rmlui-ba95ffe8bfb6370efb2cdcca927eaad4710c5413
+[ -f "$rmlui/Include/RmlUi/Core/Core.h" ] || fail "pinned RmlUi source is not in output/build"
+host=/tmp/zlyme-rmlui-host
+if [ ! -f "$host/librmlui.a" ]; then
+	cmake -S "$rmlui" -B "$host" -DRMLUI_SAMPLES=OFF -DRMLUI_LUA_BINDINGS=OFF \
+		-DRMLUI_SVG_PLUGIN=OFF -DRMLUI_LOTTIE_PLUGIN=OFF -DBUILD_SHARED_LIBS=OFF
+	cmake --build "$host" -j"$(nproc)"
+fi
+src=$ROOT/package/system/zlyme-ui/src
+stub=$(mktemp -d)
+mkdir -p "$stub/SDL3_image"
+cat > "$stub/SDL3_image/SDL_image.h" << 'EOF'
+#pragma once
+#include <SDL3/SDL.h>
+inline SDL_Surface* IMG_LoadTyped_IO(SDL_IOStream*, bool, const char*) { return nullptr; }
+EOF
+work=$(mktemp -d)
+trap 'rm -rf "$work" "$stub"' EXIT
+# shellcheck disable=SC2046
+c++ -std=c++17 -Wall -Wextra -Werror -DRMLUI_SDL_VERSION_MAJOR=3 \
+	-I"$src" -I"$rmlui/Include" -I"$rmlui/Backends" -I"$stub" \
+	$(pkg-config --cflags sdl3 freetype2) \
+	-o "$work/zlyme-ui" \
+	"$src/shell_model.cpp" "$src/shell_view.cpp" "$src/os_status.cpp" \
+	"$src/screenshot_path.cpp" "$src/tracer.cpp" \
+	"$rmlui/Backends/RmlUi_Platform_SDL.cpp" \
+	"$rmlui/Backends/RmlUi_Renderer_SDL.cpp" \
+	"$rmlui/Backends/RmlUi_Backend_SDL_SDLrenderer.cpp" \
+	"$host/librmlui.a" \
+	$(pkg-config --libs sdl3 freetype2) -pthread
+cat > "$work/zlyme-audio" << 'EOF'
+#!/bin/sh
+printf '%s\n' 40
+EOF
+cat > "$work/zlyme-brightness" << 'EOF'
+#!/bin/sh
+printf '%s\n' 5
+EOF
+chmod +x "$work/zlyme-audio" "$work/zlyme-brightness"
+PATH="$work:$PATH" \
+	ZLYME_UI_FONT="$font" \
+	ZLYME_UI_THEME="$ROOT/package/system/zlyme-ui/theme" \
+	ZLYME_UI_RENDER_DRIVER="${ZLYME_UI_RENDER_DRIVER:-software}" \
+	"$work/zlyme-ui" --shell --demo --screenshot "$work/frame.png" >"$work/out" 2>"$work/err"
+grep -q 'screen home' "$work/err" || fail "home was not shown"
+grep -q 'screen status volume=40 brightness=5' "$work/err" || fail "status was not shown ($(cat "$work/err"))"
+[ -s "$work/frame.png" ] || fail "screenshot was not written"
+echo "zlyme-ui host ok"

@@ -33,4 +33,24 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
         model->screen = Screen::Home;
 }
 
+void note_status(Model* model, int volume, bool volume_ok, int brightness, bool brightness_ok) {
+    if (model == nullptr)
+        return;
+    if (volume_ok) {
+        model->status.volume = volume;
+        model->status.volume_state = Reading::Ready;
+    } else {
+        model->status.volume = -1;
+        model->status.volume_state = Reading::Missing;
+    }
+    if (brightness_ok) {
+        model->status.brightness = brightness;
+        model->status.brightness_state = Reading::Ready;
+    } else {
+        model->status.brightness = -1;
+        model->status.brightness_state = Reading::Missing;
+    }
+    model->status.known = volume_ok || brightness_ok;
+}
+
 }  // namespace zlyme

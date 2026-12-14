@@ -1,0 +1,21 @@
+<rml>
+<head>
+<title>Zlyme</title>
+<link type="text/rcss" href="shell.rcss"/>
+</head>
+<body>
+<div id="home">
+<div id="row-library" class="row selected">Library</div>
+<div id="row-status" class="row">Status</div>
+</div>
+<div id="library" class="hidden">
+<div class="title">Library</div>
+<div class="line">Games are not listed yet.</div>
+</div>
+<div id="status" class="hidden">
+<div class="title">Status</div>
+<div id="volume" class="line">Volume pending</div>
+<div id="brightness" class="line">Brightness pending</div>
+</div>
+</body>
+</rml>

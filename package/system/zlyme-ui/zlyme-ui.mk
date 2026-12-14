@@ -46,11 +46,13 @@ define ZLYME_UI_BUILD_CMDS
 	$(TARGET_CXX) -o $(@D)/zlyme-ui $(@D)/tracer.o $(@D)/screenshot.o \
 		$(@D)/shell-model.o $(@D)/shell-view.o $(@D)/os-status.o \
 		$(@D)/platform.o $(@D)/renderer.o $(@D)/backend.o \
-		$(TARGET_LDFLAGS) -lrmlui -lSDL3_image -lSDL3 -lfreetype
+		$(TARGET_LDFLAGS) -lrmlui -lSDL3_image -lSDL3 -lfreetype -pthread
 endef
 
 define ZLYME_UI_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(@D)/zlyme-ui $(TARGET_DIR)/usr/bin/zlyme-ui
+	$(INSTALL) -D -m 0644 $(@D)/theme/shell.rml $(TARGET_DIR)/usr/share/zlyme/ui/shell.rml
+	$(INSTALL) -D -m 0644 $(@D)/theme/shell.rcss $(TARGET_DIR)/usr/share/zlyme/ui/shell.rcss
 endef
 
 $(eval $(generic-package))
