@@ -75,11 +75,13 @@ if logs_wanted; then
 	fi
 fi
 
-if [ -n "${ROM:-}" ] && [ -r /usr/share/nextui/bin/zlyme-library.sh ]; then
-	# shellcheck disable=SC1091
-	. /usr/share/nextui/bin/zlyme-library.sh
-	if ! zlyme_library_for "$ROM"; then
-		echo "zlyme: launch setup failed for $ROM" >&2
-		exit 1
-	fi
+# Preparation is required. Logging above is not.
+# shellcheck disable=SC1091
+if [ -r /usr/share/zlyme/launch-prep.sh ]; then
+	. /usr/share/zlyme/launch-prep.sh
+elif [ -r "${ZLYME_LAUNCH_PREP_SH:-}" ]; then
+	. "$ZLYME_LAUNCH_PREP_SH"
+elif [ -n "${ROM:-}" ]; then
+	echo "zlyme: launch preparation is missing" >&2
+	exit 1
 fi

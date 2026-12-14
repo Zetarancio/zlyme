@@ -24,10 +24,30 @@ zlyme_library_root() {
 		done < "$libs"
 	fi
 	if [ -n "$best" ]; then
+		ties=0
+		if [ -r "$libs" ]; then
+			while IFS= read -r root || [ -n "$root" ]; do
+				[ -n "$root" ] || continue
+				case "$p" in
+					"$root"|"$root"/*)
+						[ "${#root}" -eq "${#best}" ] && ties=$((ties + 1))
+						;;
+				esac
+			done < "$libs"
+		fi
+		# Two roots of the same length both match. That is not one library.
+		[ "$ties" -eq 1 ] || return 1
 		printf '%s\n' "$best"
 		return 0
 	fi
+	if [ -r "$libs" ]; then
+		echo "zlyme: library is unknown for $p" >&2
+		return 1
+	fi
 	case "$p" in
+		/storage|/storage/*)
+			printf '%s\n' /storage
+			;;
 		/mnt/sd2|/mnt/sd2/*)
 			printf '%s\n' /mnt/sd2
 			;;
@@ -35,7 +55,8 @@ zlyme_library_root() {
 			printf '%s\n' "$(printf '%s' "$p" | awk -F/ '{ print "/" $2 "/" $3 "/" $4 }')"
 			;;
 		*)
-			printf '%s\n' /storage
+			echo "zlyme: library is unknown for $p" >&2
+			return 1
 			;;
 	esac
 }
@@ -348,7 +369,7 @@ zlyme_library_for() {
 		&& [ -n "${SAVES_PATH:-}" ]; then
 		return 0
 	fi
-	library=$(zlyme_library_root "$rom")
+	library=$(zlyme_library_root "$rom") || return 1
 	export library
 
 	# BIOS is a runtime union of every mounted library. The ROM
