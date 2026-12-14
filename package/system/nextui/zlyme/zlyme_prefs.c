@@ -51,8 +51,16 @@ static void trim_field(char *s)
 static const char *prefs_path(void)
 {
 	const char *env = getenv("ZLYME_PREFS_FILE");
+	const char *shared;
+	static char buf[MAX_PATH];
+
 	if (env && env[0])
 		return env;
+	shared = getenv("SHARED_USERDATA_PATH");
+	if (shared && shared[0]) {
+		if (snprintf(buf, sizeof(buf), "%s/zlyme-prefs.txt", shared) < (int)sizeof(buf))
+			return buf;
+	}
 	return PREFS_FILE;
 }
 

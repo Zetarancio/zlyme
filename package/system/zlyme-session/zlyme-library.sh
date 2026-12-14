@@ -5,7 +5,7 @@
 # Sets: library, BIOS_PATH, SAVES_PATH, ZLYME_GOVERNOR, ZLYME_EMU_CORE
 # HOME / XDG stay whatever the session exported (OS card).
 
-ZLYME_PREFS="${SHARED_USERDATA_PATH:-/storage/.config/nextui/shared}/zlyme-prefs.txt"
+ZLYME_PREFS="${ZLYME_PREFS_FILE:-${SHARED_USERDATA_PATH:-/storage/.config/nextui/shared}/zlyme-prefs.txt}"
 
 zlyme_library_root() {
 	p=$1

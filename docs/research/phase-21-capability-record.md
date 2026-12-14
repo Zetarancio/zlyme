@@ -211,8 +211,8 @@ The importer reads legacy files and does not write them. A generation commits on
 | O2 | Wi-Fi and Bluetooth enabled state is a `zlyme-ctl` flag and a mirror in `minuisettings.txt`. | 21F |
 | O3 | Timezone is a TZif file, a zone-name file, and an index in `minuisettings.txt`. | 21C2 |
 | O4 | `zlyme-keylidmon` writes `msettings.bin` under a frontend-named directory. | 21C2 |
-| O5 | `zlyme-card-defaults` edits the frontend's settings file, and `ra-run.sh` parses it. | 21C2, 21C3 |
-| O6 | The preference file path is derived three ways, and the shell editors do not take the C lock. | 21C3 |
+| O5 | `ra-run.sh` calls `zlyme-ra-policy`. That command still reads `minuisettings.txt` until 21J1. `zlyme-card-defaults` still edits that file. | 21J1 |
+| O6 | C and shell preference writers use `ZLYME_PREFS_FILE` or `SHARED_USERDATA_PATH`/`zlyme-prefs.txt`, and both lock that directory's `.zlyme-prefs.lock`. The file still lives under the NextUI shared directory until 21H. | 21H |
 | O7 | The achievements account, with a plaintext password, shares a file with appearance settings. | 21F, 21H |
 | O8 | The Settings backup takes all of `/storage/.config`. See K3. | 21H |
 | O9 | Contrast and saturation are stored and then forced to zero at every start. | 21C2 |

@@ -385,7 +385,7 @@ rom_library() {
 # It does not read a plan another process could replace.
 
 prefs_path() {
-	printf '%s\n' "${ZLYME_PREFS_FILE:-$STORAGE/.config/nextui/shared/zlyme-prefs.txt}"
+	printf '%s\n' "${ZLYME_PREFS_FILE:-${SHARED_USERDATA_PATH:-/storage/.config/nextui/shared}/zlyme-prefs.txt}"
 }
 
 lib_is_present() {

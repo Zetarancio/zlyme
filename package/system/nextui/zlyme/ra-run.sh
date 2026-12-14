@@ -64,100 +64,22 @@ if [ -d "$BIOS_PATH" ]; then
 	fi
 fi
 
-ra_bool() {
-	case "$1" in
-		1|true|True|TRUE|yes|on) echo true ;;
-		*) echo false ;;
-	esac
-}
-
-ra_quote() {
-	printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
-}
-
-# Map MinUI In-Game (minuisettings.txt) onto RetroArch. Cheevos stay
-# enabled from Settings even with no WAN so rcheevos can load a cached
-# game hash; token and password both go in so login or cache still works.
+# RetroArch policy comes from zlyme-ra-policy. That command is the
+# reader of the current settings file. This launcher does not parse it.
 write_minui_ra() {
-	ra_enable=0
-	ra_user=
-	ra_pass=
-	ra_token=
-	ra_hardcore=0
-	ra_notify=1
-	ra_notify_dur=3
-	ra_progress_dur=1
-	notify_save=1
-	notify_load=1
-	notify_shot=1
-	notify_dur=1
-
-	if [ -f "$MINUI_SETTINGS" ]; then
-		while IFS= read -r line || [ -n "$line" ]; do
-			case "$line" in
-				raEnable=*) ra_enable=${line#*=} ;;
-				raUsername=*) ra_user=${line#*=} ;;
-				raPassword=*) ra_pass=${line#*=} ;;
-				raToken=*) ra_token=${line#*=} ;;
-				raHardcoreMode=*) ra_hardcore=${line#*=} ;;
-				raShowNotifications=*) ra_notify=${line#*=} ;;
-				raNotificationDuration=*) ra_notify_dur=${line#*=} ;;
-				raProgressNotificationDuration=*) ra_progress_dur=${line#*=} ;;
-				notifyManualSave=*) notify_save=${line#*=} ;;
-				notifyLoad=*) notify_load=${line#*=} ;;
-				notifyScreenshot=*) notify_shot=${line#*=} ;;
-				notifyDuration=*) notify_dur=${line#*=} ;;
-			esac
-		done < "$MINUI_SETTINGS"
+	_policy=${ZLYME_RA_POLICY:-/usr/sbin/zlyme-ra-policy}
+	if [ ! -x "$_policy" ]; then
+		_src=$(CDPATH= cd -- "$(dirname "$0")/../../../board/my355/fsoverlay/usr/sbin" 2>/dev/null && pwd) || _src=
+		if [ -n "$_src" ] && [ -x "$_src/zlyme-ra-policy" ]; then
+			_policy=$_src/zlyme-ra-policy
+		fi
 	fi
-
-	show_state=false
-	if [ "$(ra_bool "$notify_save")" = true ] || [ "$(ra_bool "$notify_load")" = true ]; then
-		show_state=true
+	if [ ! -x "$_policy" ]; then
+		echo "ra-run: zlyme-ra-policy is missing" >&2
+		exit 1
 	fi
-
-	font=false
-	if [ "$show_state" = true ] || [ "$(ra_bool "$notify_shot")" = true ]; then
-		font=true
-	fi
-	if [ "$(ra_bool "$ra_enable")" = true ] && [ "$(ra_bool "$ra_notify")" = true ]; then
-		font=true
-	fi
-
-	progress=false
-	if [ "$(ra_bool "$ra_enable")" = true ]; then
-		case "$ra_progress_dur" in
-			''|0) ;;
-			*) progress=true ;;
-		esac
-	fi
-
-	shot_dur=0
-	case "$notify_dur" in
-		4|5) shot_dur=2 ;;
-		3) shot_dur=1 ;;
-		*) shot_dur=0 ;;
-	esac
-
 	umask 077
-	{
-		echo "cheevos_enable = \"$(ra_bool "$ra_enable")\""
-		echo "cheevos_username = \"$(ra_quote "$ra_user")\""
-		echo "cheevos_password = \"$(ra_quote "$ra_pass")\""
-		echo "cheevos_token = \"$(ra_quote "$ra_token")\""
-		echo "cheevos_hardcore_mode_enable = \"$(ra_bool "$ra_hardcore")\""
-		echo "cheevos_verbose_enable = \"$(ra_bool "$ra_notify")\""
-		echo "cheevos_visibility_unlock = \"$(ra_bool "$ra_notify")\""
-		echo "cheevos_visibility_mastery = \"$(ra_bool "$ra_notify")\""
-		echo "cheevos_visibility_progress_tracker = \"$progress\""
-		echo "cheevos_badges_enable = \"$(ra_bool "$ra_enable")\""
-		echo "cheevos_richpresence_enable = \"$(ra_bool "$ra_enable")\""
-		echo "cheevos_start_active = \"$(ra_bool "$ra_enable")\""
-		echo "notification_show_save_state = \"$show_state\""
-		echo "notification_show_screenshot = \"$(ra_bool "$notify_shot")\""
-		echo "notification_show_screenshot_duration = \"$shot_dur\""
-		echo "video_font_enable = \"$font\""
-	} > "$MINUI_RA"
+	"$_policy" > "$MINUI_RA"
 }
 
 write_minui_ra
@@ -172,9 +94,13 @@ for _a in "$@"; do
 done
 unset _a
 if [ -n "$_ra_rom" ] && [ "${ZLYME_RESOLVED_ROM:-}" != "$_ra_rom" ] \
-	&& [ -r /usr/share/nextui/bin/zlyme-library.sh ]; then
+	&& [ -r /usr/share/zlyme/zlyme-library.sh -o -r /usr/share/nextui/bin/zlyme-library.sh ]; then
 	# shellcheck disable=SC1091
-	. /usr/share/nextui/bin/zlyme-library.sh
+	if [ -r /usr/share/zlyme/zlyme-library.sh ]; then
+		. /usr/share/zlyme/zlyme-library.sh
+	else
+		. /usr/share/nextui/bin/zlyme-library.sh
+	fi
 	zlyme_library_for "$_ra_rom" || exit 1
 fi
 _ra_tag=${EMU_TAG:-}
