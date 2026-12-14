@@ -58,4 +58,19 @@ out=$("$bin" adjust +08)
 if grep -q msettings "$bin"; then
 	fail "the brightness command knows the NextUI settings file"
 fi
+dir=$(dirname "$work/saved")
+exec 8>>"$dir/brightness.flock"
+flock 8
+"$bin" set 7 >/dev/null &
+blocked=$!
+sleep 0.3
+if ! kill -0 "$blocked" 2>/dev/null; then
+	flock -u 8
+	exec 8>&-
+	fail "set did not wait for the brightness lock"
+fi
+flock -u 8
+exec 8>&-
+wait "$blocked"
+[ "$(cat "$work/saved")" = 7 ] || fail "the waiting set did not save 7"
 echo "brightness ok"

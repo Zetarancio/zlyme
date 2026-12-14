@@ -81,6 +81,30 @@ apply_panel() {
 	printf '%s\n' "$val" > "$backlight"
 }
 
+pref_lock() {
+	dir=$(dirname "$pref")
+	mkdir -p "$dir" || return 1
+	exec 6>>"$dir/brightness.flock" || return 1
+	if ! flock 6; then
+		exec 6>&-
+		return 1
+	fi
+}
+
+pref_unlock() {
+	flock -u 6 2>/dev/null || true
+	exec 6>&-
+}
+
+# The caller holds the preference lock. The panel write uses the step
+# stored now, not a value captured before another writer ran.
+apply_saved_panel() {
+	if ! step=$(read_saved); then
+		step=5
+	fi
+	apply_panel "$step"
+}
+
 case "${1:-}" in
 	get)
 		if ! read_saved; then
@@ -91,31 +115,55 @@ case "${1:-}" in
 		read_saved >/dev/null
 		;;
 	apply)
-		if ! step=$(read_saved); then
-			step=5
-		fi
-		apply_panel "$step" || exit 1
+		pref_lock || exit 1
+		apply_saved_panel || {
+			pref_unlock
+			exit 1
+		}
+		pref_unlock
 		;;
 	set)
 		valid_step "${2:-}" || exit 1
-		write_saved "$2" || exit 1
-		apply_panel "$2" || exit 1
+		pref_lock || exit 1
+		write_saved "$2" || {
+			pref_unlock
+			exit 1
+		}
+		apply_saved_panel || {
+			pref_unlock
+			exit 1
+		}
+		pref_unlock
 		;;
 	blank)
 		mkdir -p "$(dirname "$blank")" || exit 1
-		: > "$blank"
+		pref_lock || exit 1
+		: > "$blank" || {
+			pref_unlock
+			exit 1
+		}
 		if hdmi_connected; then
+			pref_unlock
 			exit 0
 		fi
-		[ -w "$backlight" ] || exit 1
-		printf '%s\n' 0 > "$backlight"
+		if [ ! -w "$backlight" ]; then
+			pref_unlock
+			exit 1
+		fi
+		printf '%s\n' 0 > "$backlight" || {
+			pref_unlock
+			exit 1
+		}
+		pref_unlock
 		;;
 	unblank)
+		pref_lock || exit 1
 		rm -f "$blank"
-		if ! step=$(read_saved); then
-			step=5
-		fi
-		apply_panel "$step" || exit 1
+		apply_saved_panel || {
+			pref_unlock
+			exit 1
+		}
+		pref_unlock
 		;;
 	adjust)
 		req=${2:-}
@@ -141,13 +189,7 @@ case "${1:-}" in
 			echo "zlyme-brightness: invalid step '${req}'" >&2
 			exit 1
 		fi
-		dir=$(dirname "$pref")
-		mkdir -p "$dir" || exit 1
-		exec 6>>"$dir/brightness.flock" || exit 1
-		if ! flock 6; then
-			exec 6>&-
-			exit 1
-		fi
+		pref_lock || exit 1
 		if ! step=$(read_saved); then
 			step=5
 		fi
@@ -163,13 +205,14 @@ case "${1:-}" in
 			step=10
 		fi
 		if ! write_saved "$step"; then
-			flock -u 6
-			exec 6>&-
+			pref_unlock
 			exit 1
 		fi
-		flock -u 6
-		exec 6>&-
-		apply_panel "$step" || exit 1
+		apply_saved_panel || {
+			pref_unlock
+			exit 1
+		}
+		pref_unlock
 		printf '%s\n' "$step"
 		;;
 	*)

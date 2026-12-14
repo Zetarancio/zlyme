@@ -873,13 +873,33 @@ gain_unlock() {
 	exec 7>&-
 }
 
+# The saved route percent, read under the persistent lock. The caller
+# may already hold the publication lock.
+saved_route_volume() {
+	state_lock || return 1
+	_srv=$(read_level ZLYME_VOLUME) || {
+		state_unlock
+		return 1
+	}
+	state_unlock
+	[ -n "$_srv" ] || return 1
+	printf '%s\n' "$_srv"
+}
+
+# Publication re-reads the hold file and the saved percent. The argument
+# is the caller's sample and is not the value that is published.
 publish_effective() {
+	: "${1:-}"
 	gain_lock || return 1
 	if held=$(hold_gain); then
-		publish_meta zlyme.volume "$held"
+		_pub=$held
 	else
-		publish_meta zlyme.volume "$1"
+		_pub=$(saved_route_volume) || {
+			gain_unlock
+			return 1
+		}
 	fi
+	publish_meta zlyme.volume "$_pub"
 	gain_unlock
 }
 
@@ -899,6 +919,12 @@ apply_effective() {
 	fi
 	if held=$(hold_gain); then
 		want=$held
+	else
+		want=$(saved_route_volume) || {
+			flock -u 8
+			exec 8>&-
+			return 1
+		}
 	fi
 	apply_gain "$want"
 	rc=$?
@@ -1277,9 +1303,12 @@ apply-jack)
 	;;
 reapply)
 	seed_levels || exit 1
-	v=$(volume) || exit 1
 	gain_lock || exit 1
 	rm -f "${ZLYME_AUDIO_HOLD:-/run/zlyme/audio-hold}"
+	v=$(saved_route_volume) || {
+		gain_unlock
+		exit 1
+	}
 	publish_meta zlyme.volume "$v"
 	gain_unlock
 	spawn_apply
