@@ -814,9 +814,10 @@ apply_route_level() {
 			v=$(clamp_volume "$v") || v=40
 			;;
 		codec)
-			# The role file may still name the previous route. The jack
-			# file is already the output that will play.
-			if [ "$(jack_output)" = headphones ]; then
+			# The role file may still name the previous route. An unreadable
+			# jack is not the speaker.
+			j=$(jack_output) || return 1
+			if [ "$j" = headphones ]; then
 				v=$(saved ZLYME_VOLUME_HEADPHONE || true)
 			else
 				v=$(saved ZLYME_VOLUME_SPEAKER || true)
@@ -843,17 +844,13 @@ apply_jack() {
 
 active_role() {
 	role=
-	if [ -r "$RT/active" ]; then
+	if [ -r "$RT/active" ] && [ ! -L "$RT/active" ]; then
 		read -r role < "$RT/active" || role=
 	fi
 	case "$role" in
-		codec|hdmi|bt) printf '%s\n' "$role"; return ;;
+		codec|hdmi|bt) printf '%s\n' "$role"; return 0 ;;
 	esac
-	s=$(saved ZLYME_SINK || true)
-	case "$s" in
-		codec|hdmi|bt) printf '%s\n' "$s"; return ;;
-	esac
-	printf '%s\n' codec
+	return 1
 }
 
 case "${1:-status}" in

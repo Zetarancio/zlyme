@@ -5,7 +5,16 @@
 set -eu
 raw="8 16 32 48 64 96 128 160 192 224 255"
 backlight=${ZLYME_BACKLIGHT:-/sys/class/backlight/backlight/brightness}
-hdmi=${ZLYME_BRIGHTNESS_HDMI:-}
+sysfs=${ZLYME_HDMI_SYSFS:-/sys/class/drm}
+
+hdmi_connected() {
+	for status in "$sysfs"/card*-HDMI-A-*/status; do
+		[ -r "$status" ] || continue
+		state=$(tr -d ' \n' < "$status" || true)
+		[ "$state" = connected ] && return 0
+	done
+	return 1
+}
 
 step_raw() {
 	n=$1
@@ -43,8 +52,10 @@ case "${1:-}" in
 		printf '%s\n' "$best"
 		;;
 	set)
-		[ "${hdmi}" != 1 ] || exit 0
 		val=$(step_raw "${2:-}") || exit 1
+		if hdmi_connected; then
+			exit 0
+		fi
 		[ -w "$backlight" ] || exit 1
 		printf '%s\n' "$val" > "$backlight"
 		;;

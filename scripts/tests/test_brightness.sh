@@ -14,8 +14,13 @@ if ZLYME_BACKLIGHT=$work/brightness "$bin" set 11; then
 	fail "step 11 was accepted"
 fi
 [ "$(cat "$work/brightness")" = 64 ] || fail "a rejected step changed the panel"
-ZLYME_BACKLIGHT=$work/brightness ZLYME_BRIGHTNESS_HDMI=1 "$bin" set 0
+mkdir -p "$work/drm/card0-HDMI-A-1"
+printf '%s\n' connected > "$work/drm/card0-HDMI-A-1/status"
+ZLYME_BACKLIGHT=$work/brightness ZLYME_HDMI_SYSFS=$work/drm "$bin" set 0
 [ "$(cat "$work/brightness")" = 64 ] || fail "HDMI wrote the panel"
+if ZLYME_BACKLIGHT=$work/brightness ZLYME_HDMI_SYSFS=$work/drm "$bin" set 11; then
+	fail "HDMI accepted an invalid step"
+fi
 if grep -q msettings "$bin"; then
 	fail "the brightness command knows the NextUI settings file"
 fi

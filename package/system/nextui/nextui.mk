@@ -24,7 +24,7 @@
 # A rejected launch removes a leftover /tmp/next and stays in the menu.
 # phase-21-volume, not NextUI zlyme. Firmware main must not pin this
 # until the commit is reachable from that branch.
-NEXTUI_VERSION = 719e11cfc2fec4688bb9a3fe28b990891e69e25f
+NEXTUI_VERSION = 03e96dd6c8cc8314d97035949a7254fece2f00c8
 NEXTUI_SITE = https://github.com/Zetarancio/NextUI.git
 NEXTUI_SITE_METHOD = git
 NEXTUI_LICENSE = LicenseRef-PolyForm-Noncommercial-1.0.0
