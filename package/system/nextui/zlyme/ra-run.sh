@@ -69,12 +69,6 @@ fi
 write_minui_ra() {
 	_policy=${ZLYME_RA_POLICY:-/usr/sbin/zlyme-ra-policy}
 	if [ ! -x "$_policy" ]; then
-		_src=$(CDPATH= cd -- "$(dirname "$0")/../../../board/my355/fsoverlay/usr/sbin" 2>/dev/null && pwd) || _src=
-		if [ -n "$_src" ] && [ -x "$_src/zlyme-ra-policy" ]; then
-			_policy=$_src/zlyme-ra-policy
-		fi
-	fi
-	if [ ! -x "$_policy" ]; then
 		echo "ra-run: zlyme-ra-policy is missing" >&2
 		exit 1
 	fi

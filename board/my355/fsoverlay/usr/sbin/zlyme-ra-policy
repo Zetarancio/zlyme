@@ -5,7 +5,16 @@
 # to the RetroArch config the caller redirects. This command does not
 # log them.
 set -eu
-MINUI_SETTINGS="${MINUI_SETTINGS:-${SHARED_USERDATA_PATH:-/storage/.config/nextui/shared}/minuisettings.txt}"
+# The canonical file is the product policy. minuisettings.txt is read
+# only when that file is absent. That fallback retires at 21J1.
+canon=${ZLYME_RA_POLICY_FILE:-${ZLYME_CFG:-/storage/.config/zlyme}/ra-policy}
+if [ -n "${MINUI_SETTINGS:-}" ]; then
+	:
+elif [ -f "$canon" ] && [ ! -L "$canon" ]; then
+	MINUI_SETTINGS=$canon
+else
+	MINUI_SETTINGS=${SHARED_USERDATA_PATH:-/storage/.config/nextui/shared}/minuisettings.txt
+fi
 
 ra_bool() {
 	case "$1" in
