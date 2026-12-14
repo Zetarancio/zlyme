@@ -141,4 +141,77 @@ out=$(ZLYME_AUDIO_HOLD=$work/run/hold sh "$AUDIO" reapply)
 grep -q '^ZLYME_VOLUME=30$' "$work/cfg/audio.conf" || fail "wake changed the saved level"
 [ "$before" != "$(cat "$work/cfg/audio.conf")" ] || fail "relative step did not change the file"
 
+# Two overlapping relative steps must both be applied. The delay runs
+# after the locked read, so the second writer cannot sample the first
+# value.
+sh "$AUDIO" setSystemVolume 40 >/dev/null
+ZLYME_AUDIO_AFTER_READ='sleep 0.2' sh "$AUDIO" setSystemVolume +5 >/dev/null &
+ZLYME_AUDIO_AFTER_READ='sleep 0.2' sh "$AUDIO" setSystemVolume +5 >/dev/null &
+wait
+grep -q '^ZLYME_VOLUME=50$' "$work/cfg/audio.conf" || fail "concurrent +5 lost an update ($(grep '^ZLYME_VOLUME=' "$work/cfg/audio.conf"))"
+grep -q '^ZLYME_VOLUME_SPEAKER=50$' "$work/cfg/audio.conf" || fail "concurrent +5 left the speaker behind"
+if sh "$AUDIO" setSystemVolume '+5+5'; then
+	fail "a malformed relative volume was accepted"
+fi
+
+# Sleep publishes the hold gain. The saved percent stays. The real
+# WirePlumber hook reads that metadata.
+mkdir -p "$work/bin" "$work/rt"
+python3 -c 'import os,socket,sys; p=sys.argv[1]; os.makedirs(os.path.dirname(p), exist_ok=True); s=socket.socket(socket.AF_UNIX); s.bind(p)' "$work/rt/pipewire-0"
+cat > "$work/bin/pw-metadata" << EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> "$work/meta"
+EOF
+printf 'codec\t9\n' > "$work/nodes"
+cat > "$work/bin/wpctl" << EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> "$work/gain"
+exit 0
+EOF
+chmod +x "$work/bin/pw-metadata" "$work/bin/wpctl"
+PATH="$work/bin:$PATH" ZLYME_PW_RUNTIME=$work/rt ZLYME_AUDIO_HOLD=$work/run/hold \
+	ZLYME_PW_NODES=$work/nodes ZLYME_WPCTL=$work/bin/wpctl \
+	sh "$AUDIO" hold 0
+grep -q 'zlyme.volume 0' "$work/meta" || fail "sleep published a non-zero gain ($(cat "$work/meta"))"
+grep -q 'set-volume 9 0' "$work/gain" || fail "sleep applied a non-zero gain ($(cat "$work/gain"))"
+grep -q '^ZLYME_VOLUME=50$' "$work/cfg/audio.conf" || fail "sleep replaced the saved level"
+command -v lua >/dev/null 2>&1 || command -v lua5.4 >/dev/null 2>&1 || command -v luajit >/dev/null 2>&1 \
+	|| fail "lua is required to run the volume hook"
+lua_bin=$(command -v lua || command -v lua5.4 || command -v luajit)
+"$lua_bin" - "$ROOT/board/my355/fsoverlay/usr/share/wireplumber/scripts/zlyme-volume.lua" << 'PY'
+local script = arg[1]
+local got
+SimpleEventHook = function(h)
+  return { register = function() end, hook = h }
+end
+local registered
+local orig = SimpleEventHook
+SimpleEventHook = function(h)
+  registered = h
+  return orig(h)
+end
+Log = { open_topic = function() return { info = function() end } end }
+Constraint = function() return {} end
+EventInterest = function() return {} end
+Pod = {
+  Object = function(t) return t end,
+  Array = function(t) return t end,
+}
+dofile(script)
+assert(registered, "hook did not register")
+local node = {
+  properties = { ["node.name"] = "alsa_output.rk817ext", ["audio.channels"] = "2" },
+  set_param = function(_, _, param) got = param end,
+}
+local metadata = { find = function() return "0" end }
+local source = { call = function()
+  return { lookup = function() return metadata end }
+end }
+registered.execute({
+  get_subject = function() return node end,
+  get_source = function() return source end,
+})
+assert(got and got.volume == 0.0, "hook applied a non-zero gain for metadata 0")
+PY
+
 echo "audio levels ok"
