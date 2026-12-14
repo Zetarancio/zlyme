@@ -3,7 +3,8 @@
 # Copy it to the card's Tools folder for one test, run it from NextUI,
 # then remove it. MENU+START uses the normal pak cleanup.
 #
-# mode is one line: interactive or screenshot. The default is interactive.
+# mode is one line: interactive, screenshot, or shell. The default is
+# interactive. shell is the native foundation and is not the product frontend.
 # The session starts this script with the working directory on /storage,
 # so the mode file is read from this pak directory, not from ".".
 PAK_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 1
@@ -23,9 +24,9 @@ if [ -r "$PAK_DIR/mode" ]; then
 	mode=$(head -n 1 "$PAK_DIR/mode")
 fi
 case "$mode" in
-	interactive|screenshot) ;;
+	interactive|screenshot|shell) ;;
 	*)
-		echo "zlyme-ui tracer: mode must be interactive or screenshot" >&2
+		echo "zlyme-ui tracer: mode must be interactive, screenshot, or shell" >&2
 		exit 1
 		;;
 esac
@@ -43,5 +44,8 @@ case "$mode" in
 		;;
 	screenshot)
 		exec "$UI" --frames 1 --screenshot "$shot" >"$log" 2>&1
+		;;
+	shell)
+		exec "$UI" --shell >"$log" 2>&1
 		;;
 esac

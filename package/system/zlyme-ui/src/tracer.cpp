@@ -4,6 +4,7 @@
 #include "deadline.h"
 #include "frame_loop.h"
 #include "screenshot_path.h"
+#include "shell_view.h"
 
 #include "RmlUi_Backend.h"
 
@@ -188,6 +189,13 @@ bool present_frame(bool capture, const std::string& path, bool* captured, std::s
 }  // namespace
 
 int main(int argc, char** argv) {
+    if (argc >= 2 && std::string(argv[1]) == "--shell") {
+        if (argc != 2) {
+            std::cerr << "usage: zlyme-ui --shell\n";
+            return 2;
+        }
+        return zlyme::shell_main();
+    }
     int frames = 0;
     std::string screenshot;
     if (!parse_args(argc, argv, &frames, &screenshot)) {

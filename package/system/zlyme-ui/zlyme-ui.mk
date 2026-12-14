@@ -2,8 +2,9 @@
 #
 # zlyme-ui
 #
-# Opt-in tracer. The product defconfig selects it. The minimal image does
-# not. No init script launches it, so NextUI keeps the display.
+# Opt-in tracer and native shell. The product defconfig selects the
+# package. The minimal image does not. No init script launches it, so
+# NextUI keeps the display. --shell is the development frontend.
 #
 ################################################################################
 
@@ -19,6 +20,15 @@ define ZLYME_UI_BUILD_CMDS
 		-I$(@D)/src -I$(RMLUI_DIR)/Backends \
 		-c -o $(@D)/screenshot.o $(@D)/src/screenshot_path.cpp
 	$(TARGET_CXX) $(TARGET_CXXFLAGS) -Wall -Wextra -Werror -std=c++17 \
+		-I$(@D)/src \
+		-c -o $(@D)/shell-model.o $(@D)/src/shell_model.cpp
+	$(TARGET_CXX) $(TARGET_CXXFLAGS) -Wall -Wextra -Werror -std=c++17 \
+		-I$(@D)/src \
+		-c -o $(@D)/os-status.o $(@D)/src/os_status.cpp
+	$(TARGET_CXX) $(TARGET_CXXFLAGS) -Wall -Wextra -Werror -std=c++17 \
+		-I$(@D)/src -I$(RMLUI_DIR)/Backends \
+		-c -o $(@D)/shell-view.o $(@D)/src/shell_view.cpp
+	$(TARGET_CXX) $(TARGET_CXXFLAGS) -Wall -Wextra -Werror -std=c++17 \
 		-I$(@D)/src -I$(RMLUI_DIR)/Backends \
 		-c -o $(@D)/tracer.o $(@D)/src/tracer.cpp
 	$(TARGET_CXX) $(TARGET_CXXFLAGS) -Wall -Wextra -std=c++17 \
@@ -33,8 +43,9 @@ define ZLYME_UI_BUILD_CMDS
 		-DRMLUI_SDL_VERSION_MAJOR=3 \
 		-I$(RMLUI_DIR)/Backends \
 		-c -o $(@D)/backend.o $(RMLUI_DIR)/Backends/RmlUi_Backend_SDL_SDLrenderer.cpp
-	$(TARGET_CXX) -o $(@D)/zlyme-ui $(@D)/tracer.o $(@D)/screenshot.o $(@D)/platform.o \
-		$(@D)/renderer.o $(@D)/backend.o \
+	$(TARGET_CXX) -o $(@D)/zlyme-ui $(@D)/tracer.o $(@D)/screenshot.o \
+		$(@D)/shell-model.o $(@D)/shell-view.o $(@D)/os-status.o \
+		$(@D)/platform.o $(@D)/renderer.o $(@D)/backend.o \
 		$(TARGET_LDFLAGS) -lrmlui -lSDL3_image -lSDL3 -lfreetype
 endef
 
