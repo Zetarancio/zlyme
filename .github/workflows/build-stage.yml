@@ -17,8 +17,11 @@ on:
         required: true
     outputs:
       have_image:
-        description: true if this stage wrote output/images/zlyme-my355-*.tar
+        description: true if this stage built and uploaded both product artifacts
         value: ${{ jobs.image.outputs.have_image }}
+      artifact_ids:
+        description: IDs of the two finalized product artifacts from this stage
+        value: ${{ jobs.image.outputs.artifact_ids }}
 
 env:
   CACHE_REPO: ${{ vars.CACHE_REPO || 'zlyme-cache' }}
@@ -35,7 +38,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     outputs:
-      have_image: ${{ steps.build.outputs.have_image }}
+      have_image: ${{ steps.delivery.outputs.artifact_ids != '' }}
+      artifact_ids: ${{ steps.delivery.outputs.artifact_ids }}
     steps:
       # Default max profile deletes docker-engine. This job needs it.
       - uses: justinthelaw/maximize-github-runner-space@bbaad53e5c844645ef54d9309adf96be46ab159e # v0.12.4
@@ -198,9 +202,10 @@ jobs:
 
       - name: Upload build log
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: zlyme-build-log-${{ github.run_id }}-${{ inputs.stage }}
+          name: zlyme-build-log-${{ github.run_id }}-${{ inputs.stage }}-${{ github.run_attempt }}
           retention-days: 7
           path: |
             output/zlyme-build.log
@@ -211,17 +216,21 @@ jobs:
             output/build-durations.txt
           if-no-files-found: ignore
 
-      - name: Upload artifacts
+      # Separate the large transfers and retry a failed upload on this runner.
+      # A successful compilation is not a delivered artifact.
+      - name: Upload ota artifacts
+        id: upload_ota
         if: steps.build.outputs.have_image == 'true'
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: zlyme-my355-${{ github.run_id }}
+          name: zlyme-my355-${{ github.run_id }}-${{ inputs.stage }}-${{ github.run_attempt }}-ota
+          compression-level: 0
           retention-days: 1
+          overwrite: true
           path: |
             output/images/zlyme-my355-*.tar
             output/images/zlyme-my355-*.sha256
-            output/images/zlyme.img
-            output/images/zlyme.img.sha256
             output/images/miyoo355_fw.img
             output/images/miyoo355_fw.img.sha256
             output/images/miyoo355_fw-multiboot.img
@@ -231,6 +240,71 @@ jobs:
             output/images/miyoo355_fw-restore.img
             output/images/miyoo355_fw-restore.img.sha256
           if-no-files-found: error
+
+      - name: Retry ota artifacts
+        id: upload_ota_retry
+        if: steps.upload_ota.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: zlyme-my355-${{ github.run_id }}-${{ inputs.stage }}-${{ github.run_attempt }}-ota
+          compression-level: 0
+          retention-days: 1
+          overwrite: true
+          path: |
+            output/images/zlyme-my355-*.tar
+            output/images/zlyme-my355-*.sha256
+            output/images/miyoo355_fw.img
+            output/images/miyoo355_fw.img.sha256
+            output/images/miyoo355_fw-multiboot.img
+            output/images/miyoo355_fw-multiboot.img.sha256
+            output/images/miyoo355_fw-maskrom.img
+            output/images/miyoo355_fw-maskrom.img.sha256
+            output/images/miyoo355_fw-restore.img
+            output/images/miyoo355_fw-restore.img.sha256
+          if-no-files-found: error
+
+      - name: Upload disk artifacts
+        id: upload_disk
+        if: steps.build.outputs.have_image == 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: zlyme-my355-${{ github.run_id }}-${{ inputs.stage }}-${{ github.run_attempt }}-disk
+          retention-days: 1
+          overwrite: true
+          path: |
+            output/images/zlyme.img
+            output/images/zlyme.img.sha256
+          if-no-files-found: error
+
+      - name: Retry disk artifacts
+        id: upload_disk_retry
+        if: steps.upload_disk.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: zlyme-my355-${{ github.run_id }}-${{ inputs.stage }}-${{ github.run_attempt }}-disk
+          retention-days: 1
+          overwrite: true
+          path: |
+            output/images/zlyme.img
+            output/images/zlyme.img.sha256
+          if-no-files-found: error
+
+      # Only finalized uploads count. A failed retry fails the job before
+      # this step, and an absent ID cannot accidentally download all artifacts.
+      - name: Confirm product delivery
+        id: delivery
+        if: steps.build.outputs.have_image == 'true'
+        env:
+          OTA_ID: ${{ steps.upload_ota_retry.outputs.artifact-id || steps.upload_ota.outputs.artifact-id }}
+          DISK_ID: ${{ steps.upload_disk_retry.outputs.artifact-id || steps.upload_disk.outputs.artifact-id }}
+          OTA_OK: ${{ steps.upload_ota.outcome == 'success' || steps.upload_ota_retry.outcome == 'success' }}
+          DISK_OK: ${{ steps.upload_disk.outcome == 'success' || steps.upload_disk_retry.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          test "$OTA_OK" = true && test "$DISK_OK" = true || exit 1
+          [[ "$OTA_ID" =~ ^[1-9][0-9]*$ && "$DISK_ID" =~ ^[1-9][0-9]*$ && "$OTA_ID" != "$DISK_ID" ]] || exit 1
+          echo "artifact_ids=$OTA_ID,$DISK_ID" >> "$GITHUB_OUTPUT"
 
       # One 8GiB cache plus the ARMHF caches fits in the included 10 GB.
       # Saving another 8GiB does not. GitHub deletes the oldest accessed

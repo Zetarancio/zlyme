@@ -198,9 +198,9 @@ jobs:
 
       - name: Require a product image
         env:
-          STAGE_A_HAVE_IMAGE: ${{ needs.stage-a.outputs.have_image }}
-          STAGE_B_HAVE_IMAGE: ${{ needs.stage-b.outputs.have_image }}
-          STAGE_C_HAVE_IMAGE: ${{ needs.stage-c.outputs.have_image }}
+          STAGE_A_HAVE_IMAGE: ${{ needs.stage-a.result == 'success' && needs.stage-a.outputs.have_image == 'true' }}
+          STAGE_B_HAVE_IMAGE: ${{ needs.stage-b.result == 'success' && needs.stage-b.outputs.have_image == 'true' }}
+          STAGE_C_HAVE_IMAGE: ${{ needs.stage-c.result == 'success' && needs.stage-c.outputs.have_image == 'true' }}
         run: sh scripts/ci/require-product-image.sh
 
   release:
@@ -209,7 +209,9 @@ jobs:
       always() && !cancelled() &&
       needs.require-image.result == 'success' &&
       inputs.publish_release == true &&
-      (needs.stage-a.outputs.have_image == 'true' || needs.stage-b.outputs.have_image == 'true' || needs.stage-c.outputs.have_image == 'true')
+      ((needs.stage-a.result == 'success' && needs.stage-a.outputs.have_image == 'true') ||
+       (needs.stage-b.result == 'success' && needs.stage-b.outputs.have_image == 'true') ||
+       (needs.stage-c.result == 'success' && needs.stage-c.outputs.have_image == 'true'))
     permissions:
       contents: write
     runs-on: ubuntu-24.04
@@ -217,11 +219,24 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
+      - name: Select delivered product artifacts
+        id: delivery
+        env:
+          ARTIFACT_IDS: ${{ (needs.stage-a.result == 'success' && needs.stage-a.outputs.have_image == 'true' && needs.stage-a.outputs.artifact_ids) || (needs.stage-b.result == 'success' && needs.stage-b.outputs.have_image == 'true' && needs.stage-b.outputs.artifact_ids) || (needs.stage-c.result == 'success' && needs.stage-c.outputs.have_image == 'true' && needs.stage-c.outputs.artifact_ids) }}
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT_IDS" =~ ^[1-9][0-9]*,[1-9][0-9]*$ ]] || exit 1
+          [[ "${ARTIFACT_IDS%,*}" != "${ARTIFACT_IDS#*,}" ]] || exit 1
+          echo "artifact_ids=$ARTIFACT_IDS" >> "$GITHUB_OUTPUT"
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          pattern: zlyme-my355-*
+          artifact-ids: ${{ steps.delivery.outputs.artifact_ids }}
           merge-multiple: true
           path: output/images
+
+      - name: Require downloaded product files
+        run: sh scripts/ci/product-image-present.sh output/images
 
       # /releases/latest is what Settings → Update hits. workflow_dispatch
       # is not a tag, so the tag is zlyme-<run_id>. Title is zlymeNN (date)
