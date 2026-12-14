@@ -24,16 +24,81 @@ static int latch_set(const char *path)
 	return 0;
 }
 
-/* The lock holder is our parent. When it dies, this process group has
- * to go with it, including a frontend the shell is waiting on. A shell
- * trap does not run during that wait.
+static volatile sig_atomic_t parent_died;
+
+/* The lock descriptor stays open here. The kernel must not drop it
+ * before this process has killed the script group and recorded a pak
+ * it cannot prove is gone.
  */
-static void kill_group(int sig)
+static void note_parent_death(int sig)
 {
 	(void)sig;
-	signal(SIGTERM, SIG_IGN);
-	kill(0, SIGKILL);
-	_exit(143);
+	parent_died = 1;
+}
+
+static void write_latch(const char *latch)
+{
+	int fd;
+
+	fd = open(latch, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOCTTY, 0644);
+	if (fd < 0)
+		return;
+	if (write(fd, "125\n", 4) != 4) {
+		close(fd);
+		unlink(latch);
+		return;
+	}
+	close(fd);
+}
+
+static void trim_line(char *s)
+{
+	size_t n;
+
+	n = strlen(s);
+	while (n > 0 && (s[n - 1] == '\n' || s[n - 1] == '\r' || s[n - 1] == ' '))
+		s[--n] = '\0';
+}
+
+/* A setsid pak is not in the script group. Ask the existing spawn
+ * helper to stop that recorded session. Any other result is unresolved.
+ */
+static void reap_detached(const char *latch)
+{
+	const char *link = getenv("ZLYME_PAK_LEADER");
+	const char *spawn = getenv("ZLYME_PAK_SPAWN");
+	char path[512];
+	int fd, n;
+	pid_t pid;
+	int status;
+
+	if (!link || !link[0])
+		link = "/run/zlyme/pak-leader";
+	fd = open(link, O_RDONLY | O_CLOEXEC | O_NOCTTY);
+	if (fd < 0)
+		return;
+	n = (int)read(fd, path, sizeof path - 1);
+	close(fd);
+	if (n <= 0)
+		return;
+	path[n] = '\0';
+	trim_line(path);
+	if (path[0] == '\0')
+		return;
+	if (!spawn || !spawn[0])
+		spawn = "/usr/sbin/zlyme-pak-spawn";
+	pid = fork();
+	if (pid < 0) {
+		write_latch(latch);
+		return;
+	}
+	if (pid == 0) {
+		execl(spawn, spawn, "--reap", path, (char *)NULL);
+		_exit(125);
+	}
+	if (waitpid(pid, &status, 0) < 0 || !WIFEXITED(status) ||
+	    WEXITSTATUS(status) != 0)
+		write_latch(latch);
 }
 
 int main(int argc, char **argv)
@@ -111,27 +176,50 @@ int main(int argc, char **argv)
 			_exit(127);
 		if (getppid() == 1)
 			_exit(127);
-		if (signal(SIGTERM, kill_group) == SIG_ERR)
-			_exit(127);
-		close(fd);
+		{
+			struct sigaction sa;
+
+			memset(&sa, 0, sizeof sa);
+			sa.sa_handler = note_parent_death;
+			sigemptyset(&sa.sa_mask);
+			if (sigaction(SIGTERM, &sa, NULL) != 0)
+				_exit(127);
+		}
 		script_pid = fork();
 		if (script_pid < 0)
 			_exit(127);
 		if (script_pid == 0) {
+			if (setpgid(0, 0) != 0)
+				_exit(127);
 			signal(SIGTERM, SIG_DFL);
+			close(fd);
 			execl("/bin/sh", "sh", script, (char *)NULL);
 			fprintf(stderr, "zlyme-session: cannot start the session script: %s\n",
 				strerror(errno));
 			_exit(127);
 		}
+		if (setpgid(script_pid, script_pid) != 0 && errno != EACCES)
+			_exit(127);
 		for (;;) {
-			if (waitpid(script_pid, &status, 0) < 0) {
-				if (errno == EINTR)
-					continue;
-				_exit(1);
+			if (waitpid(script_pid, &status, 0) == script_pid)
+				break;
+			if (errno == EINTR && parent_died) {
+				signal(SIGTERM, SIG_IGN);
+				kill(-script_pid, SIGKILL);
+				while (waitpid(script_pid, &status, 0) < 0 && errno == EINTR)
+					;
+				reap_detached(latch);
+				_exit(143);
 			}
-			break;
+			if (errno == EINTR)
+				continue;
+			_exit(1);
 		}
+		if (parent_died) {
+			reap_detached(latch);
+			_exit(143);
+		}
+		close(fd);
 		if (WIFEXITED(status))
 			_exit(WEXITSTATUS(status));
 		_exit(1);

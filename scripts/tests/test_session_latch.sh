@@ -202,4 +202,67 @@ if ! flock -n "$work/lock-death" true; then
 	fail "the lock stayed held after the holder died"
 fi
 
+# A setsid process is outside the script group. An unreaped leader
+# leaves the latch. The process itself is not killed as a side effect.
+cat > "$work/sleeper-detach" << EOF
+#!/bin/sh
+setsid sleep 60 >/dev/null 2>&1 &
+printf '%s\n' "\$!" > "$work/detached"
+printf '%s\n' "$work/leader" > "$work/leader-link"
+sleep 60
+EOF
+chmod +x "$work/sleeper-detach"
+printf '1 1 1 1\n' > "$work/leader"
+cat > "$work/reap" << 'EOF'
+#!/bin/sh
+exit 125
+EOF
+chmod +x "$work/reap"
+: > "$work/detach-ran"
+ZLYME_SESSION_SCRIPT=$work/sleeper-detach \
+ZLYME_PAK_CLEANUP_FAILED=$work/detach-latch \
+ZLYME_SESSION_LOCK=$work/lock-detach \
+ZLYME_PAK_LEADER=$work/leader-link \
+ZLYME_PAK_SPAWN=$work/reap \
+	"$work/zlyme-session" &
+parent=$!
+i=0
+while [ "$i" -lt 50 ]; do
+	if [ -s "$work/detached" ] && [ -s "$work/leader-link" ]; then
+		break
+	fi
+	sleep 0.02
+	i=$((i + 1))
+done
+detached=$(cat "$work/detached" 2>/dev/null || true)
+[ -n "$detached" ] || fail "the detached process did not start"
+kill "$parent"
+i=0
+while [ "$i" -lt 50 ]; do
+	if [ -e "$work/detach-latch" ]; then
+		break
+	fi
+	sleep 0.02
+	i=$((i + 1))
+done
+[ -e "$work/detach-latch" ] || fail "an unreaped pak did not latch cleanup"
+if ! kill -0 "$detached" 2>/dev/null; then
+	fail "cleanup killed a process outside the recorded session"
+fi
+: > "$work/second-ran"
+cat > "$work/second" << EOF
+#!/bin/sh
+printf '%s\n' ran > "$work/second-ran"
+EOF
+chmod +x "$work/second"
+ZLYME_SESSION_SCRIPT=$work/second \
+ZLYME_PAK_CLEANUP_FAILED=$work/detach-latch \
+ZLYME_SESSION_LOCK=$work/lock-detach2 \
+	"$work/zlyme-session"
+if [ -s "$work/second-ran" ]; then
+	fail "a new session started while cleanup was unresolved"
+fi
+kill "$detached" 2>/dev/null || true
+wait "$parent" 2>/dev/null || true
+
 echo "session latch ok"
