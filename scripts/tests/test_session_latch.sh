@@ -157,8 +157,11 @@ fi
 # then free for the next start.
 cat > "$work/sleeper" << EOF
 #!/bin/sh
+trap 'trap - TERM; kill -- -\$\$ 2>/dev/null; exit 143' TERM
 printf '%s\n' "\$\$" > "$work/childpid"
-sleep 30
+sleep 30 &
+printf '%s\n' "\$!" > "$work/grandpid"
+wait
 EOF
 chmod +x "$work/sleeper"
 ZLYME_SESSION_SCRIPT=$work/sleeper \
@@ -168,14 +171,16 @@ ZLYME_SESSION_LOCK=$work/lock-death \
 parent=$!
 i=0
 while [ "$i" -lt 50 ]; do
-	if [ -s "$work/childpid" ]; then
+	if [ -s "$work/childpid" ] && [ -s "$work/grandpid" ]; then
 		break
 	fi
 	sleep 0.02
 	i=$((i + 1))
 done
 child=$(cat "$work/childpid" 2>/dev/null || true)
+grand=$(cat "$work/grandpid" 2>/dev/null || true)
 [ -n "$child" ] || fail "the session script did not start"
+[ -n "$grand" ] || fail "the session child did not start"
 kill "$parent"
 i=0
 while [ "$i" -lt 50 ]; do
@@ -188,6 +193,10 @@ done
 if kill -0 "$child" 2>/dev/null; then
 	kill "$child" 2>/dev/null || true
 	fail "the session script kept running after the lock holder died"
+fi
+if kill -0 "$grand" 2>/dev/null; then
+	kill "$grand" 2>/dev/null || true
+	fail "a session child kept running after the lock holder died"
 fi
 wait "$parent" 2>/dev/null || true
 if ! flock -n "$work/lock-death" true; then

@@ -9,6 +9,10 @@
 # Fonts, icons, version, wifi/bt stubs stay on squashfs. Stock Tools
 # and Emus are copied onto the card from the image glob.
 
+# The lock holder dies with SIGTERM to this process group. The
+# frontend is a child of this shell, so the signal has to reach it.
+trap 'trap - TERM; kill -- -$$ 2>/dev/null; exit 143' TERM
+
 # The selected frontend. NextUI remains the default. The tracer is not it.
 # NextUI paths and stock-pak preparation below are the compatibility
 # adapter. They retire at 21J1 with the live NextUI dependency.

@@ -96,6 +96,8 @@ int main(int argc, char **argv)
 		 * dies, this script must die with it. Otherwise the lock is
 		 * gone and the session loop is still running.
 		 */
+		if (setpgid(0, 0) != 0)
+			_exit(127);
 		if (prctl(PR_SET_PDEATHSIG, SIGTERM) != 0)
 			_exit(127);
 		if (getppid() == 1)
