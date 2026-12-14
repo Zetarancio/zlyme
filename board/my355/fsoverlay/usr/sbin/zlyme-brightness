@@ -134,6 +134,9 @@ case "${1:-}" in
 				exit 1
 				;;
 		esac
+		# A leading zero is not octal. 08 and 09 are decimal steps.
+		delta=$(printf '%s\n' "$delta" | sed 's/^0*//')
+		[ -n "$delta" ] || delta=0
 		if [ "$delta" -gt 10 ]; then
 			echo "zlyme-brightness: invalid step '${req}'" >&2
 			exit 1

@@ -53,6 +53,8 @@ printf '%s\n' disconnected > "$work/drm/card0-HDMI-A-1/status"
 [ "$(cat "$work/panel")" = 0 ] || fail "blanking left the panel on"
 "$bin" unblank
 [ "$(cat "$work/panel")" = 64 ] || fail "unblank did not restore the saved step"
+out=$("$bin" adjust +08)
+[ "$out" = 10 ] || fail "adjust +08 returned $out"
 if grep -q msettings "$bin"; then
 	fail "the brightness command knows the NextUI settings file"
 fi

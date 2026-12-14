@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <iostream>
 #include <string>
+#include <vector>
 
 namespace zlyme {
 namespace {
@@ -27,6 +28,48 @@ namespace {
 Model model;
 bool dirty = true;
 std::atomic<bool> quit_key{false};
+std::atomic<bool> accept_pad{false};
+
+struct OpenPad {
+    SDL_JoystickID id;
+    SDL_Gamepad* pad;
+};
+
+void refresh_gamepads(std::vector<OpenPad>* pads) {
+    int count = 0;
+    SDL_JoystickID* ids = SDL_GetGamepads(&count);
+    if (ids == nullptr)
+        count = 0;
+    for (size_t i = 0; i < pads->size();) {
+        bool live = false;
+        for (int n = 0; n < count; ++n) {
+            if ((*pads)[i].id == ids[n]) {
+                live = true;
+                break;
+            }
+        }
+        if (live) {
+            ++i;
+            continue;
+        }
+        SDL_CloseGamepad((*pads)[i].pad);
+        pads->erase(pads->begin() + static_cast<std::ptrdiff_t>(i));
+    }
+    for (int n = 0; n < count; ++n) {
+        bool seen = false;
+        for (const OpenPad& have : *pads) {
+            if (have.id == ids[n]) {
+                seen = true;
+                break;
+            }
+        }
+        if (seen)
+            continue;
+        if (SDL_Gamepad* pad = SDL_OpenGamepad(ids[n]))
+            pads->push_back(OpenPad{ids[n], pad});
+    }
+    SDL_free(ids);
+}
 
 Status read_for_model(void* /*ctx*/) {
     return read_os_status();
@@ -66,6 +109,8 @@ bool on_key(Rml::Context* /*context*/, Rml::Input::KeyIdentifier key, int /*modi
 }
 
 bool watch_pad(void* /*userdata*/, SDL_Event* event) {
+    if (!accept_pad.load())
+        return false;
     if (event == nullptr || event->type != SDL_EVENT_GAMEPAD_BUTTON_DOWN)
         return false;
     Action action = Action::Tick;
@@ -161,7 +206,12 @@ int shell_main() {
         std::cerr << "zlyme-ui: display init failed: " << SDL_GetError() << '\n';
         return 1;
     }
+    if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD))
+        std::cerr << "zlyme-ui: gamepad subsystem unavailable: " << SDL_GetError() << '\n';
     const bool watch = SDL_AddEventWatch(watch_pad, nullptr);
+    std::vector<OpenPad> pads;
+    refresh_gamepads(&pads);
+    bool presented = false;
     int status = 0;
     bool rml = false;
     Rml::SetSystemInterface(Backend::GetSystemInterface());
@@ -183,6 +233,7 @@ int shell_main() {
     Rml::ElementDocument* document = nullptr;
     if (status == 0) {
         while (!model.quit && !quit_key.load()) {
+            refresh_gamepads(&pads);
             apply_action(&model, Action::Tick, read_for_model, nullptr);
             if (dirty) {
                 if (document != nullptr)
@@ -208,6 +259,10 @@ int shell_main() {
                 status = 1;
                 break;
             }
+            if (!presented) {
+                presented = true;
+                accept_pad.store(true);
+            }
             const auto start = static_cast<std::uint64_t>(SDL_GetTicks());
             const Deadline deadline = next_deadline(context->GetNextUpdateDelay(), start);
             const int wait = wait_ms(deadline, static_cast<std::uint64_t>(SDL_GetTicks()));
@@ -227,6 +282,8 @@ int shell_main() {
         Rml::Shutdown();
     if (watch)
         SDL_RemoveEventWatch(watch_pad, nullptr);
+    for (const OpenPad& pad : pads)
+        SDL_CloseGamepad(pad.pad);
     Backend::Shutdown();
     std::cerr << "zlyme-ui: shell exit status " << status << "\n";
     return status;

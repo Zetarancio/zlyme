@@ -435,13 +435,9 @@ linear_gain() {
 }
 
 wp() {
-	# The worker's life lock is fd 8. A child must not inherit it, or
-	# killing the worker leaves the lock held by wpctl.
-	if [ -n "${ZLYME_VOLUME_WORKER:-}" ]; then
-		"${ZLYME_WPCTL:-wpctl}" "$@" 8>&-
-	else
-		"${ZLYME_WPCTL:-wpctl}" "$@"
-	fi
+	# The life lock is fd 8. A child must not inherit it, or killing
+	# wpctl leaves the lock held.
+	"${ZLYME_WPCTL:-wpctl}" "$@" 8>&-
 }
 
 # 0 applied to every listed sink, 2 no sinks, 1 a command failed.
