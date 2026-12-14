@@ -626,9 +626,10 @@ jack_output() {
 
 # Codec playback uses the jack. HDMI and Bluetooth stay one route level.
 active_level_key() {
-	case "$(active_role)" in
+	role=$(active_role) || return 1
+	case "$role" in
 		hdmi|bt) printf '%s\n' ZLYME_VOLUME ;;
-		*)
+		codec)
 			j=$(jack_output) || return 1
 			if [ "$j" = headphones ]; then
 				printf '%s\n' ZLYME_VOLUME_HEADPHONE
@@ -636,6 +637,7 @@ active_level_key() {
 				printf '%s\n' ZLYME_VOLUME_SPEAKER
 			fi
 			;;
+		*) return 1 ;;
 	esac
 }
 
@@ -652,7 +654,7 @@ seed_levels() {
 		legacy=$(python3 - "$path" << 'PY'
 import struct, sys
 data = open(sys.argv[1], "rb").read()
-if len(data) < 16:
+if len(data) != 32:
     sys.exit(0)
 ver, _b, hp, sp = struct.unpack_from("<4i", data, 0)
 if ver != 2 or not (0 <= sp <= 20 and 0 <= hp <= 20):
@@ -684,7 +686,7 @@ PY
 
 volume() {
 	seed_levels || return 1
-	key=$(active_level_key)
+	key=$(active_level_key) || return 1
 	v=$(saved "$key" || true)
 	[ -n "$v" ] || return 1
 	printf '%s\n' "$v"
@@ -836,10 +838,11 @@ apply_route_level() {
 # Jack change. The stored levels stay. HDMI and Bluetooth are not retargeted.
 apply_jack() {
 	seed_levels || return 1
-	case "$(active_role)" in
+	role=$(active_role) || return 0
+	case "$role" in
 		hdmi|bt) return 0 ;;
+		codec) apply_route_level codec ;;
 	esac
-	apply_route_level codec
 }
 
 active_role() {
@@ -909,7 +912,7 @@ remember)
 	esac
 	;;
 status)
-	sink=$(active_role)
+	sink=$(active_role || true)
 	printf 'sink: %s\n' "$sink"
 	printf 'preference: %s\n' "$(pref)"
 	if reason=$(why_unavailable "$sink"); then
@@ -973,7 +976,7 @@ test)
 export)
 	printf 'XDG_RUNTIME_DIR=%s; export XDG_RUNTIME_DIR\n' "$RT"
 	printf 'PIPEWIRE_RUNTIME_DIR=%s; export PIPEWIRE_RUNTIME_DIR\n' "$RT"
-	printf 'ZLYME_SINK=%s; export ZLYME_SINK\n' "$(active_role)"
+	printf 'ZLYME_SINK=%s; export ZLYME_SINK\n' "$(active_role || true)"
 	;;
 apply-saved)
 	apply_saved

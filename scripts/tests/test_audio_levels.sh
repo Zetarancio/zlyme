@@ -56,7 +56,7 @@ printf 'ZLYME_CFG=%s\n' "$work/cfg2" > "$work/z2.conf"
 printf 'ZLYME_VOLUME=40\nZLYME_VOLUME_SRC=pipewire-cubic\n' > "$work/cfg2/audio.conf"
 python3 - << PY
 import struct
-open("$work/legacy.bin", "wb").write(struct.pack("<9i", 2, 5, 4, 9, 0, 0, 0, 0, 0))
+open("$work/legacy.bin", "wb").write(struct.pack("<8i", 2, 5, 4, 9, 0, 0, 0, 0))
 PY
 before=$(sha256sum "$work/legacy.bin")
 ZLYME_CONF=$work/z2.conf ZLYME_MSETTINGS=$work/legacy.bin \
@@ -66,11 +66,25 @@ grep -q '^ZLYME_VOLUME_HEADPHONE=20$' "$work/cfg2/audio.conf" || fail "legacy he
 [ "$(sha256sum "$work/legacy.bin")" = "$before" ] || fail "import rewrote the legacy settings file"
 python3 - << PY
 import struct
-open("$work/legacy.bin", "wb").write(struct.pack("<9i", 2, 5, 1, 1, 0, 0, 0, 0, 0))
+open("$work/legacy.bin", "wb").write(struct.pack("<8i", 2, 5, 1, 1, 0, 0, 0, 0))
 PY
 ZLYME_CONF=$work/z2.conf ZLYME_MSETTINGS=$work/legacy.bin \
 	sh "$AUDIO" getSystemVolume >/dev/null
 grep -q '^ZLYME_VOLUME_SPEAKER=45$' "$work/cfg2/audio.conf" || fail "a later legacy file replaced the speaker"
+mkdir -p "$work/cfg3"
+printf 'ZLYME_CFG=%s\n' "$work/cfg3" > "$work/z3.conf"
+printf 'ZLYME_VOLUME=40\nZLYME_VOLUME_SRC=pipewire-cubic\n' > "$work/cfg3/audio.conf"
+python3 - << PY
+import struct
+open("$work/short.bin", "wb").write(struct.pack("<4i", 2, 5, 4, 9))
+open("$work/long.bin", "wb").write(struct.pack("<9i", 2, 5, 3, 3, 0, 0, 0, 0, 0))
+PY
+ZLYME_CONF=$work/z3.conf ZLYME_MSETTINGS=$work/short.bin \
+	sh "$AUDIO" getSystemVolume >/dev/null
+grep -q '^ZLYME_VOLUME_SPEAKER=40$' "$work/cfg3/audio.conf" || fail "a short settings file was imported"
+ZLYME_CONF=$work/z3.conf ZLYME_MSETTINGS=$work/long.bin \
+	sh "$AUDIO" getSystemVolume >/dev/null
+grep -q '^ZLYME_VOLUME_SPEAKER=40$' "$work/cfg3/audio.conf" || fail "a longer settings file was imported"
 # An explicit user write of 40 is stored, including when 42 was the previous value.
 printf '%s\n' speaker > "$work/run/jack"
 printf '%s\n' codec > "$work/rt/active"
@@ -99,5 +113,12 @@ fi
 printf '%s\n' speaker > "$work/run/jack"
 sh "$AUDIO" reapply
 [ "$(cat "$work/cfg/audio.conf")" = "$before" ] || fail "reapply changed the stored level"
+rm -f "$work/rt/active"
+before=$(cat "$work/cfg/audio.conf")
+if sh "$AUDIO" setSystemVolume 15; then
+	fail "a missing route accepted a volume change"
+fi
+[ "$(cat "$work/cfg/audio.conf")" = "$before" ] || fail "a missing route changed the stored level"
+printf '%s\n' codec > "$work/rt/active"
 
 echo "audio levels ok"
