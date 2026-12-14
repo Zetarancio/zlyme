@@ -74,6 +74,7 @@ jobs:
             sudo apt-get install -y --no-install-recommends lua5.4
           fi
           sh scripts/tests/test_audio_levels.sh
+          sh scripts/tests/test_pipewire_service.sh
           sh scripts/tests/test_launch_prep.sh
 
   artbook-changes:

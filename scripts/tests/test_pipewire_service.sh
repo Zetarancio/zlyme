@@ -109,6 +109,7 @@ for path in ("$work/rt/pipewire-0", "$work/rt/pulse/native"):
 PY
 
 export ZLYME_CFG=$work/cfg
+export ZLYME_AUDIO_HOLD=$work/audio-hold
 printf 'ZLYME_CFG=%s\n' "$work/cfg" > "$work/z.conf"
 export ZLYME_CONF=$work/z.conf
 export ZLYME_AUDIO=$AUDIO
@@ -180,6 +181,7 @@ EOF
 if sh "$AUDIO" hold 40; then
 	fail "failed wpctl was treated as success"
 fi
+rm -f "$ZLYME_AUDIO_HOLD"
 # Three nodes, tab separated, all seen by node-id.
 [ "$(sh "$AUDIO" node-id bt)" = 9 ] || fail "bt id"
 [ "$(sh "$AUDIO" node-id hdmi)" = 8 ] || fail "hdmi id"
@@ -341,6 +343,8 @@ printf 'ZLYME_VOLUME=0\nZLYME_VOLUME_SRC=pipewire-cubic\nZLYME_SINK_PREF=auto\n'
 : > "$WP_LOG"
 printf '%s\n' speaker > "$work/jack"
 export ZLYME_JACK_STATE=$work/jack
+# auto with the A2DP node is the headset. Volume still applies to every sink.
+printf '%s\n' bt > "$work/rt/active"
 sh "$AUDIO" setSystemVolume 0 || fail "mute"
 i=0
 while [ "$i" -lt 40 ]; do
@@ -362,6 +366,7 @@ rm -f "$work/rt/active"
 sh "$AUDIO" hold 40 || fail "hold"
 grep -q '^ZLYME_VOLUME=0$' "$work/cfg/audio.conf" || fail "hold rewrote the saved volume"
 grep -q 'set-volume 33 0.064000' "$WP_LOG" || fail "hold did not apply $(cat "$WP_LOG")"
+rm -f "$ZLYME_AUDIO_HOLD"
 # The old key, present or not, must not be what identifies the codec.
 cat > "$work/dump.json" << 'EOF'
 [
@@ -417,6 +422,7 @@ unset ZLYME_PW_DUMP ZLYME_PW_NODES
 saved=$ZLYME_PW_RUNTIME
 export ZLYME_PW_RUNTIME=$work/down
 mkdir -p "$ZLYME_PW_RUNTIME"
+printf '%s\n' codec > "$ZLYME_PW_RUNTIME/active"
 unset ZLYME_PW_NODES ZLYME_PW_DUMP
 : > "$WP_LOG"
 if ! sh "$AUDIO" setSystemVolume 10 >/dev/null 2>&1; then
@@ -494,6 +500,7 @@ chmod 755 "$work/bin/wpctl"
 export WP_BUSY=$work/wp-busy
 rm -rf "$WP_BUSY" "$ZLYME_PW_RUNTIME/volume.life" "$ZLYME_PW_RUNTIME/volume.state"
 printf 'codec\t55\n' > "$work/nodes"
+printf 'codec\n' > "$work/rt/active"
 printf 'ZLYME_VOLUME=0\nZLYME_VOLUME_SRC=pipewire-cubic\nZLYME_SINK_PREF=auto\n' > "$work/cfg/audio.conf"
 : > "$WP_LOG"
 start=$(date +%s%N)
