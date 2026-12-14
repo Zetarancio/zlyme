@@ -36,9 +36,32 @@ usage: $(basename "$0") <command>
 EOF
 }
 
+# 0 prints the value. 1 means the key is absent. 2 means the file
+# could not be read. A read failure is not a missing key.
 saved() {
-	[ -r "$STATE" ] || return 1
-	sed -n "s/^$1=//p" "$STATE" | tail -n 1
+	if [ ! -e "$STATE" ]; then
+		return 1
+	fi
+	if [ ! -r "$STATE" ]; then
+		return 2
+	fi
+	out=$(sed -n "s/^$1=//p" "$STATE") || return 2
+	[ -n "$out" ] || return 1
+	printf '%s\n' "$out" | tail -n 1
+}
+
+# Prints the stored value, or nothing when the key is absent.
+# Returns 1 when the file cannot be read.
+read_level() {
+	_rl_rc=0
+	_rl_v=$(saved "$1") || _rl_rc=$?
+	if [ "$_rl_rc" -eq 2 ]; then
+		return 1
+	fi
+	if [ "$_rl_rc" -ne 0 ]; then
+		_rl_v=
+	fi
+	printf '%s\n' "$_rl_v"
 }
 
 save() {
@@ -46,7 +69,7 @@ save() {
 }
 
 # One replacement for every related key. Nested callers share the
-# mkdir lock so a later failure does not publish a prefix of the change.
+# flock so a later failure does not publish a prefix of the change.
 _audio_lock_depth=0
 state_lock() {
 	dir=$(dirname "$STATE")
@@ -691,10 +714,12 @@ active_level_key() {
 }
 
 # Fill a missing level once. An existing key is never replaced.
-# A valid legacy step file is read and left byte for byte.
+# A valid 36-byte legacy settings record may supply the first value.
+# That read retires with zlyme-migrate-45. It is not a permanent search.
+# A read failure is not a missing key, so it cannot replace a newer value.
 seed_levels() {
-	sp=$(saved ZLYME_VOLUME_SPEAKER || true)
-	hp=$(saved ZLYME_VOLUME_HEADPHONE || true)
+	sp=$(read_level ZLYME_VOLUME_SPEAKER) || return 1
+	hp=$(read_level ZLYME_VOLUME_HEADPHONE) || return 1
 	if [ -n "$sp" ] && [ -n "$hp" ]; then
 		return 0
 	fi
@@ -719,15 +744,15 @@ PY
 			hp=$(( $2 * 5 ))
 		fi
 	fi
-	base=$(saved ZLYME_VOLUME || true)
+	base=$(read_level ZLYME_VOLUME) || return 1
 	if ! base=$(clamp_volume "$base"); then
 		base=40
 	fi
 	[ -n "$sp" ] || sp=$base
 	[ -n "$hp" ] || hp=$base
 	# Re-read under the caller's lock. An existing key is not replaced.
-	cur_sp=$(saved ZLYME_VOLUME_SPEAKER || true)
-	cur_hp=$(saved ZLYME_VOLUME_HEADPHONE || true)
+	cur_sp=$(read_level ZLYME_VOLUME_SPEAKER) || return 1
+	cur_hp=$(read_level ZLYME_VOLUME_HEADPHONE) || return 1
 	pair=
 	if [ -z "$cur_sp" ]; then
 		pair="$pair ZLYME_VOLUME_SPEAKER $sp"
@@ -863,7 +888,7 @@ set_volume() {
 migrate_volume() {
 	src=$(saved ZLYME_VOLUME_SRC || true)
 	if [ "$src" != pipewire-cubic ]; then
-		now=$(saved ZLYME_VOLUME || true)
+		now=$(read_level ZLYME_VOLUME) || return 1
 		if [ -z "$now" ]; then
 			now=$(amixer -c "$CARD" sget "$VOLCTL" 2>/dev/null |
 				sed -n 's/.*\[\([0-9]*\)%\].*/\1/p' | head -n 1)
@@ -896,20 +921,21 @@ apply_route_level() {
 	seed_levels || return 1
 	case "$role" in
 		hdmi|bt)
-			v=$(saved ZLYME_VOLUME || true)
-			v=$(clamp_volume "$v") || v=40
+			v=$(read_level ZLYME_VOLUME) || return 1
+			v=$(clamp_volume "$v") || return 1
 			;;
 		codec)
 			# The role file may still name the previous route. An unreadable
 			# jack is not the speaker.
 			j=$(jack_output) || return 1
 			if [ "$j" = headphones ]; then
-				v=$(saved ZLYME_VOLUME_HEADPHONE || true)
+				v=$(read_level ZLYME_VOLUME_HEADPHONE) || return 1
 			else
-				v=$(saved ZLYME_VOLUME_SPEAKER || true)
+				v=$(read_level ZLYME_VOLUME_SPEAKER) || return 1
 			fi
 			v=$(clamp_volume "$v") || return 1
-			if [ "$(saved ZLYME_VOLUME || true)" != "$v" ]; then
+			cur=$(read_level ZLYME_VOLUME) || return 1
+			if [ "$cur" != "$v" ]; then
 				save ZLYME_VOLUME "$v" || return 1
 			fi
 			;;
@@ -942,8 +968,6 @@ active_role() {
 
 # The current level is read only after state_lock. A relative step
 # cannot be computed from a value another writer has already replaced.
-# ZLYME_AUDIO_AFTER_READ is empty in production. A test may set it to
-# widen the locked section so two adjustments must serialize.
 change_volume() {
 	req=$1
 	state_lock || return 1
@@ -964,12 +988,6 @@ change_volume() {
 		state_unlock
 		return 1
 	fi
-	if [ -n "${ZLYME_AUDIO_AFTER_READ:-}" ]; then
-		sh -c "$ZLYME_AUDIO_AFTER_READ" || {
-			state_unlock
-			return 1
-		}
-	fi
 	new=
 	premute=
 	case "$req" in
@@ -980,7 +998,10 @@ change_volume() {
 			fi
 			;;
 		unmute)
-			restore=$(saved ZLYME_PREMUTE || true)
+			restore=$(read_level ZLYME_PREMUTE) || {
+				state_unlock
+				return 1
+			}
 			new=${restore:-50}
 			new=$(clamp_volume "$new") || new=50
 			;;
@@ -989,7 +1010,10 @@ change_volume() {
 				premute=$now
 				new=0
 			else
-				restore=$(saved ZLYME_PREMUTE || true)
+				restore=$(read_level ZLYME_PREMUTE) || {
+					state_unlock
+					return 1
+				}
 				new=${restore:-50}
 				new=$(clamp_volume "$new") || new=50
 			fi
@@ -1088,8 +1112,18 @@ hold)
 	if ! pipewire_up; then
 		exit 0
 	fi
+	# Wait for an in-flight worker. It re-reads this hold file before
+	# it releases the life lock, so its gain cannot land afterwards.
+	mkdir -p "$RT" || exit 1
+	exec 8>>"$RT/volume.life"
+	if ! flock 8; then
+		exec 8>&-
+		exit 1
+	fi
 	apply_gain "$v"
 	rc=$?
+	flock -u 8
+	exec 8>&-
 	[ "$rc" -eq 2 ] && exit 0
 	exit "$rc"
 	;;

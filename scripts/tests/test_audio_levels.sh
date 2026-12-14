@@ -141,18 +141,48 @@ out=$(ZLYME_AUDIO_HOLD=$work/run/hold sh "$AUDIO" reapply)
 grep -q '^ZLYME_VOLUME=30$' "$work/cfg/audio.conf" || fail "wake changed the saved level"
 [ "$before" != "$(cat "$work/cfg/audio.conf")" ] || fail "relative step did not change the file"
 
-# Two overlapping relative steps must both be applied. The delay runs
-# after the locked read, so the second writer cannot sample the first
-# value.
+# Two overlapping relative steps must both be applied. sed sleeps while
+# extracting the speaker level. A read outside the state lock then loses
+# an update. Production has no delay hook.
 sh "$AUDIO" setSystemVolume 40 >/dev/null
-ZLYME_AUDIO_AFTER_READ='sleep 0.2' sh "$AUDIO" setSystemVolume +5 >/dev/null &
-ZLYME_AUDIO_AFTER_READ='sleep 0.2' sh "$AUDIO" setSystemVolume +5 >/dev/null &
+mkdir -p "$work/slowbin"
+cat > "$work/slowbin/sed" << 'EOF'
+#!/bin/sh
+if [ "$1" = -n ] && printf '%s\n' "$2" | grep -q 'ZLYME_VOLUME_SPEAKER='; then
+	sleep 0.25
+fi
+exec /usr/bin/sed "$@"
+EOF
+chmod +x "$work/slowbin/sed"
+PATH="$work/slowbin:$PATH" sh "$AUDIO" setSystemVolume +5 >/dev/null &
+PATH="$work/slowbin:$PATH" sh "$AUDIO" setSystemVolume +5 >/dev/null &
 wait
 grep -q '^ZLYME_VOLUME=50$' "$work/cfg/audio.conf" || fail "concurrent +5 lost an update ($(grep '^ZLYME_VOLUME=' "$work/cfg/audio.conf"))"
 grep -q '^ZLYME_VOLUME_SPEAKER=50$' "$work/cfg/audio.conf" || fail "concurrent +5 left the speaker behind"
 if sh "$AUDIO" setSystemVolume '+5+5'; then
 	fail "a malformed relative volume was accepted"
 fi
+before=$(cat "$work/cfg/audio.conf")
+mkdir -p "$work/badbin"
+cat > "$work/badbin/sed" << 'EOF'
+#!/bin/sh
+exit 2
+EOF
+chmod +x "$work/badbin/sed"
+if PATH="$work/badbin:$PATH" sh "$AUDIO" setSystemVolume +5 >/dev/null; then
+	fail "a volume read error was accepted"
+fi
+[ "$(cat "$work/cfg/audio.conf")" = "$before" ] || fail "a volume read error changed the file"
+mkdir -p "$work/badgrep"
+cat > "$work/badgrep/grep" << 'EOF'
+#!/bin/sh
+exit 2
+EOF
+chmod +x "$work/badgrep/grep"
+if PATH="$work/badgrep:/usr/bin:/bin" sh "$AUDIO" setSystemVolume +5 >/dev/null; then
+	fail "a volume rewrite error was accepted"
+fi
+[ "$(cat "$work/cfg/audio.conf")" = "$before" ] || fail "a volume rewrite error changed the file"
 
 # Sleep publishes the hold gain. The saved percent stays. The real
 # WirePlumber hook reads that metadata.
@@ -212,6 +242,77 @@ registered.execute({
   get_source = function() return source end,
 })
 assert(got and got.volume == 0.0, "hook applied a non-zero gain for metadata 0")
+metadata = { find = function() return "100" end }
+got = nil
+registered.execute({
+  get_subject = function() return node end,
+  get_source = function() return source end,
+})
+assert(got and got.volume == 1.0, "hook ignored a published gain")
 PY
+
+# A jack or route change during silence publishes the hold gain.
+# The saved levels stay.
+: > "$work/meta"
+: > "$work/gain"
+printf '%s\n' headphones > "$work/run/jack"
+PATH="$work/bin:$PATH" ZLYME_PW_RUNTIME=$work/rt ZLYME_AUDIO_HOLD=$work/run/hold \
+	ZLYME_PW_NODES=$work/nodes ZLYME_WPCTL=$work/bin/wpctl \
+	sh "$AUDIO" apply-jack
+grep -q '^ZLYME_VOLUME_SPEAKER=50$' "$work/cfg/audio.conf" || fail "jack during sleep rewrote the speaker"
+grep -q '^ZLYME_VOLUME_HEADPHONE=' "$work/cfg/audio.conf" || fail "jack during sleep lost the headphones"
+tail -n 1 "$work/meta" | grep -q 'zlyme.volume 0' || fail "jack during sleep published the saved gain ($(cat "$work/meta"))"
+saved=$(cat "$work/cfg/audio.conf")
+printf '%s\n' hdmi > "$work/rt/active"
+PATH="$work/bin:$PATH" ZLYME_PW_RUNTIME=$work/rt ZLYME_AUDIO_HOLD=$work/run/hold \
+	ZLYME_PW_NODES=$work/nodes ZLYME_WPCTL=$work/bin/wpctl \
+	sh "$AUDIO" apply-route hdmi
+tail -n 1 "$work/meta" | grep -q 'zlyme.volume 0' || fail "route during sleep published the saved gain ($(cat "$work/meta"))"
+[ "$(cat "$work/cfg/audio.conf")" = "$saved" ] || fail "route during sleep changed a stored level"
+printf '%s\n' codec > "$work/rt/active"
+printf '%s\n' speaker > "$work/run/jack"
+
+# A worker already applying the saved gain must not be the last writer
+# after silence is established.
+cat > "$work/bin/wpctl" << EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> "$work/gain"
+if [ ! -f "$work/wp-once" ]; then
+	touch "$work/wp-once"
+	sleep 0.4
+fi
+exit 0
+EOF
+chmod +x "$work/bin/wpctl"
+: > "$work/gain"
+rm -f "$work/run/hold" "$work/wp-once"
+PATH="$work/bin:$PATH" ZLYME_PW_RUNTIME=$work/rt \
+	ZLYME_PW_NODES=$work/nodes ZLYME_WPCTL=$work/bin/wpctl \
+	sh "$AUDIO" setSystemVolume 40 >/dev/null
+i=0
+while [ ! -s "$work/gain" ] && [ "$i" -lt 50 ]; do
+	sleep 0.02
+	i=$((i + 1))
+done
+[ -s "$work/gain" ] || fail "the volume worker did not start"
+PATH="$work/bin:$PATH" ZLYME_PW_RUNTIME=$work/rt ZLYME_AUDIO_HOLD=$work/run/hold \
+	ZLYME_PW_NODES=$work/nodes ZLYME_WPCTL=$work/bin/wpctl \
+	sh "$AUDIO" hold 0
+head -n 1 "$work/gain" | grep -q ' 0$' && fail "the worker had no in-flight gain to correct"
+tail -n 1 "$work/gain" | grep -q ' 0$' || fail "silence lost to the in-flight worker ($(cat "$work/gain"))"
+grep -q '^ZLYME_VOLUME=40$' "$work/cfg/audio.conf" || fail "the in-flight worker changed the saved level"
+tail -n 1 "$work/meta" | grep -q 'zlyme.volume 0' || fail "the in-flight worker left a non-zero metadata"
+
+# Wake restores the current saved percent, including zero.
+PATH="$work/bin:$PATH" ZLYME_PW_RUNTIME=$work/rt ZLYME_AUDIO_HOLD=$work/run/hold \
+	ZLYME_PW_NODES=$work/nodes ZLYME_WPCTL=$work/bin/wpctl \
+	sh "$AUDIO" setSystemVolume 0 >/dev/null
+out=$(PATH="$work/bin:$PATH" ZLYME_PW_RUNTIME=$work/rt ZLYME_AUDIO_HOLD=$work/run/hold \
+	ZLYME_PW_NODES=$work/nodes ZLYME_WPCTL=$work/bin/wpctl \
+	sh "$AUDIO" reapply)
+[ "$out" = 0 ] || fail "wake at zero restored $out"
+[ ! -e "$work/run/hold" ] || fail "wake at zero left the silence flag"
+grep -q '^ZLYME_VOLUME=0$' "$work/cfg/audio.conf" || fail "wake at zero changed the saved level"
+tail -n 1 "$work/meta" | grep -q 'zlyme.volume 0' || fail "wake at zero published a different gain"
 
 echo "audio levels ok"
