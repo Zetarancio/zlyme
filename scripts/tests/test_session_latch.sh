@@ -8,22 +8,9 @@ fail() { echo "session-latch: $*" >&2; exit 1; }
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$work/bbflock"
-cat > "$work/bbflock/flock" << 'EOF'
-#!/bin/sh
-# BusyBox flock accepts -s -x -u -n only. -E is util-linux.
-for _a in "$@"; do
-	case "$_a" in
-		-E|--conflict-exit-code)
-			echo "busybox flock: unsupported option" >&2
-			exit 1
-			;;
-	esac
-done
-exec /usr/bin/flock "$@"
-EOF
-chmod 755 "$work/bbflock/flock"
-export PATH="$work/bbflock:$PATH"
+cc -Wall -Wextra -Werror -o "$work/zlyme-session" \
+	"$ROOT/package/system/zlyme-session/session-lock.c"
+export ZLYME_SESSION_SCRIPT=$session
 if [ -e /tmp/zlyme-ota ]; then
 	fail "/tmp/zlyme-ota is present, so S28 would defer for a reason this test does not cover"
 fi
@@ -68,7 +55,7 @@ ZLYME_SESSION_LOCK=$work/lock \
 ZLYME_SESSION_AFTER_LOCK=holder \
 ZLYME_SESSION_AFTER_LOCK_LOG=$work/owners \
 ZLYME_SESSION_LOCK_HOLD=2 \
-	sh "$session" &
+	"$work/zlyme-session" &
 holder=$!
 i=0
 while [ "$i" -lt 50 ]; do
@@ -84,7 +71,7 @@ ZLYME_PAK_CLEANUP_FAILED=$work/absent-latch \
 ZLYME_SESSION_LOCK=$work/lock \
 ZLYME_SESSION_AFTER_LOCK=contender \
 ZLYME_SESSION_AFTER_LOCK_LOG=$work/owners \
-	sh "$session"
+	"$work/zlyme-session"
 wait "$holder"
 if grep -qx contender "$work/owners"; then
 	fail "a second session passed the lock"
@@ -118,7 +105,7 @@ ZLYME_SESSION_LOCK=$work/lock2 \
 ZLYME_SESSION_BEFORE_LOCK="printf '%s\n' 125 > '$work/latch'" \
 ZLYME_SESSION_AFTER_LOCK=ran \
 ZLYME_SESSION_AFTER_LOCK_LOG=$work/recheck \
-	sh "$session"
+	"$work/zlyme-session"
 if [ -s "$work/recheck" ]; then
 	fail "the session continued after the latch appeared"
 fi
@@ -126,23 +113,21 @@ if [ -e "$work/ran" ]; then
 	fail "the rechecked latch started a frontend"
 fi
 
-nof=$work/nof
-mkdir -p "$nof"
-for _c in basename mkdir printf readlink stat; do
-	ln -s "$(command -v "$_c")" "$nof/$_c"
-done
+: > "$work/not-a-directory"
 rc=0
-PATH=$nof \
-	ZLYME_FRONTEND=$front \
+ZLYME_FRONTEND=$front \
 	ZLYME_PAK_CLEANUP_FAILED=$work/absent-latch \
-	ZLYME_SESSION_LOCK=$work/lock3 \
+	ZLYME_SESSION_LOCK=$work/not-a-directory/lock \
 	ZLYME_SESSION_AFTER_LOCK=ran \
 	ZLYME_SESSION_AFTER_LOCK_LOG=$work/nolock \
-	/bin/sh "$session" >"$work/nolock.out" 2>&1 || rc=$?
-[ "$rc" -ne 0 ] || fail "a missing flock command started the session"
-grep -q 'session lock is unavailable' "$work/nolock.out" || fail "a missing flock command was a different failure ($(cat "$work/nolock.out"))"
+	"$work/zlyme-session" >"$work/nolock.out" 2>&1 || rc=$?
+[ "$rc" -ne 0 ] || fail "a lock setup failure started the session"
+grep -q 'session lock failed' "$work/nolock.out" || fail "a lock setup failure looked like contention ($(cat "$work/nolock.out"))"
+if grep -q 'already running' "$work/nolock.out"; then
+	fail "a lock setup failure was reported as contention"
+fi
 if [ -s "$work/nolock" ]; then
-	fail "a missing flock command reached the locked section"
+	fail "a lock setup failure reached the session"
 fi
 
 # A child must not keep the lock after the session exits.
@@ -152,7 +137,7 @@ ZLYME_PAK_CLEANUP_FAILED=$work/absent-latch \
 ZLYME_SESSION_LOCK=$work/lock4 \
 ZLYME_SESSION_AFTER_LOCK=holder \
 ZLYME_SESSION_FD_PROBE=$work/probe \
-	sh "$session"
+	"$work/zlyme-session"
 i=0
 while [ "$i" -lt 50 ]; do
 	if [ -s "$work/probe" ]; then

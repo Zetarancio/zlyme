@@ -39,16 +39,32 @@ publish
 [ -L "$work/run/library-generation" ] || fail "a regular library-generation file was kept"
 [ "$(cat "$work/run/library-generation")" = 5 ] || fail "the two names disagree"
 
-# The alias cannot replace a directory. The counter must stay put.
+# The alias cannot replace a directory. The counter must not be published first.
 printf '%s\n' 7 > "$work/run/bios-generation"
 rm -f "$work/run/library-generation"
 mkdir "$work/run/library-generation"
-if publish; then
+mvlog=$work/mv.log
+: > "$mvlog"
+mvbin=$work/mvbin
+mkdir -p "$mvbin"
+cat > "$mvbin/mv" << EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> "$mvlog"
+exec /bin/mv "\$@"
+EOF
+chmod 755 "$mvbin/mv"
+if ZLYME_STORAGE_PATH="$mvbin:$PATH" ZLYME_STORAGE_RUN=$work/run ZLYME_STORAGE_PUBLISH_ONLY=1 "$storage"; then
 	fail "publication succeeded when the alias could not be installed"
+fi
+if grep -q 'bios-generation' "$mvlog"; then
+	fail "the counter was published before the alias failed"
 fi
 [ "$(cat "$work/run/bios-generation")" = 7 ] || fail "a failed alias advanced the counter ($(cat "$work/run/bios-generation"))"
 rm -rf "$work/run/library-generation"
 ln -s bios-generation "$work/run/library-generation"
+printf '%s\n' '4 trailing' > "$work/run/bios-generation"
+publish
+[ "$(cat "$work/run/bios-generation")" = 1 ] || fail "trailing text was accepted as a counter"
 
 # No lock command, no write.
 printf '%s\n' 3 > "$work/run/bios-generation"

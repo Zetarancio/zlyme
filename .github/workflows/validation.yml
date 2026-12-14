@@ -62,6 +62,11 @@ jobs:
           python3 scripts/tests/test_rootfs_reconciliation.py
           python3 scripts/tests/test_squashfs_path_list.py
           sh scripts/tests/test_dependabot_config.sh
+          sh scripts/tests/test_frontend_ready.sh
+          sh scripts/tests/test_session_latch.sh
+          sh scripts/tests/test_library_generation.sh
+          sh scripts/tests/test_brightness.sh
+          sh scripts/tests/test_audio_levels.sh
 
   artbook-changes:
     runs-on: ubuntu-24.04

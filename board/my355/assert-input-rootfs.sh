@@ -91,6 +91,7 @@ files=(
 	usr/sbin/zlyme-keylidmon
 	usr/sbin/zlyme-session
 	usr/sbin/nextui-session
+	usr/share/zlyme/zlyme-session.sh
 	usr/share/zlyme/pak-input.sh
 	usr/lib/gamecontrollerdb.txt
 	usr/bin/ra-run
@@ -120,7 +121,7 @@ check_copy() {
 	fi
 }
 
-check_copy package/system/zlyme-session/zlyme-session usr/sbin/zlyme-session
+check_copy package/system/zlyme-session/zlyme-session usr/share/zlyme/zlyme-session.sh
 if [ "$(readlink "$tmp/usr/sbin/nextui-session")" != zlyme-session ]; then
 	echo "input-rootfs: nextui-session is not the zlyme-session compatibility name" >&2
 	exit 1

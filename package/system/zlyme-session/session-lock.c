@@ -1,0 +1,103 @@
+/*
+ * Hold the session lock until the session script exits.
+ * The script does not inherit the lock descriptor, so a child cannot
+ * keep the lock after that process is gone.
+ */
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+static int latch_set(const char *path)
+{
+	struct stat st;
+
+	if (lstat(path, &st) == 0)
+		return 1;
+	return 0;
+}
+
+int main(int argc, char **argv)
+{
+	const char *script = getenv("ZLYME_SESSION_SCRIPT");
+	const char *lock = getenv("ZLYME_SESSION_LOCK");
+	const char *latch = getenv("ZLYME_PAK_CLEANUP_FAILED");
+	const char *before = getenv("ZLYME_SESSION_BEFORE_LOCK");
+	int fd;
+	pid_t pid;
+	int status;
+
+	(void)argc;
+	(void)argv;
+	if (!script || !script[0])
+		script = "/usr/share/zlyme/zlyme-session.sh";
+	if (!lock || !lock[0])
+		lock = "/run/zlyme/session.lock";
+	if (!latch || !latch[0])
+		latch = "/run/zlyme/pak-cleanup-failed";
+	if (latch_set(latch)) {
+		fprintf(stderr, "zlyme-session: pak cleanup unresolved; frontend not started\n");
+		return 0;
+	}
+	if (before && before[0]) {
+		if (system(before) != 0)
+			return 1;
+	}
+	{
+		char parent[256];
+		char *slash;
+
+		if (snprintf(parent, sizeof parent, "%s", lock) >= (int)sizeof parent) {
+			fprintf(stderr, "zlyme-session: session lock failed: name too long\n");
+			return 1;
+		}
+		slash = strrchr(parent, '/');
+		if (slash && slash != parent) {
+			*slash = '\0';
+			if (mkdir(parent, 0755) != 0 && errno != EEXIST) {
+				fprintf(stderr, "zlyme-session: session lock failed: %s\n",
+					strerror(errno));
+				return 1;
+			}
+		}
+	}
+	fd = open(lock, O_RDWR | O_CREAT | O_CLOEXEC | O_NOCTTY, 0644);
+	if (fd < 0) {
+		fprintf(stderr, "zlyme-session: session lock failed: %s\n", strerror(errno));
+		return 1;
+	}
+	if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
+		if (errno == EWOULDBLOCK || errno == EAGAIN) {
+			fprintf(stderr, "zlyme-session: session already running\n");
+			return 0;
+		}
+		fprintf(stderr, "zlyme-session: session lock failed: %s\n", strerror(errno));
+		return 1;
+	}
+	if (latch_set(latch)) {
+		fprintf(stderr, "zlyme-session: pak cleanup unresolved; frontend not started\n");
+		return 0;
+	}
+	pid = fork();
+	if (pid < 0) {
+		fprintf(stderr, "zlyme-session: session lock failed: %s\n", strerror(errno));
+		return 1;
+	}
+	if (pid == 0) {
+		close(fd);
+		execl("/bin/sh", "sh", script, (char *)NULL);
+		fprintf(stderr, "zlyme-session: cannot start the session script: %s\n",
+			strerror(errno));
+		_exit(127);
+	}
+	if (waitpid(pid, &status, 0) < 0)
+		return 1;
+	if (WIFEXITED(status))
+		return WEXITSTATUS(status);
+	return 1;
+}

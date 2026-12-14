@@ -265,6 +265,31 @@ publish_library_generation() {
 		n=0
 	fi
 	n=$((n + 1))
+	# A directory, or a symlink to one, must not receive the new file
+	# inside it. BusyBox mv does that when the destination is a directory.
+	if [ -d "$alias" ]; then
+		flock -u 8
+		return 1
+	fi
+	if [ -L "$alias" ] && [ "$(readlink "$alias")" = bios-generation ]; then
+		:
+	else
+		if [ -e "$alias" ] || [ -L "$alias" ]; then
+			rm -f "$alias" || {
+				flock -u 8
+				return 1
+			}
+		fi
+		# The name may dangle until the counter below is published.
+		if ! ln -s bios-generation "$alias"; then
+			flock -u 8
+			return 1
+		fi
+	fi
+	if [ ! -L "$alias" ] || [ "$(readlink "$alias")" != bios-generation ]; then
+		flock -u 8
+		return 1
+	fi
 	tmp=$(mktemp "$rundir/bios-generation.XXXXXX") || {
 		flock -u 8
 		return 1
@@ -274,51 +299,11 @@ publish_library_generation() {
 		flock -u 8
 		return 1
 	fi
-	# The alias has to be installable before the counter moves.
-	newalias=
-	if [ -L "$alias" ] && [ "$(readlink "$alias")" = bios-generation ]; then
-		:
-	else
-		newalias=$rundir/library-generation.new
-		rm -f "$newalias"
-		if ! ln -s bios-generation "$newalias"; then
-			rm -f "$tmp" "$newalias"
-			flock -u 8
-			return 1
-		fi
-	fi
-	old=
-	if [ -f "$gen" ] && [ ! -L "$gen" ]; then
-		old=$(mktemp "$rundir/bios-generation.old.XXXXXX") || {
-			rm -f "$tmp" "$newalias"
-			flock -u 8
-			return 1
-		}
-		if ! cp "$gen" "$old"; then
-			rm -f "$tmp" "$newalias" "$old"
-			flock -u 8
-			return 1
-		fi
-	fi
 	if ! mv -f "$tmp" "$gen"; then
-		rm -f "$tmp" "$newalias" "$old"
+		rm -f "$tmp"
 		flock -u 8
 		return 1
 	fi
-	if [ -n "$newalias" ]; then
-		if ! mv -f "$newalias" "$alias" \
-			|| [ "$(readlink "$alias" 2>/dev/null || true)" != bios-generation ]; then
-			rm -f "$newalias"
-			if [ -n "$old" ]; then
-				mv -f "$old" "$gen" || rm -f "$gen"
-			else
-				rm -f "$gen"
-			fi
-			flock -u 8
-			return 1
-		fi
-	fi
-	rm -f "$old"
 	flock -u 8
 	return 0
 }
