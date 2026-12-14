@@ -48,6 +48,30 @@ int main() {
     zlyme::apply_action(&model, zlyme::Action::Back, fake_status, &reads);
     zlyme::apply_action(&model, zlyme::Action::Back, fake_status, &reads);
     expect(model.quit, "back on home did not quit");
+
+    zlyme::Model pending;
+    pending.screen = zlyme::Screen::Library;
+    pending.list_count = 0;
+    zlyme::apply_action(&pending, zlyme::Action::Confirm, fake_status, &reads);
+    expect(pending.screen == zlyme::Screen::Library, "confirm opened a placeholder system");
+
+    zlyme::Model lists;
+    lists.screen = zlyme::Screen::Library;
+    lists.list_count = 3;
+    lists.row = 2;
+    zlyme::apply_action(&lists, zlyme::Action::Confirm, fake_status, &reads);
+    expect(lists.screen == zlyme::Screen::Games && lists.system_index == 2 && lists.row == 0,
+           "confirm did not open the selected system");
+    lists.list_count = 8;
+    zlyme::apply_action(&lists, zlyme::Action::Down, fake_status, &reads);
+    expect(lists.row == 1, "down did not move within the game list");
+    zlyme::apply_action(&lists, zlyme::Action::Back, fake_status, &reads);
+    expect(lists.screen == zlyme::Screen::Library && lists.row == 2,
+           "back kept the game index as the system row");
+    zlyme::apply_action(&lists, zlyme::Action::Back, fake_status, &reads);
+    expect(lists.screen == zlyme::Screen::Home && lists.row == 0, "back from the library kept a system row");
+    expect(zlyme::rml_text("A<B>&\"{}") == "A&lt;B&gt;&amp;&quot;&#123;&#125;",
+           "a title was not inserted as text");
     zlyme::note_status(&model, -1, false, 5, true);
     expect(model.status.brightness_state == zlyme::Reading::Ready && model.status.brightness == 5,
            "a failed volume query hid the brightness");

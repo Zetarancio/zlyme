@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string>
+
 // Screen state for the native shell. No SDL and no process starts here.
 // Original ZlymeUI work, MIT. This is not a copy of the private prototype.
 
@@ -22,7 +24,9 @@ struct Status {
 struct Model {
     Screen screen = Screen::Home;
     int row = 0;
-    int list_count = 1;
+    // 0 means the current list has no selectable row. The shell fills this
+    // after a scan. A placeholder line is not a system.
+    int list_count = 0;
     int system_index = 0;
     Status status{};
     int status_reads = 0;
@@ -35,5 +39,9 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx);
 
 // Volume and brightness are independent. A missing volume does not clear brightness.
 void note_status(Model* model, int volume, bool volume_ok, int brightness, bool brightness_ok);
+
+// Text inserted into RML. Encodes the characters SetInnerRML treats as markup
+// or as a data expression. Numeric braces decode back to { and }.
+std::string rml_text(const std::string& text);
 
 }  // namespace zlyme

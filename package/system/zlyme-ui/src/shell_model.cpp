@@ -2,6 +2,16 @@
 
 namespace zlyme {
 
+namespace {
+
+void enter_list(Model* model, Screen screen, int row) {
+    model->screen = screen;
+    model->row = row;
+    model->list_count = 0;
+}
+
+}  // namespace
+
 void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
     if (model == nullptr || model->quit)
         return;
@@ -19,7 +29,7 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
         else if (action == Action::Back)
             model->quit = true;
         else if (action == Action::Confirm && model->row == 0)
-            model->screen = Screen::Library;
+            enter_list(model, Screen::Library, 0);
         else if (action == Action::Confirm && model->row == 1) {
             model->screen = Screen::Status;
             if (read != nullptr) {
@@ -30,17 +40,20 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
         return;
     }
     if (model->screen == Screen::Library || model->screen == Screen::Games) {
-        const int count = model->list_count > 0 ? model->list_count : 1;
-        if (action == Action::Up && model->row > 0)
+        const int count = model->list_count;
+        if (action == Action::Up && count > 0 && model->row > 0)
             model->row -= 1;
-        else if (action == Action::Down && model->row + 1 < count)
+        else if (action == Action::Down && count > 0 && model->row + 1 < count)
             model->row += 1;
-        else if (action == Action::Back)
-            model->screen = model->screen == Screen::Games ? Screen::Library : Screen::Home;
-        else if (action == Action::Confirm && model->screen == Screen::Library) {
+        else if (action == Action::Back) {
+            if (model->screen == Screen::Games)
+                enter_list(model, Screen::Library, model->system_index);
+            else
+                enter_list(model, Screen::Home, 0);
+        } else if (action == Action::Confirm && model->screen == Screen::Library &&
+                   count > 0 && model->row >= 0 && model->row < count) {
             model->system_index = model->row;
-            model->screen = Screen::Games;
-            model->row = 0;
+            enter_list(model, Screen::Games, 0);
         }
         return;
     }
@@ -66,6 +79,28 @@ void note_status(Model* model, int volume, bool volume_ok, int brightness, bool 
         model->status.brightness_state = Reading::Missing;
     }
     model->status.known = volume_ok || brightness_ok;
+}
+
+std::string rml_text(const std::string& text) {
+    std::string out;
+    out.reserve(text.size());
+    for (char ch : text) {
+        if (ch == '<')
+            out += "&lt;";
+        else if (ch == '>')
+            out += "&gt;";
+        else if (ch == '&')
+            out += "&amp;";
+        else if (ch == '"')
+            out += "&quot;";
+        else if (ch == '{')
+            out += "&#123;";
+        else if (ch == '}')
+            out += "&#125;";
+        else
+            out += ch;
+    }
+    return out;
 }
 
 }  // namespace zlyme

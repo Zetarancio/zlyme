@@ -22,6 +22,10 @@ int main() {
     const zlyme::CommandResult echo = zlyme::run_bounded(echo_args, 1000, 32);
     expect(echo.finished && echo.status == 0 && echo.output.find("40") == 0, "echo did not return 40");
 
+    const char* long_args[] = {"/bin/echo", "0123456789abcdef", nullptr};
+    const zlyme::CommandResult limited = zlyme::run_bounded(long_args, 1000, 4);
+    expect(limited.finished && limited.output.size() <= 4, "output exceeded the cap");
+
     const char* bad_args[] = {"/bin/echo", "nope", nullptr};
     const zlyme::CommandResult bad = zlyme::run_bounded(bad_args, 1000, 32);
     expect(bad.finished && bad.output.find("nope") == 0, "malformed output was dropped");

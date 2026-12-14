@@ -62,5 +62,19 @@ grep -q 'screen status volume=40 brightness=5' "$work/pad.err" || fail "pad inpu
 grep -q 'screen home' "$work/err" || fail "home was not shown"
 grep -q 'screen status volume=40 brightness=5' "$work/err" || fail "status was not shown ($(cat "$work/err"))"
 [ -s "$work/frame.png" ] || fail "screenshot was not written"
+mkdir -p "$work/card/Roms/A}}{{ (ZZ)"
+printf 'fixture\n' > "$work/card/Roms/A}}{{ (ZZ)/a}}{{b.txt"
+printf '%s\n' "$work/card" > "$work/libraries"
+printf '%s\n' 1 > "$work/generation"
+PATH="$work:$PATH" \
+	ZLYME_UI_THEME="$ROOT/package/system/zlyme-ui/theme" \
+	ZLYME_UI_RENDER_DRIVER="${ZLYME_UI_RENDER_DRIVER:-software}" \
+	ZLYME_UI_INPUT=library \
+	ZLYME_LIBRARIES_FILE="$work/libraries" \
+	ZLYME_BIOS_GENERATION="$work/generation" \
+	timeout 20 "$work/zlyme-ui" --shell --demo >"$work/lib.out" 2>"$work/lib.err"
+grep -q 'screen library rows=1 painted=1' "$work/lib.err" || fail "library list was not painted ($(cat "$work/lib.err"))"
+grep -q 'screen games rows=1 painted=1' "$work/lib.err" || fail "game list was not painted ($(cat "$work/lib.err"))"
+grep -q 'shell exit status 0' "$work/lib.err" || fail "library demo did not exit"
 cp -f "$work/frame.png" /tmp/zlyme-ui-status.png
 echo "zlyme-ui host ok"

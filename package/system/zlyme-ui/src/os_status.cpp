@@ -29,14 +29,17 @@ CommandResult run_bounded(const char* const* args, int timeout_ms, int max_bytes
     bool exited = false;
     int code = -1;
     while (!exited) {
-        if (output != nullptr && static_cast<int>(result.output.size()) < max_bytes) {
+        auto take_output = [&] {
+            if (output == nullptr || static_cast<int>(result.output.size()) >= max_bytes)
+                return;
             char buf[64];
             const int room = max_bytes - static_cast<int>(result.output.size());
-            const size_t want = room < 64 ? static_cast<size_t>(room) : sizeof buf;
+            const size_t want = static_cast<size_t>(room) < sizeof buf ? static_cast<size_t>(room) : sizeof buf;
             const size_t got = SDL_ReadIO(output, buf, want);
             if (got > 0)
-                result.output.append(buf, got);
-        }
+                result.output.append(buf, got < want ? got : want);
+        };
+        take_output();
         exited = SDL_WaitProcess(process, false, &code);
         if (exited)
             break;
@@ -46,12 +49,7 @@ CommandResult run_bounded(const char* const* args, int timeout_ms, int max_bytes
         if ((cancel != nullptr && cancel->load()) || elapsed >= timeout_ms) {
             SDL_KillProcess(process, true);
             result.killed = true;
-            if (output != nullptr && static_cast<int>(result.output.size()) < max_bytes) {
-                char buf[64];
-                const size_t got = SDL_ReadIO(output, buf, sizeof buf);
-                if (got > 0)
-                    result.output.append(buf, got);
-            }
+            take_output();
             SDL_WaitProcess(process, true, &code);
             exited = true;
             break;
@@ -151,7 +149,9 @@ StatusWorker::StatusWorker() : impl_(new Impl) {
                 SDL_Event event{};
                 event.type = event_type;
                 if (!SDL_PushEvent(&event)) {
-                    // The result is already stored. The shell polls while busy.
+                    // The result is already stored. A full queue still wakes
+                    // the shell, and the next take() reads it. event_type 0
+                    // never reaches this push; the shell polls in that case.
                 }
             }
         }

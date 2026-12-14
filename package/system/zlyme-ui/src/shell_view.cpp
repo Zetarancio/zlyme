@@ -1,7 +1,7 @@
 // Opt-in native shell. Original work, MIT.
 // The theme files are a foundation fallback, not the approved ZlymeUI theme.
 // No private prototype source or PolyForm palette is included.
-// A font is loaded only from ZLYME_UI_FONT. None is shipped in this package.
+// The packaged face is theme/DejaVuSans.ttf. ZLYME_UI_FONT overrides it.
 
 #include "shell_view.h"
 
@@ -36,6 +36,8 @@ namespace {
 
 Model model;
 bool dirty = true;
+bool frame_painted = false;
+int frame_nodes = 0;
 std::atomic<bool> accept_pad{false};
 StatusWorker* active_worker = nullptr;
 
@@ -229,12 +231,15 @@ std::string generation_path() {
     return "/run/zlyme/bios-generation";
 }
 
-void request_library(StatusWorker* worker) {
+void request_library(StatusWorker* worker, bool force) {
     {
         std::lock_guard<std::mutex> lock(library_mu);
-        if (library_ready || library_scanning.load())
+        if (library_scanning.load())
+            return;
+        if (library_ready && !force)
             return;
         library_scanning.store(true);
+        library_ready = false;
     }
     if (library_thread.joinable())
         library_thread.join();
@@ -254,26 +259,37 @@ void request_library(StatusWorker* worker) {
     });
 }
 
-void sync_lists() {
+bool sync_lists() {
     std::lock_guard<std::mutex> lock(library_mu);
-    if (model.screen == Screen::Library)
-        model.list_count = library_view.systems.empty() ? 1 : static_cast<int>(library_view.systems.size());
-    else if (model.screen == Screen::Games) {
-        int count = 0;
-        if (model.system_index >= 0 && model.system_index < static_cast<int>(library_view.systems.size())) {
+    const bool current = library_ready && !library_scanning.load();
+    if (model.screen != Screen::Library && model.screen != Screen::Games)
+        return current;
+    int count = 0;
+    if (current && library_view.registry_ok) {
+        if (model.screen == Screen::Library) {
+            count = static_cast<int>(library_view.systems.size());
+        } else if (model.system_index >= 0 &&
+                   model.system_index < static_cast<int>(library_view.systems.size())) {
             const SystemRow& system = library_view.systems[static_cast<size_t>(model.system_index)];
             for (const GameRow& game : library_view.games) {
                 if (game.library == system.library && game.folder == system.folder)
                     count += 1;
             }
         }
-        model.list_count = count > 0 ? count : 1;
     }
+    model.list_count = count;
+    if (count <= 0)
+        model.row = 0;
+    else if (model.row >= count)
+        model.row = count - 1;
+    else if (model.row < 0)
+        model.row = 0;
+    return current;
 }
 
 std::string list_rml(Screen screen) {
     std::lock_guard<std::mutex> lock(library_mu);
-    if (!library_ready)
+    if (!library_ready || library_scanning.load())
         return "<div class=\"line\">Library pending</div>";
     if (!library_view.registry_ok)
         return "<div class=\"line\">Libraries unavailable</div>";
@@ -287,7 +303,7 @@ std::string list_rml(Screen screen) {
             if (i == model.row)
                 body += " selected";
             body += "\">";
-            body += system.folder;
+            body += rml_text(system.folder);
             body += "</div>";
         }
         return body;
@@ -304,7 +320,7 @@ std::string list_rml(Screen screen) {
         if (shown == model.row)
             body += " selected";
         body += "\">";
-        body += game.name;
+        body += rml_text(game.name);
         body += "</div>";
         shown += 1;
     }
@@ -330,6 +346,24 @@ void show_screen(Rml::ElementDocument* document) {
         list->SetInnerRML(list_rml(Screen::Library));
     if (Rml::Element* list = document->GetElementById("game-list"))
         list->SetInnerRML(list_rml(Screen::Games));
+    frame_painted = false;
+    frame_nodes = 0;
+    const char* list_id = nullptr;
+    if (model.screen == Screen::Library)
+        list_id = "system-list";
+    else if (model.screen == Screen::Games)
+        list_id = "game-list";
+    if (list_id != nullptr) {
+        frame_painted = true;
+        if (Rml::Element* list = document->GetElementById(list_id)) {
+            const int count = list->GetNumChildren();
+            for (int i = 0; i < count; ++i) {
+                Rml::Element* child = list->GetChild(i);
+                if (child != nullptr && child->IsClassSet("row"))
+                    frame_nodes += 1;
+            }
+        }
+    }
     if (Rml::Element* line = document->GetElementById("volume"))
         line->SetInnerRML(reading_text("Volume", model.status.volume_state, model.status.volume));
     if (Rml::Element* line = document->GetElementById("brightness"))
@@ -470,16 +504,32 @@ int shell_main(int argc, char** argv) {
     }
     bool presented = false;
     bool demo_sent = false;
+    bool games_sent = false;
+    bool library_visit = false;
+    bool library_painted = false;
     bool shot = screenshot.empty();
+    const char* input_mode = std::getenv("ZLYME_UI_INPUT");
+    const bool pad_input = input_mode != nullptr && std::strcmp(input_mode, "pad") == 0;
+    const bool library_input = input_mode != nullptr && std::strcmp(input_mode, "library") == 0;
     if (status == 0) {
         while (!model.quit) {
-            if (model.screen == Screen::Library || model.screen == Screen::Games)
-                request_library(&worker);
+            frame_painted = false;
             sync_lists();
             drain_pads(&pads, &worker);
             if (!Backend::ProcessEvents(context, on_key, false))
                 break;
             drain_pads(&pads, &worker);
+            const bool in_lists = model.screen == Screen::Library || model.screen == Screen::Games;
+            if (in_lists)
+                request_library(&worker, !library_visit);
+            library_visit = in_lists;
+            const bool library_current = sync_lists();
+            if (in_lists && library_current != library_painted) {
+                dirty = true;
+                library_painted = library_current;
+            } else if (!in_lists) {
+                library_painted = false;
+            }
             StatusQuery query;
             if (worker.take(&query)) {
                 note_status(&model, query.volume, query.volume_ok, query.brightness, query.brightness_ok);
@@ -498,15 +548,27 @@ int shell_main(int argc, char** argv) {
             const bool settled = model.screen == Screen::Status &&
                                  model.status.volume_state != Reading::Pending &&
                                  model.status.brightness_state != Reading::Pending;
+            const bool library_done = sync_lists();
+            const bool library_finished =
+                library_input && library_done && library_painted &&
+                (model.screen == Screen::Games ||
+                 (model.screen == Screen::Library && model.list_count == 0));
             const bool want_shot = demo && settled && !screenshot.empty() && !shot;
             if (!present(want_shot, screenshot, &shot, &err)) {
                 std::cerr << "zlyme-ui: " << err << '\n';
                 status = 1;
                 break;
             }
-            if (demo && settled && (screenshot.empty() || shot))
+            if (demo && (settled || library_finished) && (screenshot.empty() || shot))
                 model.quit = true;
             std::cerr << "zlyme-ui: screen " << screen_name();
+            if (model.screen == Screen::Library || model.screen == Screen::Games) {
+                std::cerr << " rows=" << model.list_count;
+                if (frame_painted)
+                    std::cerr << " painted=" << frame_nodes;
+                else
+                    std::cerr << " painted=stale";
+            }
             if (model.screen == Screen::Status) {
                 std::cerr << " volume=" << (model.status.volume_state == Reading::Ready
                                                  ? std::to_string(model.status.volume)
@@ -522,16 +584,25 @@ int shell_main(int argc, char** argv) {
             }
             if (demo && presented && !demo_sent) {
                 demo_sent = true;
-                const char* input = std::getenv("ZLYME_UI_INPUT");
-                if (input != nullptr && std::strcmp(input, "pad") == 0) {
+                if (pad_input) {
                     push_pad(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
                     push_pad(SDL_GAMEPAD_BUTTON_SOUTH);
+                } else if (library_input) {
+                    push_key(SDLK_RETURN);
                 } else {
                     push_key(SDLK_DOWN);
                     push_key(SDLK_RETURN);
                 }
                 continue;
             }
+            if (demo && library_input && library_painted && model.screen == Screen::Library &&
+                model.list_count > 0 && !games_sent) {
+                games_sent = true;
+                push_key(SDLK_RETURN);
+                continue;
+            }
+            if (model.quit)
+                continue;
             if (dirty)
                 continue;
             SDL_Event pending{};
