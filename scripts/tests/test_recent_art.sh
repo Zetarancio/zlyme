@@ -20,8 +20,19 @@ if [ -e "$ROOT/package/system/nextui/paks/Tools/Recent.pak" ] \
 then
 	fail "Recent.pak was added"
 fi
-grep -q '3aff9c42777bf69ff476601b7011b05f753ba8cd' \
-	"$ROOT/package/system/nextui/nextui.mk" || fail "NextUI pin changed"
+# The picture contract is the seed behavior below and the resolver in
+# the selected frontend. The pin is not artwork metadata.
+pin=$(sed -n 's/^NEXTUI_VERSION = //p' "$ROOT/package/system/nextui/nextui.mk" | tr -d '[:space:]')
+printf '%s\n' "$pin" | grep -Eq '^[0-9a-f]{40}$' || fail "NextUI pin is not a commit"
+next=${ZLYME_NEXTUI_SRC:-$ROOT/NextUI}
+if [ -f "$next/workspace/all/nextui/nextui.c" ]; then
+	got=$(git -C "$next" rev-parse HEAD 2>/dev/null || true)
+	[ "$got" = "$pin" ] || fail "NextUI checkout is not the selected pin"
+	grep -q 'zlyme_recent_bg_choice' "$next/workspace/all/nextui/nextui.c" \
+		|| fail "Recently Played no longer uses the firmware picture"
+	grep -q 'zlyme_recent_user_path' "$next/workspace/all/nextui/nextui.c" \
+		|| fail "Recently Played no longer keeps the card override"
+fi
 if grep -q 'recent-art-seeded' "$SEED"; then
 	fail "the seed still writes a marker"
 fi
