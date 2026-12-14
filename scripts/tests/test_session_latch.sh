@@ -153,4 +153,45 @@ if ! flock -n "$work/lock4" true; then
 	fail "a session child kept the lock after the session exited"
 fi
 
+# Killing the lock holder must stop the session script. The lock is
+# then free for the next start.
+cat > "$work/sleeper" << EOF
+#!/bin/sh
+printf '%s\n' "\$\$" > "$work/childpid"
+sleep 30
+EOF
+chmod +x "$work/sleeper"
+ZLYME_SESSION_SCRIPT=$work/sleeper \
+ZLYME_PAK_CLEANUP_FAILED=$work/absent-latch \
+ZLYME_SESSION_LOCK=$work/lock-death \
+	"$work/zlyme-session" &
+parent=$!
+i=0
+while [ "$i" -lt 50 ]; do
+	if [ -s "$work/childpid" ]; then
+		break
+	fi
+	sleep 0.02
+	i=$((i + 1))
+done
+child=$(cat "$work/childpid" 2>/dev/null || true)
+[ -n "$child" ] || fail "the session script did not start"
+kill "$parent"
+i=0
+while [ "$i" -lt 50 ]; do
+	if ! kill -0 "$child" 2>/dev/null; then
+		break
+	fi
+	sleep 0.02
+	i=$((i + 1))
+done
+if kill -0 "$child" 2>/dev/null; then
+	kill "$child" 2>/dev/null || true
+	fail "the session script kept running after the lock holder died"
+fi
+wait "$parent" 2>/dev/null || true
+if ! flock -n "$work/lock-death" true; then
+	fail "the lock stayed held after the holder died"
+fi
+
 echo "session latch ok"

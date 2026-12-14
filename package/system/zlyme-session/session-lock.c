@@ -5,10 +5,12 @@
  */
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
+#include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -89,6 +91,15 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	if (pid == 0) {
+		/*
+		 * The parent holds the only lock descriptor. If that process
+		 * dies, this script must die with it. Otherwise the lock is
+		 * gone and the session loop is still running.
+		 */
+		if (prctl(PR_SET_PDEATHSIG, SIGTERM) != 0)
+			_exit(127);
+		if (getppid() == 1)
+			_exit(127);
 		close(fd);
 		execl("/bin/sh", "sh", script, (char *)NULL);
 		fprintf(stderr, "zlyme-session: cannot start the session script: %s\n",
