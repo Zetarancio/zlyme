@@ -342,35 +342,132 @@ rescan_nextui() {
 	notify_library_change
 }
 
-# One lock covers the path list, the volume sidecar, and the generation
-# bump. The two renames are still separate. A reader that sees the new
-# generation must read both files again. A sidecar failure restores the
-# previous path list and does not bump.
+# A publication name must be the file itself. A directory, or a symlink
+# to one, makes mv place the new file inside it and leave the old name.
+publication_dest_ok() {
+	_dest=$1
+	if [ -L "$_dest" ] || [ -d "$_dest" ]; then
+		return 1
+	fi
+	if [ -e "$_dest" ] && [ ! -f "$_dest" ]; then
+		return 1
+	fi
+	return 0
+}
+
+# Copy a regular publication file. Status 2 means it was absent.
+# A symlink or a directory is not a restorable snapshot.
+snapshot_regular() {
+	_src=$1
+	_dest=$2
+	if [ ! -e "$_src" ] && [ ! -L "$_src" ]; then
+		return 2
+	fi
+	if [ -L "$_src" ] || [ ! -f "$_src" ]; then
+		return 1
+	fi
+	cp -a "$_src" "$_dest"
+}
+
+restore_one() {
+	_had=$1
+	_snap=$2
+	_dest=$3
+	if [ "$_had" -eq 1 ]; then
+		mv -f "$_snap" "$_dest"
+		return $?
+	fi
+	rm -f "$_dest"
+}
+
+# The old generation must not describe a pair we could not put back.
+invalidate_generation() {
+	_gen=$1
+	_tmp=$(mktemp "$(dirname "$_gen")/bios-generation.XXXXXX") || return 1
+	if ! printf '%s\n' invalid > "$_tmp"; then
+		rm -f "$_tmp"
+		return 1
+	fi
+	if ! mv -f "$_tmp" "$_gen"; then
+		rm -f "$_tmp"
+		rm -f "$_gen"
+		return 1
+	fi
+	return 0
+}
+
+release_publication_lock() {
+	ZLYME_GENERATION_LOCK_HELD=
+	flock -u 8
+}
+
+# One exclusive lock covers the path list, the volume sidecar, and the
+# generation bump. The two renames are still separate. Readers take the
+# same lock for the copy, so they do not observe one new file beside the
+# other old file. A failed bump restores the previous pair. If that
+# restore fails, the generation is no longer a valid counter.
 publish_libraries() {
 	rundir=${ZLYME_STORAGE_RUN:-/run/zlyme}
+	vol=${ZLYME_LIBRARY_VOLUMES:-$(dirname "$LIBRARIES")/library-volumes}
 	mkdir -p "$rundir" || return 1
+	if ! command -v flock >/dev/null 2>&1; then
+		return 1
+	fi
 	exec 8>>"$rundir/generation.lock" || return 1
 	flock 8 || return 1
 	ZLYME_GENERATION_LOCK_HELD=1
+	lib_snap=$(mktemp "$rundir/libraries.snap.XXXXXX") || {
+		release_publication_lock
+		return 1
+	}
+	vol_snap=$(mktemp "$rundir/volumes.snap.XXXXXX") || {
+		rm -f "$lib_snap"
+		release_publication_lock
+		return 1
+	}
+	had_lib=0
+	had_vol=0
+	snapshot_regular "$LIBRARIES" "$lib_snap"
+	_snap_rc=$?
+	if [ "$_snap_rc" -eq 1 ]; then
+		rm -f "$lib_snap" "$vol_snap"
+		release_publication_lock
+		return 1
+	fi
+	[ "$_snap_rc" -eq 2 ] || had_lib=1
+	snapshot_regular "$vol" "$vol_snap"
+	_snap_rc=$?
+	if [ "$_snap_rc" -eq 1 ]; then
+		rm -f "$lib_snap" "$vol_snap"
+		release_publication_lock
+		return 1
+	fi
+	[ "$_snap_rc" -eq 2 ] || had_vol=1
 	if ! write_libraries; then
-		ZLYME_GENERATION_LOCK_HELD=
-		flock -u 8
+		rm -f "$lib_snap" "$vol_snap"
+		release_publication_lock
 		return 1
 	fi
 	if ! publish_library_generation; then
-		ZLYME_GENERATION_LOCK_HELD=
-		flock -u 8
+		if ! restore_one "$had_lib" "$lib_snap" "$LIBRARIES" || ! restore_one "$had_vol" "$vol_snap" "$vol"; then
+			invalidate_generation "$rundir/bios-generation" || true
+		fi
+		rm -f "$lib_snap" "$vol_snap"
+		release_publication_lock
 		return 1
 	fi
-	ZLYME_GENERATION_LOCK_HELD=
-	flock -u 8
+	rm -f "$lib_snap" "$vol_snap"
+	release_publication_lock
 	notify_library_change
 }
 
 write_libraries() {
-	need_mounts || return 0
-	mkdir -p "$(dirname "$LIBRARIES")"
-	tmp=$(mktemp "$(dirname "$LIBRARIES")/libraries.XXXXXX") || return 0
+	need_mounts || return 1
+	vol=${ZLYME_LIBRARY_VOLUMES:-$(dirname "$LIBRARIES")/library-volumes}
+	mkdir -p "$(dirname "$LIBRARIES")" "$(dirname "$vol")" || return 1
+	publication_dest_ok "$LIBRARIES" || return 1
+	publication_dest_ok "$vol" || return 1
+	tmp=$(mktemp "$(dirname "$LIBRARIES")/libraries.XXXXXX") || return 1
 	{
 		echo /storage
 		if mounts_has "$(mounts_file)" "$SD2"; then
@@ -386,9 +483,6 @@ write_libraries() {
 		rm -f "$tmp"
 		return 1
 	}
-	# Both files are replaced together. A sidecar failure restores the
-	# previous path list and does not bump the generation.
-	vol=${ZLYME_LIBRARY_VOLUMES:-$(dirname "$LIBRARIES")/library-volumes}
 	vtmp=$(mktemp "$(dirname "$vol")/library-volumes.XXXXXX") || {
 		rm -f "$tmp"
 		return 1
@@ -411,7 +505,7 @@ write_libraries() {
 		rm -f "$tmp" "$vtmp"
 		return 1
 	}
-	if [ -f "$LIBRARIES" ]; then
+	if [ -f "$LIBRARIES" ] && [ ! -L "$LIBRARIES" ]; then
 		cp -a "$LIBRARIES" "$prev" || {
 			rm -f "$tmp" "$vtmp" "$prev"
 			return 1
@@ -422,12 +516,13 @@ write_libraries() {
 		return 1
 	fi
 	if ! mv -f "$vtmp" "$vol"; then
-		rm -f "$vtmp"
+		rm -f "$vtmp" "$tmp"
 		if [ -s "$prev" ]; then
-			mv -f "$prev" "$LIBRARIES"
+			mv -f "$prev" "$LIBRARIES" || rm -f "$LIBRARIES"
 		else
-			rm -f "$LIBRARIES" "$prev"
+			rm -f "$LIBRARIES"
 		fi
+		rm -f "$prev"
 		return 1
 	fi
 	rm -f "$prev"
@@ -659,8 +754,10 @@ case "${1:-}" in
 		fi
 		;;
 	libraries)
-		write_libraries
-		[ -f "$LIBRARIES" ] && cat "$LIBRARIES"
+		publish_libraries || exit 1
+		if [ -f "$LIBRARIES" ] && [ ! -L "$LIBRARIES" ]; then
+			cat "$LIBRARIES"
+		fi
 		;;
 	bind|merge)
 		# leftover from mergerfs; just refresh the list

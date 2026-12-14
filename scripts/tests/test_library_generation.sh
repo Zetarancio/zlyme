@@ -93,6 +93,71 @@ publish &
 wait
 [ "$(cat "$work/run/bios-generation")" = 2 ] || fail "concurrent publication lost an increment ($(cat "$work/run/bios-generation"))"
 
+# A failed generation bump must not leave new membership under the old counter.
+pub=$work/pub
+mkdir -p "$pub/run" "$pub/bin"
+cat > "$pub/bin/mv" << 'EOF'
+#!/bin/sh
+last=
+for arg in "$@"; do
+	last=$arg
+done
+case "$last" in
+	*/bios-generation) exit 1 ;;
+esac
+exec /bin/mv "$@"
+EOF
+chmod 755 "$pub/bin/mv"
+printf '/dev/sda1 /storage ext4 rw 0 0\n' > "$pub/mounts"
+printf 'OLD\n' > "$pub/libraries"
+printf '/storage\told\n' > "$pub/volumes"
+printf '4\n' > "$pub/run/bios-generation"
+ln -s bios-generation "$pub/run/library-generation"
+pub_env() {
+	ZLYME_STORAGE_RUN=$pub/run \
+	ZLYME_LIBRARIES_FILE=$pub/libraries \
+	ZLYME_LIBRARY_VOLUMES=$pub/volumes \
+	ZLYME_STORAGE_MOUNTS=$pub/mounts \
+	ZLYME_MOUNTS_LIB=$ROOT/board/my355/fsoverlay/usr/share/zlyme/mounts.sh \
+	ZLYME_STORAGE_MEDIA=$pub/media \
+	ZLYME_STORAGE_SD2=$pub/sd2 \
+	ZLYME_STORAGE_PATH="$pub/bin:/usr/bin:/bin" \
+		"$@"
+}
+mkdir -p "$pub/media"
+if pub_env "$storage" libraries >/dev/null; then
+	fail "publication succeeded when the generation could not be replaced"
+fi
+[ "$(cat "$pub/libraries")" = OLD ] || fail "a failed bump kept the new path list ($(cat "$pub/libraries"))"
+[ "$(cat "$pub/volumes")" = '/storage	old' ] || fail "a failed bump kept the new sidecar"
+[ "$(cat "$pub/run/bios-generation")" = 4 ] || fail "a failed bump changed the generation"
+
+rm -f "$pub/libraries"
+mkdir "$pub/libraries"
+if pub_env "$storage" libraries >/dev/null; then
+	fail "publication replaced a directory destination"
+fi
+[ -d "$pub/libraries" ] || fail "the directory destination was removed"
+[ "$(cat "$pub/run/bios-generation")" = 4 ] || fail "a directory destination advanced the generation"
+rmdir "$pub/libraries"
+printf 'OLD\n' > "$pub/libraries"
+
+cat > "$pub/bin/mktemp" << 'EOF'
+#!/bin/sh
+exit 1
+EOF
+chmod 755 "$pub/bin/mktemp"
+if pub_env "$storage" libraries >/dev/null; then
+	fail "publication succeeded when mktemp failed"
+fi
+[ "$(cat "$pub/libraries")" = OLD ] || fail "a failed mktemp replaced the path list"
+rm -f "$pub/bin/mktemp"
+
+if ZLYME_MOUNTS_LIB=$pub/missing-mounts pub_env "$storage" libraries >/dev/null; then
+	fail "publication succeeded without the mount helper"
+fi
+[ "$(cat "$pub/libraries")" = OLD ] || fail "a missing mount helper replaced the path list"
+
 grep -q 'kill -USR1' "$storage" || fail "NextUI SIGUSR1 adapter was removed"
 if grep -q 'rm -rf /run/zlyme/bios-cache' "$storage"; then
 	fail "storage deletes the BIOS cache"
