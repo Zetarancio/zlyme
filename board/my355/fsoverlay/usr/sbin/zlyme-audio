@@ -279,7 +279,7 @@ _nodes_from_wpctl() {
 	# wpctl prints " │  *   56. name" under Audio → Sinks.
 	# The first number-dot on that line is the node id. The volume
 	# "0.09" is later on the same line. Video has its own Sinks heading.
-	ids=$("${ZLYME_WPCTL:-wpctl}" status 8>&- 2>/dev/null | awk '
+	ids=$(exec 8>&-; "${ZLYME_WPCTL:-wpctl}" status 8>&- 2>/dev/null | awk '
 		/^Audio$/ { audio = 1; next }
 		/^Video$/ { audio = 0; on = 0; next }
 		audio && /Sinks:/ { on = 1; next }
@@ -290,7 +290,7 @@ _nodes_from_wpctl() {
 	') || return 1
 	[ -n "$ids" ] || return 1
 	for id in $ids; do
-		props=$("${ZLYME_WPCTL:-wpctl}" inspect "$id" 8>&- 2>/dev/null) || continue
+		props=$(exec 8>&-; "${ZLYME_WPCTL:-wpctl}" inspect "$id" 8>&- 2>/dev/null) || continue
 		class=$(printf '%s\n' "$props" | sed -n 's/.*media.class = "\([^"]*\)".*/\1/p' | head -n 1)
 		[ "$class" = "Audio/Sink" ] || continue
 		name=$(printf '%s\n' "$props" | sed -n 's/.*node.name = "\([^"]*\)".*/\1/p' | head -n 1)
@@ -445,7 +445,7 @@ apply_gain() {
 	v=$1
 	g=$(linear_gain "$v")
 	tab=$(printf '\t')
-	list=$(nodes 2>/dev/null) || return 1
+	list=$(exec 8>&-; nodes 2>/dev/null) || return 1
 	[ -n "$list" ] || return 2
 	mark=$(mktemp) || return 1
 	listfile=$(mktemp) || { rm -f "$mark"; return 1; }
@@ -1304,11 +1304,11 @@ apply-jack)
 reapply)
 	seed_levels || exit 1
 	gain_lock || exit 1
-	rm -f "${ZLYME_AUDIO_HOLD:-/run/zlyme/audio-hold}"
 	v=$(saved_route_volume) || {
 		gain_unlock
 		exit 1
 	}
+	rm -f "${ZLYME_AUDIO_HOLD:-/run/zlyme/audio-hold}"
 	publish_meta zlyme.volume "$v"
 	gain_unlock
 	spawn_apply
