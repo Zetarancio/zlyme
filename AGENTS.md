@@ -335,7 +335,7 @@ Two artifacts are the current exceptions. `package/system/zlyme-preloader/preloa
 
 ## Validation
 
-Run the narrowest applicable checks first.
+Run the narrowest applicable checks first. The approved behavior and the architecture decide the implementation. A test guards that behavior. It does not define it, and a host test is not hardware acceptance. The detail is in `docs/ENGINEERING_PRINCIPLES.md`.
 
 Examples:
 - Buildroot external-tree checks for package metadata/style.
