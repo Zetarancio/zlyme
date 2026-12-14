@@ -779,6 +779,12 @@ if [ -n "$wp_root" ]; then
 	grep -q 'bluez-session-item-removed' "$wp" || fail "bluetooth removal pause missing"
 fi
 grep -q 'pulseaudio-system.conf' "$ROOT/external.mk" || fail "pulse system bus policy is kept"
+# The hosted source job cannot create a private user/mount namespace.
+# Full local validation is the default; do not turn an actual udev test
+# failure into a skip. The source checks above and target checks below
+# remain active in either mode.
+case "${ZLYME_UDEV_NAMESPACE:-1}" in
+1)
 # udevadm test reports the RUN line and does not execute it. HOTPLUG is
 # an event variable, not a stored sysfs property, so the positive cases
 # use a private sysfs whose uevent file carries the same key the kernel
@@ -889,6 +895,14 @@ expect_hotplug card1 1
 expect_hotplug renderD128 0
 expect_hotplug card0-HDMI-A-1 0
 expect_hotplug card0-lease 0
+	;;
+0)
+	printf '%s\n' 'pipewire-service: synthetic udev event test NOT RUN (private namespace disabled)'
+	;;
+*)
+	fail "invalid ZLYME_UDEV_NAMESPACE"
+	;;
+esac
 target=$ROOT/output/target
 if [ "${ZLYME_CHECK_TARGET:-}" = 1 ] || { [ -f "$target/etc/udev/rules.d/90-zlyme-audio.rules" ] && grep -q 'ENV{HOTPLUG}' "$target/etc/udev/rules.d/90-zlyme-audio.rules"; }; then
 	cmp -s "$rules" "$target/etc/udev/rules.d/90-zlyme-audio.rules" || fail "target udev rule is not the source rule"
@@ -900,4 +914,8 @@ if [ "${ZLYME_CHECK_TARGET:-}" = 1 ] || { [ -f "$target/etc/udev/rules.d/90-zlym
 	[ ! -e "$target/usr/bin/pulseaudio" ] || fail "pulse daemon binary is still in the target"
 	[ -f "$target/usr/share/dbus-1/system.d/bluetooth.conf" ] || fail "bluetooth dbus policy was removed"
 fi
-echo "pipewire service ok"
+if [ "${ZLYME_UDEV_NAMESPACE:-1}" = 1 ]; then
+	echo "pipewire service ok"
+else
+	echo "pipewire service source checks ok (synthetic udev events not run)"
+fi

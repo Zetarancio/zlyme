@@ -74,7 +74,9 @@ jobs:
             sudo apt-get install -y --no-install-recommends lua5.4
           fi
           sh scripts/tests/test_audio_levels.sh
-          sh scripts/tests/test_pipewire_service.sh
+          # Synthetic udev events need an isolated user/mount namespace.
+          # Ubuntu hosted runners deny uid_map; keep that check local.
+          ZLYME_UDEV_NAMESPACE=0 sh scripts/tests/test_pipewire_service.sh
           sh scripts/tests/test_launch_prep.sh
 
   artbook-changes:
