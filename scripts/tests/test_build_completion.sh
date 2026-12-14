@@ -165,5 +165,26 @@ if "stage-outcome.sh" not in stage:
     sys.exit("the stage does not use the build-status decision")
 if "require-product-image.sh" in stage:
     sys.exit("a stage job runs the terminal assertion")
+# A successful compilation alone is not delivery. A failed stage cannot
+# satisfy the terminal check, even if it retains a true output.
+for name in ("a", "b", "c"):
+    success = "needs.stage-%s.result == 'success' && needs.stage-%s.outputs.have_image == 'true'" % (name, name)
+    if success not in req or success not in header:
+        sys.exit("failed stage %s can satisfy a product gate" % name)
+if "have_image: ${{ steps.delivery.outputs.artifact_ids != '' }}" not in stage:
+    sys.exit("stage reports compilation rather than delivery")
+for kind in ("ota", "disk"):
+    if "steps.upload_%s.outcome == 'success' || steps.upload_%s_retry.outcome == 'success'" % (kind, kind) not in stage:
+        sys.exit("delivery omits %s upload outcome" % kind)
+    if "if: steps.upload_%s.outcome == 'failure'" % kind not in stage:
+        sys.exit("delivery omits %s retry" % kind)
+if "test \"$OTA_OK\" = true && test \"$DISK_OK\" = true || exit 1" not in stage:
+    sys.exit("delivery accepts failed uploads")
+if 'echo "artifact_ids=$OTA_ID,$DISK_ID" >> "$GITHUB_OUTPUT"' not in stage:
+    sys.exit("delivery lost the finalized artifact IDs")
+if "pattern: zlyme-my355-*" in body or "artifact-ids: ${{ steps.delivery.outputs.artifact_ids }}" not in body:
+    sys.exit("release can download unrelated or stale artifacts")
+if "Require downloaded product files" not in body or "scripts/ci/product-image-present.sh output/images" not in body:
+    sys.exit("release does not verify the downloaded file set")
 print("build completion ok")
 PY
