@@ -222,8 +222,9 @@ rm -f "$work/session-owner"
 # leaves the latch. The process itself is not killed as a side effect.
 cat > "$work/sleeper-detach" << EOF
 #!/bin/sh
-setsid sleep 60 >/dev/null 2>&1 &
-printf '%s\n' "\$!" > "$work/detached"
+# Publish the PID from inside the new session, not from the launching
+# shell: setsid may not yet have run when the parent records \$!.
+setsid sh -c 'printf "%s\n" "\$\$" > "\$1"; exec sleep 60' sh "$work/detached" >/dev/null 2>&1 &
 printf '%s\n' "$work/leader" > "$work/leader-link"
 sleep 60
 EOF
@@ -252,6 +253,10 @@ while [ "$i" -lt 50 ]; do
 done
 detached=$(cat "$work/detached" 2>/dev/null || true)
 [ -n "$detached" ] || fail "the detached process did not start"
+# The process must actually be outside the script group before we kill
+# the holder. A launcher PID alone is not evidence of setsid completion.
+[ "$(ps -o sid= -p "$detached" | tr -d '[:space:]')" = "$detached" ] \
+	|| fail "the detached process did not establish its session"
 kill "$parent"
 i=0
 while [ "$i" -lt 50 ]; do
