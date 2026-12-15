@@ -435,15 +435,13 @@ key confirm
 wait screen=games ready=1 row=0
 key menu
 wait screen=quick
-key confirm
+key right
 wait qresult=volume 40 readback qsaved=saved 40
-key down
 key down
 key down
 key down
 key confirm
 wait qresult=readback failed qsaved=readback failed
-key up
 key up
 key up
 key up
@@ -457,6 +455,109 @@ grep -F ' qd=1 ' "$work/quick.err" >/dev/null || fail "a press during the openin
 grep -F 'qline=volume 40 readback' "$work/quick.err" >/dev/null || fail "the volume row did not keep its result"
 grep -F 'qline=readback failed' "$work/quick.err" >/dev/null || fail "a failed service read did not reach the screen"
 grep -F 'screen games' "$work/quick.err" >/dev/null || fail "quick menu did not return to the game list"
+
+# A catalog change while the rail has focus must not restore the old row number.
+mkdir -p "$work/stale-card/Roms/Game Boy (GB)"
+printf 'a\n' > "$work/stale-card/Roms/Game Boy (GB)/alpha.gb"
+printf 'b\n' > "$work/stale-card/Roms/Game Boy (GB)/beta.gb"
+printf '%s\n' "$work/stale-card" > "$work/stale-libs"
+printf '%s\n' 1 > "$work/stale-gen"
+printf '%s\t%s\n' "$work/stale-card" uuid-stale > "$work/stale-vol"
+cat > "$work/stale.txt" << 'EOF'
+wait screen=library ready=1
+key confirm
+wait screen=games ready=1 row=0
+key down
+wait row=1
+key left
+wait focus=rail screen=games
+shell printf 'n\n' > "$CARD/Roms/Game Boy (GB)/aaa.gb" && printf '%s\n' 2 > "$GEN"
+wait serial>=2 row=2
+batch
+key back
+key confirm
+end
+wait screen=details row=2
+key confirm
+EOF
+run_script stale "$work/stale-card" "$work/stale-libs" "$work/stale-gen" "$work/stale-vol" "$work/stale.txt" key
+assert_launch "stale row" "beta.gb"
+grep -F 'alpha.gb' "$work/next" >/dev/null && fail "back from the rail launched the old row"
+grep -F 'aaa.gb' "$work/next" >/dev/null && fail "back from the rail launched the inserted game"
+sed 's/^key /pad /' "$work/stale.txt" > "$work/stale-pad.txt"
+mkdir -p "$work/stale-pad-card/Roms/Game Boy (GB)"
+printf 'a\n' > "$work/stale-pad-card/Roms/Game Boy (GB)/alpha.gb"
+printf 'b\n' > "$work/stale-pad-card/Roms/Game Boy (GB)/beta.gb"
+printf '%s\n' "$work/stale-pad-card" > "$work/stale-pad-libs"
+printf '%s\n' 1 > "$work/stale-pad-gen"
+printf '%s\t%s\n' "$work/stale-pad-card" uuid-stale-pad > "$work/stale-pad-vol"
+run_script stale-pad "$work/stale-pad-card" "$work/stale-pad-libs" "$work/stale-pad-gen" "$work/stale-pad-vol" "$work/stale-pad.txt" pad
+assert_launch "stale row pad" "beta.gb"
+grep -F 'alpha.gb' "$work/next" >/dev/null && fail "a pad back from the rail launched the old row"
+mkdir -p "$work/stale-settings-card/Roms/Game Boy (GB)"
+printf 'a\n' > "$work/stale-settings-card/Roms/Game Boy (GB)/alpha.gb"
+printf 'b\n' > "$work/stale-settings-card/Roms/Game Boy (GB)/beta.gb"
+printf '%s\n' "$work/stale-settings-card" > "$work/stale-settings-libs"
+printf '%s\n' 1 > "$work/stale-settings-gen"
+printf '%s\t%s\n' "$work/stale-settings-card" uuid-stale-settings > "$work/stale-settings-vol"
+cat > "$work/stale-settings.txt" << 'EOF'
+wait screen=library ready=1
+key confirm
+wait screen=games ready=1 row=0
+key down
+wait row=1
+key left
+wait focus=rail screen=games
+key down
+wait screen=settings focus=rail
+shell printf 'n\n' > "$CARD/Roms/Game Boy (GB)/aaa.gb" && printf '%s\n' 2 > "$GEN"
+wait serial>=2
+key up
+wait screen=games focus=rail
+batch
+key right
+key confirm
+end
+wait screen=details
+key confirm
+EOF
+run_script stale-settings "$work/stale-settings-card" "$work/stale-settings-libs" "$work/stale-settings-gen" "$work/stale-settings-vol" "$work/stale-settings.txt" key
+assert_launch "stale settings" "beta.gb"
+grep -F 'alpha.gb' "$work/next" >/dev/null && fail "returning from settings launched the old row"
+sed 's/^key /pad /' "$work/stale-settings.txt" > "$work/stale-settings-pad.txt"
+mkdir -p "$work/stale-settings-pad-card/Roms/Game Boy (GB)"
+printf 'a\n' > "$work/stale-settings-pad-card/Roms/Game Boy (GB)/alpha.gb"
+printf 'b\n' > "$work/stale-settings-pad-card/Roms/Game Boy (GB)/beta.gb"
+printf '%s\n' "$work/stale-settings-pad-card" > "$work/stale-settings-pad-libs"
+printf '%s\n' 1 > "$work/stale-settings-pad-gen"
+printf '%s\t%s\n' "$work/stale-settings-pad-card" uuid-stale-settings-pad > "$work/stale-settings-pad-vol"
+run_script stale-settings-pad "$work/stale-settings-pad-card" "$work/stale-settings-pad-libs" "$work/stale-settings-pad-gen" "$work/stale-settings-pad-vol" "$work/stale-settings-pad.txt" pad
+assert_launch "stale settings pad" "beta.gb"
+cat > "$work/quick-leave.txt" << 'EOF'
+wait screen=library ready=1
+key confirm
+wait screen=games ready=1 row=0
+key menu
+wait screen=quick
+key right
+key back
+wait screen=games
+key menu
+wait screen=quick
+wait qresult=volume 40 readback qsaved=saved 40
+key down
+key down
+key down
+key down
+key down
+key confirm
+check-absent $work/next
+key back
+quit
+EOF
+run_script quick-leave "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/quick-leave.txt" key
+grep -F ' qd=1 ' "$work/quick-leave.err" >/dev/null || fail "the volume press was not kept while Quick was closed"
+[ -e "$work/next" ] && fail "leaving Quick or confirming a power tile wrote a launch"
 sed 's/^key /pad /' "$work/quick.txt" > "$work/quick-pad.txt"
 run_script quick-pad "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/quick-pad.txt" pad
 grep -F ' qd=1 ' "$work/quick-pad.err" >/dev/null || fail "a pad press during the opening read was not queued"
@@ -608,6 +709,8 @@ wait screen=settings focus=content
 shot $visual_dir/settings.png
 key menu
 wait screen=quick focus=content
+shot $visual_dir/quick-pending.png
+wait qsaved=saved 40
 shot $visual_dir/quick.png
 key back
 wait screen=settings focus=content

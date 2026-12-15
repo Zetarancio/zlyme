@@ -60,13 +60,18 @@ void open_quick(Model* model) {
     model->screen = Screen::Quick;
     model->focus = Focus::Content;
     model->row = 0;
+    model->quick_col = 0;
     model->list_count = 7;
 }
 
 void show_games(Model* model) {
+    // The live row on this screen was already reconciled by the catalog.
+    // Restoring the saved number would select a different game.
+    const bool same = model->screen == model->games_place;
     model->screen = model->games_place;
-    model->row = model->games_row;
     model->list_count = model->games_count;
+    if (!same)
+        model->row = model->games_row;
 }
 
 void show_settings(Model* model) {
@@ -182,15 +187,74 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
         return;
     }
     if (model->screen == Screen::Quick) {
-        const int count = model->list_count > 0 ? model->list_count : 7;
-        if (action == Action::Up && model->row > 0)
-            model->row -= 1;
-        else if (action == Action::Down && model->row + 1 < count)
-            model->row += 1;
+        auto place = [](int index, int* visual, int* col, int* cols) {
+            if (index <= 0) {
+                *visual = 0;
+                *col = 0;
+                *cols = 1;
+            } else if (index == 1) {
+                *visual = 1;
+                *col = 0;
+                *cols = 1;
+            } else if (index <= 3) {
+                *visual = 2;
+                *col = index - 2;
+                *cols = 2;
+            } else if (index <= 6) {
+                *visual = 3;
+                *col = index - 4;
+                *cols = 3;
+            } else {
+                *visual = 4;
+                *col = index - 7;
+                if (*col < 0)
+                    *col = 0;
+                if (*col > 2)
+                    *col = 2;
+                *cols = 3;
+            }
+        };
+        int visual = 0;
+        int col = model->quick_col;
+        int cols = 1;
+        place(model->row, &visual, &col, &cols);
+        if (model->row >= 2 && model->row <= 6)
+            col = model->quick_col;
+        auto apply_spot = [&](int next_visual, int next_col) {
+            if (next_visual <= 1) {
+                model->row = next_visual;
+                model->quick_col = 0;
+            } else if (next_visual == 2) {
+                if (next_col > 1)
+                    next_col = 1;
+                model->row = 2 + next_col;
+                model->quick_col = next_col;
+            } else if (next_visual == 3) {
+                if (next_col > 2)
+                    next_col = 2;
+                model->row = 4 + next_col;
+                model->quick_col = next_col;
+            } else {
+                if (next_col > 2)
+                    next_col = 2;
+                model->row = 7 + next_col;
+                model->quick_col = next_col;
+                model->list_count = 7;
+            }
+        };
+        if (action == Action::Up && visual > 0)
+            apply_spot(visual - 1, col);
+        else if (action == Action::Down && visual < 4)
+            apply_spot(visual + 1, col);
+        else if (action == Action::Left) {
+            if (visual <= 1 || col == 0)
+                model->focus = Focus::Rail;
+            else
+                apply_spot(visual, col - 1);
+        } else if (action == Action::Right && visual >= 2 && col + 1 < cols)
+            apply_spot(visual, col + 1);
         else if (action == Action::Back)
             restore_quick(model);
-        else if (action == Action::Left)
-            model->focus = Focus::Rail;
         return;
     }
     if (model->screen == Screen::Settings) {
@@ -274,6 +338,8 @@ void reveal_selection(Model* model) {
         return;
     }
     if (model->row < 0)
+        return;
+    if (model->screen == Screen::Quick && model->row >= 7)
         return;
     if (model->row >= model->list_count)
         model->row = model->list_count - 1;

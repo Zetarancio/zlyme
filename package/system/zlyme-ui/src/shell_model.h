@@ -60,6 +60,8 @@ struct Model {
     int games_row = 0;
     int games_count = 0;
     int settings_row = 0;
+    // Column within a Quick Menu tile row. Sliders ignore it.
+    int quick_col = 0;
     bool collections_first = false;
     Screen back_screen = Screen::Games;
     Status status{};

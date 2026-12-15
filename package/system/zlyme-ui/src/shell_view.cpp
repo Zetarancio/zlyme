@@ -86,6 +86,7 @@ std::vector<std::string> emulator_choices(const std::string& tag, bool fresh = f
                                           PicoAnswer* native_state = nullptr, bool* native_seen = nullptr,
                                           const std::string& launch_backend = {});
 void apply_return_record();
+void reapply_saved_game();
 bool sync_lists();
 std::string quick_lines[7] = {"unread", "unread", "unread", "unread", "unread", "unread", "unread"};
 std::string quick_saved[7] = {"unread", "unread", "unread", "unread", "unread", "unread", "unread"};
@@ -329,12 +330,19 @@ bool on_key(Rml::Context* /*context*/, Rml::Input::KeyIdentifier key, int /*modi
         dirty = true;
         return false;
     }
-    if (content && model.screen == Screen::Quick &&
-        (action == Action::Confirm || action == Action::Left || action == Action::Right)) {
-        const int direction = action == Action::Left ? -1 : 1;
-        start_quick(model.row, direction);
-        dirty = true;
-        return false;
+    if (content && model.screen == Screen::Quick) {
+        const bool slider = model.row == 0 || model.row == 1;
+        const bool tile = model.row >= 2 && model.row <= 6;
+        if (slider && (action == Action::Left || action == Action::Right)) {
+            start_quick(model.row, action == Action::Left ? -1 : 1);
+            dirty = true;
+            return false;
+        }
+        if (tile && action == Action::Confirm) {
+            start_quick(model.row, 1);
+            dirty = true;
+            return false;
+        }
     }
     if (content && model.screen == Screen::Details && (action == Action::Left || action == Action::Right)) {
         cycle_emulator(action == Action::Right ? 1 : -1);
@@ -344,7 +352,10 @@ bool on_key(Rml::Context* /*context*/, Rml::Input::KeyIdentifier key, int /*modi
     if (!(model.focus == Focus::Rail && (action == Action::Up || action == Action::Down)))
         note_navigation(&selection_held, model.screen, action);
     const Screen was = model.screen;
+    const Focus was_focus = model.focus;
     apply_action(&model, action, begin_pending, nullptr);
+    if (was_focus == Focus::Rail && model.focus == Focus::Content && model.screen == Screen::Games)
+        reapply_saved_game();
     if (was == Screen::Quick && model.screen != Screen::Quick)
         sync_lists();
     if (was == Screen::Details && model.screen != Screen::Details && model.screen != Screen::Quick)
@@ -404,12 +415,19 @@ void apply_note(const Note& note, std::vector<OpenPad>* pads, StatusWorker* work
         dirty = true;
         return;
     }
-    if (content && model.screen == Screen::Quick &&
-        (action == Action::Confirm || action == Action::Left || action == Action::Right)) {
-        const int direction = action == Action::Left ? -1 : 1;
-        start_quick(model.row, direction);
-        dirty = true;
-        return;
+    if (content && model.screen == Screen::Quick) {
+        const bool slider = model.row == 0 || model.row == 1;
+        const bool tile = model.row >= 2 && model.row <= 6;
+        if (slider && (action == Action::Left || action == Action::Right)) {
+            start_quick(model.row, action == Action::Left ? -1 : 1);
+            dirty = true;
+            return;
+        }
+        if (tile && action == Action::Confirm) {
+            start_quick(model.row, 1);
+            dirty = true;
+            return;
+        }
     }
     if (content && model.screen == Screen::Details && (action == Action::Left || action == Action::Right)) {
         cycle_emulator(action == Action::Right ? 1 : -1);
@@ -419,7 +437,10 @@ void apply_note(const Note& note, std::vector<OpenPad>* pads, StatusWorker* work
     if (!(model.focus == Focus::Rail && (action == Action::Up || action == Action::Down)))
         note_navigation(&selection_held, model.screen, action);
     const Screen was = model.screen;
+    const Focus was_focus = model.focus;
     apply_action(&model, action, begin_pending, worker);
+    if (was_focus == Focus::Rail && model.focus == Focus::Content && model.screen == Screen::Games)
+        reapply_saved_game();
     if (was == Screen::Quick && model.screen != Screen::Quick)
         sync_lists();
     if (was == Screen::Details && model.screen != Screen::Details && model.screen != Screen::Quick)
@@ -565,6 +586,28 @@ void request_library(StatusWorker* worker, bool force) {
         event.type = event_type;
         SDL_PushEvent(&event);
     });
+}
+
+void reapply_saved_game() {
+    if (selection_held || selected_tag.empty() || model.screen != Screen::Games)
+        return;
+    std::lock_guard<std::mutex> lock(library_mu);
+    const bool generation_changed = library_view.generation_kind != selected_kind ||
+                                    library_view.generation != selected_generation;
+    const int restored = find_game_row(library_view, selected_tag, selected_library, selected_relative,
+                                       selected_volume, generation_changed);
+    if (restored < 0)
+        return;
+    const int system = find_system(library_view, selected_tag);
+    if (system >= 0)
+        model.system_index = system;
+    model.row = restored;
+    model.games_row = restored;
+    model.games_place = Screen::Games;
+    if (system >= 0 && system < static_cast<int>(library_view.systems.size()))
+        model.list_count = games_for(library_view.systems[static_cast<size_t>(system)].tag);
+    model.games_count = model.list_count;
+    reveal_selection(&model);
 }
 
 void apply_return_record() {
@@ -889,8 +932,23 @@ bool sync_lists() {
     const bool listing = model.screen == Screen::Library || model.screen == Screen::Games ||
                          model.screen == Screen::Details || model.screen == Screen::Collections ||
                          model.screen == Screen::Collection;
-    if (!listing)
+    if (!listing) {
+        // Settings and Quick do not own the game row. A catalog published
+        // while they are open still moves the saved game, so the number
+        // restored on the way back has to follow that identity.
+        if (current && library_view.registry_ok && library_view.catalog_ok && library_serial != applied_serial &&
+            !selection_held && !selected_tag.empty() && model.games_place == Screen::Games) {
+            const bool generation_changed = library_view.generation_kind != selected_kind ||
+                                            library_view.generation != selected_generation;
+            const int restored = find_game_row(library_view, selected_tag, selected_library, selected_relative,
+                                               selected_volume, generation_changed);
+            if (restored >= 0) {
+                model.games_row = restored;
+                model.games_count = games_for(selected_tag);
+            }
+        }
         return current;
+    }
     int count = 0;
     if (current && library_view.registry_ok && library_view.catalog_ok) {
         model.collections_first = !library_view.collections.empty();
@@ -913,9 +971,17 @@ bool sync_lists() {
                                       selected_volume, generation_changed);
                     if (restored < 0)
                         selection_held = true;
-                    else
+                    else {
                         model.row = restored;
+                        model.games_row = restored;
+                    }
                 }
+            } else if (model.games_place == Screen::Games && system >= 0) {
+                const int restored =
+                    find_game_row(library_view, selected_tag, selected_library, selected_relative,
+                                  selected_volume, generation_changed);
+                if (restored >= 0)
+                    model.games_row = restored;
             }
             }
             if ((model.screen == Screen::Collections || model.screen == Screen::Collection) &&
@@ -1542,6 +1608,9 @@ void start_quick(int row, int direction) {
 }
 
 void dispatch_quick_press() {
+    // A press accepted during the opening read keeps the row and direction
+    // captured then. Leaving the page does not turn it into a later control,
+    // and it is not dropped. stop_quick() is process exit, not page exit.
     if (!quick_press_pending.load() || quick_reading.load() || quick_running.load())
         return;
     const int row = quick_press_row.load();
@@ -1611,22 +1680,40 @@ void start_quick_read() {
         std::string bt_saved = "unread";
         if (!yield())
             flag("wifi", &wifi_saved);
-        std::string wifi_effective = "association unread";
-        if (!yield() && wifi_saved != "unread" && wifi_saved != "readback failed") {
-            const CommandResult status = run_tool(status_tool("zlyme-wifi"), "status", "", 512, 1500);
+        std::string wifi_effective = "unknown";
+        if (!yield()) {
+            const CommandResult status = run_tool(status_tool("zlyme-wifi"), "link", "", 64, 1500);
             if (!command_ok(status))
-                wifi_effective = "association unread";
-            else if (status.output.find("wpa_state=COMPLETED") != std::string::npos)
-                wifi_effective = "associated";
+                wifi_effective = "unknown";
+            else if (status.output.find("wifi=connected") != std::string::npos)
+                wifi_effective = "connected";
+            else if (status.output.find("wifi=disconnected") != std::string::npos)
+                wifi_effective = "disconnected";
+            else if (status.output.find("wifi=off") != std::string::npos)
+                wifi_effective = "off";
             else
-                wifi_effective = "not associated";
+                wifi_effective = "unknown";
         }
         if (wifi_saved != "unread")
             put(2, wifi_saved, wifi_effective);
         if (!yield())
             flag("bluetooth", &bt_saved);
+        std::string bt_effective = "unknown";
+        if (!yield()) {
+            const CommandResult status = run_tool(status_tool("zlyme-bluetooth"), "status", "", 64, 1500);
+            if (!command_ok(status))
+                bt_effective = "unknown";
+            else if (status.output.find("bluetooth=connected") != std::string::npos)
+                bt_effective = "connected";
+            else if (status.output.find("bluetooth=disconnected") != std::string::npos)
+                bt_effective = "disconnected";
+            else if (status.output.find("bluetooth=off") != std::string::npos)
+                bt_effective = "off";
+            else
+                bt_effective = "unknown";
+        }
         if (bt_saved != "unread")
-            put(3, bt_saved, "adapter unread");
+            put(3, bt_saved, bt_effective);
         const char* names[] = {"ssh", "samba", "syncthing"};
         for (int i = 0; i < 3; ++i) {
             if (yield())
@@ -2190,6 +2277,124 @@ void set_rml(Rml::ElementDocument* document, const char* id, const std::string& 
         element->SetInnerRML(rml_text(text));
 }
 
+int saved_number(const std::string& text) {
+    const std::string prefix = "saved ";
+    if (text.compare(0, prefix.size(), prefix) != 0)
+        return -1;
+    int value = 0;
+    for (size_t i = prefix.size(); i < text.size(); ++i) {
+        if (text[i] < '0' || text[i] > '9')
+            return -1;
+        value = value * 10 + (text[i] - '0');
+        if (value > 100)
+            return -1;
+    }
+    return text.size() == prefix.size() ? -1 : value;
+}
+
+std::string tile_class(int index, int selected, const std::string& saved, bool blocked) {
+    std::string cls = "q-tile";
+    if (index == selected)
+        cls += " focused";
+    if (saved == "readback failed" || saved == "command failed")
+        cls += " failed";
+    else if (saved == "saved on")
+        cls += blocked ? " blocked" : " on";
+    else if (saved == "saved off")
+        cls += " off";
+    else
+        cls += " unknown";
+    return cls;
+}
+
+std::string quick_panel() {
+    std::string saved[7];
+    std::string effective[7];
+    for (int i = 0; i < 7; ++i) {
+        saved[i] = "unread";
+        effective[i] = "unread";
+    }
+    {
+        std::lock_guard<std::mutex> lock(quick_mu);
+        for (int i = 0; i < 7; ++i) {
+            saved[i] = quick_saved[i];
+            effective[i] = quick_effective[i];
+        }
+    }
+    const int volume = saved_number(saved[0]);
+    const int bright_step = saved_number(saved[1]);
+    const int bright = bright_step < 0 ? -1 : bright_step * 10;
+    auto slider = [&](int index, const char* label, int percent) {
+        const bool on = index == model.row;
+        std::string body = std::string("<div class=\"q-slider") + (on ? " focused" : "") + "\"><div class=\"q-name\">";
+        body += rml_text(label);
+        body += "</div><div class=\"q-track\"><div class=\"q-fill\" style=\"width:";
+        body += std::to_string(percent < 0 ? 0 : percent * 28 / 10);
+        body += "px;\"></div></div><div class=\"q-value\">";
+        body += percent < 0 ? "—" : std::to_string(percent) + "%";
+        body += "</div></div>";
+        return body;
+    };
+    const bool wifi_off = effective[2] == "off";
+    auto radio_state = [](const std::string& saved_text, const std::string& effective_text) {
+        if (effective_text == "connected")
+            return std::string("Connected");
+        if (effective_text == "disconnected")
+            return std::string("Disconnected");
+        if (effective_text == "off")
+            return std::string("Off");
+        if (saved_text == "readback failed" || saved_text == "command failed" || effective_text == "unknown")
+            return std::string("Failed");
+        return std::string("Unknown");
+    };
+    auto service_state = [&](const std::string& saved_text) {
+        if (saved_text == "readback failed" || saved_text == "command failed")
+            return std::string("Failed");
+        if (saved_text == "saved on" && wifi_off)
+            return std::string("Wi-Fi off");
+        if (saved_text == "saved on")
+            return std::string("On");
+        if (saved_text == "saved off")
+            return std::string("Off");
+        return std::string("Unknown");
+    };
+    auto tile = [&](int index, const char* icon, const char* label) {
+        const bool radio = index == 2 || index == 3;
+        const bool blocked = index >= 4 && wifi_off && saved[index] == "saved on";
+        const std::string state = radio ? radio_state(saved[index], effective[index]) : service_state(saved[index]);
+        std::string shown = saved[index];
+        if (radio) {
+            if (effective[index] == "connected")
+                shown = "saved on";
+            else if (effective[index] == "off" || effective[index] == "disconnected")
+                shown = "saved off";
+            else if (state == "Failed")
+                shown = "readback failed";
+            else
+                shown = "unread";
+        }
+        std::string body = "<div class=\"" + tile_class(index, model.row, shown, blocked) + "\">";
+        body += "<img class=\"q-icon\" src=\"" + std::string(icon) + "\"/>";
+        body += "<div class=\"q-name\">" + rml_text(label) + "</div>";
+        body += "<div class=\"q-state\">" + rml_text(state) + "</div></div>";
+        return body;
+    };
+    std::string body = slider(0, "Volume", volume) + slider(1, "Brightness", bright);
+    body += "<div class=\"q-row pair\">" + tile(2, "q-wifi.png", "Wi-Fi") + tile(3, "q-bt.png", "Bluetooth") + "</div>";
+    body += "<div class=\"q-row\">" + tile(4, "q-ssh.png", "SSH") + tile(5, "q-samba.png", "Samba") +
+            tile(6, "q-sync.png", "Syncthing") + "</div>";
+    body += "<div class=\"q-row\">";
+    const char* power[] = {"Sleep", "Shutdown", "Reboot"};
+    const char* icons[] = {"q-sleep.png", "q-power.png", "q-reboot.png"};
+    for (int i = 0; i < 3; ++i) {
+        const bool on = model.row == 7 + i;
+        body += std::string("<div class=\"q-tile unavailable") + (on ? " focused" : "") + "\"><img class=\"q-icon\" src=\"" +
+                icons[i] + "\"/><div class=\"q-name\">" + rml_text(power[i]) + "</div></div>";
+    }
+    body += "</div>";
+    return body;
+}
+
 void show_screen(Rml::ElementDocument* document) {
 #ifdef ZLYME_UI_HOST_TEST
     list_builds += 1;
@@ -2233,7 +2438,7 @@ void show_screen(Rml::ElementDocument* document) {
     }
     std::string heading = "Zlyme";
     std::string count;
-    bool show_heading = model.screen != Screen::Library;
+    bool show_heading = model.screen != Screen::Library && model.screen != Screen::Quick;
     if (model.screen == Screen::Library)
         count = std::to_string(model.list_count) + (model.list_count == 1 ? " system" : " systems");
     else if (model.screen == Screen::Games || model.screen == Screen::Collection || games_backdrop) {
@@ -2304,24 +2509,8 @@ void show_screen(Rml::ElementDocument* document) {
         row->SetClass("selected", model.screen == Screen::Home && model.row == 2);
     if (Rml::Element* row = document->GetElementById("row-settings"))
         row->SetClass("selected", model.screen == Screen::Home && model.row == 3);
-    if (Rml::Element* body = document->GetElementById("quick-body")) {
-        static const char* labels[] = {"Volume", "Brightness", "Wi-Fi", "Bluetooth", "SSH", "Samba", "Syncthing"};
-        const std::string text = (model.row >= 0 && model.row < 7) ? labels[model.row] : "Quick";
-        std::string saved = "unread";
-        std::string effective = "unread";
-        std::string result = "unread";
-        {
-            std::lock_guard<std::mutex> lock(quick_mu);
-            if (model.row >= 0 && model.row < 7) {
-                saved = quick_saved[model.row];
-                effective = quick_effective[model.row];
-                result = quick_lines[model.row];
-            }
-        }
-        body->SetInnerRML("<div class=\"line\">" + rml_text(text) + "</div><div class=\"line\">" + rml_text(saved) +
-                          "</div><div class=\"line\">" + rml_text(effective) + "</div><div class=\"line\">" +
-                          rml_text(result) + "</div>");
-    }
+    if (Rml::Element* body = document->GetElementById("quick-body"))
+        body->SetInnerRML(quick_panel());
     if (Rml::Element* body = document->GetElementById("settings-body")) {
         body->SetInnerRML(std::string("<div class=\"row") + (model.row == 0 ? " selected" : "") +
                           "\">Appearance</div><div class=\"row" + (model.row == 1 ? " selected" : "") +
@@ -2929,7 +3118,9 @@ int shell_main(int argc, char** argv) {
                 request_library(&worker, true);
             else if (in_lists)
                 request_library(&worker, !library_visit || library_retry);
-            else if (model.screen == Screen::Quick && library_retry)
+            else if ((model.screen == Screen::Quick || model.screen == Screen::Settings ||
+                       model.screen == Screen::Appearance || model.screen == Screen::About) &&
+                      library_retry)
                 request_library(&worker, true);
             library_visit = in_lists;
             const bool library_current = sync_lists();

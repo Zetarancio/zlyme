@@ -401,6 +401,8 @@ Status reading, 2026-12-15. This does not close 21D, 21E, or 21F. Validation run
 
 Rail navigation, 2026-12-15. This does not close 21D, 21E, or 21F. Validation runs [49599712683](https://github.com/Zetarancio/zlyme/actions/runs/49599712683) and [49600156375](https://github.com/Zetarancio/zlyme/actions/runs/49600156375) passed on `720e2fc4`. The shell starts on the system list. Left, Up, Down, Right, and Confirm follow the approved rail. Tools is not entered. Quick returns to the opener. Confirm on the rail does not launch. The diagnostic Status screen is the library-less `--demo` path. The tracer is still the program without `--shell`. Search, recents, and a graphical Quick Menu stay out.
 
+Quick Menu layout, 2026-12-15. This does not close 21D, 21E, or 21F. Validation runs [49621272213](https://github.com/Zetarancio/zlyme/actions/runs/49621272213) and [49621286582](https://github.com/Zetarancio/zlyme/actions/runs/49621286582) passed on `484881696cc0362c15a5b539ad2a59b46d135326`. The sentence above records that the graphical menu was still out at that commit. The menu now uses the width beside the rail. Volume and brightness are sliders. Wi-Fi and Bluetooth share a row. SSH, Samba, and Syncthing share the next row. Sleep, Shutdown, and Reboot are drawn and do not run. A catalog change that moves a game does not let an older saved row replace the reconciled game when focus returns from the rail. Host frames are `/tmp/zlyme-ui-visual/frames.PSmLd35E`. Prototype references are `/tmp/zlyme-ui-visual/reference-quick-known.png` and `reference-quick-blocked.png`. Search, recents, and preferences stay out.
+
 ## Sequence
 
 | Phase | Deliverable and gate |

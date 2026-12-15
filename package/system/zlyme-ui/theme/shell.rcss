@@ -201,6 +201,122 @@ body {
 	height: 432px;
 }
 
+#quick {
+	left: 8px;
+	top: 8px;
+	width: 560px;
+	height: 432px;
+}
+
+.q-slider {
+	display: flex;
+	align-items: center;
+	box-sizing: border-box;
+	width: 544px;
+	height: 48px;
+	margin-bottom: 8px;
+	padding: 0px 12px;
+	background-color: #1f2022;
+	border-width: 2px;
+	border-color: #1f2022;
+	border-radius: 12px;
+}
+
+.q-slider.focused {
+	border-color: #fa7c08;
+}
+
+.q-name {
+	width: 132px;
+	font-size: 20px;
+	color: #f2f3f5;
+}
+
+.q-track {
+	display: block;
+	width: 280px;
+	height: 8px;
+	background-color: #3a3a3b;
+	border-radius: 4px;
+}
+
+.q-fill {
+	display: block;
+	height: 8px;
+	background-color: #fa7c08;
+}
+
+.q-value {
+	width: 72px;
+	margin-left: 12px;
+	font-size: 18px;
+	color: #f2f3f5;
+	text-align: right;
+}
+
+.q-state {
+	font-size: 16px;
+	color: #65666a;
+}
+
+.q-row {
+	display: flex;
+	width: 544px;
+	height: 88px;
+	margin-bottom: 8px;
+}
+
+.q-tile {
+	display: block;
+	box-sizing: border-box;
+	width: 172px;
+	height: 80px;
+	margin-right: 8px;
+	padding: 8px 12px;
+	background-color: #1f2022;
+	border-width: 2px;
+	border-color: #1f2022;
+	border-radius: 12px;
+	color: #f2f3f5;
+	font-size: 20px;
+}
+
+.q-row.pair .q-tile {
+	width: 264px;
+}
+
+.q-tile .q-icon, .q-tile .q-name, .q-tile .q-state {
+	display: block;
+	width: auto;
+}
+
+.q-tile.focused {
+	border-color: #fa7c08;
+}
+
+.q-tile.on {
+	background-color: #fa7c08;
+	color: #050608;
+}
+
+.q-tile.on .q-state {
+	color: #050608;
+}
+
+.q-tile.off {
+	color: #65666a;
+}
+
+.q-tile.unknown, .q-tile.failed, .q-tile.blocked, .q-tile.unavailable {
+	color: #65666a;
+}
+
+.q-icon {
+	width: 28px;
+	height: 28px;
+	image-color: #f2f3f5;
+}
+
 .list {
 	display: block;
 	width: 320px;

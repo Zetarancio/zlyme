@@ -101,10 +101,32 @@ int main() {
     expect(menu.screen == zlyme::Screen::Quick && menu.row == 0 && menu.list_count == 7,
            "menu did not open quick from settings");
     zlyme::apply_action(&menu, zlyme::Action::Down, fake_status, &reads);
-    expect(menu.row == 1, "quick did not move to the next control");
-    for (int i = 0; i < 10; ++i)
+    expect(menu.row == 1, "quick did not move to brightness");
+    zlyme::apply_action(&menu, zlyme::Action::Down, fake_status, &reads);
+    zlyme::apply_action(&menu, zlyme::Action::Right, fake_status, &reads);
+    expect(menu.row == 3, "right did not move from Wi-Fi to Bluetooth");
+    zlyme::apply_action(&menu, zlyme::Action::Left, fake_status, &reads);
+    zlyme::apply_action(&menu, zlyme::Action::Left, fake_status, &reads);
+    expect(menu.focus == zlyme::Focus::Rail && menu.row == 2, "left from Wi-Fi did not return to the rail");
+    menu.focus = zlyme::Focus::Content;
+    for (int i = 0; i < 6; ++i)
         zlyme::apply_action(&menu, zlyme::Action::Down, fake_status, &reads);
-    expect(menu.row == 6, "quick moved past the seven controls");
+    expect(menu.row >= 7, "down did not reach the unavailable power row");
+    zlyme::apply_action(&menu, zlyme::Action::Right, fake_status, &reads);
+    expect(menu.row == 8, "right did not move from Sleep to Shutdown");
+    zlyme::apply_action(&menu, zlyme::Action::Right, fake_status, &reads);
+    expect(menu.row == 9, "right did not move from Shutdown to Reboot");
+    zlyme::apply_action(&menu, zlyme::Action::Up, fake_status, &reads);
+    expect(menu.row == 6, "up from Reboot did not return to Syncthing");
+    zlyme::apply_action(&menu, zlyme::Action::Down, fake_status, &reads);
+    expect(menu.row == 9, "down did not return to Reboot");
+    zlyme::apply_action(&menu, zlyme::Action::Left, fake_status, &reads);
+    zlyme::apply_action(&menu, zlyme::Action::Left, fake_status, &reads);
+    expect(menu.row == 7 && menu.focus == zlyme::Focus::Content, "left did not return to Sleep");
+    zlyme::apply_action(&menu, zlyme::Action::Left, fake_status, &reads);
+    expect(menu.focus == zlyme::Focus::Rail && menu.row == 7, "left from Sleep did not keep that tile");
+    zlyme::apply_action(&menu, zlyme::Action::Right, fake_status, &reads);
+    expect(menu.focus == zlyme::Focus::Content && menu.row == 7, "returning from the rail selected Syncthing");
     zlyme::apply_action(&menu, zlyme::Action::Back, fake_status, &reads);
     expect(menu.screen == zlyme::Screen::Settings && menu.row == 1 && menu.focus == zlyme::Focus::Content,
            "back did not return to settings");

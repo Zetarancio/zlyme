@@ -85,6 +85,14 @@ define ZLYME_UI_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0644 $(@D)/theme/status-bt-off.png $(TARGET_DIR)/usr/share/zlyme/ui/status-bt-off.png
 	$(INSTALL) -D -m 0644 $(@D)/theme/status-battery.png $(TARGET_DIR)/usr/share/zlyme/ui/status-battery.png
 	$(INSTALL) -D -m 0644 $(@D)/theme/status-charging.png $(TARGET_DIR)/usr/share/zlyme/ui/status-charging.png
+	$(INSTALL) -D -m 0644 $(@D)/theme/q-wifi.png $(TARGET_DIR)/usr/share/zlyme/ui/q-wifi.png
+	$(INSTALL) -D -m 0644 $(@D)/theme/q-bt.png $(TARGET_DIR)/usr/share/zlyme/ui/q-bt.png
+	$(INSTALL) -D -m 0644 $(@D)/theme/q-ssh.png $(TARGET_DIR)/usr/share/zlyme/ui/q-ssh.png
+	$(INSTALL) -D -m 0644 $(@D)/theme/q-samba.png $(TARGET_DIR)/usr/share/zlyme/ui/q-samba.png
+	$(INSTALL) -D -m 0644 $(@D)/theme/q-sync.png $(TARGET_DIR)/usr/share/zlyme/ui/q-sync.png
+	$(INSTALL) -D -m 0644 $(@D)/theme/q-sleep.png $(TARGET_DIR)/usr/share/zlyme/ui/q-sleep.png
+	$(INSTALL) -D -m 0644 $(@D)/theme/q-power.png $(TARGET_DIR)/usr/share/zlyme/ui/q-power.png
+	$(INSTALL) -D -m 0644 $(@D)/theme/q-reboot.png $(TARGET_DIR)/usr/share/zlyme/ui/q-reboot.png
 	$(INSTALL) -D -m 0644 $(@D)/theme/DejaVuSans.ttf $(TARGET_DIR)/usr/share/zlyme/ui/DejaVuSans.ttf
 	$(INSTALL) -D -m 0644 $(@D)/theme/DejaVu-LICENSE $(TARGET_DIR)/usr/share/zlyme/ui/DejaVu-LICENSE
 	$(INSTALL) -D -m 0644 $(@D)/theme/AtkinsonHyperlegible-Regular.ttf $(TARGET_DIR)/usr/share/zlyme/ui/AtkinsonHyperlegible-Regular.ttf
