@@ -5,49 +5,47 @@
 </head>
 <body>
 <div id="rail">
-<div id="rail-games" class="nav">Games</div>
-<div id="rail-quick" class="nav">Quick</div>
-<div id="rail-settings" class="nav">Settings</div>
+<div id="rail-games" class="nav"><img class="nav-icon" src="rail-games.png"/><div class="nav-label">Games</div></div>
+<div id="rail-tools" class="nav unavailable"><img class="nav-icon" src="rail-tools.png"/><div class="nav-label">Tools</div></div>
+<div id="rail-settings" class="nav"><img class="nav-icon" src="rail-settings.png"/><div class="nav-label">Settings</div></div>
+<div id="rail-quick" class="nav"><img class="nav-icon" src="rail-quick.png"/><div class="nav-label">Quick</div></div>
 </div>
 <div id="stage">
 <div id="heading-row">
 <div id="heading">Games</div>
 <div id="count"></div>
 </div>
-<div id="home">
+<div id="home" class="page">
 <div id="row-library" class="row selected">Library</div>
 <div id="row-status" class="row">Status</div>
 <div id="row-quick" class="row">Quick</div>
 <div id="row-settings" class="row">Settings</div>
 </div>
-<div id="library" class="hidden">
+<div id="library" class="page hidden">
 <div id="system-list" class="list"></div>
 </div>
-<div id="games" class="hidden">
+<div id="games" class="page hidden">
 <div id="game-list" class="list"></div>
 </div>
-<div id="collections" class="hidden">
+<div id="collections" class="page hidden">
 <div id="collection-list" class="list"></div>
 </div>
-<div id="collection" class="hidden">
+<div id="collection" class="page hidden">
 <div id="collection-games" class="list"></div>
 </div>
-<div id="details" class="hidden">
-<div id="detail-body"></div>
-</div>
-<div id="quick" class="hidden">
+<div id="quick" class="page hidden">
 <div id="quick-body"></div>
 </div>
-<div id="settings" class="hidden">
+<div id="settings" class="page hidden">
 <div id="settings-body"></div>
 </div>
-<div id="appearance" class="hidden">
+<div id="appearance" class="page hidden">
 <div id="appearance-body"></div>
 </div>
-<div id="about" class="hidden">
+<div id="about" class="page hidden">
 <div id="about-body"></div>
 </div>
-<div id="status" class="hidden">
+<div id="status" class="page hidden">
 <div id="volume" class="line">Volume pending</div>
 <div id="brightness" class="line">Brightness pending</div>
 </div>
@@ -58,6 +56,9 @@
 <div id="hint-back" class="hint"></div>
 <div id="hint-menu" class="hint"></div>
 </div>
+</div>
+<div id="details" class="hidden">
+<div id="detail-panel"><div id="detail-body"></div></div>
 </div>
 </body>
 </rml>

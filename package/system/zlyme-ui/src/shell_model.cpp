@@ -200,13 +200,39 @@ void reveal_selection(Model* model) {
         return;
     if (model->row >= model->list_count)
         model->row = model->list_count - 1;
+    const int rows = visible_rows(model->screen);
     if (model->window < 0 || model->row < model->window)
         model->window = model->row;
-    else if (model->row >= model->window + kListWindow)
-        model->window = model->row - kListWindow + 1;
-    const int max_start = model->list_count > kListWindow ? model->list_count - kListWindow : 0;
+    else if (model->row >= model->window + rows)
+        model->window = model->row - rows + 1;
+    const int max_start = model->list_count > rows ? model->list_count - rows : 0;
     if (model->window > max_start)
         model->window = max_start;
+}
+
+std::string display_game_name(const std::string& name, const std::string& relative) {
+    const auto slash = relative.find_last_of('/');
+    const std::string leaf = slash == std::string::npos ? relative : relative.substr(slash + 1);
+    // An explicit map.txt title is not a filename to be shortened.
+    if (name != leaf)
+        return name;
+    const auto dot = leaf.find_last_of('.');
+    return dot == std::string::npos || dot == 0 ? name : name.substr(0, dot);
+}
+
+std::string display_system_name(const std::string& name, const std::string& tag) {
+    // Short, user-facing names in the approved prototype. The catalog tag and
+    // canonical system title remain unchanged.
+    if (tag == "SFC" && name == "Super Nintendo Entertainment System (SFC)")
+        return "Super Nintendo";
+    if (tag == "MD" && name == "Sega Genesis (MD)")
+        return "Mega Drive";
+    if (tag == "PS" && name == "Sony PlayStation (PS)")
+        return "PlayStation";
+    const std::string suffix = " (" + tag + ")";
+    if (name.size() > suffix.size() && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0)
+        return name.substr(0, name.size() - suffix.size());
+    return name;
 }
 
 std::string rml_text(const std::string& text) {

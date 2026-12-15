@@ -73,6 +73,10 @@ define ZLYME_UI_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(@D)/zlyme-ui $(TARGET_DIR)/usr/bin/zlyme-ui
 	$(INSTALL) -D -m 0644 $(@D)/theme/shell.rml $(TARGET_DIR)/usr/share/zlyme/ui/shell.rml
 	$(INSTALL) -D -m 0644 $(@D)/theme/shell.rcss $(TARGET_DIR)/usr/share/zlyme/ui/shell.rcss
+	$(INSTALL) -D -m 0644 $(@D)/theme/rail-games.png $(TARGET_DIR)/usr/share/zlyme/ui/rail-games.png
+	$(INSTALL) -D -m 0644 $(@D)/theme/rail-tools.png $(TARGET_DIR)/usr/share/zlyme/ui/rail-tools.png
+	$(INSTALL) -D -m 0644 $(@D)/theme/rail-settings.png $(TARGET_DIR)/usr/share/zlyme/ui/rail-settings.png
+	$(INSTALL) -D -m 0644 $(@D)/theme/rail-quick.png $(TARGET_DIR)/usr/share/zlyme/ui/rail-quick.png
 	$(INSTALL) -D -m 0644 $(@D)/theme/DejaVuSans.ttf $(TARGET_DIR)/usr/share/zlyme/ui/DejaVuSans.ttf
 	$(INSTALL) -D -m 0644 $(@D)/theme/DejaVu-LICENSE $(TARGET_DIR)/usr/share/zlyme/ui/DejaVu-LICENSE
 	$(INSTALL) -D -m 0644 $(@D)/theme/AtkinsonHyperlegible-Regular.ttf $(TARGET_DIR)/usr/share/zlyme/ui/AtkinsonHyperlegible-Regular.ttf

@@ -1,8 +1,10 @@
-/* Approved default presentation. Roles are recorded in COLOR-PROVENANCE. */
+/* Native default layout. Visual reference: ZlymeUI 8b055d4b; see COLOR-PROVENANCE. */
 
 body {
 	width: 640px;
 	height: 480px;
+	margin: 0px;
+	padding: 0px;
 	font-family: "Atkinson Hyperlegible";
 	font-size: 30px;
 	color: #f2f3f5;
@@ -21,23 +23,60 @@ body {
 }
 
 .nav {
+	position: relative;
 	display: block;
+	box-sizing: border-box;
 	width: 58px;
 	height: 76px;
-	margin: 8px 3px 0px 3px;
-	padding: 26px 2px 0px 2px;
+	margin: 4px 3px 0px 3px;
+	padding: 0px;
 	font-size: 15px;
-	color: #aeafb0;
-	background-color: #000000;
+	color: #a3a4aa;
 	border-radius: 5px;
 	text-align: center;
-	white-space: nowrap;
 	overflow: hidden;
+}
+
+#rail-games {
+	margin-top: 8px;
 }
 
 .nav.active {
 	color: #fa7c08;
 	background-color: #301802;
+}
+
+.nav-icon {
+	position: absolute;
+	left: 12px;
+	top: 10px;
+	width: 34px;
+	height: 34px;
+	image-color: #a3a4aa;
+}
+
+.nav.active .nav-icon {
+	image-color: #fa7c08;
+}
+
+.nav.unavailable {
+	color: #65666a;
+}
+
+.nav.unavailable .nav-icon {
+	image-color: #65666a;
+}
+
+.nav-label {
+	position: absolute;
+	top: 48px;
+	left: 0px;
+	width: 58px;
+	height: 20px;
+	font-size: 15px;
+	line-height: 20px;
+	text-align: center;
+	white-space: nowrap;
 }
 
 #stage {
@@ -46,69 +85,77 @@ body {
 	top: 0px;
 	width: 576px;
 	height: 480px;
-	z-index: 2;
+	z-index: 1;
 }
 
 #heading-row {
-	display: block;
-	height: 42px;
+	position: absolute;
+	left: 8px;
+	top: 8px;
+	box-sizing: border-box;
+	display: flex;
+	align-items: center;
 	width: 320px;
-	margin: 0px 4px;
+	height: 42px;
+	padding: 0px 4px;
+	overflow: hidden;
+	z-index: 2;
 }
 
 #heading {
-	display: inline-block;
-	width: 210px;
-	height: 42px;
+	min-width: 0px;
+	flex-shrink: 1;
 	font-size: 26px;
 	font-weight: bold;
-	color: #f2f3f5;
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
 
 #count {
-	display: inline-block;
-	width: 100px;
-	height: 42px;
+	flex-shrink: 0;
+	margin-left: 8px;
 	font-size: 18px;
-	color: #f2f3f5;
 	white-space: nowrap;
+}
+
+.page {
+	position: absolute;
+	left: 8px;
+	top: 50px;
+	width: 320px;
+	height: 378px;
+	overflow: hidden;
+	z-index: 2;
+}
+
+#library {
+	top: 8px;
+	height: 432px;
 }
 
 .list {
 	display: block;
 	width: 320px;
+	height: 378px;
 	overflow: hidden;
 }
 
 #system-list {
-	height: 400px;
-}
-
-#game-list, #collection-list, #collection-games, #home, #settings, #quick, #appearance, #about {
-	height: 400px;
-}
-
-#detail-body, #status {
-	display: block;
-	width: 320px;
-	height: 364px;
-	overflow: hidden;
+	height: 432px;
 }
 
 .row {
 	display: block;
 	box-sizing: border-box;
-	width: 304px;
-	height: 50px;
+	width: 320px;
+	height: 54px;
 	margin: 0px;
-	padding: 8px 8px 0px 8px;
+	padding: 0px 8px;
 	font-size: 30px;
+	line-height: 54px;
 	font-weight: normal;
 	color: #f2f3f5;
-	background-color: #000000;
 	border-radius: 5px;
 	white-space: nowrap;
 	overflow: hidden;
@@ -123,20 +170,17 @@ body {
 }
 
 @keyframes select-in {
-	from {
-		opacity: 0.68;
-	}
-	to {
-		opacity: 1;
-	}
+	from { opacity: 0.68; }
+	to { opacity: 1; }
 }
 
 .line {
 	display: block;
-	width: 304px;
-	margin: 4px 8px;
+	box-sizing: border-box;
+	width: 320px;
+	margin: 4px 0px;
+	padding: 0px 8px;
 	font-size: 21px;
-	color: #f2f3f5;
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -144,16 +188,16 @@ body {
 
 .system-art {
 	position: absolute;
-	left: 280px;
-	top: 48px;
-	width: 280px;
+	left: 96px;
+	top: 60px;
+	width: 480px;
 	height: 360px;
 	z-index: 0;
 }
 
 .game-art {
 	position: absolute;
-	left: 328px;
+	left: 336px;
 	top: 80px;
 	width: 232px;
 	height: 320px;
@@ -162,24 +206,87 @@ body {
 
 #footer {
 	position: absolute;
-	left: 0px;
+	left: 8px;
 	top: 448px;
-	width: 576px;
+	width: 560px;
 	height: 32px;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
 	background-color: #000000;
 	z-index: 2;
 }
 
 .hint {
-	display: inline-block;
-	margin: 4px 8px 0px 4px;
+	flex-shrink: 0;
+	margin: 0px 4px;
 	font-size: 16px;
-	color: #f2f3f5;
 	white-space: nowrap;
 }
 
 .key {
 	color: #ec2a01;
+	font-weight: bold;
+}
+
+/* Details is a modal over the existing list, not a second diagnostics page. */
+#details {
+	position: absolute;
+	left: 0px;
+	top: 0px;
+	width: 640px;
+	height: 480px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background-color: rgba(0, 0, 0, 0.68);
+	z-index: 5;
+}
+
+#detail-panel {
+	box-sizing: border-box;
+	width: 480px;
+	padding: 19px;
+	background-color: #191b20;
+	border: 1px solid #36383e;
+	border-radius: 9px;
+}
+
+.dialog-title {
+	font-size: 28px;
+	font-weight: bold;
+	margin-bottom: 6px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.detail-line {
+	font-size: 21px;
+	line-height: 1.4;
+	color: #a3a4aa;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.detail-action {
+	box-sizing: border-box;
+	height: 46px;
+	line-height: 46px;
+	margin-top: 12px;
+	padding: 0px 8px;
+	background-color: #fa7c08;
+	color: #050608;
+	font-size: 25px;
+	font-weight: bold;
+	border-radius: 5px;
+}
+
+.detail-hints {
+	font-size: 18px;
+	color: #a3a4aa;
+	margin-top: 12px;
 }
 
 #home.hidden, #library.hidden, #games.hidden, #collections.hidden, #collection.hidden,

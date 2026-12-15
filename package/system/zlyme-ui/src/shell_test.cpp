@@ -76,7 +76,18 @@ int main() {
     for (int i = 0; i < 20; ++i)
         zlyme::apply_action(&wide, zlyme::Action::Down, fake_status, &reads);
     expect(wide.row == 20, "down stopped early in a long list");
-    expect(wide.row >= wide.window && wide.row < wide.window + zlyme::kListWindow,
+    expect(wide.window == 14 && zlyme::visible_rows(zlyme::Screen::Games) == 7 &&
+               zlyme::visible_rows(zlyme::Screen::Library) == 8,
+           "the seven headed rows or eight system rows do not fit the window");
+    expect(zlyme::display_game_name("Super Mario Land.gb", "Roms/Game Boy (GB)/Super Mario Land.gb") ==
+               "Super Mario Land", "the raw ROM extension stayed in the visual label");
+    expect(zlyme::display_game_name("Alias 1.2", "Roms/a.gb") == "Alias 1.2",
+           "the alias was modified as if it were a filename");
+    expect(zlyme::display_system_name("Game Boy (GB)", "GB") == "Game Boy",
+           "the system tag stayed in the visual label");
+    expect(zlyme::display_system_name("Super Nintendo Entertainment System (SFC)", "SFC") == "Super Nintendo",
+           "the approved short system label was not used");
+    expect(wide.row >= wide.window && wide.row < wide.window + zlyme::visible_rows(wide.screen),
            "the selection left the visible window");
     zlyme::apply_action(&wide, zlyme::Action::Confirm, fake_status, &reads);
     expect(wide.screen == zlyme::Screen::Details && wide.row == 20, "confirm did not keep the game");

@@ -1,12 +1,19 @@
 #!/bin/sh
 # Host execution of the same zlyme-ui shell the target package builds.
-# Requires host SDL 3, FreeType, a C++17 compiler, and cmake. It is not
-# in the source CI image. A missing display or font skips the screenshot
-# rather than claiming a device result.
+# Requires host SDL 3, SDL3_image, FreeType, a C++17 compiler, and cmake.
+# It is not in the source CI image. No null decoder is used for visual evidence.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 fail() { echo "zlyme-ui host: $*" >&2; exit 1; }
 pkg-config --exists sdl3 || fail "host SDL 3 is required"
+image_pc=
+for candidate in sdl3-image SDL3_image sdl3_image; do
+	if pkg-config --exists "$candidate"; then
+		image_pc=$candidate
+		break
+	fi
+done
+[ -n "$image_pc" ] || fail "host SDL3_image is required; build the selected source into a host prefix (no sudo needed)"
 pkg-config --exists freetype2 || fail "host FreeType is required"
 command -v cmake >/dev/null 2>&1 || fail "cmake is required"
 command -v timeout >/dev/null 2>&1 || fail "timeout is required"
@@ -19,19 +26,15 @@ if [ ! -f "$host/librmlui.a" ]; then
 	cmake --build "$host" -j"$(nproc)"
 fi
 src=$ROOT/package/system/zlyme-ui/src
-stub=$(mktemp -d)
-mkdir -p "$stub/SDL3_image"
-cat > "$stub/SDL3_image/SDL_image.h" << 'EOF'
-#pragma once
-#include <SDL3/SDL.h>
-inline SDL_Surface* IMG_LoadTyped_IO(SDL_IOStream*, bool, const char*) { return nullptr; }
-EOF
 work=$(mktemp -d)
-trap 'rm -rf "$work" "$stub"' EXIT
+trap 'rm -rf "$work"' EXIT
+mkdir -p /tmp/zlyme-ui-visual
+visual_dir=$(mktemp -d /tmp/zlyme-ui-visual/frames.XXXXXXXX)
+echo "zlyme-ui visual evidence: $visual_dir"
 # shellcheck disable=SC2046
 c++ -std=c++17 -Wall -Wextra -Werror -DZLYME_UI_HOST_TEST -DRMLUI_SDL_VERSION_MAJOR=3 \
-	-I"$src" -I"$rmlui/Include" -I"$rmlui/Backends" -I"$stub" \
-	$(pkg-config --cflags sdl3 freetype2) \
+	-I"$src" -I"$rmlui/Include" -I"$rmlui/Backends" \
+	$(pkg-config --cflags sdl3 "$image_pc" freetype2) \
 	-o "$work/zlyme-ui" \
 	"$src/shell_model.cpp" "$src/shell_view.cpp" "$src/os_status.cpp" "$src/tool_parse.cpp" \
 	"$src/probe_result.cpp" "$src/probe_notify.cpp" "$src/library.cpp" \
@@ -41,7 +44,7 @@ c++ -std=c++17 -Wall -Wextra -Werror -DZLYME_UI_HOST_TEST -DRMLUI_SDL_VERSION_MA
 	"$rmlui/Backends/RmlUi_Renderer_SDL.cpp" \
 	"$rmlui/Backends/RmlUi_Backend_SDL_SDLrenderer.cpp" \
 	"$host/librmlui.a" \
-	$(pkg-config --libs sdl3 freetype2) -pthread
+	$(pkg-config --libs sdl3 "$image_pc" freetype2) -pthread
 command -v strings >/dev/null 2>&1 || fail "strings is required"
 strings "$work/zlyme-ui" | grep -F 'ZLYME_UI_SCRIPT' >/dev/null || fail "host build omitted the script interpreter"
 strings "$work/zlyme-ui" | grep -F 'script shell failed' >/dev/null || fail "host build omitted script shell execution"
@@ -106,11 +109,11 @@ PATH="$work:$PATH" \
 	ZLYME_LIBRARIES_FILE="$work/wide-libraries" \
 	ZLYME_BIOS_GENERATION="$work/wide-gen" \
 	timeout 20 "$work/zlyme-ui" --shell --demo >"$work/wide.out" 2>"$work/wide.err"
-grep -q 'screen games rows=2000 row=30 window=23 painted=8' "$work/wide.err" || fail "large list was not bounded ($(tail -n 5 "$work/wide.err"))"
+grep -q 'screen games rows=2000 row=30 window=24 painted=7' "$work/wide.err" || fail "large list was not bounded ($(tail -n 5 "$work/wide.err"))"
 grep -q 'shell exit status 0' "$work/lib.err" || fail "library demo did not exit"
 [ -s "$work/games.png" ] || fail "games screenshot was not written"
-cp -f "$work/games.png" /tmp/zlyme-ui-games.png
-cp -f "$work/frame.png" /tmp/zlyme-ui-status.png
+cp "$work/games.png" "$visual_dir/smoke-games.png"
+cp "$work/frame.png" "$visual_dir/status.png"
 
 token=0123456789abcdef0123456789abcdef
 printf '%s\n' "$token" > "$work/token"
@@ -510,33 +513,106 @@ grep -F ' run=1 ' "$work/pico-overlap.err" | grep -F ' ov=1 ' >/dev/null || fail
 assert_launch "abandoned probe retry" "cart.p8"
 grep -F 'emulator=-' "$work/next.meta" >/dev/null || fail "a confirm during an abandoned probe did not launch ($(cat "$work/next.meta" 2>/dev/null))"
 
-# Representative names for the visual foundation. No image files: the host
-# SDL3_image stub cannot decode them, and a failed load does not return.
+# Representative names and a generated, original image for real PNG decoding.
+# The odd-name and selection fixtures above remain unchanged.
 mkdir -p "$work/visual-card/Roms/Game Boy (GB)" \
 	"$work/visual-card/Roms/Super Nintendo Entertainment System (SFC)" \
 	/tmp/zlyme-ui-visual
 printf 'x\n' > "$work/visual-card/Roms/Game Boy (GB)/Super Mario Land.gb"
 printf 'x\n' > "$work/visual-card/Roms/Game Boy (GB)/Tetris.gb"
+mkdir -p "$work/visual-card/Roms/Game Boy (GB)/.media"
+python3 - "$work/visual-card/Roms/Game Boy (GB)/.media/Super Mario Land.png" <<'PY'
+import struct
+import sys
+import zlib
+
+def chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+# A synthetic geometric cover, not a copied ROM cover or firmware asset.
+w, h = 232, 320
+pixels = bytearray()
+for y in range(h):
+    pixels.append(0)
+    for x in range(w):
+        color = (79, 81, 49)
+        if (x - 154) ** 2 + (y - 66) ** 2 < 33 ** 2:
+            color = (236, 177, 91)
+        if y > min(70 + abs(x - 64) * 2, 96 + abs(x - 170) * 2):
+            color = (24, 37, 49)
+        pixels.extend(color)
+with open(sys.argv[1], "wb") as out:
+    out.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) +
+              chunk(b"IDAT", zlib.compress(pixels)) + chunk(b"IEND", b""))
+PY
 printf 'x\n' > "$work/visual-card/Roms/Super Nintendo Entertainment System (SFC)/Super Mario World.sfc"
 printf '%s\n' "$work/visual-card" > "$work/visual-libs"
 printf '%s\n' 1 > "$work/visual-gen"
 printf '%s\t%s\n' "$work/visual-card" uuid-visual > "$work/visual-vol"
-rm -f /tmp/zlyme-ui-visual/systems.png /tmp/zlyme-ui-visual/games.png /tmp/zlyme-ui-visual/details.png
-cat > "$work/visual.txt" << 'EOF'
+cat > "$work/visual.txt" << EOF
 key confirm
 wait screen=library ready=1
-shot /tmp/zlyme-ui-visual/systems.png
+shot $visual_dir/systems.png
 key confirm
 wait screen=games ready=1 row=0
-shot /tmp/zlyme-ui-visual/games.png
+shot $visual_dir/games.png
 key confirm
 wait screen=details held=0
-shot /tmp/zlyme-ui-visual/details.png
+shot $visual_dir/details.png
 quit
 EOF
 run_script visual "$work/visual-card" "$work/visual-libs" "$work/visual-gen" "$work/visual-vol" "$work/visual.txt" key
-[ -s /tmp/zlyme-ui-visual/systems.png ] || fail "systems screenshot was not written"
-[ -s /tmp/zlyme-ui-visual/games.png ] || fail "games screenshot was not written"
-[ -s /tmp/zlyme-ui-visual/details.png ] || fail "details screenshot was not written"
+[ -s "$visual_dir/systems.png" ] || fail "systems screenshot was not written"
+[ -s "$visual_dir/games.png" ] || fail "games screenshot was not written"
+[ -s "$visual_dir/details.png" ] || fail "details screenshot was not written"
+
+# Test a few discriminating pixels of the actual settled software-rendered
+# frame: selection, tinted rail glyph, real cover decoding and modal surface.
+# This is not a full screenshot equivalence claim.
+cat > "$work/visual-check.cpp" <<'CPP'
+#include <SDL3/SDL.h>
+#include <SDL3_image/SDL_image.h>
+#include <cstdlib>
+#include <cstdio>
+
+static bool near_pixel(SDL_Surface* surface, int x, int y, int red, int green, int blue) {
+    Uint8 r = 0, g = 0, b = 0, a = 0;
+    return SDL_ReadSurfacePixel(surface, x, y, &r, &g, &b, &a) &&
+           std::abs(int(r) - red) <= 8 && std::abs(int(g) - green) <= 8 &&
+           std::abs(int(b) - blue) <= 8;
+}
+
+int main(int argc, char** argv) {
+    if (argc != 4)
+        return 2;
+    SDL_Surface* systems = IMG_Load(argv[1]);
+    SDL_Surface* games = IMG_Load(argv[2]);
+    SDL_Surface* details = IMG_Load(argv[3]);
+    bool ok = systems && games && details;
+    if (ok) {
+        ok = systems->w == 640 && systems->h == 480 &&
+             games->w == 640 && games->h == 480 && details->w == 640 && details->h == 480;
+        int glyph = 0;
+        for (int y = 18; y < 52; ++y)
+            for (int x = 15; x < 49; ++x)
+                if (near_pixel(games, x, y, 250, 124, 8))
+                    ++glyph;
+        ok = ok && near_pixel(systems, 380, 24, 250, 124, 8) &&
+             near_pixel(games, 380, 60, 250, 124, 8) &&
+             glyph >= 24 && near_pixel(games, 410, 90, 79, 81, 49) &&
+             near_pixel(details, 85, 240, 25, 27, 32);
+    }
+    if (systems) SDL_DestroySurface(systems);
+    if (games) SDL_DestroySurface(games);
+    if (details) SDL_DestroySurface(details);
+    if (!ok)
+        std::fprintf(stderr, "visual geometry or decoded pixel check failed\n");
+    return ok ? 0 : 1;
+}
+CPP
+# shellcheck disable=SC2046
+c++ -std=c++17 -Wall -Wextra -Werror $(pkg-config --cflags sdl3 "$image_pc") \
+	-o "$work/visual-check" "$work/visual-check.cpp" $(pkg-config --libs sdl3 "$image_pc")
+"$work/visual-check" "$visual_dir/systems.png" "$visual_dir/games.png" "$visual_dir/details.png" || fail "visual pixel checks failed; inspect $visual_dir"
 
 echo "zlyme-ui host ok"

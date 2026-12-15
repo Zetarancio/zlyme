@@ -1,5 +1,5 @@
 // Opt-in native shell. Original work, MIT.
-// The theme files are a foundation fallback, not the approved ZlymeUI theme.
+// Native presentation follows the approved prototype; visual acceptance remains open.
 // No private prototype source or PolyForm palette is included.
 // The default face is Atkinson Hyperlegible. DejaVu Sans loads only if that
 // face is missing. ZLYME_UI_FONT overrides both.
@@ -31,6 +31,7 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -77,6 +78,7 @@ std::atomic<bool> quick_press_pending{false};
 #ifdef ZLYME_UI_HOST_TEST
 std::atomic<int> quick_deferred{0};
 std::atomic<int> host_overlap{0};
+std::string host_shot_path;
 #endif
 std::atomic<int> quick_press_row{-1};
 std::atomic<int> quick_press_direction{0};
@@ -980,8 +982,8 @@ std::string list_rml(Screen screen) {
     if (library_view.systems.empty())
         return library_view.partial ? "<div class=\"line\">Libraries unavailable</div>"
                                      : "<div class=\"line\">No systems</div>";
-    auto row_text = [](int index, const std::string& text) {
-        if (index < model.window || index >= model.window + kListWindow)
+    auto row_text = [screen](int index, const std::string& text) {
+        if (index < model.window || index >= model.window + visible_rows(screen))
             return std::string();
         std::string body = "<div class=\"row";
         if (index == model.row)
@@ -996,8 +998,8 @@ std::string list_rml(Screen screen) {
         int index = 0;
         if (model.collections_first)
             body += row_text(index++, "Collections");
-        for (int i = 0; i < static_cast<int>(library_view.systems.size()); ++i)
-            body += row_text(index++, library_view.systems[static_cast<size_t>(i)].title);
+        for (const SystemRow& system : library_view.systems)
+            body += row_text(index++, display_system_name(system.title, system.tag));
         return body.empty() ? "<div class=\"line\">No systems</div>" : body;
     }
     if (screen == Screen::Collections || screen == Screen::Collection) {
@@ -1033,7 +1035,8 @@ std::string list_rml(Screen screen) {
             }
             if (entry.owner != wanted_owner || entry.collection != wanted)
                 continue;
-            std::string label = entry.name;
+            std::string label = entry.missing || entry.ambiguous ? entry.name :
+                                display_game_name(entry.name, entry.relative);
             if (entry.missing)
                 label += "  missing";
             else if (entry.ambiguous)
@@ -1046,12 +1049,25 @@ std::string list_rml(Screen screen) {
     if (model.system_index < 0 || model.system_index >= static_cast<int>(library_view.systems.size()))
         return "<div class=\"line\">No games</div>";
     const std::string tag = library_view.systems[static_cast<size_t>(model.system_index)].tag;
+    // Do not collapse distinct filename suffixes into the same visible label.
+    // The existing per-library distinction still applies to identical names.
+    std::map<std::string, std::string> raw_names;
+    for (const GameRow& game : library_view.games) {
+        if (game.tag != tag)
+            continue;
+        const std::string title = display_game_name(game.name, game.relative);
+        const auto inserted = raw_names.emplace(title, game.name);
+        if (!inserted.second && inserted.first->second != game.name)
+            inserted.first->second.clear();
+    }
     std::string body;
     int shown = 0;
     for (const GameRow& game : library_view.games) {
         if (game.tag != tag)
             continue;
-        std::string label = game.name;
+        std::string label = display_game_name(game.name, game.relative);
+        if (raw_names.at(label).empty())
+            label = game.name;
         if (!game.distinction.empty())
             label += "  " + game.distinction;
         body += row_text(shown, label);
@@ -1082,9 +1098,13 @@ bool regular_under(const std::string& path, std::uint64_t max_bytes) {
 }
 
 std::string system_art_unlocked() {
-    if (model.system_index < 0 || model.system_index >= static_cast<int>(library_view.systems.size()))
+    if (selection_held)
         return {};
-    const std::string path = artbook_dir() + "/(" + library_view.systems[static_cast<size_t>(model.system_index)].tag + ").png";
+    const int index = model.screen == Screen::Library ?
+                      model.row - (model.collections_first ? 1 : 0) : model.system_index;
+    if (index < 0 || index >= static_cast<int>(library_view.systems.size()))
+        return {};
+    const std::string path = artbook_dir() + "/(" + library_view.systems[static_cast<size_t>(index)].tag + ").png";
     return regular_under(path, 2 * 1024 * 1024) ? path : std::string();
 }
 
@@ -1102,6 +1122,8 @@ const GameRow* selected_game() {
 
 std::string game_art_path() {
     std::lock_guard<std::mutex> lock(library_mu);
+    if (selection_held || (model.screen != Screen::Games && model.screen != Screen::Details))
+        return {};
     const GameRow* game = selected_game();
     if (game == nullptr)
         return {};
@@ -1123,18 +1145,19 @@ std::string detail_rml() {
     std::lock_guard<std::mutex> lock(library_mu);
     const GameRow* game = selected_game();
     if (selection_held || game == nullptr)
-        return "<div class=\"line\">Unavailable</div>";
-    std::string body;
+        return "<div class=\"dialog-title\">Game unavailable</div>"
+               "<div class=\"detail-line\">Return to the list to select a game.</div>"
+               "<div class=\"detail-hints\">B Back</div>";
+    std::string body = "<div class=\"dialog-title\">Launch · " +
+                       rml_text(display_game_name(game->name, game->relative)) + "</div>";
     auto line = [&](const std::string& text) {
-        body += "<div class=\"line\">";
+        body += "<div class=\"detail-line\">";
         body += rml_text(text);
         body += "</div>";
     };
-    line(game->name);
-    line(game->tag + "  " + game->library);
-    if (!game->volume_id.empty())
-        line("volume " + game->volume_id);
-    line(game->relative);
+    const auto slash = game->library.find_last_of('/');
+    const std::string source = slash == std::string::npos ? game->library : game->library.substr(slash + 1);
+    line(game->tag + " · " + source);
     {
         const std::string key = game->library + "\n" + game->relative + "\n" + game->volume_id;
         bool blocked = false;
@@ -1157,7 +1180,13 @@ std::string detail_rml() {
     const std::string pak = pak_root() + "/" + game->tag + ".pak/launch.sh";
     struct stat st;
     const bool installed = lstat(pak.c_str(), &st) == 0 && S_ISREG(st.st_mode) && !S_ISLNK(st.st_mode);
-    line(installed ? "Launch" : "Launcher not installed");
+    if (installed)
+        body += "<div class=\"detail-action\">Launch</div>"
+                "<div class=\"detail-hints\">A Launch · B Back · Left/Right Emulator</div>";
+    else {
+        line("Launcher not installed");
+        body += "<div class=\"detail-hints\">B Back</div>";
+    }
     return body;
 }
 
@@ -2057,7 +2086,8 @@ void show_screen(Rml::ElementDocument* document) {
     };
     page("home", model.screen == Screen::Home);
     page("library", model.screen == Screen::Library);
-    page("games", model.screen == Screen::Games);
+    const bool games_backdrop = model.screen == Screen::Details && model.back_screen == Screen::Games;
+    page("games", model.screen == Screen::Games || games_backdrop);
     page("collections", model.screen == Screen::Collections);
     page("collection", model.screen == Screen::Collection);
     page("details", model.screen == Screen::Details);
@@ -2082,22 +2112,21 @@ void show_screen(Rml::ElementDocument* document) {
     bool show_heading = model.screen != Screen::Library;
     if (model.screen == Screen::Library)
         count = std::to_string(model.list_count) + (model.list_count == 1 ? " system" : " systems");
-    else if (model.screen == Screen::Games || model.screen == Screen::Collection) {
+    else if (model.screen == Screen::Games || model.screen == Screen::Collection || games_backdrop) {
         heading = model.screen == Screen::Collection ? "Collection" : "Games";
         count = std::to_string(model.list_count) + (model.list_count == 1 ? " game" : " games");
-        if (model.screen == Screen::Games) {
+        if (model.screen == Screen::Games || games_backdrop) {
             std::lock_guard<std::mutex> lock(library_mu);
-            if (model.system_index >= 0 && model.system_index < static_cast<int>(library_view.systems.size()))
-                heading = library_view.systems[static_cast<size_t>(model.system_index)].title;
+            if (model.system_index >= 0 && model.system_index < static_cast<int>(library_view.systems.size())) {
+                const SystemRow& system = library_view.systems[static_cast<size_t>(model.system_index)];
+                heading = display_system_name(system.title, system.tag);
+            }
         }
     } else if (model.screen == Screen::Collections) {
         heading = "Collections";
         count = std::to_string(model.list_count) + (model.list_count == 1 ? " list" : " lists");
     } else if (model.screen == Screen::Details) {
-        heading = "Game";
-        std::lock_guard<std::mutex> lock(library_mu);
-        if (const GameRow* game = selected_game())
-            heading = game->name;
+        heading = "Collection";
     } else if (model.screen == Screen::Quick)
         heading = "Quick";
     else if (model.screen == Screen::Settings)
@@ -2193,9 +2222,8 @@ void show_screen(Rml::ElementDocument* document) {
         const std::string game_path = game_art_path();
         const bool rom = !game_path.empty() && game_path != system_path;
         const bool system_show = !system_path.empty() && !rom &&
-                                 (model.screen == Screen::Library || model.screen == Screen::Games);
-        const bool game_show = !game_path.empty() &&
-                               (model.screen == Screen::Details || (model.screen == Screen::Games && rom));
+                                 (model.screen == Screen::Library || model.screen == Screen::Games || games_backdrop);
+        const bool game_show = rom && (model.screen == Screen::Games || games_backdrop);
         if (Rml::Element* art = document->GetElementById("system-art")) {
             art->SetAttribute("src", system_show ? system_path : "");
             art->SetClass("hidden", !system_show);
@@ -2379,6 +2407,8 @@ bool drive_script() {
     const char* path = std::getenv("ZLYME_UI_SCRIPT");
     if (path == nullptr || path[0] == '\0')
         return true;
+    if (!host_shot_path.empty())
+        return true;
     static std::ifstream in(path);
     static std::string pending;
     static int spins = 0;
@@ -2495,15 +2525,11 @@ bool drive_script() {
             continue;
         }
         if (pending.compare(0, 5, "shot ") == 0) {
-            bool captured = false;
-            std::string shot_err;
-            const std::string path = pending.substr(5);
-            if (!present(true, path, &captured, &shot_err) || !captured) {
-                std::cerr << "zlyme-ui: shot failed: " << shot_err << '\n';
+            host_shot_path = pending.substr(5);
+            if (host_shot_path.empty())
                 return false;
-            }
             pending.clear();
-            continue;
+            return true;
         }
         if (pending.compare(0, 13, "check-absent ") == 0) {
             const std::string file = pending.substr(13);
@@ -2690,6 +2716,7 @@ int shell_main(int argc, char** argv) {
                 return_pending = true;
         }
     }
+    std::uint64_t last_visual_change = 0;
     if (status == 0) {
         while (!model.quit) {
             frame_painted = false;
@@ -2740,6 +2767,7 @@ int shell_main(int argc, char** argv) {
                 break;
             if (dirty && document != nullptr) {
                 show_screen(document);
+                last_visual_change = SDL_GetTicks();
                 dirty = false;
             }
             context->Update();
@@ -2756,8 +2784,20 @@ int shell_main(int argc, char** argv) {
                  (model.screen == Screen::Library && model.list_count == 0));
             const bool list_shot = demo && browse_input && library_painted &&
                                    model.screen == Screen::Games && !screenshot.empty() && !shot;
-            const bool want_shot = ((demo && settled) || list_shot) && !screenshot.empty() && !shot;
-            if (!present(want_shot, screenshot, &shot, &err)) {
+            const bool capture_stable = SDL_GetTicks() - last_visual_change >= 150;
+            const bool want_shot = capture_stable && ((demo && settled) || list_shot) &&
+                                   !screenshot.empty() && !shot;
+            bool frame_ok;
+#ifdef ZLYME_UI_HOST_TEST
+            if (capture_stable && !host_shot_path.empty()) {
+                bool captured = false;
+                frame_ok = present(true, host_shot_path, &captured, &err) && captured;
+                if (frame_ok)
+                    host_shot_path.clear();
+            } else
+#endif
+                frame_ok = present(want_shot, screenshot, &shot, &err);
+            if (!frame_ok) {
                 std::cerr << "zlyme-ui: " << err << '\n';
                 status = 1;
                 break;
@@ -2836,6 +2876,12 @@ int shell_main(int argc, char** argv) {
             if (wait < 0 && (worker.event_type() == 0 || worker.busy() || library_scanning.load() ||
                              library_refresh.load() || scan_ready || quick_expect.load() || pico_expect.load()))
                 wait = 50;
+            if (wait < 0 && demo && !shot && !screenshot.empty())
+                wait = 50;
+#ifdef ZLYME_UI_HOST_TEST
+            if (wait < 0 && !host_shot_path.empty())
+                wait = 50;
+#endif
             if (wait == 0)
                 continue;
             if (wait < 0) {

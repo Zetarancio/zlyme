@@ -58,7 +58,13 @@ struct Model {
 
 using ReadStatus = Status (*)(void* ctx);
 
+// The system list has no heading. Headed lists have seven complete 54 px rows.
 constexpr int kListWindow = 8;
+constexpr int visible_rows(Screen screen) { return screen == Screen::Library ? kListWindow : 7; }
+
+// Presentation only; never use these labels as launch or persistent identity.
+std::string display_game_name(const std::string& name, const std::string& relative);
+std::string display_system_name(const std::string& name, const std::string& tag);
 
 void apply_action(Model* model, Action action, ReadStatus read, void* ctx);
 

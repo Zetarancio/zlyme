@@ -19,3 +19,7 @@ Muted, surface, border, and focus are derived for this one default, with the pro
 - focus #301802, black toward selected by 0.19
 
 Rail icons, the clock, battery, and radio glyphs are not drawn. Those readings are not produced by this screen. Search, resume, and letter jump are not footer actions, because those commands are not implemented.
+
+Correction, 2026-12-15. The four rail glyphs are original 34x34 transparent PNG line drawings for ZlymeUI, MIT, not extracted from the private prototype or NextUI. RmlUi tints their white masks using the existing default roles. Tools is shown as unavailable until its integration. This does not claim clock, battery, or radio readings.
+
+The muted #a3a4aa, dialog surface #191b20 and dialog border #36383e in this correction are presentation roles of the approved ZlymeUI prototype at 8b055d4b, not another imported palette. The previous blended roles above record the earlier shell. The unavailable Tools glyph is dimmed to #65666a. The selected, selected-text, text, hint, black background and active-rail roles remain as recorded above.
