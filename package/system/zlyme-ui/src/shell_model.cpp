@@ -14,7 +14,17 @@ void enter_list(Model* model, Screen screen, int row) {
 }  // namespace
 
 bool keeps_unavailable_selection(Screen screen, Action action) {
-    return screen == Screen::Details && (action == Action::Up || action == Action::Down);
+    if (action != Action::Up && action != Action::Down)
+        return true;
+    return screen != Screen::Games && screen != Screen::Collection && screen != Screen::Library &&
+           screen != Screen::Collections;
+}
+
+void note_navigation(bool* held, Screen screen, Action action) {
+    if (held == nullptr)
+        return;
+    if (!keeps_unavailable_selection(screen, action))
+        *held = false;
 }
 
 void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
@@ -44,7 +54,7 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
     if (model->screen == Screen::Home) {
         if (action == Action::Up && model->row > 0)
             model->row -= 1;
-        else if (action == Action::Down && model->row < 2)
+        else if (action == Action::Down && model->row + 1 < kHomeCount)
             model->row += 1;
         else if (action == Action::Back)
             model->quit = true;
@@ -53,10 +63,14 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
         else if (action == Action::Confirm && model->row == 2) {
             model->quick_from = Screen::Home;
             model->quick_from_row = 2;
-            model->quick_from_count = 3;
+            model->quick_from_count = kHomeCount;
             model->screen = Screen::Quick;
             model->row = 0;
             model->list_count = 7;
+        } else if (action == Action::Confirm && model->row == 3) {
+            model->screen = Screen::Settings;
+            model->row = 0;
+            model->list_count = 2;
         } else if (action == Action::Confirm && model->row == 1) {
             model->screen = Screen::Status;
             if (read != nullptr) {
@@ -112,6 +126,35 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
             model->screen = model->quick_from;
             model->row = model->quick_from_row;
             model->list_count = model->quick_from_count;
+        }
+        return;
+    }
+    if (model->screen == Screen::Settings) {
+        if (action == Action::Up && model->row > 0)
+            model->row -= 1;
+        else if (action == Action::Down && model->row < 1)
+            model->row += 1;
+        else if (action == Action::Back) {
+            model->screen = Screen::Home;
+            model->row = 3;
+            model->list_count = kHomeCount;
+        } else if (action == Action::Confirm && model->row == 0) {
+            model->screen = Screen::Appearance;
+            model->row = 0;
+            model->list_count = 0;
+        } else if (action == Action::Confirm && model->row == 1) {
+            model->screen = Screen::About;
+            model->row = 0;
+            model->list_count = 0;
+        }
+        return;
+    }
+    if (model->screen == Screen::Appearance || model->screen == Screen::About) {
+        if (action == Action::Back) {
+            const bool about = model->screen == Screen::About;
+            model->screen = Screen::Settings;
+            model->row = about ? 1 : 0;
+            model->list_count = 2;
         }
         return;
     }

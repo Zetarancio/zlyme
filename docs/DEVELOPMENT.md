@@ -103,6 +103,14 @@ Paths come from the environment: `ZLYME_BUILDROOT`, `ZLYME_OUTPUT`, `ZLYME_DL`, 
 
 Do not run two builds against the same output tree simultaneously.
 
+## Incremental package file lists
+
+Buildroot 2026.08.2, commit `cd8011d7c9965e1bcfc9c18d4272943f9c333b68`, records a package's installed paths from the generic package makefile in the pinned checkout. `pkg_size_before` runs in the configure step and writes `.files-list.before`, `.files-list-staging.before`, `.files-list-images.before`, and `.files-list-host.before`. `pkg_size_after` runs when the install stamp is written. It diffs those snapshots, writes `.files-list.txt` and the three suffixed lists, then deletes the snapshots. `check-bin-arch` reads the target list.
+
+A later `<pkg>-rebuild` does not configure again when `.stamp_configured` already exists, so the snapshots are not taken. `comm` then fails because the `.before` file is missing, and the shell redirect leaves a zero-byte list. On 2026-12-15 the lists under `output/build/zlyme-ui-local` and `output/build/zlyme-session-local` were empty after successful installs. `output/build/packages-file-list.txt` still named `zlyme-ui,./usr/bin/zlyme-ui` from an earlier accounting pass. The package target did not rebuild that aggregate. An empty list makes `check-bin-arch` inspect no ELF from that package. `scripts/reconcile-rootfs-paths.py` compares a target `packages-file-list.txt` with a squashfs path list. It does not repair a list a rebuild emptied, and this tree has no new packed rootfs from these rebuilds.
+
+Keeping the previous `.files-list.txt` when the snapshot is missing would omit a path the package added and would keep a path it removed. That is not a valid install record. The report from November 2020 (`https://lists.buildroot.org/pipermail/buildroot/2020-November/283841.html`) and the patch proposal of 2026-11-13 (`https://lists.busybox.net/pipermail/buildroot/2026-November/816674.html`) are not applied to this pin. A correction that takes the snapshot at the start of each install belongs in a later pin change, with a regression test. It is not part of this tree. Do not hide the `comm` error, and do not write an empty snapshot by hand. Confirm an installed ELF with `readelf` or `file` on `output/target`. A package rebuild does not refresh a rootfs overlay such as `zlyme-storage` or `zlyme-audio`.
+
 ## Configured graph export
 
 `scripts/inventory-configured.py` reads show-info from the pinned Buildroot. `scripts/export-cyclonedx.py` writes one configuration as CycloneDX 1.6 data:

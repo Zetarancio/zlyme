@@ -776,6 +776,11 @@ LibraryView scan_libraries(const std::string& registry, const std::string& gener
                 CollectionEntry entry;
                 entry.collection = collection;
                 entry.owner = root.path;
+                if (volumes.kind == SidecarKind::Present) {
+                    const auto owned = volumes.ids.find(root.path);
+                    if (owned != volumes.ids.end())
+                        entry.owner_volume = owned->second;
+                }
                 int matches = 0;
                 const GameRow* found = nullptr;
                 for (const GameRow& game : view.games) {
@@ -790,6 +795,7 @@ LibraryView scan_libraries(const std::string& registry, const std::string& gener
                     entry.library = found->library;
                     entry.relative = found->relative;
                     entry.name = found->name;
+                    entry.volume_id = found->volume_id;
                 } else if (matches > 1) {
                     entry.ambiguous = true;
                     entry.name = line;
@@ -838,20 +844,31 @@ int find_game_row(const LibraryView& view, const std::string& tag, const std::st
     return -1;
 }
 
+bool durable_volume(const std::string& id) {
+    return !id.empty() && id != "-" && id != "ambiguous";
+}
+
 std::string collection_entry_key(const CollectionEntry& entry) {
-    if (!entry.missing && !entry.ambiguous && !entry.relative.empty())
-        return entry.library + "\n" + entry.relative;
+    if (!entry.missing && !entry.ambiguous && !entry.relative.empty()) {
+        const std::string id = durable_volume(entry.volume_id) ? entry.volume_id : std::string("-");
+        return id + "\n" + entry.library + "\n" + entry.relative;
+    }
     return std::string("line\n") + entry.name;
 }
 
 int find_collection_entry(const LibraryView& view, const std::string& owner,
-                          const std::string& collection, const std::string& key, int occurrence) {
+                          const std::string& collection, const std::string& key, int occurrence,
+                          const std::string& owner_volume, bool generation_changed) {
     if (occurrence < 0 || key.empty() || owner.empty() || collection.empty())
+        return -1;
+    if (generation_changed && !durable_volume(owner_volume))
         return -1;
     int index = 0;
     int seen = 0;
     for (const CollectionEntry& entry : view.collections) {
         if (entry.owner != owner || entry.collection != collection)
+            continue;
+        if ((generation_changed || durable_volume(owner_volume)) && entry.owner_volume != owner_volume)
             continue;
         if (collection_entry_key(entry) == key) {
             if (seen == occurrence)

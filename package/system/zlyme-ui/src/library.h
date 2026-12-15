@@ -57,6 +57,10 @@ struct CollectionEntry {
     // Library root that owns the collection file. The same name on
     // another card is a different collection.
     std::string owner;
+    // UUID of that library. Empty, "-", and "ambiguous" are not durable.
+    std::string owner_volume;
+    // UUID of the resolved game. Empty when the line did not resolve.
+    std::string volume_id;
     std::string library;
     std::string relative;
     std::string name;
@@ -111,11 +115,17 @@ int find_system(const LibraryView& view, const std::string& tag);
 int find_game_row(const LibraryView& view, const std::string& tag, const std::string& library,
                   const std::string& relative, const std::string& volume_id, bool generation_changed);
 
+// A unique filesystem UUID. Empty, "-", and "ambiguous" are not one.
+bool durable_volume(const std::string& id);
+
 // Index within one collection, or -1. key distinguishes a resolved game
-// from a missing line. occurrence is the nth identical key, so repeated
-// lines stay distinct. Same-name collections on another owner do not match.
+// from a missing line and includes that game's volume when it is durable.
+// occurrence is the nth identical key, so repeated lines stay distinct.
+// Same-name collections on another owner do not match. After a generation
+// change, a path match without the same durable owner volume does not match.
 int find_collection_entry(const LibraryView& view, const std::string& owner,
-                          const std::string& collection, const std::string& key, int occurrence);
+                          const std::string& collection, const std::string& key, int occurrence,
+                          const std::string& owner_volume, bool generation_changed);
 std::string collection_entry_key(const CollectionEntry& entry);
 
 }  // namespace zlyme

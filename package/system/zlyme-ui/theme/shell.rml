@@ -8,6 +8,7 @@
 <div id="row-library" class="row selected">Library</div>
 <div id="row-status" class="row">Status</div>
 <div id="row-quick" class="row">Quick</div>
+<div id="row-settings" class="row">Settings</div>
 </div>
 <div id="library" class="hidden">
 <div class="title">Library</div>
@@ -34,6 +35,18 @@
 <div id="quick" class="hidden">
 <div class="title">Quick</div>
 <div id="quick-body"></div>
+</div>
+<div id="settings" class="hidden">
+<div class="title">Settings</div>
+<div id="settings-body"></div>
+</div>
+<div id="appearance" class="hidden">
+<div class="title">Appearance</div>
+<div id="appearance-body"></div>
+</div>
+<div id="about" class="hidden">
+<div class="title">About</div>
+<div id="about-body"></div>
 </div>
 <div id="status" class="hidden">
 <div class="title">Status</div>

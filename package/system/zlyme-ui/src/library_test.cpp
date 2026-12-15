@@ -227,19 +227,49 @@ int main() {
         mine_owners += 1;
     }
     expect(mine_owners >= 2 && mine_split, "same-name collections on two libraries were merged");
-    const std::string mine_key = a + "\nRoms/Game Boy (GB)/same.gb";
+    const std::string mine_key = "uuid-a\n" + a + "\nRoms/Game Boy (GB)/same.gb";
     int mine_hits = 0;
+    std::string mine_volume;
     for (const zlyme::CollectionEntry& entry : named.collections) {
-        if (entry.owner == a && entry.collection == "Mine" && zlyme::collection_entry_key(entry) == mine_key)
+        if (entry.owner == a && entry.collection == "Mine" && zlyme::collection_entry_key(entry) == mine_key) {
             mine_hits += 1;
+            mine_volume = entry.owner_volume;
+        }
     }
-    expect(mine_hits == 1, "the collection entry key was not stable");
-    expect(zlyme::find_collection_entry(named, a, "Mine", mine_key, 0) == 0,
+    expect(mine_hits == 1 && mine_volume == "uuid-a", "the collection entry key was not stable");
+    expect(zlyme::find_collection_entry(named, a, "Mine", mine_key, 0, "uuid-a", false) == 0,
            "the first collection entry was not found by identity");
-    expect(zlyme::find_collection_entry(named, a, "Mine", mine_key, 1) == -1,
+    expect(zlyme::find_collection_entry(named, a, "Mine", mine_key, 1, "uuid-a", false) == -1,
            "a missing repeat of a collection entry was invented");
-    expect(zlyme::find_collection_entry(named, b, "Mine", mine_key, 0) == -1,
+    expect(zlyme::find_collection_entry(named, b, "Mine", mine_key, 0, "uuid-b", false) == -1,
            "a collection entry was found on the other card");
+    expect(zlyme::find_collection_entry(named, a, "Mine", mine_key, 0, "uuid-new", true) == -1,
+           "a replacement card at the same path kept the old collection");
+    zlyme::LibraryView replaced = named;
+    for (zlyme::CollectionEntry& entry : replaced.collections) {
+        if (entry.owner != a)
+            continue;
+        entry.owner_volume = "uuid-new";
+        if (entry.volume_id == "uuid-a")
+            entry.volume_id = "uuid-new";
+    }
+    expect(zlyme::find_collection_entry(replaced, a, "Mine", mine_key, 0, "uuid-a", true) == -1,
+           "the old volume matched a replacement card's game");
+    expect(zlyme::find_collection_entry(named, a, "Mine", mine_key, 0, "", true) == -1,
+           "a generation change restored a collection without a volume");
+    write_file(a + "/Collections/Mine.txt",
+               a + "/Roms/Game Boy (GB)/same.gb\n" + a + "/Roms/Game Boy (GB)/same.gb\nmissing.bin\n");
+    const zlyme::LibraryView repeated =
+        zlyme::scan_libraries(root + "/libraries", root + "/bios-generation", systems);
+    int repeats = 0;
+    for (const zlyme::CollectionEntry& entry : repeated.collections) {
+        if (entry.owner == a && entry.collection == "Mine" && zlyme::collection_entry_key(entry) == mine_key)
+            repeats += 1;
+    }
+    expect(repeats == 2, "a repeated collection line was collapsed");
+    expect(zlyme::find_collection_entry(repeated, a, "Mine", mine_key, 0, "uuid-a", false) == 0 &&
+               zlyme::find_collection_entry(repeated, a, "Mine", mine_key, 1, "uuid-a", false) == 1,
+           "repeated collection entries were not distinct");
 
     const zlyme::LibraryView missing =
         zlyme::scan_libraries(root + "/absent", root + "/bios-generation", systems);

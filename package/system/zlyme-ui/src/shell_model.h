@@ -7,7 +7,21 @@
 
 namespace zlyme {
 
-enum class Screen { Home, Library, Games, Collections, Collection, Details, Status, Quick };
+enum class Screen {
+    Home,
+    Library,
+    Games,
+    Collections,
+    Collection,
+    Details,
+    Status,
+    Quick,
+    Settings,
+    Appearance,
+    About
+};
+
+constexpr int kHomeCount = 4;
 
 enum class Action { Up, Down, Left, Right, Confirm, Back, Menu, Quit, Tick };
 
@@ -48,9 +62,12 @@ constexpr int kListWindow = 8;
 
 void apply_action(Model* model, Action action, ReadStatus read, void* ctx);
 
-// Up and Down do not choose a row on the details screen. An unavailable
-// game stays unavailable instead of becoming the first row.
+// Up and Down keep an unavailable game except on a list that is choosing
+// another row. Quick Menu, Home, Status, and Settings do not.
 bool keeps_unavailable_selection(Screen screen, Action action);
+
+// Clear a held unavailable game only when this action chooses another row.
+void note_navigation(bool* held, Screen screen, Action action);
 
 // Keep the selected row inside the visible window. An empty list does
 // not clear a row that is waiting for the next scan.

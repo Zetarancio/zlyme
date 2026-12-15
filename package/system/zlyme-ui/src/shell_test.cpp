@@ -144,6 +144,39 @@ int main() {
     expect(model.status.brightness_state == zlyme::Reading::Ready && model.status.brightness == 5,
            "a failed volume query hid the brightness");
     expect(model.status.volume_state == zlyme::Reading::Missing, "a failed volume query looked ready");
+    bool held = true;
+    zlyme::note_navigation(&held, zlyme::Screen::Quick, zlyme::Action::Down);
+    zlyme::note_navigation(&held, zlyme::Screen::Quick, zlyme::Action::Up);
+    expect(held, "quick navigation cleared an unavailable game");
+    zlyme::note_navigation(&held, zlyme::Screen::Details, zlyme::Action::Confirm);
+    expect(held, "confirm cleared an unavailable game");
+    zlyme::note_navigation(&held, zlyme::Screen::Games, zlyme::Action::Down);
+    expect(!held, "the game list could not choose another row");
+    zlyme::Model held_menu;
+    held_menu.screen = zlyme::Screen::Details;
+    held_menu.row = -1;
+    held_menu.list_count = 4;
+    held_menu.back_screen = zlyme::Screen::Games;
+    zlyme::apply_action(&held_menu, zlyme::Action::Menu, fake_status, &reads);
+    zlyme::apply_action(&held_menu, zlyme::Action::Down, fake_status, &reads);
+    zlyme::apply_action(&held_menu, zlyme::Action::Down, fake_status, &reads);
+    zlyme::apply_action(&held_menu, zlyme::Action::Back, fake_status, &reads);
+    expect(held_menu.screen == zlyme::Screen::Details && held_menu.row == -1,
+           "closing quick selected another game");
+    zlyme::Model settings;
+    settings.row = 3;
+    zlyme::apply_action(&settings, zlyme::Action::Confirm, fake_status, &reads);
+    expect(settings.screen == zlyme::Screen::Settings && settings.row == 0, "settings did not open");
+    zlyme::apply_action(&settings, zlyme::Action::Confirm, fake_status, &reads);
+    expect(settings.screen == zlyme::Screen::Appearance, "appearance did not open");
+    zlyme::apply_action(&settings, zlyme::Action::Back, fake_status, &reads);
+    zlyme::apply_action(&settings, zlyme::Action::Down, fake_status, &reads);
+    zlyme::apply_action(&settings, zlyme::Action::Confirm, fake_status, &reads);
+    expect(settings.screen == zlyme::Screen::About, "about did not open");
+    zlyme::apply_action(&settings, zlyme::Action::Back, fake_status, &reads);
+    expect(settings.screen == zlyme::Screen::Settings && settings.row == 1, "about did not return to its row");
+    zlyme::apply_action(&settings, zlyme::Action::Back, fake_status, &reads);
+    expect(settings.screen == zlyme::Screen::Home && settings.row == 3, "settings did not return home");
     if (fails)
         return 1;
     std::printf("zlyme-ui shell ok\n");
