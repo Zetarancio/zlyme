@@ -204,11 +204,13 @@ body {
 #quick {
 	left: 8px;
 	top: 8px;
-	display: flex;
-	flex-direction: column;
-	row-gap: 8px;
+	display: block;
 	width: 560px;
 	height: 436px;
+}
+
+.q-gap {
+	margin-bottom: 8px;
 }
 
 .q-slider {
@@ -217,8 +219,8 @@ body {
 	box-sizing: border-box;
 	width: 560px;
 	height: 52px;
-	padding: 0px 10px;
-	column-gap: 10px;
+	padding: 0px 6px;
+	column-gap: 8px;
 	background-color: #1f2022;
 	border-width: 2px;
 	border-color: #1f2022;
@@ -230,7 +232,7 @@ body {
 }
 
 .q-name {
-	width: 100px;
+	width: 114px;
 	font-size: 22px;
 	font-weight: bold;
 	color: #f2f3f5;
@@ -239,7 +241,7 @@ body {
 .q-track {
 	position: relative;
 	display: block;
-	width: 256px;
+	width: 310px;
 	height: 8px;
 	background-color: #3a3a3b;
 	border-radius: 4px;
@@ -262,11 +264,15 @@ body {
 }
 
 .q-value {
-	width: 90px;
+	width: 72px;
 	font-size: 22px;
 	font-weight: bold;
 	color: #f2f3f5;
 	text-align: right;
+}
+
+.q-value.word {
+	font-size: 16px;
 }
 
 .q-label {

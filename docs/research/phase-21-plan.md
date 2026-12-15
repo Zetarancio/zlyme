@@ -405,6 +405,8 @@ Quick Menu layout, 2026-12-15. This does not close 21D, 21E, or 21F. Validation 
 
 Quick Menu fidelity, 2026-12-15. This does not close 21D, 21E, or 21F. Validation runs [49634883717](https://github.com/Zetarancio/zlyme/actions/runs/49634883717), [49634903287](https://github.com/Zetarancio/zlyme/actions/runs/49634903287), [49636689201](https://github.com/Zetarancio/zlyme/actions/runs/49636689201), and [49636703456](https://github.com/Zetarancio/zlyme/actions/runs/49636703456) passed on `698d623145d96c2fb0d57f9e82c4d0ca90136d76`. The menu geometry now follows the approved 560 px content box. Radio readback uses `parse_link_line`. Pending and failed results are drawn. Native and prototype frames are `/tmp/zlyme-ui-visual/frames.ikONpjkM`. The prototype still says On for a powered Bluetooth adapter with no device, and it draws an X Details hint the shell does not have. Search, recents, and preferences stay out.
 
+Rejected Quick Menu frames, 2026-12-15. This does not close 21D, 21E, or 21F. `/tmp/zlyme-ui-visual/frames.ikONpjkM` passed its pixel checks and was still visually rejected. The rows were packed because `row-gap` did not separate a column flex box. The software renderer drew black lines through tiles. The same document on OpenGL and OpenGL ES 2 did not. The later OpenGL set is `/tmp/zlyme-ui-visual/frames.Iir6Fz88`. Measured content bands are 8–59, 68–119, 128–227, 236–335, and 344–443. The host SDL is 3.4.22. The production pin still declares 3.4.23. Search, recents, and preferences stay out.
+
 ## Sequence
 
 | Phase | Deliverable and gate |

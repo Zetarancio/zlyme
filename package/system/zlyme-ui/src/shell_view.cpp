@@ -2308,21 +2308,22 @@ std::string quick_panel() {
         const bool pending = command_pending(lines[index]);
         const bool failed = command_failed_line(lines[index]) || saved[index] == "readback failed";
         const bool show_meter = !pending && !failed && percent >= 0;
-        const int track = 256;
+        const int track = 310;
         const int fill = show_meter ? percent * track / 100 : 0;
         int thumb = fill - 9;
         if (thumb < 0)
             thumb = 0;
         if (thumb > track - 18)
             thumb = track - 18;
-        std::string body = std::string("<div class=\"q-slider") + (focused ? " focused" : "") + "\">";
+        std::string body = std::string("<div class=\"q-slider q-gap") + (focused ? " focused" : "") + "\">";
         body += "<img class=\"q-icon\" src=\"" + std::string(icon) + "\"/>";
         body += "<div class=\"q-name\">" + rml_text(label) + "</div><div class=\"q-track\">";
         if (show_meter) {
             body += "<div class=\"q-fill\" style=\"width:" + std::to_string(fill) + "px;\"></div>";
             body += "<div class=\"q-thumb\" style=\"left:" + std::to_string(thumb) + "px;\"></div>";
         }
-        body += "</div><div class=\"q-value\">";
+        const bool word = pending || failed || percent < 0;
+        body += "</div><div class=\"q-value" + std::string(word ? " word" : "") + "\">";
         if (pending)
             body += "Pending";
         else if (failed)
@@ -2388,9 +2389,9 @@ std::string quick_panel() {
         return body;
     };
     std::string body = slider(0, "q-volume.png", "Volume", volume) + slider(1, "q-bright.png", "Brightness", bright);
-    body += "<div class=\"q-row pair\">" + tile(2, "q-wifi.png", "Wi-Fi", "") + tile(3, "q-bt.png", "Bluetooth", "") +
+    body += "<div class=\"q-row pair q-gap\">" + tile(2, "q-wifi.png", "Wi-Fi", "") + tile(3, "q-bt.png", "Bluetooth", "") +
             "</div>";
-    body += "<div class=\"q-row\">" + tile(4, "q-ssh.png", "SSH", "") + tile(5, "q-samba.png", "Samba", "wide") +
+    body += "<div class=\"q-row q-gap\">" + tile(4, "q-ssh.png", "SSH", "") + tile(5, "q-samba.png", "Samba", "wide") +
             tile(6, "q-sync.png", "Syncthing", "") + "</div>";
     body += "<div class=\"q-row\">";
     const char* power[] = {"Sleep", "Shutdown", "Reboot"};
@@ -2497,8 +2498,21 @@ void show_screen(Rml::ElementDocument* document) {
         primary = "Open";
     else if (model.screen == Screen::Details)
         primary = "Launch";
-    else if (model.screen == Screen::Quick)
-        primary = "Adjust";
+    else if (model.screen == Screen::Quick) {
+        if (model.focus == Focus::Rail) {
+            primary_key = "A";
+            primary = "Select";
+        } else if (model.row <= 1) {
+            primary_key = "Left/Right";
+            primary = "Adjust";
+        } else if (model.row <= 6) {
+            primary_key = "A";
+            primary = "Toggle";
+        } else {
+            primary_key = "";
+            primary = "";
+        }
+    }
     else if (model.screen == Screen::Status) {
         primary_key = "";
         primary = "";
@@ -2734,6 +2748,18 @@ bool script_matches(const std::string& cond) {
         std::lock_guard<std::mutex> lock(quick_mu);
         return quick_effective[2] == value;
     }
+    if (key == "hint") {
+        if (model.screen == Screen::Quick) {
+            if (model.focus == Focus::Rail)
+                return value == "Select";
+            if (model.row <= 1)
+                return value == "Adjust";
+            if (model.row <= 6)
+                return value == "Toggle";
+            return value == "none";
+        }
+        return false;
+    }
     if (key == "focus")
         return (model.focus == Focus::Rail ? "rail" : "content") == value;
     if (key == "builds")
@@ -2967,10 +2993,22 @@ std::string script_trace() {
         if (ch == '\n' || ch == '\r')
             ch = ' ';
     }
+    std::string hint = "Select";
+    if (model.screen == Screen::Quick) {
+        if (model.focus == Focus::Rail)
+            hint = "Select";
+        else if (model.row <= 1)
+            hint = "Adjust";
+        else if (model.row <= 6)
+            hint = "Toggle";
+        else
+            hint = "none";
+    } else if (model.screen == Screen::Details)
+        hint = "Launch";
     return " held=" + std::string(selection_held ? "1" : "0") + " serial=" + std::to_string(library_serial) +
            " ident=" + ident + probe + " qd=" + std::to_string(quick_deferred.load()) +
            " ov=" + std::to_string(host_overlap.load()) + " builds=" + std::to_string(list_builds) +
-           " qline=" + qline + " qwifi=" + qwifi;
+           " qline=" + qline + " qwifi=" + qwifi + " hint=" + hint;
 }
 #endif
 
