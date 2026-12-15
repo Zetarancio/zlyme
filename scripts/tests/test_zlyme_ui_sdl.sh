@@ -15,5 +15,5 @@ c++ -std=c++17 -Wall -Wextra -Werror -I"$src" $(pkg-config --cflags sdl3) \
 	-o "$work/pico-sdl" \
 	"$src/probe_sdl_test.cpp" "$src/probe_notify.cpp" "$src/probe_result.cpp" \
 	"$src/tool_parse.cpp" "$src/os_status.cpp" \
-	$(pkg-config --libs sdl3)
+	$(pkg-config --libs sdl3) -pthread
 "$work/pico-sdl"

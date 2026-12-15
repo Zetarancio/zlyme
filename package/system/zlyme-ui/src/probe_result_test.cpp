@@ -129,6 +129,9 @@ int main() {
         zlyme::decide_probe(display, launch, false, false, "", 0, "", true, key, 3, "fake08");
     expect(retry.start == zlyme::ProbeStart::Launch && retry.answer == zlyme::PicoAnswer::Unchecked,
            "a consumed failure could not be retried");
+    const zlyme::ProbeDecision promote =
+        zlyme::decide_probe(display, launch, true, false, key, 3, "", true, key, 3, "auto");
+    expect(promote.promote && promote.start == zlyme::ProbeStart::None, "a launch did not adopt the probe already running");
     const zlyme::ProbeDecision waiting =
         zlyme::decide_probe(display, launch, true, true, key, 3, "fake08", true, key, 3, "fake08");
     expect(waiting.start == zlyme::ProbeStart::None && waiting.answer == zlyme::PicoAnswer::Unchecked,

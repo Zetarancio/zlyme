@@ -55,6 +55,7 @@ void start_quick(int row, int direction);
 void start_quick_read();
 void stop_quick();
 void stop_pico();
+void abandon_launch();
 std::string about_rml();
 void cycle_emulator(int direction);
 std::vector<std::string> emulator_choices(const std::string& tag, bool fresh = false, bool* blocked = nullptr,
@@ -72,6 +73,7 @@ std::thread quick_read_thread;
 std::atomic<bool> quick_running{false};
 std::atomic<bool> quick_reading{false};
 std::atomic<bool> quick_press_pending{false};
+std::atomic<int> quick_deferred{0};
 std::atomic<int> quick_press_row{-1};
 std::atomic<int> quick_press_direction{0};
 std::atomic<bool> quick_dirty{false};
@@ -248,6 +250,8 @@ bool on_key(Rml::Context* /*context*/, Rml::Input::KeyIdentifier key, int /*modi
     apply_action(&model, action, begin_pending, nullptr);
     if (was == Screen::Quick && model.screen != Screen::Quick)
         sync_lists();
+    if (was == Screen::Details && model.screen != Screen::Details && model.screen != Screen::Quick)
+        abandon_launch();
     if (opening_quick && model.screen == Screen::Quick)
         start_quick_read();
     dirty = true;
@@ -322,6 +326,8 @@ void apply_note(const Note& note, std::vector<OpenPad>* pads, StatusWorker* work
     apply_action(&model, action, begin_pending, worker);
     if (was == Screen::Quick && model.screen != Screen::Quick)
         sync_lists();
+    if (was == Screen::Details && model.screen != Screen::Details && model.screen != Screen::Quick)
+        abandon_launch();
     if (opening_quick && model.screen == Screen::Quick)
         start_quick_read();
     dirty = true;
@@ -1263,6 +1269,7 @@ void start_quick(int row, int direction) {
         quick_press_row.store(row);
         quick_press_direction.store(direction);
         quick_press_pending.store(true);
+        quick_deferred.fetch_add(1);
         quick_expect.store(true);
         return;
     }
@@ -1561,21 +1568,37 @@ struct PicoProbe {
     ProbeSlot display;
     ProbeSlot launch;
     bool inflight_launch = false;
+    std::uint64_t launch_epoch = 0;
+    std::uint64_t inflight_epoch = 0;
     std::string inflight_key;
     std::uint64_t inflight_serial = 0;
     std::string inflight_backend;
+    bool relaunch = false;
+    std::string relaunch_key;
+    std::uint64_t relaunch_serial = 0;
+    std::string relaunch_backend;
+    std::uint64_t relaunch_epoch = 0;
 };
 
 PicoProbe pico_probe;
 std::atomic<bool> pico_dirty{false};
 std::atomic<bool> pico_expect{false};
 
-void pico_spawn(const std::string& key, std::uint64_t serial, const std::string& backend, bool launch) {
+void abandon_launch() {
+    std::lock_guard<std::mutex> lock(pico_probe.mu);
+    pico_probe.launch_epoch += 1;
+    pico_probe.launch.have = false;
+    pico_probe.launch.consumed = true;
+    pico_probe.relaunch = false;
+}
+
+void pico_spawn(const std::string& key, std::uint64_t serial) {
     if (pico_probe.thread.joinable())
         pico_probe.thread.join();
     const std::uint32_t event_type = active_worker != nullptr ? active_worker->event_type() : 0;
+    const std::uint64_t epoch = pico_probe.launch_epoch;
     pico_expect.store(true);
-    pico_probe.thread = std::thread([key, serial, backend, launch, event_type] {
+    pico_probe.thread = std::thread([key, serial, event_type, epoch] {
         const char* args[] = {"/bin/sh", "-c", pico_probe_shell(), nullptr};
         const CommandResult result = run_bounded(args, 1500, 256, nullptr);
         const PicoAnswer answer = classify_pico(result);
@@ -1585,13 +1608,13 @@ void pico_spawn(const std::string& key, std::uint64_t serial, const std::string&
             pico_probe.display.answer = answer;
             pico_probe.display.key = key;
             pico_probe.display.serial = serial;
-            if (launch) {
+            if (pico_probe.inflight_launch && epoch == pico_probe.launch_epoch) {
                 pico_probe.launch.have = true;
                 pico_probe.launch.consumed = false;
                 pico_probe.launch.answer = answer;
-                pico_probe.launch.key = key;
-                pico_probe.launch.serial = serial;
-                pico_probe.launch.backend = backend;
+                pico_probe.launch.key = pico_probe.inflight_key;
+                pico_probe.launch.serial = pico_probe.inflight_serial;
+                pico_probe.launch.backend = pico_probe.inflight_backend;
             }
             pico_probe.running.store(false);
         }
@@ -1610,30 +1633,80 @@ void pico_spawn(const std::string& key, std::uint64_t serial, const std::string&
     });
 }
 
+void arm_relaunch(const std::string& key, std::uint64_t serial, const std::string& backend) {
+    pico_probe.relaunch = true;
+    pico_probe.relaunch_key = key;
+    pico_probe.relaunch_serial = serial;
+    pico_probe.relaunch_backend = backend;
+    pico_probe.relaunch_epoch = pico_probe.launch_epoch;
+    pico_expect.store(true);
+}
+
 PicoAnswer pico_answer(const std::string& key, std::uint64_t serial, bool fresh, const std::string& backend) {
     ProbeStart start = ProbeStart::None;
     PicoAnswer answer = PicoAnswer::Unchecked;
+    bool defer = false;
     {
         std::lock_guard<std::mutex> lock(pico_probe.mu);
+        const bool running = pico_probe.running.load();
+        // An abandoned check still occupies the thread. Joining it here would
+        // stall the frame until that process exits. Treat it as idle for the
+        // decision, and start the replacement after it has returned.
+        const bool abandoned = fresh && running && pico_probe.inflight_epoch != pico_probe.launch_epoch;
         const ProbeDecision decision =
-            decide_probe(pico_probe.display, pico_probe.launch, pico_probe.running.load(), pico_probe.inflight_launch,
+            decide_probe(pico_probe.display, pico_probe.launch, abandoned ? false : running, pico_probe.inflight_launch,
                          pico_probe.inflight_key, pico_probe.inflight_serial, pico_probe.inflight_backend, fresh, key,
                          serial, backend);
         if (decision.consume_launch)
             pico_probe.launch.consumed = true;
+        if (decision.promote) {
+            pico_probe.inflight_launch = true;
+            pico_probe.inflight_backend = backend;
+            pico_probe.inflight_epoch = pico_probe.launch_epoch;
+        }
         answer = decision.answer;
         start = decision.start;
-        if (start != ProbeStart::None) {
+        if (start != ProbeStart::None && running) {
+            arm_relaunch(key, serial, backend);
+            start = ProbeStart::None;
+            defer = true;
+        } else if (start != ProbeStart::None) {
+            pico_probe.relaunch = false;
             pico_probe.running.store(true);
             pico_probe.inflight_launch = start == ProbeStart::Launch;
+            pico_probe.inflight_epoch = pico_probe.launch_epoch;
             pico_probe.inflight_key = key;
             pico_probe.inflight_serial = serial;
             pico_probe.inflight_backend = backend;
         }
     }
+    if (defer)
+        return answer;
     if (start != ProbeStart::None)
-        pico_spawn(key, serial, backend, start == ProbeStart::Launch);
+        pico_spawn(key, serial);
     return answer;
+}
+
+void start_deferred_pico() {
+    std::string key;
+    std::string backend;
+    std::uint64_t serial = 0;
+    {
+        std::lock_guard<std::mutex> lock(pico_probe.mu);
+        if (!pico_probe.relaunch)
+            return;
+        if (pico_probe.relaunch_epoch != pico_probe.launch_epoch) {
+            pico_probe.relaunch = false;
+            return;
+        }
+        if (pico_probe.running.load())
+            return;
+        key = pico_probe.relaunch_key;
+        serial = pico_probe.relaunch_serial;
+        backend = pico_probe.relaunch_backend;
+        pico_probe.relaunch = false;
+    }
+    pico_answer(key, serial, true, backend);
 }
 
 void stop_pico() {
@@ -1831,6 +1904,8 @@ bool try_launch() {
     if (explicit_pick)
         shown = chosen_emulator;
     if (native_seen && !pico_probe_settled(native_state))
+        return false;
+    if (native_seen && native_state == PicoAnswer::Absent && shown.empty())
         return false;
     if (explicit_pick && shown == "native") {
         if (native_state != PicoAnswer::Present)
@@ -2087,6 +2162,230 @@ std::string about_rml() {
     return line(name) + line(device) + line(version);
 }
 
+bool script_matches(const std::string& cond) {
+    if (cond.compare(0, 8, "serial>=") == 0)
+        return library_serial >= static_cast<std::uint64_t>(std::strtoull(cond.c_str() + 8, nullptr, 10));
+    const auto eq = cond.find('=');
+    if (eq == std::string::npos)
+        return false;
+    const std::string key = cond.substr(0, eq);
+    const std::string value = cond.substr(eq + 1);
+    if (key == "screen")
+        return value == screen_name();
+    if (key == "held")
+        return (selection_held ? "1" : "0") == value;
+    if (key == "ready") {
+        const bool ready = library_ready && !library_scanning.load();
+        return (ready ? "1" : "0") == value;
+    }
+    if (key == "row")
+        return std::to_string(model.row) == value;
+    if (key == "serial>=")
+        return library_serial >= static_cast<std::uint64_t>(std::strtoull(value.c_str(), nullptr, 10));
+    if (key == "qresult" || key == "qsaved") {
+        std::lock_guard<std::mutex> lock(quick_mu);
+        if (model.row < 0 || model.row >= 7)
+            return false;
+        const std::string& line = key == "qresult" ? quick_lines[model.row] : quick_saved[model.row];
+        return line.find(value) != std::string::npos;
+    }
+    if (key == "probe") {
+        std::lock_guard<std::mutex> lock(pico_probe.mu);
+        const bool ready = pico_probe.launch.have && !pico_probe.launch.consumed && !pico_probe.running.load();
+        if (value == "ready")
+            return ready;
+        if (value == "idle")
+            return !pico_probe.running.load();
+    }
+    return false;
+}
+
+bool drive_script() {
+    const char* path = std::getenv("ZLYME_UI_SCRIPT");
+    if (path == nullptr || path[0] == '\0')
+        return true;
+    static std::ifstream in(path);
+    static std::string pending;
+    static int spins = 0;
+    static bool batch = false;
+    static bool opened = in.is_open();
+    if (!opened) {
+        std::cerr << "zlyme-ui: script did not open\n";
+        return false;
+    }
+    auto push_named = [](const std::string& kind, const std::string& name) {
+        if (kind == "key") {
+            if (name == "up")
+                push_key(SDLK_UP);
+            else if (name == "down")
+                push_key(SDLK_DOWN);
+            else if (name == "left")
+                push_key(SDLK_LEFT);
+            else if (name == "right")
+                push_key(SDLK_RIGHT);
+            else if (name == "confirm")
+                push_key(SDLK_RETURN);
+            else if (name == "back")
+                push_key(SDLK_ESCAPE);
+            else if (name == "menu")
+                push_key(SDLK_F1);
+            else
+                return false;
+            return true;
+        }
+        if (kind == "pad") {
+            if (name == "up")
+                push_pad(SDL_GAMEPAD_BUTTON_DPAD_UP);
+            else if (name == "down")
+                push_pad(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+            else if (name == "left")
+                push_pad(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+            else if (name == "right")
+                push_pad(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+            else if (name == "confirm")
+                push_pad(SDL_GAMEPAD_BUTTON_SOUTH);
+            else if (name == "back")
+                push_pad(SDL_GAMEPAD_BUTTON_EAST);
+            else if (name == "menu")
+                push_pad(SDL_GAMEPAD_BUTTON_GUIDE);
+            else
+                return false;
+            return true;
+        }
+        return false;
+    };
+    for (int steps = 0; steps < 8; ++steps) {
+        if (pending.empty()) {
+            if (!std::getline(in, pending)) {
+                model.quit = true;
+                return true;
+            }
+            if (!pending.empty() && pending.back() == '\r')
+                pending.pop_back();
+            spins = 0;
+        }
+        if (pending.empty() || pending[0] == '#') {
+            pending.clear();
+            continue;
+        }
+        if (pending == "batch") {
+            batch = true;
+            pending.clear();
+            continue;
+        }
+        if (pending == "end") {
+            batch = false;
+            pending.clear();
+            return true;
+        }
+        if (pending == "quit") {
+            model.quit = true;
+            pending.clear();
+            return true;
+        }
+        if (pending.compare(0, 5, "wait ") == 0) {
+            bool ok = true;
+            std::string rest = pending.substr(5);
+            std::vector<std::string> parts;
+            std::string token;
+            auto take = [&] {
+                if (token.empty())
+                    return;
+                if (!parts.empty() && token.find('=') == std::string::npos)
+                    parts.back() += " " + token;
+                else
+                    parts.push_back(token);
+                token.clear();
+            };
+            for (char ch : rest) {
+                if (ch == ' ')
+                    take();
+                else
+                    token.push_back(ch);
+            }
+            take();
+            for (const std::string& cond : parts) {
+                if (!script_matches(cond))
+                    ok = false;
+            }
+            if (!ok) {
+                spins += 1;
+                if (spins > 400) {
+                    std::cerr << "zlyme-ui: script timed out: " << pending << '\n';
+                    return false;
+                }
+                return true;
+            }
+            pending.clear();
+            continue;
+        }
+        if (pending.compare(0, 13, "check-absent ") == 0) {
+            const std::string file = pending.substr(13);
+            if (access(file.c_str(), F_OK) == 0) {
+                std::cerr << "zlyme-ui: launch record appeared: " << file << '\n';
+                return false;
+            }
+            pending.clear();
+            continue;
+        }
+        if (pending.compare(0, 6, "shell ") == 0) {
+            const int rc = std::system(pending.substr(6).c_str());
+            if (rc != 0) {
+                std::cerr << "zlyme-ui: script shell failed\n";
+                return false;
+            }
+            pending.clear();
+            continue;
+        }
+        const auto space = pending.find(' ');
+        if (space == std::string::npos)
+            return false;
+        const std::string kind = pending.substr(0, space);
+        const std::string name = pending.substr(space + 1);
+        if (!push_named(kind, name)) {
+            std::cerr << "zlyme-ui: script command rejected: " << pending << '\n';
+            return false;
+        }
+        pending.clear();
+        if (!batch)
+            return true;
+    }
+    return true;
+}
+
+std::string script_trace() {
+    if (std::getenv("ZLYME_UI_SCRIPT") == nullptr)
+        return {};
+    std::string ident = "held";
+    {
+        std::lock_guard<std::mutex> lock(library_mu);
+        if (!selection_held && model.row >= 0) {
+            if (const GameRow* game = selected_game())
+                ident = game->relative + "@" + game->volume_id;
+        }
+    }
+    std::string probe;
+    {
+        std::lock_guard<std::mutex> lock(pico_probe.mu);
+        probe = std::string(" lh=") + (pico_probe.launch.have ? "1" : "0") +
+                " lc=" + (pico_probe.launch.consumed ? "1" : "0") +
+                " run=" + (pico_probe.running.load() ? "1" : "0") +
+                " il=" + (pico_probe.inflight_launch ? "1" : "0");
+    }
+    std::string qline = "unread";
+    {
+        std::lock_guard<std::mutex> lock(quick_mu);
+        if (model.row >= 0 && model.row < 7)
+            qline = quick_lines[model.row];
+    }
+    for (char& ch : qline) {
+        if (ch == '\n' || ch == '\r')
+            ch = ' ';
+    }
+    return " held=" + std::string(selection_held ? "1" : "0") + " serial=" + std::to_string(library_serial) +
+           " ident=" + ident + probe + " qd=" + std::to_string(quick_deferred.load()) + " qline=" + qline;
+}
+
 }  // namespace
 
 int shell_main(int argc, char** argv) {
@@ -2193,6 +2492,7 @@ int shell_main(int argc, char** argv) {
                     quick_expect.store(false);
             }
             dispatch_quick_press();
+            start_deferred_pico();
             if (pico_dirty.exchange(false)) {
                 dirty = true;
                 if (!pico_probe.running.load())
@@ -2213,6 +2513,8 @@ int shell_main(int argc, char** argv) {
                 request_library(&worker, true);
             else if (in_lists)
                 request_library(&worker, !library_visit || library_retry);
+            else if (model.screen == Screen::Quick && library_retry)
+                request_library(&worker, true);
             library_visit = in_lists;
             const bool library_current = sync_lists();
             if (in_lists && library_current != library_painted) {
@@ -2270,10 +2572,14 @@ int shell_main(int argc, char** argv) {
                                                      ? std::to_string(model.status.brightness)
                                                      : (model.status.brightness_state == Reading::Missing ? "unavailable" : "pending"));
             }
-            std::cerr << '\n';
+            std::cerr << script_trace() << '\n';
             if (!presented) {
                 presented = true;
                 accept_pad.store(true);
+            }
+            if (!drive_script()) {
+                status = 1;
+                model.quit = true;
             }
             if (demo && presented && !demo_sent) {
                 demo_sent = true;

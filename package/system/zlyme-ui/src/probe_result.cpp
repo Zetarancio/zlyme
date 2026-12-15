@@ -57,6 +57,10 @@ ProbeDecision decide_probe(const ProbeSlot& display, const ProbeSlot& launch, bo
         if (inflight && inflight_launch && inflight_key == key && inflight_serial == serial &&
             inflight_backend == backend)
             return decision;
+        if (inflight && !inflight_launch && inflight_key == key && inflight_serial == serial) {
+            decision.promote = true;
+            return decision;
+        }
         if (inflight)
             return decision;
         decision.start = ProbeStart::Launch;

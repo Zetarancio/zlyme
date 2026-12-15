@@ -40,6 +40,9 @@ struct ProbeDecision {
     PicoAnswer answer = PicoAnswer::Unchecked;
     ProbeStart start = ProbeStart::None;
     bool consume_launch = false;
+    // A display probe for this game has not finished. The launch uses it
+    // instead of the previous display cache.
+    bool promote = false;
 };
 
 ProbeDecision decide_probe(const ProbeSlot& display, const ProbeSlot& launch, bool inflight, bool inflight_launch,
