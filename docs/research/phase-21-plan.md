@@ -393,6 +393,8 @@ Visual review, 2026-12-15. The maintainer supplied the native and reference syst
 
 Rendered visual checkpoint, 2026-12-15. This does not close 21D, 21E, or 21F. The host suite ran against SDL3_image 3.4.6 built from the selected Buildroot source, not a null decoder. The first decoded run wrote `/tmp/zlyme-ui-visual/frames.Ow1e1T8b` and failed the cover pixel because RmlUi removed the leading slash from the artwork path. After the shell kept that slash, and after the launch dialog gained a black shade, `/tmp/zlyme-ui-visual/frames.QaxDZtaL` passed the existing pixel checks. The equivalent prototype frames are `reference-match-systems.png`, `reference-match-games.png`, and `reference-match-details.png`. They use the same names and the same synthetic cover. `reference-systems.png`, `reference-games.png`, and `reference-details.png` remain the earlier demo library and are not that comparison. Clock, battery, radios, search, and A–Z stay on the prototype only. The pixel check is not artwork-collection acceptance and is not a Flip run.
 
+Visual inspection, 2026-12-15. The matched native and prototype frames from `2a5f1db1c3acaa5e921d6d1a839d11d6b8faf62b` show that the shared frame and decoded synthetic cover are close to the approved layout. The launch action still rendered inline, and the selected row had thin black gaps. See the architecture correction. Render the block-layout correction and classify the remaining renderer artifact before claiming visual acceptance. Continue the common frame within 21D, 21E and 21F without introducing simulated OS state. The earlier failed frames stay as evidence.
+
 ## Sequence
 
 | Phase | Deliverable and gate |

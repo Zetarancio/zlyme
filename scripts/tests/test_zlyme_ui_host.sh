@@ -600,10 +600,29 @@ int main(int argc, char** argv) {
             for (int x = 15; x < 49; ++x)
                 if (near_pixel(games, x, y, 250, 124, 8))
                     ++glyph;
+        // A text-sized orange inline action used to pass the modal surface
+        // assertion. Require an almost full-height button at both right-side
+        // samples, well beyond the Launch label, inside the 440 px content box.
+        int action_run = 0;
+        int longest_action = 0;
+        for (int y = 160; y < 380; ++y) {
+            if (near_pixel(details, 400, y, 250, 124, 8) &&
+                near_pixel(details, 520, y, 250, 124, 8)) {
+                ++action_run;
+                if (action_run > longest_action)
+                    longest_action = action_run;
+            } else {
+                action_run = 0;
+            }
+        }
         ok = ok && near_pixel(systems, 380, 24, 250, 124, 8) &&
              near_pixel(games, 380, 60, 250, 124, 8) &&
              glyph >= 24 && near_pixel(games, 410, 90, 79, 81, 49) &&
-             near_pixel(details, 85, 240, 25, 27, 32);
+             near_pixel(details, 85, 240, 25, 27, 32) &&
+             near_pixel(details, 380, 60, 80, 39, 2) &&
+             longest_action >= 40;
+        if (longest_action < 40)
+            std::fprintf(stderr, "launch action did not fill its dialog row (%d px)\n", longest_action);
     }
     if (systems) SDL_DestroySurface(systems);
     if (games) SDL_DestroySurface(games);

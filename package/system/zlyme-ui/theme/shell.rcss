@@ -264,7 +264,16 @@ body {
 	border-radius: 9px;
 }
 
+/* RmlUi does not supply browser-default block layout for these elements.
+ * Keep the action and its controller hints on independent full-width rows. */
+#detail-body {
+	display: block;
+	width: 100%;
+}
+
 .dialog-title {
+	display: block;
+	width: 100%;
 	font-size: 28px;
 	font-weight: bold;
 	margin-bottom: 6px;
@@ -274,6 +283,8 @@ body {
 }
 
 .detail-line {
+	display: block;
+	width: 100%;
 	font-size: 21px;
 	line-height: 1.4;
 	color: #a3a4aa;
@@ -283,7 +294,9 @@ body {
 }
 
 .detail-action {
+	display: block;
 	box-sizing: border-box;
+	width: 100%;
 	height: 46px;
 	line-height: 46px;
 	margin-top: 12px;
@@ -296,6 +309,8 @@ body {
 }
 
 .detail-hints {
+	display: block;
+	width: 100%;
 	font-size: 18px;
 	color: #a3a4aa;
 	margin-top: 12px;
