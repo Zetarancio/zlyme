@@ -25,6 +25,10 @@ constexpr int kHomeCount = 4;
 
 enum class Action { Up, Down, Left, Right, Confirm, Back, Menu, Quit, Tick };
 
+// Rail focus and content focus are one field. The selected row is the
+// content identity and is not a second focus machine.
+enum class Focus { Rail, Content };
+
 enum class Reading { Pending, Ready, Missing };
 
 struct Status {
@@ -36,7 +40,8 @@ struct Status {
 };
 
 struct Model {
-    Screen screen = Screen::Home;
+    Screen screen = Screen::Library;
+    Focus focus = Focus::Content;
     int row = 0;
     // 0 means the current list has no selectable row. The shell fills this
     // after a scan. A placeholder line is not a system.
@@ -46,11 +51,17 @@ struct Model {
     int collection_index = 0;
     int collection_row = 0;
     // Where Quick Menu was opened from. Closing it returns here.
-    Screen quick_from = Screen::Home;
-    int quick_from_row = 2;
-    int quick_from_count = 3;
+    Screen quick_from = Screen::Library;
+    Focus quick_from_focus = Focus::Content;
+    int quick_from_row = 0;
+    int quick_from_count = 0;
+    // Games place kept while the rail shows Settings or Quick.
+    Screen games_place = Screen::Library;
+    int games_row = 0;
+    int games_count = 0;
+    int settings_row = 0;
     bool collections_first = false;
-    Screen back_screen = Screen::Home;
+    Screen back_screen = Screen::Games;
     Status status{};
     int status_reads = 0;
     bool quit = false;

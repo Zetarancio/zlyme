@@ -326,7 +326,7 @@ watch() {
 # charging=0 is a confirmed absence. A missing or malformed supply
 # field is unknown, not a false "not charging".
 do_reading() {
-	local root c d t st on confirmed unknown found
+	local root c d t st on confirmed unknown negative
 	root=$(ps_root)
 	if [ ! -d "$root" ]; then
 		printf 'capacity=unknown\ncharging=unknown\n'
@@ -348,6 +348,7 @@ do_reading() {
 	printf 'capacity=%s\n' "$c"
 	confirmed=0
 	unknown=0
+	negative=0
 	for d in "$root"/*; do
 		[ -e "$d/type" ] || continue
 		if [ ! -r "$d/type" ]; then
@@ -372,7 +373,7 @@ do_reading() {
 				}
 				case "$st" in
 					Charging|Full) confirmed=1 ;;
-					Discharging|"Not charging") ;;
+					Discharging|"Not charging") negative=1 ;;
 					*) unknown=1 ;;
 				esac
 				;;
@@ -387,7 +388,7 @@ do_reading() {
 				}
 				case "$on" in
 					1) confirmed=1 ;;
-					0) ;;
+					0) negative=1 ;;
 					*) unknown=1 ;;
 				esac
 				;;
@@ -395,19 +396,10 @@ do_reading() {
 	done
 	if [ "$confirmed" -eq 1 ]; then
 		printf 'charging=1\n'
-	elif [ "$unknown" -eq 1 ]; then
+	elif [ "$unknown" -eq 1 ] || [ "$negative" -eq 0 ]; then
 		printf 'charging=unknown\n'
 	else
-		# No supply answered. That is not proof the charger is absent.
-		found=0
-		for d in "$root"/*; do
-			[ -e "$d/type" ] && found=1 && break
-		done
-		if [ "$found" -eq 1 ]; then
-			printf 'charging=0\n'
-		else
-			printf 'charging=unknown\n'
-		fi
+		printf 'charging=0\n'
 	fi
 }
 

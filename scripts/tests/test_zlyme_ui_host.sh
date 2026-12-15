@@ -71,7 +71,7 @@ PATH="$work:$PATH" \
 	ZLYME_UI_INPUT=pad \
 	timeout 20 "$work/zlyme-ui" --shell --demo --screenshot "$work/pad.png" >"$work/pad.out" 2>"$work/pad.err"
 grep -q 'screen status volume=40 brightness=5' "$work/pad.err" || fail "pad input did not open status"
-grep -q 'screen home' "$work/err" || fail "home was not shown"
+grep -q 'screen library' "$work/err" || fail "the system list was not shown"
 grep -q 'screen status volume=40 brightness=5' "$work/err" || fail "status was not shown ($(cat "$work/err"))"
 [ -s "$work/frame.png" ] || fail "screenshot was not written"
 mkdir -p "$work/card/Roms/A}}{{ (GB)" "$work/other/Roms/A}}{{ (GB)"
@@ -210,7 +210,6 @@ printf '%s\n' "$work/a-card" > "$work/a-libs"
 printf '%s\n' 1 > "$work/a-gen"
 printf '%s\t%s\n' "$work/a-card" uuid-a > "$work/a-vol"
 cat > "$work/a-key.txt" << 'EOF'
-key confirm
 wait screen=library ready=1
 key confirm
 wait screen=games ready=1 row=0
@@ -265,7 +264,6 @@ printf '%s\n' "$work/c-card" > "$work/c-libs"
 printf '%s\n' 1 > "$work/c-gen"
 printf '%s\t%s\n' "$work/c-card" uuid-c > "$work/c-vol"
 cat > "$work/c-repeat.txt" << 'EOF'
-key confirm
 wait screen=library ready=1
 key confirm
 wait screen=collections ready=1
@@ -283,7 +281,6 @@ assert_launch "repeated collection entry" "alpha.gb"
 grep -F 'beta.gb' "$work/next" >/dev/null && fail "the repeated entry launched beta in the record"
 grep -F 'beta.gb' "$work/next.meta" >/dev/null && fail "the repeated entry launched beta"
 cat > "$work/c-replace.txt" << EOF
-key confirm
 wait screen=library ready=1
 key confirm
 wait screen=collections ready=1
@@ -316,7 +313,6 @@ printf '%s\n' 1 > "$work/pico-gen"
 printf '%s\t%s\n' "$work/pico-card" uuid-pico > "$work/pico-vol"
 printf '%s\n' 'return 1' > "$work/pico-runtime.sh"
 cat > "$work/pico-fail.txt" << EOF
-key confirm
 wait screen=library ready=1
 key confirm
 wait screen=games ready=1
@@ -343,7 +339,6 @@ rm -f "$work/pico-card/Bios/PICO/pico8.dat" "$work/pico-card/Bios/PICO/pico8_64"
 printf 'bin\n' > "$work/pico-card/Bios/PICO/pico8_64"
 printf 'dat\n' > "$work/pico-card/Bios/PICO/pico8.dat"
 cat > "$work/pico-drop.txt" << EOF
-key confirm
 wait screen=library ready=1
 key confirm
 wait screen=games ready=1
@@ -380,7 +375,6 @@ printf '%s\n' 1 > "$work/pico2-gen"
 printf '%s\t%s\n' "$work/pico2-card" uuid-pico2 > "$work/pico2-vol"
 cp "$runtime" "$work/pico-runtime.sh"
 cat > "$work/pico-other.txt" << EOF
-key confirm
 wait screen=library ready=1
 key confirm
 wait screen=games ready=1 row=0
@@ -414,7 +408,6 @@ printf '%s\n' "$work/pico3-card" > "$work/pico3-libs"
 printf '%s\n' 1 > "$work/pico3-gen"
 printf '%s\t%s\n' "$work/pico3-card" uuid-pico3 > "$work/pico3-vol"
 cat > "$work/pico-backend.txt" << EOF
-key confirm
 wait screen=library ready=1
 key confirm
 wait screen=games ready=1 row=0
@@ -437,7 +430,6 @@ grep -F 'emulator=-' "$work/next.meta" >/dev/null && fail "the native result lau
 
 # D. Quick Menu: a press during the opening read, per-row results, a failed get, and return.
 cat > "$work/quick.txt" << 'EOF'
-key confirm
 wait screen=library ready=1
 key confirm
 wait screen=games ready=1 row=0
@@ -491,7 +483,6 @@ zlyme_pico_any() {
 zlyme_pico_find() { return 0; }
 EOF
 cat > "$work/pico-overlap.txt" << EOF
-key confirm
 wait screen=library ready=1
 key confirm
 wait screen=games ready=1 row=0
@@ -574,11 +565,11 @@ printf 'wifi=connected\n' > "$work/zlyme-wifi.out"
 printf 'bluetooth=disconnected\n' > "$work/zlyme-bluetooth.out"
 printf 'capacity=82\ncharging=0\n' > "$work/zlyme-led.out"
 cat > "$work/rail.txt" << EOF
-wait screen=home row=0 stable=1 wifi=connected bt=disconnected bat=82 charge=0
+wait screen=library focus=content row=0 stable=1 wifi=connected bt=disconnected bat=82 charge=0
 shell printf 'wifi=off\\n' > "$work/zlyme-wifi.out"
 shell printf 'bluetooth=unknown\\n' > "$work/zlyme-bluetooth.out"
 shell printf 'capacity=10\\ncharging=1\\n' > "$work/zlyme-led.out"
-wait screen=home row=0 stable=1 wifi=off bt=unknown bat=10 charge=1
+wait screen=library focus=content row=0 stable=1 wifi=off bt=unknown bat=10 charge=1
 check-absent $work/next
 quit
 EOF
@@ -602,12 +593,28 @@ printf 'wifi=connected\n' > "$work/zlyme-wifi.out"
 printf 'bluetooth=disconnected\n' > "$work/zlyme-bluetooth.out"
 printf 'capacity=82\ncharging=0\n' > "$work/zlyme-led.out"
 cat > "$work/visual.txt" << EOF
-key confirm
-wait screen=library ready=1 wifi=connected bt=disconnected bat=82 charge=0
+wait screen=library ready=1 focus=content wifi=connected bt=disconnected bat=82 charge=0
 shot $visual_dir/systems.png
 key confirm
-wait screen=games ready=1 row=0
+wait screen=games ready=1 row=0 focus=content
 shot $visual_dir/games.png
+key left
+wait screen=games focus=rail row=0
+shot $visual_dir/rail-games.png
+key down
+wait screen=settings focus=rail
+key right
+wait screen=settings focus=content
+shot $visual_dir/settings.png
+key menu
+wait screen=quick focus=content
+shot $visual_dir/quick.png
+key back
+wait screen=settings focus=content
+key left
+key up
+key right
+wait screen=games focus=content row=0
 key confirm
 wait screen=details held=0
 shot $visual_dir/details.png

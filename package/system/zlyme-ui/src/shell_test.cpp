@@ -28,28 +28,24 @@ int main() {
     zlyme::Model model;
     zlyme::apply_action(&model, zlyme::Action::Tick, fake_status, &reads);
     expect(reads == 0, "a frame tick read status");
-    expect(model.screen == zlyme::Screen::Home, "tick left home");
-    zlyme::apply_action(&model, zlyme::Action::Up, fake_status, &reads);
-    expect(model.row == 0, "up wrapped the home list");
+    expect(model.screen == zlyme::Screen::Library && model.focus == zlyme::Focus::Content,
+           "startup did not open the system list");
+    zlyme::apply_action(&model, zlyme::Action::Left, fake_status, &reads);
+    expect(model.focus == zlyme::Focus::Rail && model.screen == zlyme::Screen::Library,
+           "left did not move to the rail");
+    zlyme::apply_action(&model, zlyme::Action::Confirm, fake_status, &reads);
+    expect(model.focus == zlyme::Focus::Content && model.screen == zlyme::Screen::Library,
+           "confirm on the rail launched a row");
+    zlyme::apply_action(&model, zlyme::Action::Left, fake_status, &reads);
     zlyme::apply_action(&model, zlyme::Action::Down, fake_status, &reads);
-    expect(model.row == 1, "down did not reach status");
-    zlyme::apply_action(&model, zlyme::Action::Tick, fake_status, &reads);
-    zlyme::apply_action(&model, zlyme::Action::Confirm, fake_status, &reads);
-    expect(model.screen == zlyme::Screen::Status, "confirm did not open status");
-    expect(reads == 1 && model.status_reads == 1, "status was not read once");
-    expect(model.status.known && model.status.volume == 40 && model.status.brightness == 5,
-           "status values were not kept");
-    zlyme::apply_action(&model, zlyme::Action::Tick, fake_status, &reads);
-    expect(reads == 1, "a status frame read again");
+    expect(model.focus == zlyme::Focus::Rail && model.screen == zlyme::Screen::Settings,
+           "down on the rail did not open settings");
+    zlyme::apply_action(&model, zlyme::Action::Right, fake_status, &reads);
+    expect(model.focus == zlyme::Focus::Content && model.screen == zlyme::Screen::Settings,
+           "right did not enter settings");
     zlyme::apply_action(&model, zlyme::Action::Back, fake_status, &reads);
-    expect(model.screen == zlyme::Screen::Home, "back did not return home");
-    model.row = 0;
-    zlyme::apply_action(&model, zlyme::Action::Confirm, fake_status, &reads);
-    expect(model.screen == zlyme::Screen::Library, "confirm did not open the library");
-    expect(reads == 1, "the library screen read status");
-    zlyme::apply_action(&model, zlyme::Action::Back, fake_status, &reads);
-    zlyme::apply_action(&model, zlyme::Action::Back, fake_status, &reads);
-    expect(model.quit, "back on home did not quit");
+    expect(model.focus == zlyme::Focus::Rail && model.screen == zlyme::Screen::Settings,
+           "back from settings left the rail");
 
     zlyme::Model pending;
     pending.screen = zlyme::Screen::Library;
@@ -71,7 +67,8 @@ int main() {
     expect(lists.screen == zlyme::Screen::Library && lists.row == 2,
            "back kept the game index as the system row");
     zlyme::apply_action(&lists, zlyme::Action::Back, fake_status, &reads);
-    expect(lists.screen == zlyme::Screen::Home && lists.row == 0, "back from the library kept a system row");
+    expect(lists.screen == zlyme::Screen::Library && lists.focus == zlyme::Focus::Rail,
+           "back from the library left the system list");
     zlyme::Model wide;
     wide.screen = zlyme::Screen::Games;
     wide.list_count = 40;
@@ -96,22 +93,26 @@ int main() {
     zlyme::apply_action(&wide, zlyme::Action::Back, fake_status, &reads);
     expect(wide.screen == zlyme::Screen::Games && wide.row == 20, "back did not return to the same game");
     zlyme::Model menu;
-    zlyme::apply_action(&menu, zlyme::Action::Down, fake_status, &reads);
-    zlyme::apply_action(&menu, zlyme::Action::Down, fake_status, &reads);
-    zlyme::apply_action(&menu, zlyme::Action::Confirm, fake_status, &reads);
+    menu.screen = zlyme::Screen::Settings;
+    menu.focus = zlyme::Focus::Content;
+    menu.row = 1;
+    menu.list_count = 2;
+    zlyme::apply_action(&menu, zlyme::Action::Menu, fake_status, &reads);
     expect(menu.screen == zlyme::Screen::Quick && menu.row == 0 && menu.list_count == 7,
-           "confirm did not open quick");
+           "menu did not open quick from settings");
     zlyme::apply_action(&menu, zlyme::Action::Down, fake_status, &reads);
     expect(menu.row == 1, "quick did not move to the next control");
     for (int i = 0; i < 10; ++i)
         zlyme::apply_action(&menu, zlyme::Action::Down, fake_status, &reads);
     expect(menu.row == 6, "quick moved past the seven controls");
     zlyme::apply_action(&menu, zlyme::Action::Back, fake_status, &reads);
-    expect(menu.screen == zlyme::Screen::Home && menu.row == 2, "back did not return to quick");
+    expect(menu.screen == zlyme::Screen::Settings && menu.row == 1 && menu.focus == zlyme::Focus::Content,
+           "back did not return to settings");
     zlyme::apply_action(&menu, zlyme::Action::Menu, fake_status, &reads);
     expect(menu.screen == zlyme::Screen::Quick && menu.row == 0, "the menu button did not open quick");
     zlyme::apply_action(&menu, zlyme::Action::Menu, fake_status, &reads);
-    expect(menu.screen == zlyme::Screen::Home, "the menu button did not close quick");
+    expect(menu.screen == zlyme::Screen::Settings && menu.focus == zlyme::Focus::Content,
+           "the menu button did not close quick");
     zlyme::Model games;
     games.screen = zlyme::Screen::Games;
     games.row = 4;
@@ -119,8 +120,21 @@ int main() {
     zlyme::apply_action(&games, zlyme::Action::Menu, fake_status, &reads);
     expect(games.screen == zlyme::Screen::Quick, "menu did not open quick from games");
     zlyme::apply_action(&games, zlyme::Action::Back, fake_status, &reads);
-    expect(games.screen == zlyme::Screen::Games && games.row == 4 && games.list_count == 9,
+    expect(games.screen == zlyme::Screen::Games && games.row == 4 && games.list_count == 9 &&
+               games.focus == zlyme::Focus::Content,
            "closing quick did not return to the game list");
+    zlyme::Model same;
+    same.screen = zlyme::Screen::Games;
+    same.focus = zlyme::Focus::Content;
+    same.row = 0;
+    same.list_count = 2;
+    zlyme::apply_action(&same, zlyme::Action::Left, fake_status, &reads);
+    zlyme::apply_action(&same, zlyme::Action::Confirm, fake_status, &reads);
+    expect(same.screen == zlyme::Screen::Games && same.focus == zlyme::Focus::Content && same.row == 0,
+           "confirm after moving to the rail opened a game");
+    zlyme::apply_action(&same, zlyme::Action::Down, fake_status, &reads);
+    zlyme::apply_action(&same, zlyme::Action::Confirm, fake_status, &reads);
+    expect(same.screen == zlyme::Screen::Details && same.row == 1, "confirm did not open the row chosen in the batch");
     expect(zlyme::keeps_unavailable_selection(zlyme::Screen::Details, zlyme::Action::Down),
            "down on details was allowed to replace an unavailable game");
     expect(zlyme::keeps_unavailable_selection(zlyme::Screen::Details, zlyme::Action::Up),
@@ -177,9 +191,10 @@ int main() {
     expect(held_menu.screen == zlyme::Screen::Details && held_menu.row == -1,
            "closing quick selected another game");
     zlyme::Model settings;
-    settings.row = 3;
-    zlyme::apply_action(&settings, zlyme::Action::Confirm, fake_status, &reads);
-    expect(settings.screen == zlyme::Screen::Settings && settings.row == 0, "settings did not open");
+    settings.screen = zlyme::Screen::Settings;
+    settings.focus = zlyme::Focus::Content;
+    settings.row = 0;
+    settings.list_count = 2;
     zlyme::apply_action(&settings, zlyme::Action::Confirm, fake_status, &reads);
     expect(settings.screen == zlyme::Screen::Appearance, "appearance did not open");
     zlyme::apply_action(&settings, zlyme::Action::Back, fake_status, &reads);
@@ -189,7 +204,13 @@ int main() {
     zlyme::apply_action(&settings, zlyme::Action::Back, fake_status, &reads);
     expect(settings.screen == zlyme::Screen::Settings && settings.row == 1, "about did not return to its row");
     zlyme::apply_action(&settings, zlyme::Action::Back, fake_status, &reads);
-    expect(settings.screen == zlyme::Screen::Home && settings.row == 3, "settings did not return home");
+    expect(settings.screen == zlyme::Screen::Settings && settings.row == 1, "about did not return to settings");
+    zlyme::apply_action(&settings, zlyme::Action::Left, fake_status, &reads);
+    expect(settings.focus == zlyme::Focus::Rail && settings.screen == zlyme::Screen::Settings,
+           "left did not return to the settings rail");
+    zlyme::apply_action(&settings, zlyme::Action::Up, fake_status, &reads);
+    expect(settings.screen == zlyme::Screen::Library && settings.focus == zlyme::Focus::Rail,
+           "up from settings did not return to games");
     expect(zlyme::parse_link_line("wifi=connected\n", "wifi") == zlyme::LinkState::Connected,
            "a connected link was not read");
     expect(zlyme::parse_link_line("bluetooth=disconnected\n", "bluetooth") == zlyme::LinkState::Disconnected,

@@ -259,4 +259,10 @@ printf '1\n' > "$work/ps/usb/online"
 got=$(ZLYME_LED_PS="$work/ps" "$BIN" status)
 [ "$got" = "$(printf 'capacity=50\ncharging=1')" ] || fail "online=1 was not charging [$got]"
 
+rm -rf "$work/ps"
+mkdir -p "$work/ps/usb"
+printf 'USB\n' > "$work/ps/usb/type"
+got=$(ZLYME_LED_PS="$work/ps" "$BIN" status)
+[ "$got" = "$(printf 'capacity=unknown\ncharging=unknown')" ] || fail "a type file alone became not charging [$got]"
+
 printf 'ok\n'

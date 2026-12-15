@@ -138,20 +138,23 @@ do_status() {
 			sub(/.*object path "/, "", path)
 			sub(/".*/, "", path)
 			iface = ""
+			want = 0
 			next
 		}
 		/string "org\.bluez\./ {
 			iface = $0
 			sub(/.*string "/, "", iface)
 			sub(/".*/, "", iface)
+			want = 0
 			next
 		}
 		/string "Connected"/ {
 			want = (iface == "org.bluez.Device1" && index(path, prefix) == 1)
 			next
 		}
-		want && /boolean true/ { found = 1; exit }
-		want && /boolean false/ { want = 0 }
+		want && /boolean true/ && !/boolean false/ { found = 1; exit }
+		want && /boolean false/ && !/boolean true/ { want = 0; next }
+		want { want = 0 }
 		END { exit found ? 0 : 1 }
 	'; then
 		printf 'bluetooth=connected\n'

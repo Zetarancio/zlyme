@@ -399,6 +399,8 @@ Status rail, 2026-12-15. This does not close 21D, 21E, or 21F. The block-layout 
 
 Status reading, 2026-12-15. This does not close 21D, 21E, or 21F. Validation runs [49588034762](https://github.com/Zetarancio/zlyme/actions/runs/49588034762) and [49588054063](https://github.com/Zetarancio/zlyme/actions/runs/49588054063) passed on `d0e523c6`. The follow-up keeps the same rail geometry. `zlyme-led status` skips LED discovery. Charging is confirmed, confirmed absent, or unknown. A failed `wpa_cli` read is not a disconnection. Bluetooth ignores Connected on another adapter or interface. Unchanged readings do not rebuild the page. The clock wait is the frame deadline. The host `_exit` is not production shutdown. The new frames from that host run, if kept, are a unique directory and do not replace `frames.ewZEw1sw`.
 
+Rail navigation, 2026-12-15. This does not close 21D, 21E, or 21F. Validation runs [49599712683](https://github.com/Zetarancio/zlyme/actions/runs/49599712683) and [49600156375](https://github.com/Zetarancio/zlyme/actions/runs/49600156375) passed on `720e2fc4`. The shell starts on the system list. Left, Up, Down, Right, and Confirm follow the approved rail. Tools is not entered. Quick returns to the opener. Confirm on the rail does not launch. The diagnostic Status screen is the library-less `--demo` path. The tracer is still the program without `--shell`. Search, recents, and a graphical Quick Menu stay out.
+
 ## Sequence
 
 | Phase | Deliverable and gate |

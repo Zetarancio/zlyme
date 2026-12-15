@@ -59,6 +59,8 @@ bt() {
 [ "$(link 1 'wpa_state=NOT_A_STATE')" = "wifi=unknown" ] || fail "an unknown wpa_state looked disconnected"
 [ "$(link 1 'wpa_state=INTERFACE_DISABLED')" = "wifi=off" ] || fail "a disabled interface looked disconnected"
 [ "$(link 0 'wpa_state=COMPLETED')" = "wifi=connected" ] || fail "completed is not connected"
+[ "$(link 1 'wpa_state=COMPLETED
+wpa_state=DISCONNECTED')" = "wifi=unknown" ] || fail "conflicting wpa_state lines were accepted"
 rmdir "$work/sys/wlan0"
 [ "$(link 0 '')" = "wifi=unavailable" ] || fail "missing interface is not unavailable"
 mkdir -p "$work/sys/wlan0"
@@ -84,6 +86,18 @@ boolean false'
 [ "$(bt "$work/hci0" 'variant boolean true' "$quiet")" = "bluetooth=disconnected" ] || fail "powered with no device is not disconnected"
 [ "$(bt "$work/hci0" 'variant boolean true' "$own")" = "bluetooth=connected" ] || fail "a connected device was missed"
 [ "$(bt "$work/hci0" 'variant boolean true' "$other")" = "bluetooth=disconnected" ] || fail "another adapter looked connected"
+carry='object path "/org/bluez/hci0/dev_AA"
+string "org.bluez.Device1"
+string "Connected"
+object path "/org/bluez/hci1/dev_BB"
+string "org.bluez.Device1"
+boolean true'
+bad='object path "/org/bluez/hci0/dev_AA"
+string "org.bluez.Device1"
+string "Connected"
+boolean true boolean false'
+[ "$(bt "$work/hci0" 'variant boolean true' "$carry")" = "bluetooth=disconnected" ] || fail "a pending Connected crossed objects"
+[ "$(bt "$work/hci0" 'variant boolean true' "$bad")" = "bluetooth=disconnected" ] || fail "a malformed Connected looked true"
 [ "$(bt "$work/hci0" 'variant boolean true
 variant boolean false' '')" = "bluetooth=unknown" ] || fail "a mixed Powered reply looked on"
 [ "$(bt "$work/hci0" '' '')" = "bluetooth=unknown" ] || fail "an empty adapter reply looked off"

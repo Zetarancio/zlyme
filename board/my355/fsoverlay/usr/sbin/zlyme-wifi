@@ -243,8 +243,13 @@ do_link() {
 		out=$(cli status)
 		rc=$?
 	fi
-	st=$(printf '%s\n' "$out" | sed -n 's/^wpa_state=//p' | head -n 1)
-	if [ "$rc" -eq 0 ] && [ -n "$st" ]; then
+	st=$(printf '%s\n' "$out" | sed -n 's/^wpa_state=//p')
+	n=$(printf '%s\n' "$st" | grep -c .)
+	if [ "$rc" -eq 0 ] && [ "$n" -gt 1 ]; then
+		printf 'wifi=unknown\n'
+		return 0
+	fi
+	if [ "$rc" -eq 0 ] && [ "$n" -eq 1 ]; then
 		kind=$(wifi_kind "$st")
 		printf 'wifi=%s\n' "$kind"
 		return 0

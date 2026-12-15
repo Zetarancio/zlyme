@@ -27,6 +27,85 @@ void note_navigation(bool* held, Screen screen, Action action) {
         *held = false;
 }
 
+bool settings_family(Screen screen) {
+    return screen == Screen::Settings || screen == Screen::Appearance || screen == Screen::About;
+}
+
+void remember_games(Model* model) {
+    if (model->screen == Screen::Library || model->screen == Screen::Games ||
+        model->screen == Screen::Collections || model->screen == Screen::Collection) {
+        model->games_place = model->screen;
+        model->games_row = model->row;
+        model->games_count = model->list_count;
+    }
+}
+
+void remember_settings(Model* model) {
+    if (model->screen == Screen::Settings)
+        model->settings_row = model->row;
+}
+
+void restore_quick(Model* model) {
+    model->screen = model->quick_from;
+    model->focus = model->quick_from_focus;
+    model->row = model->quick_from_row;
+    model->list_count = model->quick_from_count;
+}
+
+void open_quick(Model* model) {
+    model->quick_from = model->screen;
+    model->quick_from_focus = model->focus;
+    model->quick_from_row = model->row;
+    model->quick_from_count = model->list_count;
+    model->screen = Screen::Quick;
+    model->focus = Focus::Content;
+    model->row = 0;
+    model->list_count = 7;
+}
+
+void show_games(Model* model) {
+    model->screen = model->games_place;
+    model->row = model->games_row;
+    model->list_count = model->games_count;
+}
+
+void show_settings(Model* model) {
+    model->screen = Screen::Settings;
+    model->row = model->settings_row;
+    model->list_count = 2;
+}
+
+// Implemented rail stops. Tools is drawn and skipped.
+enum class RailStop { Games, Settings, Quick };
+
+RailStop rail_stop(Screen screen) {
+    if (screen == Screen::Quick)
+        return RailStop::Quick;
+    if (settings_family(screen))
+        return RailStop::Settings;
+    return RailStop::Games;
+}
+
+void move_rail(Model* model, int delta) {
+    remember_games(model);
+    remember_settings(model);
+    const RailStop stops[] = {RailStop::Games, RailStop::Settings, RailStop::Quick};
+    int index = 0;
+    const RailStop current = rail_stop(model->screen);
+    for (int i = 0; i < 3; ++i) {
+        if (stops[i] == current)
+            index = i;
+    }
+    index = (index + delta + 3) % 3;
+    if (stops[index] == RailStop::Games)
+        show_games(model);
+    else if (stops[index] == RailStop::Settings)
+        show_settings(model);
+    else if (model->screen != Screen::Quick)
+        open_quick(model);
+    model->focus = Focus::Rail;
+}
+
 void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
     if (model == nullptr || model->quit)
         return;
@@ -37,47 +116,28 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
         return;
     }
     if (action == Action::Menu) {
-        if (model->screen == Screen::Quick) {
-            model->screen = model->quick_from;
-            model->row = model->quick_from_row;
-            model->list_count = model->quick_from_count;
-        } else {
-            model->quick_from = model->screen;
-            model->quick_from_row = model->row;
-            model->quick_from_count = model->list_count;
-            model->screen = Screen::Quick;
-            model->row = 0;
-            model->list_count = 7;
-        }
+        if (model->screen == Screen::Quick)
+            restore_quick(model);
+        else
+            open_quick(model);
         return;
     }
-    if (model->screen == Screen::Home) {
-        if (action == Action::Up && model->row > 0)
-            model->row -= 1;
-        else if (action == Action::Down && model->row + 1 < kHomeCount)
-            model->row += 1;
-        else if (action == Action::Back)
-            model->quit = true;
-        else if (action == Action::Confirm && model->row == 0)
-            enter_list(model, Screen::Library, 0);
-        else if (action == Action::Confirm && model->row == 2) {
-            model->quick_from = Screen::Home;
-            model->quick_from_row = 2;
-            model->quick_from_count = kHomeCount;
-            model->screen = Screen::Quick;
-            model->row = 0;
-            model->list_count = 7;
-        } else if (action == Action::Confirm && model->row == 3) {
-            model->screen = Screen::Settings;
-            model->row = 0;
-            model->list_count = 2;
-        } else if (action == Action::Confirm && model->row == 1) {
-            model->screen = Screen::Status;
-            if (read != nullptr) {
-                model->status = read(ctx);
-                model->status_reads += 1;
+    if (model->focus == Focus::Rail) {
+        if (action == Action::Up)
+            move_rail(model, -1);
+        else if (action == Action::Down)
+            move_rail(model, 1);
+        else if (action == Action::Right || action == Action::Confirm)
+            model->focus = Focus::Content;
+        else if (action == Action::Back) {
+            if (model->screen == Screen::Quick)
+                restore_quick(model);
+            else {
+                show_games(model);
+                model->focus = Focus::Content;
             }
         }
+        reveal_selection(model);
         return;
     }
     if (model->screen == Screen::Library || model->screen == Screen::Games ||
@@ -87,7 +147,10 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
             model->row -= 1;
         else if (action == Action::Down && count > 0 && model->row + 1 < count)
             model->row += 1;
-        else if (action == Action::Back) {
+        else if (action == Action::Left) {
+            remember_games(model);
+            model->focus = Focus::Rail;
+        } else if (action == Action::Back) {
             if (model->screen == Screen::Games)
                 enter_list(model, Screen::Library, model->system_index + (model->collections_first ? 1 : 0));
             else if (model->screen == Screen::Collection)
@@ -95,7 +158,7 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
             else if (model->screen == Screen::Collections)
                 enter_list(model, Screen::Library, 0);
             else
-                enter_list(model, Screen::Home, 0);
+                model->focus = Focus::Rail;
         } else if (action == Action::Confirm && model->screen == Screen::Library &&
                    count > 0 && model->row >= 0 && model->row < count) {
             if (model->collections_first && model->row == 0)
@@ -106,6 +169,7 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
             }
         } else if (action == Action::Confirm && model->screen == Screen::Games &&
                    count > 0 && model->row >= 0 && model->row < count) {
+            remember_games(model);
             model->back_screen = Screen::Games;
             model->screen = Screen::Details;
         } else if (action == Action::Confirm && model->screen == Screen::Collections &&
@@ -113,6 +177,7 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
             model->collection_index = model->row;
             enter_list(model, Screen::Collection, 0);
         }
+        remember_games(model);
         reveal_selection(model);
         return;
     }
@@ -122,11 +187,10 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
             model->row -= 1;
         else if (action == Action::Down && model->row + 1 < count)
             model->row += 1;
-        else if (action == Action::Back) {
-            model->screen = model->quick_from;
-            model->row = model->quick_from_row;
-            model->list_count = model->quick_from_count;
-        }
+        else if (action == Action::Back)
+            restore_quick(model);
+        else if (action == Action::Left)
+            model->focus = Focus::Rail;
         return;
     }
     if (model->screen == Screen::Settings) {
@@ -134,10 +198,9 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
             model->row -= 1;
         else if (action == Action::Down && model->row < 1)
             model->row += 1;
-        else if (action == Action::Back) {
-            model->screen = Screen::Home;
-            model->row = 3;
-            model->list_count = kHomeCount;
+        else if (action == Action::Back || action == Action::Left) {
+            remember_settings(model);
+            model->focus = Focus::Rail;
         } else if (action == Action::Confirm && model->row == 0) {
             model->screen = Screen::Appearance;
             model->row = 0;
@@ -161,13 +224,27 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
     if (model->screen == Screen::Details) {
         if (action == Action::Back) {
             model->screen = model->back_screen;
+            model->focus = Focus::Content;
             if (model->back_screen == Screen::Collection)
                 model->row = model->collection_row;
+            remember_games(model);
+        }
+        return;
+    }
+    if (model->screen == Screen::Status) {
+        if (action == Action::Back) {
+            show_games(model);
+            model->focus = Focus::Content;
+        } else if (action == Action::Left)
+            model->focus = Focus::Rail;
+        else if (read != nullptr && model->status_reads == 0) {
+            model->status = read(ctx);
+            model->status_reads += 1;
         }
         return;
     }
     if (action == Action::Back)
-        model->screen = Screen::Home;
+        model->focus = Focus::Rail;
 }
 
 void note_status(Model* model, int volume, bool volume_ok, int brightness, bool brightness_ok) {

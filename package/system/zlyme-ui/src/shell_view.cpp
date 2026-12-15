@@ -316,41 +316,40 @@ bool on_key(Rml::Context* /*context*/, Rml::Input::KeyIdentifier key, int /*modi
     default:
         return true;
     }
-    if (model.screen == Screen::Details && action == Action::Confirm) {
+    const bool content = model.focus == Focus::Content;
+    if (content && model.screen == Screen::Details && action == Action::Confirm) {
         if (!selection_held && try_launch())
             model.quit = true;
         dirty = true;
         return false;
     }
-    if (model.screen == Screen::Collection && action == Action::Confirm) {
+    if (content && model.screen == Screen::Collection && action == Action::Confirm) {
         if (!selection_held)
             open_collection_entry();
         dirty = true;
         return false;
     }
-    if (model.screen == Screen::Quick &&
+    if (content && model.screen == Screen::Quick &&
         (action == Action::Confirm || action == Action::Left || action == Action::Right)) {
         const int direction = action == Action::Left ? -1 : 1;
         start_quick(model.row, direction);
         dirty = true;
         return false;
     }
-    if (model.screen == Screen::Details && (action == Action::Left || action == Action::Right)) {
+    if (content && model.screen == Screen::Details && (action == Action::Left || action == Action::Right)) {
         cycle_emulator(action == Action::Right ? 1 : -1);
         dirty = true;
         return false;
     }
-    note_navigation(&selection_held, model.screen, action);
-    const bool opening_quick = model.screen != Screen::Quick &&
-                               (action == Action::Menu ||
-                                (model.screen == Screen::Home && action == Action::Confirm && model.row == 2));
+    if (!(model.focus == Focus::Rail && (action == Action::Up || action == Action::Down)))
+        note_navigation(&selection_held, model.screen, action);
     const Screen was = model.screen;
     apply_action(&model, action, begin_pending, nullptr);
     if (was == Screen::Quick && model.screen != Screen::Quick)
         sync_lists();
     if (was == Screen::Details && model.screen != Screen::Details && model.screen != Screen::Quick)
         abandon_launch();
-    if (opening_quick && model.screen == Screen::Quick)
+    if (was != Screen::Quick && model.screen == Screen::Quick)
         start_quick_read();
     dirty = true;
     return false;
@@ -392,41 +391,40 @@ void apply_note(const Note& note, std::vector<OpenPad>* pads, StatusWorker* work
         action = Action::Back;
     else if (note.kind == PadNote::Menu)
         action = Action::Menu;
-    if (model.screen == Screen::Details && action == Action::Confirm) {
+    const bool content = model.focus == Focus::Content;
+    if (content && model.screen == Screen::Details && action == Action::Confirm) {
         if (!selection_held && try_launch())
             model.quit = true;
         dirty = true;
         return;
     }
-    if (model.screen == Screen::Collection && action == Action::Confirm) {
+    if (content && model.screen == Screen::Collection && action == Action::Confirm) {
         if (!selection_held)
             open_collection_entry();
         dirty = true;
         return;
     }
-    if (model.screen == Screen::Quick &&
+    if (content && model.screen == Screen::Quick &&
         (action == Action::Confirm || action == Action::Left || action == Action::Right)) {
         const int direction = action == Action::Left ? -1 : 1;
         start_quick(model.row, direction);
         dirty = true;
         return;
     }
-    if (model.screen == Screen::Details && (action == Action::Left || action == Action::Right)) {
+    if (content && model.screen == Screen::Details && (action == Action::Left || action == Action::Right)) {
         cycle_emulator(action == Action::Right ? 1 : -1);
         dirty = true;
         return;
     }
-    note_navigation(&selection_held, model.screen, action);
-    const bool opening_quick = model.screen != Screen::Quick &&
-                               (action == Action::Menu ||
-                                (model.screen == Screen::Home && action == Action::Confirm && model.row == 2));
+    if (!(model.focus == Focus::Rail && (action == Action::Up || action == Action::Down)))
+        note_navigation(&selection_held, model.screen, action);
     const Screen was = model.screen;
     apply_action(&model, action, begin_pending, worker);
     if (was == Screen::Quick && model.screen != Screen::Quick)
         sync_lists();
     if (was == Screen::Details && model.screen != Screen::Details && model.screen != Screen::Quick)
         abandon_launch();
-    if (opening_quick && model.screen == Screen::Quick)
+    if (was != Screen::Quick && model.screen == Screen::Quick)
         start_quick_read();
     dirty = true;
 }
@@ -2218,12 +2216,21 @@ void show_screen(Rml::ElementDocument* document) {
                                model.screen == Screen::Collection || model.screen == Screen::Details;
     const bool settings_section = model.screen == Screen::Settings || model.screen == Screen::Appearance ||
                                   model.screen == Screen::About;
-    if (Rml::Element* nav = document->GetElementById("rail-games"))
+    const bool rail = model.focus == Focus::Rail;
+    if (Rml::Element* stage = document->GetElementById("stage"))
+        stage->SetClass("rail-focus", rail);
+    if (Rml::Element* nav = document->GetElementById("rail-games")) {
         nav->SetClass("active", games_section);
-    if (Rml::Element* nav = document->GetElementById("rail-quick"))
+        nav->SetClass("focused", rail && games_section);
+    }
+    if (Rml::Element* nav = document->GetElementById("rail-quick")) {
         nav->SetClass("active", model.screen == Screen::Quick);
-    if (Rml::Element* nav = document->GetElementById("rail-settings"))
+        nav->SetClass("focused", rail && model.screen == Screen::Quick);
+    }
+    if (Rml::Element* nav = document->GetElementById("rail-settings")) {
         nav->SetClass("active", settings_section);
+        nav->SetClass("focused", rail && settings_section);
+    }
     std::string heading = "Zlyme";
     std::string count;
     bool show_heading = model.screen != Screen::Library;
@@ -2507,6 +2514,8 @@ bool script_matches(const std::string& cond) {
         const std::string& line = key == "qresult" ? quick_lines[model.row] : quick_saved[model.row];
         return line.find(value) != std::string::npos;
     }
+    if (key == "focus")
+        return (model.focus == Focus::Rail ? "rail" : "content") == value;
     if (key == "builds")
         return std::to_string(list_builds) == value;
     if (key == "stable") {
@@ -2985,7 +2994,8 @@ int shell_main(int argc, char** argv) {
             const bool list_shot = demo && browse_input && library_painted &&
                                    model.screen == Screen::Games && !screenshot.empty() && !shot;
             const bool capture_stable = SDL_GetTicks() - last_visual_change >= 150;
-            const bool want_shot = capture_stable && ((demo && settled) || list_shot) &&
+            const bool pad_library = demo && pad_input && !browse_input;
+            const bool want_shot = capture_stable && ((demo && settled) || list_shot || pad_library) &&
                                    !screenshot.empty() && !shot;
             bool frame_ok;
 #ifdef ZLYME_UI_HOST_TEST
@@ -3002,7 +3012,8 @@ int shell_main(int argc, char** argv) {
                 status = 1;
                 break;
             }
-            if (demo && (settled || library_finished) && (screenshot.empty() || shot))
+            if (demo && (settled || library_finished || (pad_input && !browse_input && shot)) &&
+                (screenshot.empty() || shot))
                 model.quit = true;
             std::cerr << "zlyme-ui: screen " << screen_name();
             if (model.screen == Screen::Library || model.screen == Screen::Games) {
@@ -3037,11 +3048,17 @@ int shell_main(int argc, char** argv) {
 #endif
             if (demo && presented && !demo_sent) {
                 demo_sent = true;
-                if (pad_input) {
-                    push_pad(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
-                    push_pad(SDL_GAMEPAD_BUTTON_SOUTH);
+                if (!library_input && !scroll_input && !browse_input) {
+                    model.screen = Screen::Status;
+                    model.focus = Focus::Content;
+                    model.status = begin_pending(nullptr);
+                    model.status_reads += 1;
+                    dirty = true;
+                    if (pad_input)
+                        push_pad(SDL_GAMEPAD_BUTTON_SOUTH);
                 } else if (browse_input) {
-                    push_key(SDLK_RETURN);
+                    if (model.screen != Screen::Library)
+                        push_key(SDLK_RETURN);
                 } else {
                     push_key(SDLK_DOWN);
                     push_key(SDLK_RETURN);
@@ -3083,6 +3100,8 @@ int shell_main(int argc, char** argv) {
             if (poll && (wait < 0 || wait > 50))
                 wait = 50;
             if (demo && !shot && !screenshot.empty() && (wait < 0 || wait > 50))
+                wait = 50;
+            if (demo && pad_input && !browse_input && (wait < 0 || wait > 50))
                 wait = 50;
 #ifdef ZLYME_UI_HOST_TEST
             if (!host_shot_path.empty() && (wait < 0 || wait > 50))
