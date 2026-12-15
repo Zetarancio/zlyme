@@ -887,7 +887,7 @@ wait screen=quick focus=content hint=Adjust qsaved0=saved 40 qsaved1=saved 7 qef
 shot $fidelity_dir/quick-known.png
 key down
 key down
-wait row=2 focus=content hint=Toggle qsaved=saved off qeff2=connected
+wait row=2 focus=content hint=Toggle qsaved=saved off qeff2=connected qshow=Off · connected
 shot $fidelity_dir/quick-radio.png
 shot $fidelity_dir/quick-mismatch.png
 key down
@@ -1064,5 +1064,178 @@ c++ -std=c++17 -Wall -Wextra -Werror $(pkg-config --cflags sdl3 "$image_pc") \
 	"$fidelity_dir/quick-failed.png" "$fidelity_dir/quick-rail.png" \
 	"$fidelity_dir/quick-recovered.png" || fail "quick menu pixel checks failed; inspect $fidelity_dir"
 echo "zlyme-ui quick frames: $fidelity_dir"
+
+# A failed adjustment must not survive a later successful open.
+cat > "$work/zlyme-brightness" << 'EOF'
+#!/bin/sh
+if [ "$1" = get ]; then
+	cat "$0.out"
+	exit 0
+fi
+if [ "$1" = adjust ]; then
+	if [ -f "$0.fail" ]; then
+		exit 1
+	fi
+	exit 0
+fi
+exit 1
+EOF
+chmod 0755 "$work/zlyme-brightness"
+printf '%s\n' 5 > "$work/zlyme-brightness.out"
+cat > "$work/quick-refresh.txt" << EOF
+wait screen=library ready=1
+key menu
+wait screen=quick qsaved1=saved 5
+key down
+wait row=1 qshow=50%
+shell touch "$work/zlyme-brightness.fail"
+key right
+wait row=1 qshow=Failed
+key back
+wait screen=library
+shell rm -f "$work/zlyme-brightness.fail" && printf '%s\n' 7 > "$work/zlyme-brightness.out"
+key menu
+wait screen=quick
+key down
+wait row=1 qsaved=saved 7 qresult=current qshow=70%
+key up
+shell rm -f "$work/zlyme-audio"
+key right
+wait row=0 qsaved=unavailable qshow=Unavailable
+key back
+quit
+EOF
+run_script quick-refresh "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/quick-refresh.txt" key
+
+# Saved intent and the live radio are separate words.
+cat > "$work/zlyme-ctl" << 'EOF'
+#!/bin/sh
+if [ "$1" = get ]; then
+	if [ -f "$0.fail-$2" ]; then
+		exit 1
+	fi
+	cat "$0.$2"
+	exit 0
+fi
+if [ "$1" = set ]; then
+	printf '%s\n' "$3" > "$0.$2"
+	exit 0
+fi
+exit 1
+EOF
+cat > "$work/zlyme-wifi" << 'EOF'
+#!/bin/sh
+if [ "$1" = link ]; then
+	cat "$0.out"
+	exit 0
+fi
+if [ "$1" = enable ] || [ "$1" = disable ]; then
+	if [ -f "$0.fail" ]; then
+		exit 1
+	fi
+	exit 0
+fi
+exit 1
+EOF
+cat > "$work/zlyme-bluetooth" << 'EOF'
+#!/bin/sh
+if [ "$1" = status ]; then
+	printf '%s\n' bluetooth=disconnected
+	exit 0
+fi
+exit 0
+EOF
+chmod 0755 "$work/zlyme-ctl" "$work/zlyme-wifi" "$work/zlyme-bluetooth"
+printf '%s\n' on > "$work/zlyme-ctl.wifi"
+printf '%s\n' off > "$work/zlyme-ctl.bluetooth"
+printf '%s\n' off > "$work/zlyme-ctl.ssh"
+printf '%s\n' off > "$work/zlyme-ctl.samba"
+printf '%s\n' off > "$work/zlyme-ctl.syncthing"
+printf '%s\n' 'wifi=connected' > "$work/zlyme-wifi.out"
+cat > "$work/quick-radio-words.txt" << EOF
+wait screen=library ready=1
+key menu
+key down
+key down
+wait row=2 qshow=Connected qsaved=saved on qeff2=connected
+key back
+shell printf '%s\n' 'wifi=disconnected' > "$work/zlyme-wifi.out"
+key menu
+key down
+key down
+wait row=2 qshow=On · disconnected qsaved=saved on
+key back
+shell printf '%s\n' 'wifi=off' > "$work/zlyme-wifi.out"
+key menu
+key down
+key down
+wait row=2 qshow=On · off qsaved=saved on
+key back
+shell printf '%s\n' off > "$work/zlyme-ctl.wifi" && printf '%s\n' 'wifi=connected' > "$work/zlyme-wifi.out"
+key menu
+key down
+key down
+wait row=2 qshow=Off · connected qsaved=saved off qeff2=connected
+key back
+shell printf '%s\n' 'wifi=off' > "$work/zlyme-wifi.out"
+key menu
+key down
+key down
+wait row=2 qshow=Off qsaved=saved off
+key back
+shell printf '%s\n' 'wifi=unknown' > "$work/zlyme-wifi.out"
+key menu
+key down
+key down
+wait row=2 qshow=Unknown
+key back
+shell printf '%s\n' 'wifi=unavailable' > "$work/zlyme-wifi.out"
+key menu
+key down
+key down
+wait row=2 qshow=Unavailable
+key back
+shell touch "$work/zlyme-ctl.fail-wifi" && printf '%s\n' 'wifi=connected' > "$work/zlyme-wifi.out"
+key menu
+key down
+key down
+wait row=2 qshow=Failed qsaved=readback failed
+key back
+shell rm -f "$work/zlyme-ctl.fail-wifi" && printf '%s\n' on > "$work/zlyme-ctl.wifi"
+key menu
+key down
+key down
+wait row=2 qshow=Connected qresult=current
+key confirm
+wait row=2 qshow=Failed
+check-absent $work/next
+quit
+EOF
+# The confirm toggles Wi-Fi. enable fails, so the command result stays Failed
+# even though link can still be read.
+touch "$work/zlyme-wifi.fail"
+run_script quick-radio-words "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/quick-radio-words.txt" key
+
+cat > "$work/zlyme-audio" << 'EOF'
+#!/bin/sh
+if [ "$1" = getSystemVolume ]; then
+	cat "$0.out"
+	exit 0
+fi
+exit 0
+EOF
+chmod 0755 "$work/zlyme-audio"
+printf '%s\n' 0 > "$work/zlyme-audio.out"
+cat > "$work/quick-ends.txt" << EOF
+wait screen=library ready=1
+key menu
+wait screen=quick row=0 qshow=0%
+key back
+shell printf '%s\n' 100 > "$work/zlyme-audio.out"
+key menu
+wait screen=quick row=0 qshow=100%
+quit
+EOF
+run_script quick-ends "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/quick-ends.txt" key
 
 echo "zlyme-ui host ok"

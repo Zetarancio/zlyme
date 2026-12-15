@@ -241,7 +241,9 @@ body {
 .q-track {
 	position: relative;
 	display: block;
-	width: 310px;
+	flex-grow: 1;
+	flex-basis: 0px;
+	width: auto;
 	height: 8px;
 	background-color: #3a3a3b;
 	border-radius: 4px;
@@ -261,6 +263,14 @@ body {
 	height: 18px;
 	background-color: #fa7c08;
 	border-radius: 9px;
+}
+
+.q-thumb.mid {
+	margin-left: -9px;
+}
+
+.q-thumb.end {
+	margin-left: -18px;
 }
 
 .q-value {
@@ -299,7 +309,9 @@ body {
 	align-items: center;
 	justify-content: center;
 	box-sizing: border-box;
-	width: 181px;
+	flex-grow: 1;
+	flex-basis: 0px;
+	width: auto;
 	height: 100px;
 	padding: 4px;
 	background-color: #1f2022;
@@ -307,14 +319,6 @@ body {
 	border-color: #1f2022;
 	border-radius: 12px;
 	color: #f2f3f5;
-}
-
-.q-row.pair .q-tile {
-	width: 276px;
-}
-
-.q-tile.wide {
-	width: 182px;
 }
 
 .q-tile.focused {

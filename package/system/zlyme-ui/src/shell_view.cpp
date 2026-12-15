@@ -1519,9 +1519,13 @@ void start_quick(int row, int direction) {
             const int limit = row == 0 ? 100 : 10;
             const bool read = parse_tool_number(got, limit, &number);
             const char* name = row == 0 ? "volume" : "brightness";
-            if (!set.started && !got.started)
+            if (!set.started && !got.started) {
                 text = "unavailable";
-            else if (!command_ok(set))
+                saved_line = "unavailable";
+                effective_line = "unread";
+                saved_ptr = &saved_line;
+                effective_ptr = &effective_line;
+            } else if (!command_ok(set))
                 text = read ? std::string("command failed; readback ") + std::to_string(number)
                             : "command failed";
             else if (!read)
@@ -1572,7 +1576,9 @@ void start_quick(int row, int direction) {
             }
             const CommandResult again = run_tool(ctl, "get", name, 32, 1500);
             const std::string now = command_ok(again) ? command_text(again) : std::string();
-            const char* saved_text = flag_label(now);
+            bool again_enabled = false;
+            const bool again_ok = command_ok(again) && flag_known(now, &again_enabled);
+            const char* saved_text = again_ok ? (again_enabled ? "saved on" : "saved off") : "readback failed";
             const CommandResult live = run_tool(apply, wifi ? "link" : "status", "", 64, 1500);
             const std::string live_state = radio_effective(wifi, live);
             text = std::string(saved_text) + (command_failed ? "; command failed; " : "; ") + live_state;
@@ -1710,6 +1716,9 @@ void start_quick_read() {
                     continue;
                 quick_saved[i] = saved[i];
                 quick_effective[i] = effective[i];
+                // A fresh read replaces an older command result. A row the
+                // read skipped, because a press was waiting, keeps its line.
+                quick_lines[i] = "current";
             }
         }
         finish();
@@ -2282,6 +2291,53 @@ bool command_failed_line(const std::string& line) {
            line.find("apply failed") != std::string::npos;
 }
 
+std::string radio_words(const std::string& saved, const std::string& live) {
+    const bool on = saved == "saved on";
+    const bool off = saved == "saved off";
+    if (live == "connected")
+        return off ? "Off · connected" : "Connected";
+    if (live == "disconnected") {
+        if (on)
+            return "On · disconnected";
+        if (off)
+            return "Off · disconnected";
+        return "Disconnected";
+    }
+    if (live == "off")
+        return on ? "On · off" : "Off";
+    if (live == "unavailable")
+        return "Unavailable";
+    return "Unknown";
+}
+
+// The word drawn for a control. Tests read this same decision.
+std::string control_state(int index, const std::string& saved, const std::string& effective, const std::string& line,
+                          const std::string& wifi_effective) {
+    if (command_pending(line))
+        return "Pending";
+    if (line == "unavailable" || saved == "unavailable")
+        return "Unavailable";
+    if (command_failed_line(line) || saved == "readback failed" || saved == "command failed")
+        return "Failed";
+    if (index <= 1) {
+        int number = saved_number(saved);
+        if (index == 1 && number >= 0)
+            number *= 10;
+        if (number < 0)
+            return "—";
+        return std::to_string(number) + "%";
+    }
+    if (index == 2 || index == 3)
+        return radio_words(saved, effective);
+    if (saved == "saved on" && wifi_effective == "off")
+        return "On · Wi-Fi off";
+    if (saved == "saved on")
+        return "On";
+    if (saved == "saved off")
+        return "Off";
+    return "Unknown";
+}
+
 std::string quick_panel() {
     std::string saved[7];
     std::string effective[7];
@@ -2305,80 +2361,35 @@ std::string quick_panel() {
     const int bright = bright_step < 0 ? -1 : bright_step * 10;
     auto slider = [&](int index, const char* icon, const char* label, int percent) {
         const bool focused = content && index == model.row;
-        const bool pending = command_pending(lines[index]);
-        const bool failed = command_failed_line(lines[index]) || saved[index] == "readback failed";
-        const bool show_meter = !pending && !failed && percent >= 0;
-        const int track = 310;
-        const int fill = show_meter ? percent * track / 100 : 0;
-        int thumb = fill - 9;
-        if (thumb < 0)
-            thumb = 0;
-        if (thumb > track - 18)
-            thumb = track - 18;
+        const std::string state = control_state(index, saved[index], effective[index], lines[index], effective[2]);
+        const bool show_meter = state.find('%') != std::string::npos;
         std::string body = std::string("<div class=\"q-slider q-gap") + (focused ? " focused" : "") + "\">";
         body += "<img class=\"q-icon\" src=\"" + std::string(icon) + "\"/>";
         body += "<div class=\"q-name\">" + rml_text(label) + "</div><div class=\"q-track\">";
         if (show_meter) {
-            body += "<div class=\"q-fill\" style=\"width:" + std::to_string(fill) + "px;\"></div>";
-            body += "<div class=\"q-thumb\" style=\"left:" + std::to_string(thumb) + "px;\"></div>";
+            const std::string thumb = percent <= 0 ? "" : percent >= 100 ? " end" : " mid";
+            body += "<div class=\"q-fill\" style=\"width: " + std::to_string(percent) + "%;\"></div>";
+            body += "<div class=\"q-thumb" + thumb + "\" style=\"left: " + std::to_string(percent) + "%;\"></div>";
         }
-        const bool word = pending || failed || percent < 0;
+        const bool word = !show_meter;
         body += "</div><div class=\"q-value" + std::string(word ? " word" : "") + "\">";
-        if (pending)
-            body += "Pending";
-        else if (failed)
-            body += "Failed";
-        else if (percent < 0)
-            body += "—";
-        else
-            body += std::to_string(percent) + "%";
+        body += rml_text(state);
         body += "</div></div>";
         return body;
     };
-    const bool wifi_off = effective[2] == "off";
-    auto tile = [&](int index, const char* icon, const char* label, const char* width) {
+    auto tile = [&](int index, const char* icon, const char* label) {
         const bool focused = content && index == model.row;
-        const bool pending = command_pending(lines[index]);
-        const bool failed = command_failed_line(lines[index]) || saved[index] == "readback failed" ||
-                            saved[index] == "command failed";
-        const bool radio = index == 2 || index == 3;
+        const std::string state = control_state(index, saved[index], effective[index], lines[index], effective[2]);
         std::string kind;
-        std::string state;
-        if (pending) {
+        if (state == "Pending")
             kind = "pending";
-            state = "Pending";
-        } else if (failed) {
+        else if (state == "Failed")
             kind = "failed";
-            state = "Failed";
-        } else if (radio) {
-            const std::string& live = effective[index];
-            if (live == "connected") {
-                kind = "on";
-                state = "Connected";
-            } else if (live == "disconnected") {
-                kind = "on";
-                state = "Disconnected";
-            } else if (live == "off") {
-                state = "Off";
-            } else if (live == "unavailable") {
-                state = "Unavailable";
-            } else {
-                state = "Unknown";
-            }
-        } else if (saved[index] == "saved on" && wifi_off) {
+        else if (state == "On · Wi-Fi off")
             kind = "blocked";
-            state = "On · Wi-Fi off";
-        } else if (saved[index] == "saved on") {
+        else if (state == "Connected" || state == "On · disconnected" || state == "Off · connected" || state == "On")
             kind = "on";
-            state = "On";
-        } else if (saved[index] == "saved off") {
-            state = "Off";
-        } else {
-            state = "Unknown";
-        }
         std::string body = "<div class=\"q-tile";
-        if (width != nullptr && width[0] != '\0')
-            body += std::string(" ") + width;
         if (!kind.empty())
             body += " " + kind;
         if (focused)
@@ -2389,19 +2400,16 @@ std::string quick_panel() {
         return body;
     };
     std::string body = slider(0, "q-volume.png", "Volume", volume) + slider(1, "q-bright.png", "Brightness", bright);
-    body += "<div class=\"q-row pair q-gap\">" + tile(2, "q-wifi.png", "Wi-Fi", "") + tile(3, "q-bt.png", "Bluetooth", "") +
+    body += "<div class=\"q-row pair q-gap\">" + tile(2, "q-wifi.png", "Wi-Fi") + tile(3, "q-bt.png", "Bluetooth") +
             "</div>";
-    body += "<div class=\"q-row q-gap\">" + tile(4, "q-ssh.png", "SSH", "") + tile(5, "q-samba.png", "Samba", "wide") +
-            tile(6, "q-sync.png", "Syncthing", "") + "</div>";
+    body += "<div class=\"q-row q-gap\">" + tile(4, "q-ssh.png", "SSH") + tile(5, "q-samba.png", "Samba") +
+            tile(6, "q-sync.png", "Syncthing") + "</div>";
     body += "<div class=\"q-row\">";
     const char* power[] = {"Sleep", "Shutdown", "Reboot"};
     const char* icons[] = {"q-sleep.png", "q-power.png", "q-reboot.png"};
-    const char* widths[] = {"", "wide", ""};
     for (int i = 0; i < 3; ++i) {
         const bool focused = content && model.row == 7 + i;
         body += std::string("<div class=\"q-tile power");
-        if (widths[i][0] != '\0')
-            body += std::string(" ") + widths[i];
         if (focused)
             body += " focused";
         body += "\"><img class=\"q-icon\" src=\"" + std::string(icons[i]) + "\"/><div class=\"q-label\">" +
@@ -2747,6 +2755,13 @@ bool script_matches(const std::string& cond) {
     if (key == "qwifi") {
         std::lock_guard<std::mutex> lock(quick_mu);
         return quick_effective[2] == value;
+    }
+    if (key == "qshow") {
+        std::lock_guard<std::mutex> lock(quick_mu);
+        if (model.row < 0 || model.row >= 7)
+            return false;
+        return control_state(model.row, quick_saved[model.row], quick_effective[model.row], quick_lines[model.row],
+                             quick_effective[2]) == value;
     }
     if (key == "hint") {
         if (model.screen == Screen::Quick) {
