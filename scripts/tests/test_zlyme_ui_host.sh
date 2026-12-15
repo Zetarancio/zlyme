@@ -1036,10 +1036,12 @@ int main(int argc, char** argv) {
         const bool radio_on = bands.size() == 5 && near_pixel(radio, 200, bands[2].start + 40, 250, 124, 8);
         const bool radio_focus = bands.size() == 5 && near_pixel(radio, 73, bands[2].start + 40, 242, 243, 245);
         const bool blocked_tile = bands.size() == 5 && near_pixel(blocked, 520, bands[3].start + 40, 53, 38, 26, 20);
-        const bool pending_clear = bands.size() == 5 && !near_pixel(pending, 400, bands[0].start + 26, 250, 124, 8, 24);
+        // 40% of the 310 px track is about 124 px. x=300 sits inside that fill
+        // when the meter starts near x=237, and stays gray once the fill is hidden.
+        const bool pending_clear = bands.size() == 5 && !near_pixel(pending, 300, bands[0].start + 26, 250, 124, 8, 24);
         const bool failed_plain = bands.size() == 5 && !near_pixel(failed, 160, bands[3].start + 40, 250, 124, 8, 24);
         const bool rail_plain = bands.size() == 5 && !near_pixel(rail, 73, bands[0].start + 20, 250, 124, 8, 24);
-        const bool recovered_fill = bands.size() == 5 && near_pixel(recovered, 360, bands[0].start + 26, 250, 124, 8, 24);
+        const bool recovered_fill = bands.size() == 5 && near_pixel(recovered, 300, bands[0].start + 26, 250, 124, 8, 24);
         ok = ok && radio_on && radio_focus && blocked_tile && pending_clear && failed_plain && rail_plain && recovered_fill;
         if (!ok)
             std::fprintf(stderr, "quick radio=%d focus=%d blocked=%d pending=%d failed=%d rail=%d recovered=%d\n",
