@@ -26,4 +26,6 @@ Correction, 2026-12-15, status glyphs. The clock, battery, charging, Wi-Fi, and 
 
 Correction, 2026-12-15, Quick Menu glyphs. `q-wifi.png`, `q-bt.png`, `q-ssh.png`, `q-samba.png`, `q-sync.png`, `q-sleep.png`, `q-power.png`, and `q-reboot.png` are original 28x28 white masks, MIT, drawn for this shell. They are not copied from the prototype. Sleep, Shutdown, and Reboot stay unavailable.
 
+Correction, 2026-12-15, slider glyphs. `q-volume.png` and `q-bright.png` are original 28x28 white masks, MIT, drawn for this shell. They are not copied from the prototype. RmlUi tints them with the tile color.
+
 The muted #a3a4aa, dialog surface #191b20 and dialog border #36383e in this correction are presentation roles of the approved ZlymeUI prototype at 8b055d4b, not another imported palette. The previous blended roles above record the earlier shell. The unavailable Tools glyph is dimmed to #65666a. The selected, selected-text, text, hint, black background and active-rail roles remain as recorded above.

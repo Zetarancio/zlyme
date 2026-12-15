@@ -774,7 +774,7 @@ shot $visual_dir/settings.png
 key menu
 wait screen=quick focus=content
 shot $visual_dir/quick-pending.png
-wait qsaved=saved 40
+wait qsaved0=saved 40 qsaved1=saved 5 qeff2=connected qeff3=disconnected qsaved4=readback failed qsaved5=saved off qsaved6=saved on
 shot $visual_dir/quick.png
 key back
 wait screen=settings focus=content
@@ -860,5 +860,144 @@ CPP
 c++ -std=c++17 -Wall -Wextra -Werror $(pkg-config --cflags sdl3 "$image_pc") \
 	-o "$work/visual-check" "$work/visual-check.cpp" $(pkg-config --libs sdl3 "$image_pc")
 "$work/visual-check" "$visual_dir/systems.png" "$visual_dir/games.png" "$visual_dir/details.png" || fail "visual pixel checks failed; inspect $visual_dir"
+
+fidelity_dir=$(mktemp -d /tmp/zlyme-ui-visual/frames.XXXXXXXX)
+cat > "$work/zlyme-audio" << 'EOF'
+#!/bin/sh
+if [ "$1" = setSystemVolume ]; then
+	sleep 1.2
+	exit 0
+fi
+printf '%s\n' 40
+exit 0
+EOF
+cat > "$work/zlyme-brightness" << 'EOF'
+#!/bin/sh
+printf '%s\n' 7
+exit 0
+EOF
+chmod 0755 "$work/zlyme-audio" "$work/zlyme-brightness"
+printf 'wifi=connected\n' > "$work/zlyme-wifi.out"
+printf 'bluetooth=disconnected\n' > "$work/zlyme-bluetooth.out"
+printf 'capacity=82\ncharging=0\n' > "$work/zlyme-led.out"
+cat > "$work/quick-known.txt" << EOF
+wait screen=library ready=1
+key menu
+wait screen=quick focus=content qsaved0=saved 40 qsaved1=saved 7 qeff2=connected qeff3=disconnected qsaved4=readback failed qsaved5=saved off qsaved6=saved on
+shot $fidelity_dir/quick-known.png
+key down
+key down
+wait row=2 focus=content qeff2=connected
+shot $fidelity_dir/quick-radio.png
+key down
+wait row=4 qsaved=readback failed
+shot $fidelity_dir/quick-failed.png
+key left
+wait focus=rail screen=quick
+shot $fidelity_dir/quick-rail.png
+key right
+key up
+key up
+key up
+wait row=0 focus=content qsaved=saved 40
+key right
+shot $fidelity_dir/quick-pending.png
+check-absent $work/next
+quit
+EOF
+ZLYME_UI_CLOCK=14:37 ZLYME_UI_STATUS_INTERVAL_MS=80 \
+	run_script quick-known "$work/visual-card" "$work/visual-libs" "$work/visual-gen" "$work/visual-vol" "$work/quick-known.txt" key
+printf 'wifi=off\n' > "$work/zlyme-wifi.out"
+cat > "$work/quick-blocked.txt" << EOF
+wait screen=library ready=1
+key menu
+wait screen=quick qeff2=off qsaved6=saved on qsaved0=saved 40 qsaved1=saved 7
+key down
+key down
+key down
+key right
+key right
+wait row=6 focus=content qwifi=off qsaved=saved on
+shot $fidelity_dir/quick-blocked.png
+check-absent $work/next
+quit
+EOF
+ZLYME_UI_CLOCK=14:37 ZLYME_UI_STATUS_INTERVAL_MS=80 \
+	run_script quick-blocked "$work/visual-card" "$work/visual-libs" "$work/visual-gen" "$work/visual-vol" "$work/quick-blocked.txt" key
+cat > "$work/quick-check.cpp" << 'CPP'
+#include <SDL3/SDL.h>
+#include <SDL3_image/SDL_image.h>
+#include <cstdio>
+#include <cstdlib>
+
+static bool near_pixel(SDL_Surface* surface, int x, int y, int red, int green, int blue, int slack = 8) {
+    Uint8 r = 0, g = 0, b = 0, a = 0;
+    return SDL_ReadSurfacePixel(surface, x, y, &r, &g, &b, &a) &&
+           std::abs(int(r) - red) <= slack && std::abs(int(g) - green) <= slack &&
+           std::abs(int(b) - blue) <= slack;
+}
+
+int main(int argc, char** argv) {
+    if (argc != 7)
+        return 2;
+    SDL_Surface* known = IMG_Load(argv[1]);
+    SDL_Surface* radio = IMG_Load(argv[2]);
+    SDL_Surface* blocked = IMG_Load(argv[3]);
+    SDL_Surface* pending = IMG_Load(argv[4]);
+    SDL_Surface* failed = IMG_Load(argv[5]);
+    SDL_Surface* rail = IMG_Load(argv[6]);
+    bool ok = known && radio && blocked && pending && failed && rail;
+    if (ok) {
+        ok = known->w == 640 && known->h == 480;
+        const bool volume_border = near_pixel(known, 80, 8, 250, 124, 8);
+        const bool volume_fill = near_pixel(known, 300, 34, 250, 124, 8);
+        const bool radio_on = near_pixel(radio, 210, 178, 250, 124, 8);
+        const bool radio_focus = near_pixel(radio, 72, 150, 242, 243, 245);
+        const bool blocked_tile = near_pixel(blocked, 480, 270, 53, 38, 26, 18);
+        const bool pending_track = near_pixel(pending, 300, 34, 58, 58, 59, 16) &&
+                                   !near_pixel(pending, 300, 34, 250, 124, 8, 20);
+        const bool failed_tile = near_pixel(failed, 160, 286, 31, 32, 34, 16) &&
+                                 !near_pixel(failed, 160, 286, 250, 124, 8, 20);
+        const bool rail_plain = !near_pixel(rail, 80, 8, 250, 124, 8, 20);
+        int radio_span = 0;
+        int span_start = -1;
+        for (int x = 70; x < 634; ++x) {
+            const bool tile = !near_pixel(radio, x, 178, 0, 0, 0, 12);
+            if (tile && span_start < 0)
+                span_start = x;
+            if (!tile && span_start >= 0) {
+                const int width = x - span_start;
+                if (width > 40) {
+                    if (radio_span == 0)
+                        radio_span = width;
+                    else if (std::abs(width - radio_span) > 2)
+                        ok = false;
+                }
+                span_start = -1;
+            }
+        }
+        ok = ok && volume_border && volume_fill && radio_on && radio_focus && blocked_tile &&
+             pending_track && failed_tile && rail_plain && radio_span >= 270 && radio_span <= 282;
+        if (!ok) {
+            std::fprintf(stderr, "quick border=%d fill=%d radio=%d focus=%d blocked=%d pending=%d failed=%d rail=%d span=%d\n",
+                         volume_border, volume_fill, radio_on, radio_focus, blocked_tile, pending_track, failed_tile,
+                         rail_plain, radio_span);
+        }
+    }
+    SDL_DestroySurface(known);
+    SDL_DestroySurface(radio);
+    SDL_DestroySurface(blocked);
+    SDL_DestroySurface(pending);
+    SDL_DestroySurface(failed);
+    SDL_DestroySurface(rail);
+    return ok ? 0 : 1;
+}
+CPP
+c++ -std=c++17 -Wall -Wextra -Werror $(pkg-config --cflags sdl3 "$image_pc") \
+	-o "$work/quick-check" "$work/quick-check.cpp" $(pkg-config --libs sdl3 "$image_pc")
+"$work/quick-check" "$fidelity_dir/quick-known.png" "$fidelity_dir/quick-radio.png" \
+	"$fidelity_dir/quick-blocked.png" "$fidelity_dir/quick-pending.png" \
+	"$fidelity_dir/quick-failed.png" "$fidelity_dir/quick-rail.png" || fail "quick menu pixel checks failed; inspect $fidelity_dir"
+echo "zlyme-ui quick frames: $fidelity_dir"
 
 echo "zlyme-ui host ok"

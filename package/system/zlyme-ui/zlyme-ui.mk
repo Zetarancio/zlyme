@@ -93,6 +93,8 @@ define ZLYME_UI_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0644 $(@D)/theme/q-sleep.png $(TARGET_DIR)/usr/share/zlyme/ui/q-sleep.png
 	$(INSTALL) -D -m 0644 $(@D)/theme/q-power.png $(TARGET_DIR)/usr/share/zlyme/ui/q-power.png
 	$(INSTALL) -D -m 0644 $(@D)/theme/q-reboot.png $(TARGET_DIR)/usr/share/zlyme/ui/q-reboot.png
+	$(INSTALL) -D -m 0644 $(@D)/theme/q-volume.png $(TARGET_DIR)/usr/share/zlyme/ui/q-volume.png
+	$(INSTALL) -D -m 0644 $(@D)/theme/q-bright.png $(TARGET_DIR)/usr/share/zlyme/ui/q-bright.png
 	$(INSTALL) -D -m 0644 $(@D)/theme/DejaVuSans.ttf $(TARGET_DIR)/usr/share/zlyme/ui/DejaVuSans.ttf
 	$(INSTALL) -D -m 0644 $(@D)/theme/DejaVu-LICENSE $(TARGET_DIR)/usr/share/zlyme/ui/DejaVu-LICENSE
 	$(INSTALL) -D -m 0644 $(@D)/theme/AtkinsonHyperlegible-Regular.ttf $(TARGET_DIR)/usr/share/zlyme/ui/AtkinsonHyperlegible-Regular.ttf
