@@ -27,8 +27,10 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -44,6 +46,7 @@
 #include <poll.h>
 #include <sys/inotify.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 namespace zlyme {
@@ -51,6 +54,18 @@ namespace {
 
 Model model;
 bool dirty = true;
+
+struct RailView {
+    LinkState wifi = LinkState::Unknown;
+    LinkState bluetooth = LinkState::Unknown;
+    bool battery_known = false;
+    int battery = -1;
+    int charging = -1;
+    bool seen = false;
+};
+RailView rail_view;
+std::string clock_shown;
+std::uint32_t clock_event = 0;
 bool try_launch();
 bool open_collection_entry();
 void start_quick(int row, int direction);
@@ -2074,12 +2089,107 @@ bool try_launch() {
     return true;
 }
 
+void set_rml(Rml::ElementDocument* document, const char* id, const std::string& text);
+
+#ifdef ZLYME_UI_HOST_TEST
+const char* link_name(LinkState state) {
+    switch (state) {
+    case LinkState::Connected:
+        return "connected";
+    case LinkState::Disconnected:
+        return "disconnected";
+    case LinkState::Off:
+        return "off";
+    case LinkState::Unavailable:
+        return "unavailable";
+    case LinkState::Unknown:
+        return "unknown";
+    }
+    return "unknown";
+}
+#endif
+
+std::string current_clock() {
+    const char* fixed = std::getenv("ZLYME_UI_CLOCK");
+    if (fixed != nullptr && fixed[0] != '\0')
+        return clock_text_ok(fixed) ? std::string(fixed) : std::string();
+    const std::time_t now = std::time(nullptr);
+    if (now == static_cast<std::time_t>(-1))
+        return {};
+    std::tm local{};
+    if (localtime_r(&now, &local) == nullptr)
+        return {};
+    char buf[6];
+    std::snprintf(buf, sizeof buf, "%02d:%02d", local.tm_hour, local.tm_min);
+    return buf;
+}
+
+Uint32 on_clock_timer(void*, SDL_TimerID, Uint32) {
+    if (clock_event != 0) {
+        SDL_Event event{};
+        event.type = clock_event;
+        SDL_PushEvent(&event);
+    }
+    struct timespec ts{};
+    if (clock_gettime(CLOCK_REALTIME, &ts) != 0)
+        return 60000;
+    const int into = static_cast<int>(ts.tv_sec % 60) * 1000 + static_cast<int>(ts.tv_nsec / 1000000);
+    int remain = 60000 - into;
+    // remain 0 is already the boundary this callback just woke. The next
+    // wake is one minute later. A short remainder still waits for this minute.
+    if (remain < 1)
+        remain = 60000;
+    return static_cast<Uint32>(remain);
+}
+
+void paint_icon(Rml::ElementDocument* document, const char* id, LinkState state, const char* connected,
+                 const char* idle, const char* off) {
+    Rml::Element* element = document->GetElementById(id);
+    if (element == nullptr)
+        return;
+    const char* src = nullptr;
+    const char* tone = nullptr;
+    if (state == LinkState::Connected) {
+        src = connected;
+        tone = "status-on";
+    } else if (state == LinkState::Disconnected) {
+        src = idle;
+        tone = "status-idle";
+    } else if (state == LinkState::Off) {
+        src = off;
+        tone = "status-off";
+    }
+    element->SetClass("hidden", src == nullptr);
+    element->SetClass("status-on", tone != nullptr && std::strcmp(tone, "status-on") == 0);
+    element->SetClass("status-idle", tone != nullptr && std::strcmp(tone, "status-idle") == 0);
+    element->SetClass("status-off", tone != nullptr && std::strcmp(tone, "status-off") == 0);
+    if (src != nullptr)
+        element->SetAttribute("src", src);
+}
+
+void paint_rail(Rml::ElementDocument* document) {
+    set_rml(document, "rail-clock", clock_shown);
+    paint_icon(document, "wifi-icon", rail_view.wifi, "status-wifi.png", "status-wifi-idle.png", "status-wifi-off.png");
+    paint_icon(document, "bt-icon", rail_view.bluetooth, "status-bt.png", "status-bt-idle.png", "status-bt-off.png");
+    Rml::Element* battery = document->GetElementById("battery-icon");
+    const bool show_battery = rail_view.battery_known || rail_view.charging == 1;
+    if (battery != nullptr) {
+        battery->SetClass("hidden", !show_battery);
+        battery->SetClass("status-on", show_battery);
+        if (show_battery)
+            battery->SetAttribute("src", rail_view.charging == 1 ? "status-charging.png" : "status-battery.png");
+    }
+    set_rml(document, "battery-text",
+            rail_view.battery_known ? std::to_string(rail_view.battery) + "%" : std::string());
+}
+
 void set_rml(Rml::ElementDocument* document, const char* id, const std::string& text) {
     if (Rml::Element* element = document->GetElementById(id))
         element->SetInnerRML(rml_text(text));
 }
 
 void show_screen(Rml::ElementDocument* document) {
+    paint_rail(document);
     auto page = [&](const char* id, bool on) {
         if (Rml::Element* element = document->GetElementById(id))
             element->SetClass("hidden", !on);
@@ -2390,6 +2500,22 @@ bool script_matches(const std::string& cond) {
         const std::string& line = key == "qresult" ? quick_lines[model.row] : quick_saved[model.row];
         return line.find(value) != std::string::npos;
     }
+    if (key == "wifi" || key == "bt" || key == "bat" || key == "charge") {
+        if (!rail_view.seen)
+            return false;
+        if (key == "wifi")
+            return std::string(link_name(rail_view.wifi)) == value;
+        if (key == "bt")
+            return std::string(link_name(rail_view.bluetooth)) == value;
+        if (key == "bat") {
+            if (!rail_view.battery_known)
+                return value == "unknown";
+            return std::to_string(rail_view.battery) == value;
+        }
+        if (rail_view.charging < 0)
+            return value == "unknown";
+        return std::to_string(rail_view.charging) == value;
+    }
     if (key == "probe") {
         std::lock_guard<std::mutex> lock(pico_probe.mu);
         const bool ready = pico_probe.launch.have && !pico_probe.launch.consumed && !pico_probe.running.load();
@@ -2666,6 +2792,14 @@ int shell_main(int argc, char** argv) {
     }
     if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD))
         std::cerr << "zlyme-ui: gamepad subsystem unavailable: " << SDL_GetError() << '\n';
+    const char* clock_fixture = std::getenv("ZLYME_UI_CLOCK");
+    if (clock_fixture == nullptr || clock_fixture[0] == '\0') {
+        const Uint32 registered = SDL_RegisterEvents(1);
+        if (registered != 0) {
+            clock_event = registered;
+            SDL_AddTimer(on_clock_timer(nullptr, 0, 0), on_clock_timer, nullptr);
+        }
+    }
     const bool watch = SDL_AddEventWatch(watch_pad, nullptr);
     std::vector<OpenPad> pads;
     open_current_pads(&pads);
@@ -2790,9 +2924,21 @@ int shell_main(int argc, char** argv) {
             } else if (!in_lists) {
                 library_painted = false;
             }
+            const std::string face = current_clock();
+            if (face != clock_shown) {
+                clock_shown = face;
+                dirty = true;
+            }
             StatusQuery query;
             if (worker.take(&query)) {
-                note_status(&model, query.volume, query.volume_ok, query.brightness, query.brightness_ok);
+                if (query.gauges)
+                    note_status(&model, query.volume, query.volume_ok, query.brightness, query.brightness_ok);
+                rail_view.wifi = query.wifi;
+                rail_view.bluetooth = query.bluetooth;
+                rail_view.battery_known = query.battery_known;
+                rail_view.battery = query.battery;
+                rail_view.charging = query.charging;
+                rail_view.seen = true;
                 dirty = true;
             }
             if (model.quit)

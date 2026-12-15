@@ -395,6 +395,8 @@ Rendered visual checkpoint, 2026-12-15. This does not close 21D, 21E, or 21F. Th
 
 Visual inspection, 2026-12-15. The matched native and prototype frames from `2a5f1db1c3acaa5e921d6d1a839d11d6b8faf62b` show that the shared frame and decoded synthetic cover are close to the approved layout. The launch action still rendered inline, and the selected row had thin black gaps. See the architecture correction. Render the block-layout correction and classify the remaining renderer artifact before claiming visual acceptance. Continue the common frame within 21D, 21E and 21F without introducing simulated OS state. The earlier failed frames stay as evidence.
 
+Status rail, 2026-12-15. This does not close 21D, 21E, or 21F. The block-layout dialog was rendered in `/tmp/zlyme-ui-visual/frames.ewZEw1sw` with the clock, battery, and radio cluster. The matching prototype frames, same names and the same synthetic cover, are `reference-rail-systems.png`, `reference-rail-games.png`, and `reference-rail-details.png`. The browser page still used System UI because its Atkinson faces are WOFF2 and those files were not in the served tree. The black selection wedge was present on the software frame `frames.pIgZjpG2`, absent on the OpenGL frame `frames.rAew7Atc`, and absent on the later software frame `frames.ewZEw1sw`. It stays an uncertain software-rasterizer observation. The shell reads `zlyme-led status`, `zlyme-wifi link`, and `zlyme-bluetooth status`. It does not invent a percentage and it does not treat a saved radio flag as a connection. The host pixel check is not a Flip run.
+
 ## Sequence
 
 | Phase | Deliverable and gate |

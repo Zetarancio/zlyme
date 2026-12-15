@@ -4,7 +4,9 @@
 # (/run/bluetooth, also /var/lib/bluetooth via symlink). One tar on the
 # card has no colons. Copied from knulli-bluetooth do_save/do_restore.
 
-. /etc/zlyme.conf 2>/dev/null || true
+if [ -r /etc/zlyme.conf ]; then
+	. /etc/zlyme.conf
+fi
 
 TAR="${ZLYME_CFG:-/storage/.config}/bluetooth.tar"
 STORE=/run/bluetooth
@@ -85,6 +87,53 @@ do_agent() {
 		"tail -f /dev/null | exec $btctl --agent=NoInputNoOutput"
 }
 
+# Read-only. A saved enable flag is not a connection. No adapter is
+# unavailable. An adapter BlueZ does not answer is unknown, not off.
+do_status() {
+	hci=${ZLYME_BT_HCI:-/sys/class/bluetooth/hci0}
+	dbus=${ZLYME_BT_DBUS:-dbus-send}
+	if [ ! -d "$hci" ]; then
+		printf 'bluetooth=unavailable\n'
+		return 0
+	fi
+	if [ ! -x "$dbus" ] && ! command -v "$dbus" >/dev/null 2>&1; then
+		printf 'bluetooth=unknown\n'
+		return 0
+	fi
+	powered=$("$dbus" --system --print-reply --dest=org.bluez /org/bluez/hci0 \
+		org.freedesktop.DBus.Properties.Get \
+		string:org.bluez.Adapter1 string:Powered 2>/dev/null) || {
+		printf 'bluetooth=unknown\n'
+		return 0
+	}
+	case "$powered" in
+		*"boolean false"*)
+			printf 'bluetooth=off\n'
+			return 0
+			;;
+		*"boolean true"*) ;;
+		*)
+			printf 'bluetooth=unknown\n'
+			return 0
+			;;
+	esac
+	objs=$("$dbus" --system --print-reply --dest=org.bluez / \
+		org.freedesktop.DBus.ObjectManager.GetManagedObjects 2>/dev/null) || {
+		printf 'bluetooth=unknown\n'
+		return 0
+	}
+	if printf '%s\n' "$objs" | awk '
+		/string "Connected"/ { hit = 1; next }
+		hit && /boolean true/ { found = 1; exit }
+		hit && /boolean false/ { hit = 0 }
+		END { exit found ? 0 : 1 }
+	'; then
+		printf 'bluetooth=connected\n'
+	else
+		printf 'bluetooth=disconnected\n'
+	fi
+}
+
 do_agent_stop() {
 	start-stop-daemon -K -q -p "$AGENT_PID" 2>/dev/null || true
 	rm -f "$AGENT_PID"
@@ -97,8 +146,9 @@ case "${1:-}" in
 	adapter-off) do_adapter_off ;;
 	agent) do_agent ;;
 	agent-stop) do_agent_stop ;;
+	status) do_status ;;
 	*)
-		echo "usage: $0 {save|restore|adapter-on|adapter-off|agent|agent-stop}" >&2
+		echo "usage: $0 {save|restore|adapter-on|adapter-off|agent|agent-stop|status}" >&2
 		exit 1
 		;;
 esac

@@ -9,6 +9,11 @@
 <div id="rail-tools" class="nav unavailable"><img class="nav-icon" src="rail-tools.png"/><div class="nav-label">Tools</div></div>
 <div id="rail-settings" class="nav"><img class="nav-icon" src="rail-settings.png"/><div class="nav-label">Settings</div></div>
 <div id="rail-quick" class="nav"><img class="nav-icon" src="rail-quick.png"/><div class="nav-label">Quick</div></div>
+<div id="rail-clock"></div>
+<img id="wifi-icon" class="status-icon hidden" src="status-wifi.png"/>
+<img id="bt-icon" class="status-icon hidden" src="status-bt.png"/>
+<img id="battery-icon" class="status-icon hidden" src="status-battery.png"/>
+<div id="battery-text"></div>
 </div>
 <div id="stage">
 <div id="heading-row">

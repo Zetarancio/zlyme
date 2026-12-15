@@ -200,4 +200,29 @@ assert_halt 0
 grep -q 'ZLYME_LED_INTERVAL:-10' "$BIN" || fail "poll default is not 10s"
 grep -q '/usr/sbin/zlyme-halt poweroff' "$BIN" || fail "shutdown verb missing"
 
+expect_reading() {
+	local got
+	got=$(ZLYME_LED_PS="$work/ps" "$BIN" status)
+	[ "$got" = "$1" ] || fail "status [$got] want [$1]"
+}
+
+supply 82 Discharging 0
+expect_reading "$(printf 'capacity=82\ncharging=0')"
+supply 40 Discharging 1
+expect_reading "$(printf 'capacity=40\ncharging=1')"
+supply 15 Charging 0
+expect_reading "$(printf 'capacity=15\ncharging=1')"
+supply missing Discharging 0
+expect_reading "$(printf 'capacity=unknown\ncharging=0')"
+supply nope Discharging 0
+expect_reading "$(printf 'capacity=unknown\ncharging=0')"
+supply 101 Discharging 0
+expect_reading "$(printf 'capacity=unknown\ncharging=0')"
+rm -rf "$work/ps"
+mkdir -p "$work/ps"
+expect_reading "$(printf 'capacity=unknown\ncharging=unknown')"
+rm -rf "$work/ps"
+got=$(ZLYME_LED_PS="$work/ps" "$BIN" status)
+[ "$got" = "$(printf 'capacity=unknown\ncharging=unknown')" ] || fail "missing supply root [$got]"
+
 printf 'ok\n'

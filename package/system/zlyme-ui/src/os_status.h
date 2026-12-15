@@ -39,13 +39,38 @@ bool parse_tool_number(const CommandResult& result, int max_value, int* value);
 // test directory and is not a shell command.
 std::string status_tool(const char* name);
 
+// A saved enable flag is not a connection. Unknown means the reader
+// failed. Unavailable means the adapter or supply is not there.
+enum class LinkState { Unknown, Unavailable, Off, Disconnected, Connected };
+
 struct StatusQuery {
     int volume = -1;
     int brightness = -1;
     bool volume_ok = false;
     bool brightness_ok = false;
+    // Set only when this pass read volume and brightness. A rail refresh
+    // leaves the last gauge result alone.
+    bool gauges = false;
     std::uint64_t generation = 0;
+    LinkState wifi = LinkState::Unknown;
+    LinkState bluetooth = LinkState::Unknown;
+    bool battery_known = false;
+    int battery = -1;
+    // -1 unknown, 0 not charging, 1 charging. Charging is a non-battery
+    // supply online, or battery status Charging or Full.
+    int charging = -1;
 };
+
+// One line, `key=connected|disconnected|off|unavailable|unknown`.
+// Any other text is unknown.
+LinkState parse_link_line(const std::string& text, const char* key);
+
+// capacity and charging are independent. A bad capacity does not clear
+// a valid charging line, and the reverse.
+void parse_power_status(const std::string& text, bool* known, int* capacity, int* charging);
+
+// HH:MM, 00-23 and 00-59. Used for the host clock fixture only.
+bool clock_text_ok(const std::string& text);
 
 class StatusWorker {
 public:

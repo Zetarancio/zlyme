@@ -174,6 +174,8 @@ run_script() {
 		ZLYME_PICO_RUNTIME="$work/pico-runtime.sh" \
 		ZLYME_UI_LAUNCH_TOKEN="$token" \
 		ZLYME_UI_LAUNCH_TOKEN_FILE="$work/token" \
+		ZLYME_UI_CLOCK="${ZLYME_UI_CLOCK:-}" \
+		ZLYME_UI_STATUS_INTERVAL_MS="${ZLYME_UI_STATUS_INTERVAL_MS:-}" \
 		ZLYME_LAUNCH_FILE="$work/next" \
 		CARD="$card" GEN="$gen" VOL="$vol" LIBS="$libs" RUNTIME="$runtime" \
 		timeout 40 "$work/zlyme-ui" --shell >"$work/$name.out" 2>"$work/$name.err" && rc=0 || rc=$?
@@ -552,9 +554,55 @@ cp "$work/visual-card/Roms/Game Boy (GB)/.media/Super Mario Land.png" \
 printf '%s\n' "$work/visual-card" > "$work/visual-libs"
 printf '%s\n' 1 > "$work/visual-gen"
 printf '%s\t%s\n' "$work/visual-card" uuid-visual > "$work/visual-vol"
+cat > "$work/zlyme-wifi" << EOF
+#!/bin/sh
+cat "\$0.out"
+EOF
+cat > "$work/zlyme-bluetooth" << EOF
+#!/bin/sh
+cat "\$0.out"
+EOF
+cat > "$work/zlyme-led" << EOF
+#!/bin/sh
+if [ -f "\$0.fail" ]; then
+	exit 1
+fi
+cat "\$0.out"
+EOF
+chmod 0755 "$work/zlyme-wifi" "$work/zlyme-bluetooth" "$work/zlyme-led"
+printf 'wifi=connected\n' > "$work/zlyme-wifi.out"
+printf 'bluetooth=disconnected\n' > "$work/zlyme-bluetooth.out"
+printf 'capacity=82\ncharging=0\n' > "$work/zlyme-led.out"
+cat > "$work/rail.txt" << EOF
+wait wifi=connected bt=disconnected bat=82 charge=0
+shell printf 'wifi=off\\n' > "$work/zlyme-wifi.out"
+shell printf 'bluetooth=unknown\\n' > "$work/zlyme-bluetooth.out"
+shell printf 'capacity=10\\ncharging=1\\n' > "$work/zlyme-led.out"
+wait wifi=off bt=unknown bat=10 charge=1
+quit
+EOF
+# A failed battery command must not hide a valid radio reading.
+printf 'wifi=connected\n' > "$work/zlyme-wifi.out"
+printf 'bluetooth=disconnected\n' > "$work/zlyme-bluetooth.out"
+: > "$work/zlyme-led.fail"
+cat > "$work/rail-fail.txt" << EOF
+wait wifi=connected bt=disconnected bat=unknown charge=unknown
+quit
+EOF
+ZLYME_UI_STATUS_INTERVAL_MS=80 \
+	run_script rail-fail "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/rail-fail.txt" key
+rm -f "$work/zlyme-led.fail"
+printf 'wifi=connected\n' > "$work/zlyme-wifi.out"
+printf 'bluetooth=disconnected\n' > "$work/zlyme-bluetooth.out"
+printf 'capacity=82\ncharging=0\n' > "$work/zlyme-led.out"
+ZLYME_UI_STATUS_INTERVAL_MS=80 \
+	run_script rail "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/rail.txt" key
+printf 'wifi=connected\n' > "$work/zlyme-wifi.out"
+printf 'bluetooth=disconnected\n' > "$work/zlyme-bluetooth.out"
+printf 'capacity=82\ncharging=0\n' > "$work/zlyme-led.out"
 cat > "$work/visual.txt" << EOF
 key confirm
-wait screen=library ready=1
+wait screen=library ready=1 wifi=connected bt=disconnected bat=82 charge=0
 shot $visual_dir/systems.png
 key confirm
 wait screen=games ready=1 row=0
@@ -564,7 +612,8 @@ wait screen=details held=0
 shot $visual_dir/details.png
 quit
 EOF
-run_script visual "$work/visual-card" "$work/visual-libs" "$work/visual-gen" "$work/visual-vol" "$work/visual.txt" key
+ZLYME_UI_CLOCK=14:37 \
+	run_script visual "$work/visual-card" "$work/visual-libs" "$work/visual-gen" "$work/visual-vol" "$work/visual.txt" key
 [ -s "$visual_dir/systems.png" ] || fail "systems screenshot was not written"
 [ -s "$visual_dir/games.png" ] || fail "games screenshot was not written"
 [ -s "$visual_dir/details.png" ] || fail "details screenshot was not written"

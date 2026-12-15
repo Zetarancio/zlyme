@@ -1,3 +1,4 @@
+#include "os_status.h"
 #include "shell_model.h"
 
 #include <cstdio>
@@ -188,6 +189,34 @@ int main() {
     expect(settings.screen == zlyme::Screen::Settings && settings.row == 1, "about did not return to its row");
     zlyme::apply_action(&settings, zlyme::Action::Back, fake_status, &reads);
     expect(settings.screen == zlyme::Screen::Home && settings.row == 3, "settings did not return home");
+    expect(zlyme::parse_link_line("wifi=connected\n", "wifi") == zlyme::LinkState::Connected,
+           "a connected link was not read");
+    expect(zlyme::parse_link_line("bluetooth=disconnected\n", "bluetooth") == zlyme::LinkState::Disconnected,
+           "a disconnected link was not read");
+    expect(zlyme::parse_link_line("wifi=off\n", "wifi") == zlyme::LinkState::Off, "an off link was not read");
+    expect(zlyme::parse_link_line("wifi=unavailable\n", "wifi") == zlyme::LinkState::Unavailable,
+           "a missing adapter was not unavailable");
+    expect(zlyme::parse_link_line("wifi=connected\nextra\n", "wifi") == zlyme::LinkState::Unknown,
+           "a malformed link looked connected");
+    expect(zlyme::parse_link_line("wifi=yes\n", "wifi") == zlyme::LinkState::Unknown,
+           "an unknown link word looked connected");
+    bool known = true;
+    int capacity = 1;
+    int charging = 1;
+    zlyme::parse_power_status("capacity=82\ncharging=0\n", &known, &capacity, &charging);
+    expect(known && capacity == 82 && charging == 0, "a known battery was not read");
+    zlyme::parse_power_status("capacity=nope\ncharging=1\n", &known, &capacity, &charging);
+    expect(!known && capacity == -1 && charging == 1, "a bad capacity hid charging");
+    zlyme::parse_power_status("capacity=10\ncharging=maybe\n", &known, &capacity, &charging);
+    expect(known && capacity == 10 && charging == -1, "a bad charging line hid the percentage");
+    zlyme::parse_power_status("capacity=101\ncharging=0\n", &known, &capacity, &charging);
+    expect(!known && charging == 0, "a percentage above 100 was shown");
+    zlyme::parse_power_status("capacity=10000000000\ncharging=1\n", &known, &capacity, &charging);
+    expect(!known && charging == 1, "a long capacity hid charging");
+    zlyme::parse_power_status("capacity=unknown\ncharging=unknown\n", &known, &capacity, &charging);
+    expect(!known && charging == -1, "an unknown supply looked numeric");
+    expect(zlyme::clock_text_ok("14:37") && !zlyme::clock_text_ok("14:37:00") && !zlyme::clock_text_ok("24:00"),
+           "the clock fixture accepted a bad time");
     if (fails)
         return 1;
     std::printf("zlyme-ui shell ok\n");

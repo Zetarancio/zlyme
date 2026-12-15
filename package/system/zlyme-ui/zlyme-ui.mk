@@ -77,6 +77,14 @@ define ZLYME_UI_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0644 $(@D)/theme/rail-tools.png $(TARGET_DIR)/usr/share/zlyme/ui/rail-tools.png
 	$(INSTALL) -D -m 0644 $(@D)/theme/rail-settings.png $(TARGET_DIR)/usr/share/zlyme/ui/rail-settings.png
 	$(INSTALL) -D -m 0644 $(@D)/theme/rail-quick.png $(TARGET_DIR)/usr/share/zlyme/ui/rail-quick.png
+	$(INSTALL) -D -m 0644 $(@D)/theme/status-wifi.png $(TARGET_DIR)/usr/share/zlyme/ui/status-wifi.png
+	$(INSTALL) -D -m 0644 $(@D)/theme/status-wifi-idle.png $(TARGET_DIR)/usr/share/zlyme/ui/status-wifi-idle.png
+	$(INSTALL) -D -m 0644 $(@D)/theme/status-wifi-off.png $(TARGET_DIR)/usr/share/zlyme/ui/status-wifi-off.png
+	$(INSTALL) -D -m 0644 $(@D)/theme/status-bt.png $(TARGET_DIR)/usr/share/zlyme/ui/status-bt.png
+	$(INSTALL) -D -m 0644 $(@D)/theme/status-bt-idle.png $(TARGET_DIR)/usr/share/zlyme/ui/status-bt-idle.png
+	$(INSTALL) -D -m 0644 $(@D)/theme/status-bt-off.png $(TARGET_DIR)/usr/share/zlyme/ui/status-bt-off.png
+	$(INSTALL) -D -m 0644 $(@D)/theme/status-battery.png $(TARGET_DIR)/usr/share/zlyme/ui/status-battery.png
+	$(INSTALL) -D -m 0644 $(@D)/theme/status-charging.png $(TARGET_DIR)/usr/share/zlyme/ui/status-charging.png
 	$(INSTALL) -D -m 0644 $(@D)/theme/DejaVuSans.ttf $(TARGET_DIR)/usr/share/zlyme/ui/DejaVuSans.ttf
 	$(INSTALL) -D -m 0644 $(@D)/theme/DejaVu-LICENSE $(TARGET_DIR)/usr/share/zlyme/ui/DejaVu-LICENSE
 	$(INSTALL) -D -m 0644 $(@D)/theme/AtkinsonHyperlegible-Regular.ttf $(TARGET_DIR)/usr/share/zlyme/ui/AtkinsonHyperlegible-Regular.ttf

@@ -325,6 +325,56 @@ watch() {
 	done
 }
 
+# Read-only. Does not change LEDs or call halt. Missing capacity is
+# unknown, not the 100 display fallback bat_cap uses for the LED.
+do_reading() {
+	local root c d t st on saw charging
+	root=$(ps_root)
+	if [ ! -d "$root" ]; then
+		printf 'capacity=unknown\ncharging=unknown\n'
+		return 0
+	fi
+	c=unknown
+	if c=$(bat_cap_raw); then
+		case "$c" in
+			''|*[!0-9]*) c=unknown ;;
+			*)
+				if [ "$c" -gt 100 ]; then
+					c=unknown
+				fi
+				;;
+		esac
+	else
+		c=unknown
+	fi
+	printf 'capacity=%s\n' "$c"
+	saw=0
+	charging=0
+	for d in "$root"/*; do
+		[ -f "$d/type" ] || continue
+		saw=1
+		t=$(cat "$d/type" 2>/dev/null || true)
+		case "$t" in
+			Battery|battery)
+				st=$(cat "$d/status" 2>/dev/null || true)
+				case "$st" in
+					Charging|Full) charging=1 ;;
+				esac
+				;;
+			*)
+				[ -f "$d/online" ] || continue
+				on=$(tr -d ' \t\r\n' < "$d/online" 2>/dev/null || true)
+				[ "$on" = 1 ] && charging=1
+				;;
+		esac
+	done
+	if [ "$saw" -eq 0 ]; then
+		printf 'charging=unknown\n'
+	else
+		printf 'charging=%s\n' "$charging"
+	fi
+}
+
 cmd=${1:-}
 [ -z "$cmd" ] && cmd=apply
 
@@ -367,8 +417,11 @@ case "$cmd" in
 	list)
 		printf '%s\n' battery off green red amber
 		;;
+	status)
+		do_reading
+		;;
 	*)
-		echo "usage: $0 {apply|battery|green|red|amber|off|charging|discharging|poweroff|watch|list}" >&2
+		echo "usage: $0 {apply|battery|green|red|amber|off|charging|discharging|poweroff|watch|list|status}" >&2
 		exit 1
 		;;
 esac

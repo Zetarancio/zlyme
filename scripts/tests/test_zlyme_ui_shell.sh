@@ -6,7 +6,8 @@ src=$ROOT/package/system/zlyme-ui/src
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 c++ -std=c++17 -Wall -Wextra -Werror -I"$src" -c -o "$work/model.o" "$src/shell_model.cpp"
-c++ -std=c++17 -Wall -Wextra -Werror -I"$src" -o "$work/shell" "$src/shell_test.cpp" "$work/model.o"
+c++ -std=c++17 -Wall -Wextra -Werror -I"$src" -o "$work/shell" \
+	"$src/shell_test.cpp" "$src/tool_parse.cpp" "$work/model.o"
 "$work/shell"
 c++ -std=c++17 -Wall -Wextra -Werror -I"$src" -o "$work/launch" "$src/launch_record.cpp" "$src/launch_record_test.cpp"
 "$work/launch"

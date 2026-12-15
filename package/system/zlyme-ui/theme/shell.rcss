@@ -79,6 +79,62 @@ body {
 	white-space: nowrap;
 }
 
+#rail-clock {
+	position: absolute;
+	left: 0px;
+	top: 392px;
+	width: 64px;
+	height: 22px;
+	font-size: 16px;
+	font-weight: bold;
+	line-height: 22px;
+	text-align: center;
+	color: #f2f3f5;
+}
+
+#wifi-icon {
+	position: absolute;
+	left: 6px;
+	top: 418px;
+	width: 22px;
+	height: 22px;
+}
+
+#bt-icon {
+	position: absolute;
+	left: 36px;
+	top: 418px;
+	width: 22px;
+	height: 22px;
+}
+
+#battery-icon {
+	position: absolute;
+	left: 2px;
+	top: 446px;
+	width: 22px;
+	height: 22px;
+}
+
+#battery-text {
+	position: absolute;
+	left: 24px;
+	top: 446px;
+	width: 38px;
+	height: 22px;
+	font-size: 14px;
+	line-height: 22px;
+	color: #f2f3f5;
+}
+
+.status-on {
+	image-color: #fa7c08;
+}
+
+.status-idle, .status-off {
+	image-color: #65666a;
+}
+
 #stage {
 	position: absolute;
 	left: 64px;

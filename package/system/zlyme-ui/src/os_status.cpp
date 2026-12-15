@@ -15,6 +15,23 @@ namespace {
 constexpr int kTimeoutMs = 1500;
 constexpr int kMaxBytes = 64;
 
+int rail_interval_ms() {
+    const char* env = std::getenv("ZLYME_UI_STATUS_INTERVAL_MS");
+    if (env == nullptr || env[0] == '\0')
+        return 10000;
+    int value = 0;
+    for (const char* p = env; *p != '\0'; ++p) {
+        if (*p < '0' || *p > '9')
+            return 10000;
+        value = value * 10 + (*p - '0');
+        if (value > 60000)
+            return 60000;
+    }
+    if (value < 50)
+        return 10000;
+    return value;
+}
+
 }  // namespace
 
 CommandResult run_bounded(const char* const* args, int timeout_ms, int max_bytes,
@@ -134,51 +151,92 @@ StatusWorker::StatusWorker() : impl_(new Impl) {
     impl_->event_type = registered;
     event_type_ = registered;
     impl_->thread = std::thread([this] {
+        const int interval = rail_interval_ms();
+        bool first = true;
+        auto read_link = [this](const char* tool, const char* verb, const char* key) {
+            const std::string bin = status_tool(tool);
+            const char* args[] = {bin.c_str(), verb, nullptr};
+            const CommandResult result = run_bounded(args, kTimeoutMs, 512, &impl_->stop);
+            if (!result.finished || result.killed || result.truncated || result.io_error ||
+                result.kill_failed || result.wait_failed || result.status != 0)
+                return LinkState::Unknown;
+            return parse_link_line(result.output, key);
+        };
         for (;;) {
+            bool gauges = false;
             std::uint64_t generation = 0;
             {
                 std::unique_lock<std::mutex> lock(impl_->mu);
-                impl_->cv.wait(lock, [this] { return impl_->stop || impl_->requested; });
-                if (impl_->stop)
+                if (!first) {
+                    impl_->cv.wait_for(lock, std::chrono::milliseconds(interval),
+                                       [this] { return impl_->stop.load() || impl_->requested; });
+                }
+                first = false;
+                if (impl_->stop.load())
                     return;
+                gauges = impl_->requested;
                 impl_->requested = false;
                 impl_->running = true;
                 generation = impl_->generation;
             }
-            const std::string volume_bin = status_tool("zlyme-audio");
-            const std::string bright_bin = status_tool("zlyme-brightness");
-            const char* volume_args[] = {volume_bin.c_str(), "getSystemVolume", nullptr};
-            const char* bright_args[] = {bright_bin.c_str(), "get", nullptr};
-            const CommandResult volume = run_bounded(volume_args, kTimeoutMs, kMaxBytes, &impl_->stop);
-            const CommandResult bright = run_bounded(bright_args, kTimeoutMs, kMaxBytes, &impl_->stop);
             StatusQuery query;
             query.generation = generation;
-            const int volume_value = [&] {
-                int parsed = -1;
-                return parse_tool_number(volume, 100, &parsed) ? parsed : -1;
-            }();
-            const int bright_value = [&] {
-                int parsed = -1;
-                return parse_tool_number(bright, 10, &parsed) ? parsed : -1;
-            }();
-            query.volume_ok = volume_value >= 0;
-            query.brightness_ok = bright_value >= 0;
-            if (query.volume_ok)
-                query.volume = volume_value;
-            if (query.brightness_ok)
-                query.brightness = bright_value;
+            if (gauges) {
+                const std::string volume_bin = status_tool("zlyme-audio");
+                const std::string bright_bin = status_tool("zlyme-brightness");
+                const char* volume_args[] = {volume_bin.c_str(), "getSystemVolume", nullptr};
+                const char* bright_args[] = {bright_bin.c_str(), "get", nullptr};
+                const CommandResult volume = run_bounded(volume_args, kTimeoutMs, kMaxBytes, &impl_->stop);
+                const CommandResult bright = run_bounded(bright_args, kTimeoutMs, kMaxBytes, &impl_->stop);
+                const int volume_value = [&] {
+                    int parsed = -1;
+                    return parse_tool_number(volume, 100, &parsed) ? parsed : -1;
+                }();
+                const int bright_value = [&] {
+                    int parsed = -1;
+                    return parse_tool_number(bright, 10, &parsed) ? parsed : -1;
+                }();
+                query.gauges = true;
+                query.volume_ok = volume_value >= 0;
+                query.brightness_ok = bright_value >= 0;
+                if (query.volume_ok)
+                    query.volume = volume_value;
+                if (query.brightness_ok)
+                    query.brightness = bright_value;
+            }
+            if (!impl_->stop.load()) {
+                query.wifi = read_link("zlyme-wifi", "link", "wifi");
+                if (!impl_->stop.load())
+                    query.bluetooth = read_link("zlyme-bluetooth", "status", "bluetooth");
+                if (!impl_->stop.load()) {
+                    const std::string power_bin = status_tool("zlyme-led");
+                    const char* power_args[] = {power_bin.c_str(), "status", nullptr};
+                    const CommandResult power = run_bounded(power_args, kTimeoutMs, 128, &impl_->stop);
+                    if (power.finished && !power.killed && !power.truncated && !power.io_error &&
+                        !power.kill_failed && !power.wait_failed && power.status == 0)
+                        parse_power_status(power.output, &query.battery_known, &query.battery, &query.charging);
+                }
+            }
             bool wake = false;
             Uint32 event_type = 0;
             {
                 std::lock_guard<std::mutex> lock(impl_->mu);
                 impl_->running = false;
-                if (!impl_->stop && generation == impl_->generation) {
+                const bool current = !gauges || generation == impl_->generation;
+                if (!impl_->stop.load() && current) {
+                    if (!gauges) {
+                        query.volume = impl_->query.volume;
+                        query.brightness = impl_->query.brightness;
+                        query.volume_ok = impl_->query.volume_ok;
+                        query.brightness_ok = impl_->query.brightness_ok;
+                        query.gauges = false;
+                    }
                     impl_->query = query;
                     impl_->ready = true;
                     wake = impl_->event_type != 0;
                     event_type = impl_->event_type;
                 }
-                if (impl_->stop)
+                if (impl_->stop.load())
                     return;
             }
             if (wake) {

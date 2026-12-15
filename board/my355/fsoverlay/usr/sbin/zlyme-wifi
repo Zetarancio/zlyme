@@ -25,7 +25,7 @@ SOCK="${WPA_CLI_SOCK:-/var/run/wpa_supplicant}"
 WPA_CLI="wpa_cli -p ${SOCK} -i ${IFACE}"
 
 usage() {
-	echo "usage: $0 scanlist|list|enable|disable|connect|disconnect|forget|status|country [XX|00]" >&2
+	echo "usage: $0 scanlist|list|enable|disable|connect|disconnect|forget|status|link|country [XX|00]" >&2
 	exit 1
 }
 
@@ -214,6 +214,34 @@ do_status() {
 	cli status
 }
 
+# One line for a reader. This does not enable the radio and does not
+# consult the saved wifi flag. Association is wpa_state=COMPLETED.
+do_link() {
+	root=${ZLYME_WIFI_SYS:-/sys/class/net}
+	present=0
+	[ -d "$root/$IFACE" ] && present=1
+	st=$(cli status | sed -n 's/^wpa_state=//p' | head -n 1)
+	case "$st" in
+		COMPLETED)
+			printf 'wifi=connected\n'
+			return 0
+			;;
+		?*)
+			printf 'wifi=disconnected\n'
+			return 0
+			;;
+	esac
+	if wifi_active; then
+		printf 'wifi=disconnected\n'
+		return 0
+	fi
+	if [ "$present" -eq 1 ]; then
+		printf 'wifi=off\n'
+		return 0
+	fi
+	printf 'wifi=unavailable\n'
+}
+
 # Persistent country is the global country= line in wpa_supplicant.conf.
 # No line means World/default (00). Never write country=00.
 WPA_CONF="${ZLYME_WPA_CONF:-${ZLYME_CFG:-/storage/.config}/wpa_supplicant.conf}"
@@ -398,6 +426,7 @@ case "$ACTION" in
 		do_forget "$1"
 		;;
 	status) do_status ;;
+	link) do_link ;;
 	country) do_country "$@" ;;
 	*) usage ;;
 esac
