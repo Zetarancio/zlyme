@@ -47,7 +47,7 @@ Exact parity with NextUI is not a requirement. A disposition is a plan, and the 
 | fe.select | n/a | none | The quickswitcher screen is replaced. |
 | fe.menu | redesign | 21F | The approved Quick Menu. |
 | fe.chords | keep | 21F | X resumes, power sleeps, MENU is the brightness modifier. FN1–FN3 do not exist on the Flip. |
-| fe.pico, fe.easyrpg | open | 21E | PICO is listed only with `pico8_64` and `pico8.dat`. Splore carts are not listed. An EasyRPG game directory is a row. Correction, 2026-12-15: a host shell run wrote a launch record only after a finished present check, and it did not reuse another cart's or another backend's result. Splore and device acceptance stay open. |
+| fe.pico, fe.easyrpg | open | 21E | PICO is listed only with `pico8_64` and `pico8.dat`. Splore carts are not listed. An EasyRPG game directory is a row. Correction, 2026-12-15: a host shell run wrote a launch record only after a finished present check, and it did not reuse another cart's or another backend's result. Splore and device acceptance stay open. Correction, 2026-12-15: that script driver is compiled only when `ZLYME_UI_HOST_TEST` is defined. The product binary does not include it. |
 | fe.rescan | replace | 21C1 | `SIGUSR1` to the frontend becomes a neutral notification. |
 | fe.first | replace; measured | 21C1, 21B, 21I | The boot order is accepted. The new frontend's first frame is measured. |
 | fe.hud, status.battery | redesign | 21D, 21I | NextUI's percentage is a setting that defaults to on. The approved default theme always shows it. |

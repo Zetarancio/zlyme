@@ -73,7 +73,10 @@ std::thread quick_read_thread;
 std::atomic<bool> quick_running{false};
 std::atomic<bool> quick_reading{false};
 std::atomic<bool> quick_press_pending{false};
+#ifdef ZLYME_UI_HOST_TEST
 std::atomic<int> quick_deferred{0};
+std::atomic<int> host_overlap{0};
+#endif
 std::atomic<int> quick_press_row{-1};
 std::atomic<int> quick_press_direction{0};
 std::atomic<bool> quick_dirty{false};
@@ -1269,7 +1272,9 @@ void start_quick(int row, int direction) {
         quick_press_row.store(row);
         quick_press_direction.store(direction);
         quick_press_pending.store(true);
+#ifdef ZLYME_UI_HOST_TEST
         quick_deferred.fetch_add(1);
+#endif
         quick_expect.store(true);
         return;
     }
@@ -1668,6 +1673,9 @@ PicoAnswer pico_answer(const std::string& key, std::uint64_t serial, bool fresh,
         start = decision.start;
         if (start != ProbeStart::None && running) {
             arm_relaunch(key, serial, backend);
+#ifdef ZLYME_UI_HOST_TEST
+            host_overlap.fetch_add(1);
+#endif
             start = ProbeStart::None;
             defer = true;
         } else if (start != ProbeStart::None) {
@@ -2162,9 +2170,13 @@ std::string about_rml() {
     return line(name) + line(device) + line(version);
 }
 
+// Host interaction driver. The product recipe does not define ZLYME_UI_HOST_TEST.
+#ifdef ZLYME_UI_HOST_TEST
 bool script_matches(const std::string& cond) {
     if (cond.compare(0, 8, "serial>=") == 0)
         return library_serial >= static_cast<std::uint64_t>(std::strtoull(cond.c_str() + 8, nullptr, 10));
+    if (cond.compare(0, 9, "overlap>=") == 0)
+        return host_overlap.load() >= static_cast<int>(std::strtol(cond.c_str() + 9, nullptr, 10));
     const auto eq = cond.find('=');
     if (eq == std::string::npos)
         return false;
@@ -2194,6 +2206,8 @@ bool script_matches(const std::string& cond) {
         const bool ready = pico_probe.launch.have && !pico_probe.launch.consumed && !pico_probe.running.load();
         if (value == "ready")
             return ready;
+        if (value == "running")
+            return pico_probe.running.load();
         if (value == "idle")
             return !pico_probe.running.load();
     }
@@ -2321,7 +2335,10 @@ bool drive_script() {
         }
         if (pending.compare(0, 13, "check-absent ") == 0) {
             const std::string file = pending.substr(13);
-            if (access(file.c_str(), F_OK) == 0) {
+            std::string meta;
+            if (file.size() < 5 || file.compare(file.size() - 5, 5, ".meta") != 0)
+                meta = file + ".meta";
+            if (access(file.c_str(), F_OK) == 0 || (!meta.empty() && access(meta.c_str(), F_OK) == 0)) {
                 std::cerr << "zlyme-ui: launch record appeared: " << file << '\n';
                 return false;
             }
@@ -2383,8 +2400,10 @@ std::string script_trace() {
             ch = ' ';
     }
     return " held=" + std::string(selection_held ? "1" : "0") + " serial=" + std::to_string(library_serial) +
-           " ident=" + ident + probe + " qd=" + std::to_string(quick_deferred.load()) + " qline=" + qline;
+           " ident=" + ident + probe + " qd=" + std::to_string(quick_deferred.load()) +
+           " ov=" + std::to_string(host_overlap.load()) + " qline=" + qline;
 }
+#endif
 
 }  // namespace
 
@@ -2572,15 +2591,21 @@ int shell_main(int argc, char** argv) {
                                                      ? std::to_string(model.status.brightness)
                                                      : (model.status.brightness_state == Reading::Missing ? "unavailable" : "pending"));
             }
+#ifdef ZLYME_UI_HOST_TEST
             std::cerr << script_trace() << '\n';
+#else
+            std::cerr << '\n';
+#endif
             if (!presented) {
                 presented = true;
                 accept_pad.store(true);
             }
+#ifdef ZLYME_UI_HOST_TEST
             if (!drive_script()) {
                 status = 1;
                 model.quit = true;
             }
+#endif
             if (demo && presented && !demo_sent) {
                 demo_sent = true;
                 if (pad_input) {

@@ -29,7 +29,7 @@ EOF
 work=$(mktemp -d)
 trap 'rm -rf "$work" "$stub"' EXIT
 # shellcheck disable=SC2046
-c++ -std=c++17 -Wall -Wextra -Werror -DRMLUI_SDL_VERSION_MAJOR=3 \
+c++ -std=c++17 -Wall -Wextra -Werror -DZLYME_UI_HOST_TEST -DRMLUI_SDL_VERSION_MAJOR=3 \
 	-I"$src" -I"$rmlui/Include" -I"$rmlui/Backends" -I"$stub" \
 	$(pkg-config --cflags sdl3 freetype2) \
 	-o "$work/zlyme-ui" \
@@ -42,6 +42,9 @@ c++ -std=c++17 -Wall -Wextra -Werror -DRMLUI_SDL_VERSION_MAJOR=3 \
 	"$rmlui/Backends/RmlUi_Backend_SDL_SDLrenderer.cpp" \
 	"$host/librmlui.a" \
 	$(pkg-config --libs sdl3 freetype2) -pthread
+command -v strings >/dev/null 2>&1 || fail "strings is required"
+strings "$work/zlyme-ui" | grep -F 'ZLYME_UI_SCRIPT' >/dev/null || fail "host build omitted the script interpreter"
+strings "$work/zlyme-ui" | grep -F 'script shell failed' >/dev/null || fail "host build omitted script shell execution"
 cat > "$work/zlyme-audio" << 'EOF'
 #!/bin/sh
 printf '%s\n' 40
@@ -177,7 +180,24 @@ run_script() {
 	fi
 }
 
+assert_no_launch() {
+	label=$1
+	if [ -e "$work/next" ] || [ -e "$work/next.meta" ]; then
+		fail "$label left a launch file ($(cat "$work/next" 2>/dev/null); $(cat "$work/next.meta" 2>/dev/null))"
+	fi
+}
+assert_launch() {
+	label=$1
+	rom=$2
+	[ -s "$work/next" ] || fail "$label wrote no launch record"
+	[ -s "$work/next.meta" ] || fail "$label wrote no launch metadata"
+	grep -F 'ZLYME1' "$work/next" >/dev/null || fail "$label record is not ZLYME1 ($(cat "$work/next"))"
+	grep -F "$rom" "$work/next" >/dev/null || fail "$label record names another game ($(cat "$work/next"))"
+	grep -F "$rom" "$work/next.meta" >/dev/null || fail "$label metadata names another game ($(cat "$work/next.meta"))"
+}
+
 # A. Keyboard: a replaced card must not launch the game now sitting on the old row.
+# Recovery and the later launch stay in that same process.
 mkdir -p "$work/a-card/Roms/Game Boy (GB)"
 printf 'a\n' > "$work/a-card/Roms/Game Boy (GB)/alpha.gb"
 printf 'b\n' > "$work/a-card/Roms/Game Boy (GB)/beta.gb"
@@ -201,23 +221,20 @@ key confirm
 end
 wait screen=details held=1
 check-absent /dev/null
-EOF
-# check-absent uses the launch path substituted below.
-sed "s#/dev/null#$work/next#" "$work/a-key.txt" > "$work/a-key-run.txt"
-run_script a-key "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/a-key-run.txt" key
-[ ! -e "$work/next" ] || fail "closing quick launched a substitute ($(cat "$work/next.meta" 2>/dev/null))"
-cat > "$work/a-pick.txt" << 'EOF'
-key confirm
-wait screen=library ready=1
-key confirm
-wait screen=games ready=1
+key back
+wait screen=games held=1
+key down
+wait screen=games held=0 row=0
 key confirm
 wait screen=details held=0
 key confirm
 EOF
-run_script a-pick "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/a-pick.txt" key
-grep -F 'beta.gb' "$work/next.meta" >/dev/null || fail "deliberate launch did not record beta ($(cat "$work/next.meta"))"
+# check-absent uses the launch path substituted below.
+sed "s#/dev/null#$work/next#" "$work/a-key.txt" > "$work/a-key-run.txt"
+run_script a-key "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/a-key-run.txt" key
+assert_launch "keyboard recovery" "beta.gb"
 grep -F 'uuid-b' "$work/next.meta" >/dev/null || fail "deliberate launch kept the old volume ($(cat "$work/next.meta"))"
+grep -F 'alpha.gb' "$work/next" >/dev/null && fail "deliberate launch recorded the removed game in the record"
 grep -F 'alpha.gb' "$work/next.meta" >/dev/null && fail "deliberate launch recorded the removed game"
 
 # A. The same close-and-confirm batch from the controller.
@@ -229,11 +246,9 @@ printf '%s\n' 1 > "$work/p-gen"
 printf '%s\t%s\n' "$work/p-card" uuid-p > "$work/p-vol"
 sed "s#/dev/null#$work/next#; s/^key /pad /" "$work/a-key.txt" > "$work/a-pad.txt"
 run_script a-pad "$work/p-card" "$work/p-libs" "$work/p-gen" "$work/p-vol" "$work/a-pad.txt" pad
-[ ! -e "$work/next" ] || fail "pad close launched a substitute"
-sed 's/^key /pad /' "$work/a-pick.txt" > "$work/a-pad-pick.txt"
-run_script a-pad-pick "$work/p-card" "$work/p-libs" "$work/p-gen" "$work/p-vol" "$work/a-pad-pick.txt" pad
-grep -F 'beta.gb' "$work/next.meta" >/dev/null || fail "pad launch did not record beta ($(cat "$work/next.meta"))"
+assert_launch "pad recovery" "beta.gb"
 grep -F 'uuid-b' "$work/next.meta" >/dev/null || fail "pad launch kept the old volume ($(cat "$work/next.meta"))"
+grep -F 'alpha.gb' "$work/next" >/dev/null && fail "pad launch recorded the removed game in the record"
 grep -F 'alpha.gb' "$work/next.meta" >/dev/null && fail "pad launch recorded the removed game"
 
 # B. Repeated collection lines stay distinct, then a replacement volume does not confirm the old index.
@@ -259,7 +274,8 @@ wait screen=details held=0
 key confirm
 EOF
 run_script c-repeat "$work/c-card" "$work/c-libs" "$work/c-gen" "$work/c-vol" "$work/c-repeat.txt" key
-grep -F 'alpha.gb' "$work/next.meta" >/dev/null || fail "the repeated entry did not launch alpha ($(cat "$work/next.meta"))"
+assert_launch "repeated collection entry" "alpha.gb"
+grep -F 'beta.gb' "$work/next" >/dev/null && fail "the repeated entry launched beta in the record"
 grep -F 'beta.gb' "$work/next.meta" >/dev/null && fail "the repeated entry launched beta"
 cat > "$work/c-replace.txt" << EOF
 key confirm
@@ -282,7 +298,7 @@ wait screen=details held=0
 key confirm
 EOF
 run_script c-replace "$work/c-card" "$work/c-libs" "$work/c-gen" "$work/c-vol" "$work/c-replace.txt" key
-grep -F 'beta.gb' "$work/next.meta" >/dev/null || fail "deliberate collection confirm did not record beta ($(cat "$work/next.meta"))"
+assert_launch "collection confirm" "beta.gb"
 grep -F 'uuid-new' "$work/next.meta" >/dev/null || fail "collection confirm kept the old volume"
 
 # C. Pico probe: failure, retry, removal without a new generation, and an abandoned result.
@@ -312,11 +328,11 @@ wait probe=ready
 key confirm
 EOF
 run_script pico-retry "$work/pico-card" "$work/pico-libs" "$work/pico-gen" "$work/pico-vol" "$work/pico-fail.txt" key
+assert_launch "retried Pico launch" "cart.p8"
 grep -F 'emulator=-' "$work/next.meta" >/dev/null || {
 	cp "$work/pico-retry.err" /tmp/zlyme-pico-retry.err
 	fail "a retried Pico launch did not use the fresh pair ($(cat "$work/next.meta" 2>/dev/null))"
 }
-grep -F 'cart.p8' "$work/next.meta" >/dev/null || fail "a retried Pico launch recorded another game"
 cp "$runtime" "$work/pico-runtime.sh"
 rm -f "$work/pico-card/Bios/PICO/pico8.dat" "$work/pico-card/Bios/PICO/pico8_64"
 printf 'bin\n' > "$work/pico-card/Bios/PICO/pico8_64"
@@ -342,10 +358,10 @@ check-absent $work/next
 quit
 EOF
 run_script pico-drop "$work/pico-card" "$work/pico-libs" "$work/pico-gen" "$work/pico-vol" "$work/pico-drop.txt" key
-if [ -e "$work/next" ]; then
-	cp "$work/next.meta" /tmp/zlyme-pico-drop.meta
+if [ -e "$work/next" ] || [ -e "$work/next.meta" ]; then
+	cp "$work/next.meta" /tmp/zlyme-pico-drop.meta 2>/dev/null || true
 	cp "$work/pico-drop.err" /tmp/zlyme-pico-drop.err
-	fail "an abandoned Pico result launched after the pair was removed ($(cat "$work/next.meta"))"
+	fail "an abandoned Pico result launched after the pair was removed ($(cat "$work/next" 2>/dev/null); $(cat "$work/next.meta" 2>/dev/null))"
 fi
 
 # Another game must not consume the result started for the first cart.
@@ -379,7 +395,8 @@ wait probe=ready
 key confirm
 EOF
 run_script pico-other "$work/pico2-card" "$work/pico2-libs" "$work/pico2-gen" "$work/pico2-vol" "$work/pico-other.txt" key
-grep -F 'beta.p8' "$work/next.meta" >/dev/null || fail "the other cart did not launch ($(cat "$work/next.meta" 2>/dev/null))"
+assert_launch "other cart" "beta.p8"
+grep -F 'alpha.p8' "$work/next" >/dev/null && fail "the other cart consumed alpha's result in the record"
 grep -F 'alpha.p8' "$work/next.meta" >/dev/null && fail "the other cart consumed alpha's result"
 grep -F 'emulator=-' "$work/next.meta" >/dev/null || fail "the other cart did not use native"
 
@@ -409,9 +426,9 @@ wait probe=ready
 key confirm
 EOF
 run_script pico-backend "$work/pico3-card" "$work/pico3-libs" "$work/pico3-gen" "$work/pico3-vol" "$work/pico-backend.txt" key
+assert_launch "selected backend" "cart.p8"
 grep -F 'emulator=fake08' "$work/next.meta" >/dev/null || fail "the selected backend did not launch ($(cat "$work/next.meta" 2>/dev/null))"
 grep -F 'emulator=-' "$work/next.meta" >/dev/null && fail "the native result launched the other backend"
-grep -F 'cart.p8' "$work/next.meta" >/dev/null || fail "the other backend recorded another game"
 
 # D. Quick Menu: a press during the opening read, per-row results, a failed get, and return.
 cat > "$work/quick.txt" << 'EOF'
@@ -448,7 +465,7 @@ run_script quick-pad "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "
 grep -F ' qd=1 ' "$work/quick-pad.err" >/dev/null || fail "a pad press during the opening read was not queued"
 grep -F 'qline=readback failed' "$work/quick-pad.err" >/dev/null || fail "a pad press did not keep the failed service read"
 
-# A confirm while an abandoned probe is still running must start another check, not a launch.
+# A confirm while an abandoned probe is still blocked must start another check, not a launch.
 mkdir -p "$work/pico4-card/Roms/Pico-8 (PICO)" "$work/pico4-card/Bios/PICO"
 printf 'cart\n' > "$work/pico4-card/Roms/Pico-8 (PICO)/cart.p8"
 printf 'bin\n' > "$work/pico4-card/Bios/PICO/pico8_64"
@@ -456,8 +473,16 @@ printf 'dat\n' > "$work/pico4-card/Bios/PICO/pico8.dat"
 printf '%s\n' "$work/pico4-card" > "$work/pico4-libs"
 printf '%s\n' 1 > "$work/pico4-gen"
 printf '%s\t%s\n' "$work/pico4-card" uuid-pico4 > "$work/pico4-vol"
-cat > "$work/pico-runtime.sh" << 'EOF'
-zlyme_pico_any() { sleep 0.8; return 0; }
+rm -f "$work/pico-gate" "$work/pico-release"
+mkfifo "$work/pico-gate"
+cat > "$work/pico-runtime.sh" << EOF
+zlyme_pico_any() {
+	if [ -f "$work/pico-release" ]; then
+		return 0
+	fi
+	read -r _ < "$work/pico-gate" || return 2
+	return 0
+}
 zlyme_pico_find() { return 0; }
 EOF
 cat > "$work/pico-overlap.txt" << EOF
@@ -468,17 +493,21 @@ wait screen=games ready=1 row=0
 key confirm
 wait screen=details held=0
 key confirm
+wait probe=running
 key back
-wait screen=games
+wait screen=games probe=running
 key confirm
-wait screen=details held=0
+wait screen=details held=0 probe=running
 key confirm
+wait overlap>=1 probe=running
 check-absent $work/next
+shell : > "$work/pico-release" && printf '%s\n' go > "$work/pico-gate"
 wait probe=ready
 key confirm
 EOF
 run_script pico-overlap "$work/pico4-card" "$work/pico4-libs" "$work/pico4-gen" "$work/pico4-vol" "$work/pico-overlap.txt" key
+grep -F ' run=1 ' "$work/pico-overlap.err" | grep -F ' ov=1 ' >/dev/null || fail "the replacement confirm was not taken while the probe was running"
+assert_launch "abandoned probe retry" "cart.p8"
 grep -F 'emulator=-' "$work/next.meta" >/dev/null || fail "a confirm during an abandoned probe did not launch ($(cat "$work/next.meta" 2>/dev/null))"
-grep -F 'cart.p8' "$work/next.meta" >/dev/null || fail "the abandoned-probe retry recorded another game"
 
 echo "zlyme-ui host ok"
