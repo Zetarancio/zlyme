@@ -381,6 +381,8 @@ Follow-up, 2026-12-15. Review `d7c5686d-9e15-4d6b-a891-623d2bf76723` confirmed t
 
 Pico probe, 2026-12-15. `zlyme_pico_any` and `zlyme_pico_find` return 2 when `mktemp` fails. A completed search that finds no pair still returns 1. Callers that only test success still fail closed. The shell probe prints `pico-status=present`, `absent`, or `failed`. Only `absent` may offer `fake08`. `getSystemVolume` is labeled as the saved route percent. A host SDL/RmlUi sequence that closes Quick Menu and confirms in the same batch after a published scan has not been run. That sequence remains validation debt.
 
+CI, 2026-12-15. Validation runs [49506942448](https://github.com/Zetarancio/zlyme/actions/runs/49506942448) and [49506951447](https://github.com/Zetarancio/zlyme/actions/runs/49506951447) failed because `scripts/tests/test_zlyme_ui_shell.sh` compiled the probe test with host SDL3 headers. The Ubuntu 24.04 runner does not provide them. Classification, request identity, volume interpretation, and runtime discovery stay in that script and do not need those headers. SDL event delivery and the `run_bounded` timeout stay in `scripts/tests/test_zlyme_ui_sdl.sh`, which fails if `pkg-config` cannot see SDL3. A launch asks for a new probe. The display may keep its own. The status line must be the whole record.
+
 ## Sequence
 
 | Phase | Deliverable and gate |

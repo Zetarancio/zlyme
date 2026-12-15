@@ -1,12 +1,21 @@
 #include "probe_result.h"
 
-#include <SDL3/SDL.h>
-
 namespace zlyme {
 namespace {
 
-bool has_status(const std::string& output, const char* status) {
-    return output.find(status) != std::string::npos;
+std::string status_record(std::string output) {
+    if (!output.empty() && output.back() == '\n')
+        output.pop_back();
+    if (!output.empty() && output.back() == '\r')
+        output.pop_back();
+    return output;
+}
+
+bool same_request(const ProbeSlot& slot, const std::string& key, std::uint64_t serial, const std::string& backend,
+                  bool use_backend) {
+    if (!slot.have || key.empty() || slot.key != key || slot.serial != serial)
+        return false;
+    return !use_backend || slot.backend == backend;
 }
 
 }  // namespace
@@ -15,12 +24,10 @@ PicoAnswer classify_pico(const CommandResult& result) {
     if (!result.started || !result.finished || result.killed || result.truncated || result.io_error ||
         result.kill_failed || result.wait_failed || result.status != 0)
         return PicoAnswer::Failed;
-    const bool present = has_status(result.output, "pico-status=present");
-    const bool absent = has_status(result.output, "pico-status=absent");
-    const bool failed = has_status(result.output, "pico-status=failed");
-    if (present && !absent && !failed)
+    const std::string record = status_record(result.output);
+    if (record == "pico-status=present")
         return PicoAnswer::Present;
-    if (absent && !present && !failed)
+    if (record == "pico-status=absent")
         return PicoAnswer::Absent;
     return PicoAnswer::Failed;
 }
@@ -34,6 +41,39 @@ bool pico_probe_settled(PicoAnswer answer) {
     return answer == PicoAnswer::Present || answer == PicoAnswer::Absent;
 }
 
+ProbeDecision decide_probe(const ProbeSlot& display, const ProbeSlot& launch, bool inflight, bool inflight_launch,
+                           const std::string& inflight_key, std::uint64_t inflight_serial,
+                           const std::string& inflight_backend, bool fresh, const std::string& key,
+                           std::uint64_t serial, const std::string& backend) {
+    ProbeDecision decision;
+    if (key.empty())
+        return decision;
+    if (fresh) {
+        if (launch.have && !launch.consumed && same_request(launch, key, serial, backend, true)) {
+            decision.answer = launch.answer;
+            decision.consume_launch = true;
+            return decision;
+        }
+        if (inflight && inflight_launch && inflight_key == key && inflight_serial == serial &&
+            inflight_backend == backend)
+            return decision;
+        if (inflight)
+            return decision;
+        decision.start = ProbeStart::Launch;
+        return decision;
+    }
+    if (same_request(display, key, serial, backend, false)) {
+        decision.answer = display.answer;
+        return decision;
+    }
+    if (inflight && !inflight_launch && inflight_key == key && inflight_serial == serial)
+        return decision;
+    if (inflight)
+        return decision;
+    decision.start = ProbeStart::Display;
+    return decision;
+}
+
 VolumeReadback volume_readback(const CommandResult& result) {
     VolumeReadback lines;
     lines.effective = "hardware unread";
@@ -43,20 +83,6 @@ VolumeReadback volume_readback(const CommandResult& result) {
     else
         lines.saved = "saved " + std::to_string(number);
     return lines;
-}
-
-bool signal_completion(std::uint32_t event_type, std::atomic<bool>* expect, std::atomic<bool>* dirty) {
-    if (dirty != nullptr)
-        dirty->store(true);
-    if (expect != nullptr)
-        expect->store(true);
-    if (event_type == 0)
-        return false;
-    SDL_Event event{};
-    event.type = event_type;
-    if (!SDL_PushEvent(&event))
-        return false;
-    return true;
 }
 
 const char* pico_probe_shell() {

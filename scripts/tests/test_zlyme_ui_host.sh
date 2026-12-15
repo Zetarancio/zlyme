@@ -33,7 +33,8 @@ c++ -std=c++17 -Wall -Wextra -Werror -DRMLUI_SDL_VERSION_MAJOR=3 \
 	-I"$src" -I"$rmlui/Include" -I"$rmlui/Backends" -I"$stub" \
 	$(pkg-config --cflags sdl3 freetype2) \
 	-o "$work/zlyme-ui" \
-	"$src/shell_model.cpp" "$src/shell_view.cpp" "$src/os_status.cpp" "$src/library.cpp" \
+	"$src/shell_model.cpp" "$src/shell_view.cpp" "$src/os_status.cpp" "$src/tool_parse.cpp" \
+	"$src/probe_result.cpp" "$src/probe_notify.cpp" "$src/library.cpp" \
 	"$src/launch_record.cpp" \
 	"$src/screenshot_path.cpp" "$src/tracer.cpp" \
 	"$rmlui/Backends/RmlUi_Platform_SDL.cpp" \

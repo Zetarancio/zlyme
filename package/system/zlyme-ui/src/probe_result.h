@@ -15,12 +15,37 @@ namespace zlyme {
 enum class PicoAnswer { Unchecked, Present, Absent, Failed };
 
 // Every process failure is Failed. A clean exit is Present or Absent only
-// when the output names that one status. Anything else is Failed.
+// when the whole record is that one status line. A substring is Failed.
 PicoAnswer classify_pico(const CommandResult& result);
 
 // A stored answer belongs to one game and one published library scan.
 bool pico_result_current(const std::string& held_key, std::uint64_t held_serial, const std::string& key,
                          std::uint64_t serial);
+
+// One cached answer. Launch also records the backend id the request named.
+struct ProbeSlot {
+    bool have = false;
+    bool consumed = false;
+    PicoAnswer answer = PicoAnswer::Unchecked;
+    std::string key;
+    std::uint64_t serial = 0;
+    std::string backend;
+};
+
+enum class ProbeStart { None, Display, Launch };
+
+// Display may reuse its slot. A launch does not. consume_launch is set when
+// the caller should mark that launch slot used, so the next request can retry.
+struct ProbeDecision {
+    PicoAnswer answer = PicoAnswer::Unchecked;
+    ProbeStart start = ProbeStart::None;
+    bool consume_launch = false;
+};
+
+ProbeDecision decide_probe(const ProbeSlot& display, const ProbeSlot& launch, bool inflight, bool inflight_launch,
+                           const std::string& inflight_key, std::uint64_t inflight_serial,
+                           const std::string& inflight_backend, bool fresh, const std::string& key,
+                           std::uint64_t serial, const std::string& backend);
 
 // Present or absent. Pending and failed do not authorize any backend id.
 bool pico_probe_settled(PicoAnswer answer);
