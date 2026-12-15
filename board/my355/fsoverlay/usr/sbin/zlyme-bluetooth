@@ -100,32 +100,58 @@ do_status() {
 		printf 'bluetooth=unknown\n'
 		return 0
 	fi
-	powered=$("$dbus" --system --print-reply --dest=org.bluez /org/bluez/hci0 \
+	adapter=$(basename "$hci")
+	run_dbus() {
+		if command -v timeout >/dev/null 2>&1; then
+			timeout 1 "$dbus" "$@"
+		else
+			"$dbus" "$@"
+		fi
+	}
+	powered=$(run_dbus --system --print-reply --dest=org.bluez "/org/bluez/$adapter" \
 		org.freedesktop.DBus.Properties.Get \
 		string:org.bluez.Adapter1 string:Powered 2>/dev/null) || {
 		printf 'bluetooth=unknown\n'
 		return 0
 	}
-	case "$powered" in
-		*"boolean false"*)
-			printf 'bluetooth=off\n'
-			return 0
-			;;
-		*"boolean true"*) ;;
-		*)
-			printf 'bluetooth=unknown\n'
-			return 0
-			;;
-	esac
-	objs=$("$dbus" --system --print-reply --dest=org.bluez / \
+	true_n=$(printf '%s\n' "$powered" | grep -c 'boolean true' || true)
+	false_n=$(printf '%s\n' "$powered" | grep -c 'boolean false' || true)
+	if [ "$true_n" -eq 1 ] && [ "$false_n" -eq 0 ]; then
+		:
+	elif [ "$false_n" -eq 1 ] && [ "$true_n" -eq 0 ]; then
+		printf 'bluetooth=off\n'
+		return 0
+	else
+		printf 'bluetooth=unknown\n'
+		return 0
+	fi
+	objs=$(run_dbus --system --print-reply --dest=org.bluez / \
 		org.freedesktop.DBus.ObjectManager.GetManagedObjects 2>/dev/null) || {
 		printf 'bluetooth=unknown\n'
 		return 0
 	}
-	if printf '%s\n' "$objs" | awk '
-		/string "Connected"/ { hit = 1; next }
-		hit && /boolean true/ { found = 1; exit }
-		hit && /boolean false/ { hit = 0 }
+	# Only Device1 Connected on this adapter. Another adapter, or the
+	# same word on a different interface, is not a connection.
+	if printf '%s\n' "$objs" | awk -v prefix="/org/bluez/$adapter/" '
+		/object path "/ {
+			path = $0
+			sub(/.*object path "/, "", path)
+			sub(/".*/, "", path)
+			iface = ""
+			next
+		}
+		/string "org\.bluez\./ {
+			iface = $0
+			sub(/.*string "/, "", iface)
+			sub(/".*/, "", iface)
+			next
+		}
+		/string "Connected"/ {
+			want = (iface == "org.bluez.Device1" && index(path, prefix) == 1)
+			next
+		}
+		want && /boolean true/ { found = 1; exit }
+		want && /boolean false/ { want = 0 }
 		END { exit found ? 0 : 1 }
 	'; then
 		printf 'bluetooth=connected\n'

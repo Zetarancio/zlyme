@@ -574,11 +574,12 @@ printf 'wifi=connected\n' > "$work/zlyme-wifi.out"
 printf 'bluetooth=disconnected\n' > "$work/zlyme-bluetooth.out"
 printf 'capacity=82\ncharging=0\n' > "$work/zlyme-led.out"
 cat > "$work/rail.txt" << EOF
-wait wifi=connected bt=disconnected bat=82 charge=0
+wait screen=home row=0 stable=1 wifi=connected bt=disconnected bat=82 charge=0
 shell printf 'wifi=off\\n' > "$work/zlyme-wifi.out"
 shell printf 'bluetooth=unknown\\n' > "$work/zlyme-bluetooth.out"
 shell printf 'capacity=10\\ncharging=1\\n' > "$work/zlyme-led.out"
-wait wifi=off bt=unknown bat=10 charge=1
+wait screen=home row=0 stable=1 wifi=off bt=unknown bat=10 charge=1
+check-absent $work/next
 quit
 EOF
 # A failed battery command must not hide a valid radio reading.

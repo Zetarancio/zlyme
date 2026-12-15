@@ -1,3 +1,4 @@
+#include "deadline.h"
 #include "os_status.h"
 #include "shell_model.h"
 
@@ -217,6 +218,17 @@ int main() {
     expect(!known && charging == -1, "an unknown supply looked numeric");
     expect(zlyme::clock_text_ok("14:37") && !zlyme::clock_text_ok("14:37:00") && !zlyme::clock_text_ok("24:00"),
            "the clock fixture accepted a bad time");
+    zlyme::parse_power_status("capacity=82\ncapacity=10\ncharging=0\n", &known, &capacity, &charging);
+    expect(!known && charging == 0, "a duplicate capacity stayed numeric");
+    zlyme::parse_power_status("capacity=82\ncharging=0\ncharging=1\n", &known, &capacity, &charging);
+    expect(known && capacity == 82 && charging == -1, "a duplicate charging line hid the percentage");
+    zlyme::parse_power_status("noise=1\ncapacity=40\ncharging=1\n", &known, &capacity, &charging);
+    expect(known && capacity == 40 && charging == 1, "an unexpected field hid the supply");
+    expect(zlyme::parse_link_line("wifi=connected\nwifi=off\n", "wifi") == zlyme::LinkState::Unknown,
+           "a duplicate link looked connected");
+    expect(zlyme::clock_wait_ms(59500) == 500, "the clock skipped the rest of the minute");
+    expect(zlyme::clock_wait_ms(0) == 60000, "the clock boundary did not wait a minute");
+    expect(zlyme::clock_wait_ms(59999) == 1, "the last millisecond of the minute was skipped");
     if (fails)
         return 1;
     std::printf("zlyme-ui shell ok\n");

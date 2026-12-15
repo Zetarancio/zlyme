@@ -214,25 +214,43 @@ do_status() {
 	cli status
 }
 
+# Known wpa_supplicant states. Anything else is not a disconnection.
+wifi_kind() {
+	case "$1" in
+		COMPLETED) printf 'connected\n' ;;
+		DISCONNECTED|INACTIVE|SCANNING|AUTHENTICATING|ASSOCIATING|ASSOCIATED|4WAY_HANDSHAKE|GROUP_HANDSHAKE)
+			printf 'disconnected\n'
+			;;
+		INTERFACE_DISABLED) printf 'off\n' ;;
+		*) printf 'unknown\n' ;;
+	esac
+}
+
 # One line for a reader. This does not enable the radio and does not
-# consult the saved wifi flag. Association is wpa_state=COMPLETED.
+# consult the saved wifi flag. A failed or timed-out status read is
+# unknown while the supplicant is alive, not a confirmed disconnection.
 do_link() {
 	root=${ZLYME_WIFI_SYS:-/sys/class/net}
 	present=0
+	out=
+	rc=0
 	[ -d "$root/$IFACE" ] && present=1
-	st=$(cli status | sed -n 's/^wpa_state=//p' | head -n 1)
-	case "$st" in
-		COMPLETED)
-			printf 'wifi=connected\n'
-			return 0
-			;;
-		?*)
-			printf 'wifi=disconnected\n'
-			return 0
-			;;
-	esac
+	if command -v timeout >/dev/null 2>&1; then
+		# shellcheck disable=SC2086
+		out=$(timeout 1 $WPA_CLI status 2>/dev/null)
+		rc=$?
+	else
+		out=$(cli status)
+		rc=$?
+	fi
+	st=$(printf '%s\n' "$out" | sed -n 's/^wpa_state=//p' | head -n 1)
+	if [ "$rc" -eq 0 ] && [ -n "$st" ]; then
+		kind=$(wifi_kind "$st")
+		printf 'wifi=%s\n' "$kind"
+		return 0
+	fi
 	if wifi_active; then
-		printf 'wifi=disconnected\n'
+		printf 'wifi=unknown\n'
 		return 0
 	fi
 	if [ "$present" -eq 1 ]; then

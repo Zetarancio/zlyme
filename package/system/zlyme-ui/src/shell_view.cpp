@@ -65,7 +65,13 @@ struct RailView {
 };
 RailView rail_view;
 std::string clock_shown;
-std::uint32_t clock_event = 0;
+bool rail_dirty = false;
+#ifdef ZLYME_UI_HOST_TEST
+int list_builds = 0;
+int rail_applies = 0;
+int rail_builds_prev = -1;
+int rail_builds_now = -1;
+#endif
 bool try_launch();
 bool open_collection_entry();
 void start_quick(int row, int direction);
@@ -2110,9 +2116,11 @@ const char* link_name(LinkState state) {
 #endif
 
 std::string current_clock() {
+#ifdef ZLYME_UI_HOST_TEST
     const char* fixed = std::getenv("ZLYME_UI_CLOCK");
     if (fixed != nullptr && fixed[0] != '\0')
         return clock_text_ok(fixed) ? std::string(fixed) : std::string();
+#endif
     const std::time_t now = std::time(nullptr);
     if (now == static_cast<std::time_t>(-1))
         return {};
@@ -2124,22 +2132,18 @@ std::string current_clock() {
     return buf;
 }
 
-Uint32 on_clock_timer(void*, SDL_TimerID, Uint32) {
-    if (clock_event != 0) {
-        SDL_Event event{};
-        event.type = clock_event;
-        SDL_PushEvent(&event);
-    }
+// 0 means the host clock fixture is fixed and must not wake the loop.
+std::uint64_t minute_wake(std::uint64_t now) {
+#ifdef ZLYME_UI_HOST_TEST
+    const char* fixed = std::getenv("ZLYME_UI_CLOCK");
+    if (fixed != nullptr && fixed[0] != '\0')
+        return 0;
+#endif
     struct timespec ts{};
     if (clock_gettime(CLOCK_REALTIME, &ts) != 0)
-        return 60000;
+        return now + 60000;
     const int into = static_cast<int>(ts.tv_sec % 60) * 1000 + static_cast<int>(ts.tv_nsec / 1000000);
-    int remain = 60000 - into;
-    // remain 0 is already the boundary this callback just woke. The next
-    // wake is one minute later. A short remainder still waits for this minute.
-    if (remain < 1)
-        remain = 60000;
-    return static_cast<Uint32>(remain);
+    return now + static_cast<std::uint64_t>(clock_wait_ms(into));
 }
 
 void paint_icon(Rml::ElementDocument* document, const char* id, LinkState state, const char* connected,
@@ -2189,6 +2193,9 @@ void set_rml(Rml::ElementDocument* document, const char* id, const std::string& 
 }
 
 void show_screen(Rml::ElementDocument* document) {
+#ifdef ZLYME_UI_HOST_TEST
+    list_builds += 1;
+#endif
     paint_rail(document);
     auto page = [&](const char* id, bool on) {
         if (Rml::Element* element = document->GetElementById(id))
@@ -2500,6 +2507,12 @@ bool script_matches(const std::string& cond) {
         const std::string& line = key == "qresult" ? quick_lines[model.row] : quick_saved[model.row];
         return line.find(value) != std::string::npos;
     }
+    if (key == "builds")
+        return std::to_string(list_builds) == value;
+    if (key == "stable") {
+        const bool stable = rail_applies >= 2 && rail_builds_prev >= 0 && rail_builds_prev == rail_builds_now;
+        return (stable ? "1" : "0") == value;
+    }
     if (key == "wifi" || key == "bt" || key == "bat" || key == "charge") {
         if (!rail_view.seen)
             return false;
@@ -2725,7 +2738,8 @@ std::string script_trace() {
     }
     return " held=" + std::string(selection_held ? "1" : "0") + " serial=" + std::to_string(library_serial) +
            " ident=" + ident + probe + " qd=" + std::to_string(quick_deferred.load()) +
-           " ov=" + std::to_string(host_overlap.load()) + " qline=" + qline;
+           " ov=" + std::to_string(host_overlap.load()) + " builds=" + std::to_string(list_builds) +
+           " qline=" + qline;
 }
 #endif
 
@@ -2792,14 +2806,6 @@ int shell_main(int argc, char** argv) {
     }
     if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD))
         std::cerr << "zlyme-ui: gamepad subsystem unavailable: " << SDL_GetError() << '\n';
-    const char* clock_fixture = std::getenv("ZLYME_UI_CLOCK");
-    if (clock_fixture == nullptr || clock_fixture[0] == '\0') {
-        const Uint32 registered = SDL_RegisterEvents(1);
-        if (registered != 0) {
-            clock_event = registered;
-            SDL_AddTimer(on_clock_timer(nullptr, 0, 0), on_clock_timer, nullptr);
-        }
-    }
     const bool watch = SDL_AddEventWatch(watch_pad, nullptr);
     std::vector<OpenPad> pads;
     open_current_pads(&pads);
@@ -2927,19 +2933,31 @@ int shell_main(int argc, char** argv) {
             const std::string face = current_clock();
             if (face != clock_shown) {
                 clock_shown = face;
-                dirty = true;
+                rail_dirty = true;
             }
             StatusQuery query;
             if (worker.take(&query)) {
-                if (query.gauges)
+                if (query.gauges) {
                     note_status(&model, query.volume, query.volume_ok, query.brightness, query.brightness_ok);
+                    dirty = true;
+                }
+                const bool same = rail_view.seen && rail_view.wifi == query.wifi &&
+                                  rail_view.bluetooth == query.bluetooth &&
+                                  rail_view.battery_known == query.battery_known &&
+                                  rail_view.battery == query.battery && rail_view.charging == query.charging;
                 rail_view.wifi = query.wifi;
                 rail_view.bluetooth = query.bluetooth;
                 rail_view.battery_known = query.battery_known;
                 rail_view.battery = query.battery;
                 rail_view.charging = query.charging;
                 rail_view.seen = true;
-                dirty = true;
+                if (!same)
+                    rail_dirty = true;
+#ifdef ZLYME_UI_HOST_TEST
+                rail_builds_prev = rail_builds_now;
+                rail_builds_now = list_builds;
+                rail_applies += 1;
+#endif
             }
             if (model.quit)
                 break;
@@ -2947,6 +2965,10 @@ int shell_main(int argc, char** argv) {
                 show_screen(document);
                 last_visual_change = SDL_GetTicks();
                 dirty = false;
+                rail_dirty = false;
+            } else if (rail_dirty && document != nullptr) {
+                paint_rail(document);
+                rail_dirty = false;
             }
             context->Update();
             Backend::BeginFrame();
@@ -3048,16 +3070,22 @@ int shell_main(int argc, char** argv) {
             if (SDL_PeepEvents(&pending, 1, SDL_PEEKEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST) > 0)
                 continue;
             const auto start = static_cast<std::uint64_t>(SDL_GetTicks());
-            const Deadline deadline = next_deadline(context->GetNextUpdateDelay(), start);
+            Deadline deadline = next_deadline(context->GetNextUpdateDelay(), start);
+            const std::uint64_t minute = minute_wake(start);
+            if (minute != 0 && (!deadline || minute < *deadline))
+                deadline = minute;
             int wait = wait_ms(deadline, static_cast<std::uint64_t>(SDL_GetTicks()));
             const bool scan_ready = scan_state != nullptr && scan_state->done.load();
-            if (wait < 0 && (worker.event_type() == 0 || worker.busy() || library_scanning.load() ||
-                             library_refresh.load() || scan_ready || quick_expect.load() || pico_expect.load()))
+            // Event type 0 cannot wake the wait. A minute deadline must not
+            // hide that poll, or a scan that finished without an event.
+            const bool poll = worker.event_type() == 0 || worker.busy() || library_scanning.load() ||
+                              library_refresh.load() || scan_ready || quick_expect.load() || pico_expect.load();
+            if (poll && (wait < 0 || wait > 50))
                 wait = 50;
-            if (wait < 0 && demo && !shot && !screenshot.empty())
+            if (demo && !shot && !screenshot.empty() && (wait < 0 || wait > 50))
                 wait = 50;
 #ifdef ZLYME_UI_HOST_TEST
-            if (wait < 0 && !host_shot_path.empty())
+            if (!host_shot_path.empty() && (wait < 0 || wait > 50))
                 wait = 50;
 #endif
             if (wait == 0)
@@ -3073,6 +3101,9 @@ int shell_main(int argc, char** argv) {
         }
     }
 #ifdef ZLYME_UI_HOST_TEST
+    // The host script exits here so a failed image load cannot wedge
+    // static teardown. This does not run worker.stop(), the library
+    // watch, or Rml::Shutdown. Production shutdown is the path below.
     std::cerr << "zlyme-ui: shell exit status " << status << "\n";
     std::cerr.flush();
     _exit(status);

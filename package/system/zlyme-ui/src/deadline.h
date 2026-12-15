@@ -25,6 +25,16 @@ inline Deadline next_deadline(double delay, std::uint64_t frame_start) {
     return frame_start + milliseconds;
 }
 
+// Milliseconds until the next minute. into_minute_ms is 0..59999.
+// Zero means this instant is already the boundary, so the next wake
+// is a full minute later. A short remainder still waits for this minute.
+inline int clock_wait_ms(int into_minute_ms) {
+    if (into_minute_ms < 0 || into_minute_ms >= 60000)
+        return 60000;
+    const int remain = 60000 - into_minute_ms;
+    return remain < 1 ? 60000 : remain;
+}
+
 inline int wait_ms(Deadline deadline, std::uint64_t now) {
     if (!deadline) return -1;
     if (*deadline <= now) return 0;

@@ -80,11 +80,20 @@ void parse_power_status(const std::string& text, bool* known, int* capacity, int
     *known = false;
     *capacity = -1;
     *charging = -1;
+    bool saw_capacity = false;
+    bool saw_charging = false;
     std::string current;
     auto flush = [&] {
         if (current.empty())
             return;
         if (current.compare(0, 9, "capacity=") == 0) {
+            if (saw_capacity) {
+                *known = false;
+                *capacity = -1;
+                current.clear();
+                return;
+            }
+            saw_capacity = true;
             const std::string value = current.substr(9);
             if (value == "unknown") {
                 *known = false;
@@ -112,6 +121,12 @@ void parse_power_status(const std::string& text, bool* known, int* capacity, int
                 }
             }
         } else if (current.compare(0, 9, "charging=") == 0) {
+            if (saw_charging) {
+                *charging = -1;
+                current.clear();
+                return;
+            }
+            saw_charging = true;
             const std::string value = current.substr(9);
             if (value == "0")
                 *charging = 0;

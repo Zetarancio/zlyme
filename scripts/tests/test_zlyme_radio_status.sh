@@ -13,10 +13,11 @@ fail() {
 	exit 1
 }
 
-mkdir -p "$work/bin" "$work/sys/wlan0" "$work/hci"
+mkdir -p "$work/bin" "$work/sys/wlan0" "$work/hci0"
 cat > "$work/bin/wpa_cli" << 'EOF'
 #!/bin/sh
 printf '%s\n' "${ZLYME_WIFI_STATUS:-}"
+exit "${ZLYME_WIFI_RC:-0}"
 EOF
 cat > "$work/bin/dbus-send" << 'EOF'
 #!/bin/sh
@@ -39,6 +40,7 @@ link() {
 		ZLYME_WIFI_SYS="$work/sys" \
 		ZLYME_WIFI_ACTIVE="$1" \
 		ZLYME_WIFI_STATUS="$2" \
+		ZLYME_WIFI_RC="${3:-0}" \
 		IFACE=wlan0 \
 		"$WIFI" link
 }
@@ -52,20 +54,39 @@ bt() {
 }
 
 [ "$(link 0 '')" = "wifi=off" ] || fail "interface without supplicant is off"
-[ "$(link 1 '')" = "wifi=disconnected" ] || fail "live supplicant without association is disconnected"
-[ "$(ZLYME_WIFI_STATUS='wpa_state=SCANNING' link 1 'wpa_state=SCANNING')" = "wifi=disconnected" ] || fail "scanning is not connected"
+[ "$(link 1 '' 1)" = "wifi=unknown" ] || fail "a failed status read looked disconnected"
+[ "$(link 1 'wpa_state=SCANNING')" = "wifi=disconnected" ] || fail "scanning is not disconnected"
+[ "$(link 1 'wpa_state=NOT_A_STATE')" = "wifi=unknown" ] || fail "an unknown wpa_state looked disconnected"
+[ "$(link 1 'wpa_state=INTERFACE_DISABLED')" = "wifi=off" ] || fail "a disabled interface looked disconnected"
 [ "$(link 0 'wpa_state=COMPLETED')" = "wifi=connected" ] || fail "completed is not connected"
 rmdir "$work/sys/wlan0"
 [ "$(link 0 '')" = "wifi=unavailable" ] || fail "missing interface is not unavailable"
 mkdir -p "$work/sys/wlan0"
 
+own='object path "/org/bluez/hci0/dev_AA"
+string "org.bluez.Device1"
+string "Connected"
+boolean true'
+other='object path "/org/bluez/hci1/dev_BB"
+string "org.bluez.Device1"
+string "Connected"
+boolean true
+object path "/org/bluez/hci0/dev_AA"
+string "org.bluez.MediaTransport1"
+string "Connected"
+boolean true'
+quiet='object path "/org/bluez/hci0/dev_AA"
+string "org.bluez.Device1"
+string "Connected"
+boolean false'
 [ "$(bt "$work/missing" '' '')" = "bluetooth=unavailable" ] || fail "missing hci is not unavailable"
-[ "$(bt "$work/hci" 'variant boolean false' '')" = "bluetooth=off" ] || fail "powered false is not off"
-[ "$(bt "$work/hci" 'variant boolean true' 'string "Connected"
-boolean false')" = "bluetooth=disconnected" ] || fail "powered with no device is not disconnected"
-[ "$(bt "$work/hci" 'variant boolean true' 'string "Connected"
-boolean true')" = "bluetooth=connected" ] || fail "a connected device was missed"
-[ "$(bt "$work/hci" '' '')" = "bluetooth=unknown" ] || fail "an empty adapter reply looked off"
+[ "$(bt "$work/hci0" 'variant boolean false' '')" = "bluetooth=off" ] || fail "powered false is not off"
+[ "$(bt "$work/hci0" 'variant boolean true' "$quiet")" = "bluetooth=disconnected" ] || fail "powered with no device is not disconnected"
+[ "$(bt "$work/hci0" 'variant boolean true' "$own")" = "bluetooth=connected" ] || fail "a connected device was missed"
+[ "$(bt "$work/hci0" 'variant boolean true' "$other")" = "bluetooth=disconnected" ] || fail "another adapter looked connected"
+[ "$(bt "$work/hci0" 'variant boolean true
+variant boolean false' '')" = "bluetooth=unknown" ] || fail "a mixed Powered reply looked on"
+[ "$(bt "$work/hci0" '' '')" = "bluetooth=unknown" ] || fail "an empty adapter reply looked off"
 grep -q 'zlyme-ctl' "$WIFI" && grep -n 'do_link' -A 30 "$WIFI" | grep -q 'zlyme-ctl' && fail "link reads the saved flag"
 
 printf 'ok\n'

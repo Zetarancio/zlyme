@@ -16,7 +16,11 @@ constexpr int kTimeoutMs = 1500;
 constexpr int kMaxBytes = 64;
 
 int rail_interval_ms() {
+#ifdef ZLYME_UI_HOST_TEST
     const char* env = std::getenv("ZLYME_UI_STATUS_INTERVAL_MS");
+#else
+    const char* env = nullptr;
+#endif
     if (env == nullptr || env[0] == '\0')
         return 10000;
     int value = 0;

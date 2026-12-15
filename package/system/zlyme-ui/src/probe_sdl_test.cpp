@@ -4,6 +4,7 @@
 #include <SDL3/SDL.h>
 
 #include <atomic>
+#include <cstdlib>
 #include <cstdio>
 
 static int fails;
@@ -41,6 +42,18 @@ int main() {
     const char* sleep_args[] = {"/bin/sleep", "5", nullptr};
     const zlyme::CommandResult timeout = zlyme::run_bounded(sleep_args, 200, 32, nullptr);
     expect(zlyme::classify_pico(timeout) == zlyme::PicoAnswer::Failed, "a timed-out helper was absence");
+    {
+        // Production teardown joins the status thread. The host shell
+        // _exit does not reach this path.
+        setenv("ZLYME_UI_TOOL_ROOT", "/tmp/zlyme-ui-missing-tools", 1);
+        zlyme::StatusWorker worker;
+        worker.request();
+        for (int i = 0; i < 100 && worker.busy(); ++i)
+            SDL_Delay(20);
+        expect(!worker.busy(), "the status worker did not finish");
+        worker.stop();
+        unsetenv("ZLYME_UI_TOOL_ROOT");
+    }
     SDL_Quit();
     if (fails)
         return 1;
