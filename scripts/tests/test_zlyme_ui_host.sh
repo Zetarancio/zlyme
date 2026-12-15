@@ -510,4 +510,33 @@ grep -F ' run=1 ' "$work/pico-overlap.err" | grep -F ' ov=1 ' >/dev/null || fail
 assert_launch "abandoned probe retry" "cart.p8"
 grep -F 'emulator=-' "$work/next.meta" >/dev/null || fail "a confirm during an abandoned probe did not launch ($(cat "$work/next.meta" 2>/dev/null))"
 
+# Representative names for the visual foundation. No image files: the host
+# SDL3_image stub cannot decode them, and a failed load does not return.
+mkdir -p "$work/visual-card/Roms/Game Boy (GB)" \
+	"$work/visual-card/Roms/Super Nintendo Entertainment System (SFC)" \
+	/tmp/zlyme-ui-visual
+printf 'x\n' > "$work/visual-card/Roms/Game Boy (GB)/Super Mario Land.gb"
+printf 'x\n' > "$work/visual-card/Roms/Game Boy (GB)/Tetris.gb"
+printf 'x\n' > "$work/visual-card/Roms/Super Nintendo Entertainment System (SFC)/Super Mario World.sfc"
+printf '%s\n' "$work/visual-card" > "$work/visual-libs"
+printf '%s\n' 1 > "$work/visual-gen"
+printf '%s\t%s\n' "$work/visual-card" uuid-visual > "$work/visual-vol"
+rm -f /tmp/zlyme-ui-visual/systems.png /tmp/zlyme-ui-visual/games.png /tmp/zlyme-ui-visual/details.png
+cat > "$work/visual.txt" << 'EOF'
+key confirm
+wait screen=library ready=1
+shot /tmp/zlyme-ui-visual/systems.png
+key confirm
+wait screen=games ready=1 row=0
+shot /tmp/zlyme-ui-visual/games.png
+key confirm
+wait screen=details held=0
+shot /tmp/zlyme-ui-visual/details.png
+quit
+EOF
+run_script visual "$work/visual-card" "$work/visual-libs" "$work/visual-gen" "$work/visual-vol" "$work/visual.txt" key
+[ -s /tmp/zlyme-ui-visual/systems.png ] || fail "systems screenshot was not written"
+[ -s /tmp/zlyme-ui-visual/games.png ] || fail "games screenshot was not written"
+[ -s /tmp/zlyme-ui-visual/details.png ] || fail "details screenshot was not written"
+
 echo "zlyme-ui host ok"

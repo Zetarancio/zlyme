@@ -4,6 +4,16 @@
 <link type="text/rcss" href="shell.rcss"/>
 </head>
 <body>
+<div id="rail">
+<div id="rail-games" class="nav">Games</div>
+<div id="rail-quick" class="nav">Quick</div>
+<div id="rail-settings" class="nav">Settings</div>
+</div>
+<div id="stage">
+<div id="heading-row">
+<div id="heading">Games</div>
+<div id="count"></div>
+</div>
 <div id="home">
 <div id="row-library" class="row selected">Library</div>
 <div id="row-status" class="row">Status</div>
@@ -11,47 +21,43 @@
 <div id="row-settings" class="row">Settings</div>
 </div>
 <div id="library" class="hidden">
-<div class="title">Library</div>
-<div id="system-list"></div>
+<div id="system-list" class="list"></div>
 </div>
 <div id="games" class="hidden">
-<div class="title">Games</div>
-<img id="system-art" class="art"/>
-<div id="game-list"></div>
+<div id="game-list" class="list"></div>
 </div>
 <div id="collections" class="hidden">
-<div class="title">Collections</div>
-<div id="collection-list"></div>
+<div id="collection-list" class="list"></div>
 </div>
 <div id="collection" class="hidden">
-<div class="title">Collection</div>
-<div id="collection-games"></div>
+<div id="collection-games" class="list"></div>
 </div>
 <div id="details" class="hidden">
-<div class="title">Game</div>
-<img id="game-art" class="art"/>
 <div id="detail-body"></div>
 </div>
 <div id="quick" class="hidden">
-<div class="title">Quick</div>
 <div id="quick-body"></div>
 </div>
 <div id="settings" class="hidden">
-<div class="title">Settings</div>
 <div id="settings-body"></div>
 </div>
 <div id="appearance" class="hidden">
-<div class="title">Appearance</div>
 <div id="appearance-body"></div>
 </div>
 <div id="about" class="hidden">
-<div class="title">About</div>
 <div id="about-body"></div>
 </div>
 <div id="status" class="hidden">
-<div class="title">Status</div>
 <div id="volume" class="line">Volume pending</div>
 <div id="brightness" class="line">Brightness pending</div>
+</div>
+<img id="system-art" class="system-art hidden"/>
+<img id="game-art" class="game-art hidden"/>
+<div id="footer">
+<div id="hint-primary" class="hint"></div>
+<div id="hint-back" class="hint"></div>
+<div id="hint-menu" class="hint"></div>
+</div>
 </div>
 </body>
 </rml>

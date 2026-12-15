@@ -71,7 +71,7 @@ The nine approved Appearance removals stay removed: text size, show battery perc
 
 | id | disposition | gate | note |
 | --- | --- | --- | --- |
-| set.g.appearance | redesign | 21A4, 21F | Font, weight, palette, colors, recents row, folder backgrounds, prompts. `dec.theme-colors`. |
+| set.g.appearance | redesign | 21A4, 21F | Font, weight, palette, colors, recents row, folder backgrounds, prompts. `dec.theme-colors`. Correction, 2026-12-15: the shell default is Atkinson Hyperlegible and the roles in `package/system/zlyme-ui/theme/COLOR-PROVENANCE`. The other palettes stay deferred. |
 | set.g.wifi, set.wifi.scan, set.wifi.country | keep | 21F | `zlyme-wifi`. |
 | set.g.bluetooth, set.bt.discover | keep | 21F | BlueZ menus. |
 | set.bt.rate | open | 21F | `dec.btrate`. Candidate to retire. |

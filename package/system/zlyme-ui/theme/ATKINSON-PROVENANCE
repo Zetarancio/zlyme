@@ -1,0 +1,21 @@
+Atkinson Hyperlegible, the shell's default face.
+
+Files:
+- AtkinsonHyperlegible-Regular.ttf
+- AtkinsonHyperlegible-Bold.ttf
+- Atkinson-OFL.txt
+
+Regular SHA-256: 7fb917c89019896d0b52ee84b7cbb3304c18cb90b19a62f5e32712bd23e97669
+Regular bytes: 54348
+Bold SHA-256: 5a3b0c8cc8ca545155150b4512a1fa248298df121c50d6557e651e61fbdab92f
+Bold bytes: 55256
+OFL SHA-256: f32d22b3908fcad2c86a74000614ec22e6a7f66ea7e867e616026a27aebdc143
+
+Upstream: googlefonts/atkinson-hyperlegible commit 1cb311624b2ddf88e9e37873999d165a8cd28b46
+Paths: fonts/ttf/AtkinsonHyperlegible-Regular.ttf and AtkinsonHyperlegible-Bold.ttf
+License: SIL Open Font License 1.1. The notice is Atkinson-OFL.txt.
+Copyright 2020 Braille Institute of America, Inc.
+
+These are the TrueType files. The private prototype's WOFF2 files are a browser encoding and are not these files.
+The family name in both faces is Atkinson Hyperlegible. Regular is weight Regular. Bold is weight Bold.
+DejaVu Sans remains installed. It is used only when these faces do not load. It is not the default presentation.

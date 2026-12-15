@@ -1,7 +1,8 @@
 // Opt-in native shell. Original work, MIT.
 // The theme files are a foundation fallback, not the approved ZlymeUI theme.
 // No private prototype source or PolyForm palette is included.
-// The packaged face is theme/DejaVuSans.ttf. ZLYME_UI_FONT overrides it.
+// The default face is Atkinson Hyperlegible. DejaVu Sans loads only if that
+// face is missing. ZLYME_UI_FONT overrides both.
 
 #include "shell_view.h"
 
@@ -102,6 +103,77 @@ struct OpenPad {
     SDL_JoystickID id;
     SDL_Gamepad* pad;
 };
+
+std::string ttf_family(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in)
+        return {};
+    auto u16 = [&](uint16_t* out) {
+        unsigned char b[2];
+        if (!in.read(reinterpret_cast<char*>(b), 2))
+            return false;
+        *out = static_cast<uint16_t>((b[0] << 8) | b[1]);
+        return true;
+    };
+    auto u32 = [&](uint32_t* out) {
+        unsigned char b[4];
+        if (!in.read(reinterpret_cast<char*>(b), 4))
+            return false;
+        *out = (uint32_t(b[0]) << 24) | (uint32_t(b[1]) << 16) | (uint32_t(b[2]) << 8) | b[3];
+        return true;
+    };
+    uint32_t scaler = 0;
+    uint16_t tables = 0;
+    if (!u32(&scaler) || !u16(&tables))
+        return {};
+    in.seekg(6, std::ios::cur);
+    uint32_t name_at = 0;
+    for (uint16_t i = 0; i < tables; ++i) {
+        char tag[4];
+        uint32_t offset = 0;
+        if (!in.read(tag, 4))
+            return {};
+        in.seekg(4, std::ios::cur);
+        if (!u32(&offset))
+            return {};
+        in.seekg(4, std::ios::cur);
+        if (std::string(tag, 4) == "name")
+            name_at = offset;
+    }
+    if (name_at == 0 || !in.seekg(name_at))
+        return {};
+    uint16_t count = 0;
+    uint16_t string_offset = 0;
+    if (!u16(&count) || !u16(&count) || !u16(&string_offset))
+        return {};
+    for (uint16_t i = 0; i < count; ++i) {
+        uint16_t platform = 0;
+        uint16_t encoding = 0;
+        uint16_t language = 0;
+        uint16_t name_id = 0;
+        uint16_t length = 0;
+        uint16_t offset = 0;
+        if (!u16(&platform) || !u16(&encoding) || !u16(&language) || !u16(&name_id) || !u16(&length) ||
+            !u16(&offset))
+            return {};
+        if (name_id != 1 || platform != 3 || encoding != 1 || (length % 2) != 0)
+            continue;
+        const auto mark = in.tellg();
+        in.seekg(name_at + string_offset + offset);
+        std::string family;
+        for (uint16_t n = 0; n < length; n += 2) {
+            uint16_t unit = 0;
+            if (!u16(&unit))
+                return {};
+            if (unit < 128)
+                family.push_back(static_cast<char>(unit));
+        }
+        in.seekg(mark);
+        if (!family.empty())
+            return family;
+    }
+    return {};
+}
 
 std::string theme_dir() {
     if (const char* env = std::getenv("ZLYME_UI_THEME"))
@@ -1973,6 +2045,11 @@ bool try_launch() {
     return true;
 }
 
+void set_rml(Rml::ElementDocument* document, const char* id, const std::string& text) {
+    if (Rml::Element* element = document->GetElementById(id))
+        element->SetInnerRML(rml_text(text));
+}
+
 void show_screen(Rml::ElementDocument* document) {
     auto page = [&](const char* id, bool on) {
         if (Rml::Element* element = document->GetElementById(id))
@@ -1989,6 +2066,83 @@ void show_screen(Rml::ElementDocument* document) {
     page("settings", model.screen == Screen::Settings);
     page("appearance", model.screen == Screen::Appearance);
     page("about", model.screen == Screen::About);
+    const bool games_section = model.screen == Screen::Home || model.screen == Screen::Library ||
+                               model.screen == Screen::Games || model.screen == Screen::Collections ||
+                               model.screen == Screen::Collection || model.screen == Screen::Details;
+    const bool settings_section = model.screen == Screen::Settings || model.screen == Screen::Appearance ||
+                                  model.screen == Screen::About;
+    if (Rml::Element* nav = document->GetElementById("rail-games"))
+        nav->SetClass("active", games_section);
+    if (Rml::Element* nav = document->GetElementById("rail-quick"))
+        nav->SetClass("active", model.screen == Screen::Quick);
+    if (Rml::Element* nav = document->GetElementById("rail-settings"))
+        nav->SetClass("active", settings_section);
+    std::string heading = "Zlyme";
+    std::string count;
+    bool show_heading = model.screen != Screen::Library;
+    if (model.screen == Screen::Library)
+        count = std::to_string(model.list_count) + (model.list_count == 1 ? " system" : " systems");
+    else if (model.screen == Screen::Games || model.screen == Screen::Collection) {
+        heading = model.screen == Screen::Collection ? "Collection" : "Games";
+        count = std::to_string(model.list_count) + (model.list_count == 1 ? " game" : " games");
+        if (model.screen == Screen::Games) {
+            std::lock_guard<std::mutex> lock(library_mu);
+            if (model.system_index >= 0 && model.system_index < static_cast<int>(library_view.systems.size()))
+                heading = library_view.systems[static_cast<size_t>(model.system_index)].title;
+        }
+    } else if (model.screen == Screen::Collections) {
+        heading = "Collections";
+        count = std::to_string(model.list_count) + (model.list_count == 1 ? " list" : " lists");
+    } else if (model.screen == Screen::Details) {
+        heading = "Game";
+        std::lock_guard<std::mutex> lock(library_mu);
+        if (const GameRow* game = selected_game())
+            heading = game->name;
+    } else if (model.screen == Screen::Quick)
+        heading = "Quick";
+    else if (model.screen == Screen::Settings)
+        heading = "Settings";
+    else if (model.screen == Screen::Appearance)
+        heading = "Appearance";
+    else if (model.screen == Screen::About)
+        heading = "About";
+    else if (model.screen == Screen::Status)
+        heading = "Status";
+    else if (model.screen == Screen::Home)
+        heading = "Zlyme";
+    if (Rml::Element* row = document->GetElementById("heading-row"))
+        row->SetClass("hidden", !show_heading);
+    set_rml(document, "heading", heading);
+    set_rml(document, "count", count);
+    const char* primary_key = "A";
+    const char* primary = "Select";
+    const char* back_key = "B";
+    const char* back = "Back";
+    const char* menu_key = "MENU";
+    const char* menu = "Quick";
+    if (model.screen == Screen::Home)
+        primary = "Open";
+    else if (model.screen == Screen::Details)
+        primary = "Launch";
+    else if (model.screen == Screen::Quick)
+        primary = "Adjust";
+    else if (model.screen == Screen::Status) {
+        primary_key = "";
+        primary = "";
+        menu_key = "";
+        menu = "";
+    }
+    auto hint = [&](const char* id, const char* key, const char* label) {
+        if (Rml::Element* element = document->GetElementById(id)) {
+            if (key[0] == '\0')
+                element->SetInnerRML("");
+            else
+                element->SetInnerRML("<span class=\"key\">" + rml_text(key) + "</span> " + rml_text(label));
+        }
+    };
+    hint("hint-primary", primary_key, primary);
+    hint("hint-back", back_key, back);
+    hint("hint-menu", menu_key, menu);
     if (Rml::Element* row = document->GetElementById("row-library"))
         row->SetClass("selected", model.screen == Screen::Home && model.row == 0);
     if (Rml::Element* row = document->GetElementById("row-status"))
@@ -2034,15 +2188,22 @@ void show_screen(Rml::ElementDocument* document) {
         list->SetInnerRML(list_rml(Screen::Collection));
     if (Rml::Element* body = document->GetElementById("detail-body"))
         body->SetInnerRML(detail_rml());
-    if (Rml::Element* art = document->GetElementById("system-art")) {
-        const std::string path = system_art_path();
-        art->SetAttribute("src", path);
-        art->SetClass("hidden", path.empty());
-    }
-    if (Rml::Element* art = document->GetElementById("game-art")) {
-        const std::string path = game_art_path();
-        art->SetAttribute("src", path);
-        art->SetClass("hidden", path.empty());
+    {
+        const std::string system_path = system_art_path();
+        const std::string game_path = game_art_path();
+        const bool rom = !game_path.empty() && game_path != system_path;
+        const bool system_show = !system_path.empty() && !rom &&
+                                 (model.screen == Screen::Library || model.screen == Screen::Games);
+        const bool game_show = !game_path.empty() &&
+                               (model.screen == Screen::Details || (model.screen == Screen::Games && rom));
+        if (Rml::Element* art = document->GetElementById("system-art")) {
+            art->SetAttribute("src", system_show ? system_path : "");
+            art->SetClass("hidden", !system_show);
+        }
+        if (Rml::Element* art = document->GetElementById("game-art")) {
+            art->SetAttribute("src", game_show ? game_path : "");
+            art->SetClass("hidden", !game_show);
+        }
     }
     frame_painted = false;
     frame_nodes = 0;
@@ -2333,6 +2494,17 @@ bool drive_script() {
             pending.clear();
             continue;
         }
+        if (pending.compare(0, 5, "shot ") == 0) {
+            bool captured = false;
+            std::string shot_err;
+            const std::string path = pending.substr(5);
+            if (!present(true, path, &captured, &shot_err) || !captured) {
+                std::cerr << "zlyme-ui: shot failed: " << shot_err << '\n';
+                return false;
+            }
+            pending.clear();
+            continue;
+        }
         if (pending.compare(0, 13, "check-absent ") == 0) {
             const std::string file = pending.substr(13);
             std::string meta;
@@ -2453,13 +2625,26 @@ int shell_main(int argc, char** argv) {
     } else {
         rml = true;
     }
+    bool dejavu_family = false;
+    std::string override_family;
     if (rml) {
         const char* font_env = std::getenv("ZLYME_UI_FONT");
-        const std::string font = (font_env != nullptr && font_env[0] != '\0')
-                                      ? font_env
-                                      : theme_dir() + "/DejaVuSans.ttf";
-        if (!Rml::LoadFontFace(font))
-            std::cerr << "zlyme-ui: font was not loaded\n";
+        if (font_env != nullptr && font_env[0] != '\0') {
+            if (!Rml::LoadFontFace(font_env))
+                std::cerr << "zlyme-ui: font was not loaded\n";
+            else
+                override_family = ttf_family(font_env);
+        } else {
+            const bool regular = Rml::LoadFontFace(theme_dir() + "/AtkinsonHyperlegible-Regular.ttf");
+            const bool bold = Rml::LoadFontFace(theme_dir() + "/AtkinsonHyperlegible-Bold.ttf");
+            if (!regular || !bold)
+                std::cerr << "zlyme-ui: Atkinson Hyperlegible was not loaded\n";
+            if (!regular) {
+                dejavu_family = Rml::LoadFontFace(theme_dir() + "/DejaVuSans.ttf");
+                if (!dejavu_family)
+                    std::cerr << "zlyme-ui: font was not loaded\n";
+            }
+        }
     }
     Rml::Context* context = nullptr;
     if (status == 0) {
@@ -2477,6 +2662,10 @@ int shell_main(int argc, char** argv) {
             std::cerr << "zlyme-ui: document failed: " << path << '\n';
             status = 1;
         } else {
+            if (dejavu_family)
+                document->SetProperty("font-family", "DejaVu Sans");
+            else if (!override_family.empty())
+                document->SetProperty("font-family", override_family);
             document->Show();
         }
     }
@@ -2659,6 +2848,11 @@ int shell_main(int argc, char** argv) {
             }
         }
     }
+#ifdef ZLYME_UI_HOST_TEST
+    std::cerr << "zlyme-ui: shell exit status " << status << "\n";
+    std::cerr.flush();
+    _exit(status);
+#endif
     stop_watch();
     stop_library();
     stop_pico();

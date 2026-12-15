@@ -13,10 +13,10 @@
 ZLYME_UI_VERSION = local
 ZLYME_UI_SITE = $(BR2_EXTERNAL_ZLYME_PATH)/package/system/zlyme-ui
 ZLYME_UI_SITE_METHOD = local
-# Original frontend code is MIT. The bundled DejaVu Sans face has its
-# own Bitstream Vera/Arev notices (theme/FONT-PROVENANCE).
-ZLYME_UI_LICENSE = MIT, Bitstream-Vera
-ZLYME_UI_LICENSE_FILES = LICENSE theme/DejaVu-LICENSE
+# Original frontend code is MIT. DejaVu Sans keeps its Bitstream Vera
+# notice. Atkinson Hyperlegible is SIL OFL 1.1 (theme/ATKINSON-PROVENANCE).
+ZLYME_UI_LICENSE = MIT, Bitstream-Vera, OFL-1.1
+ZLYME_UI_LICENSE_FILES = LICENSE theme/DejaVu-LICENSE theme/Atkinson-OFL.txt
 ZLYME_UI_DEPENDENCIES = rmlui sdl3 sdl3_image freetype zlyme-systems
 
 define ZLYME_UI_BUILD_CMDS
@@ -75,6 +75,9 @@ define ZLYME_UI_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0644 $(@D)/theme/shell.rcss $(TARGET_DIR)/usr/share/zlyme/ui/shell.rcss
 	$(INSTALL) -D -m 0644 $(@D)/theme/DejaVuSans.ttf $(TARGET_DIR)/usr/share/zlyme/ui/DejaVuSans.ttf
 	$(INSTALL) -D -m 0644 $(@D)/theme/DejaVu-LICENSE $(TARGET_DIR)/usr/share/zlyme/ui/DejaVu-LICENSE
+	$(INSTALL) -D -m 0644 $(@D)/theme/AtkinsonHyperlegible-Regular.ttf $(TARGET_DIR)/usr/share/zlyme/ui/AtkinsonHyperlegible-Regular.ttf
+	$(INSTALL) -D -m 0644 $(@D)/theme/AtkinsonHyperlegible-Bold.ttf $(TARGET_DIR)/usr/share/zlyme/ui/AtkinsonHyperlegible-Bold.ttf
+	$(INSTALL) -D -m 0644 $(@D)/theme/Atkinson-OFL.txt $(TARGET_DIR)/usr/share/zlyme/ui/Atkinson-OFL.txt
 endef
 
 $(eval $(generic-package))

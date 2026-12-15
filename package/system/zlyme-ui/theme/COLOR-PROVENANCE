@@ -1,0 +1,21 @@
+Default shell color roles, 2026-12-15.
+
+The nineteen NextUI palette files stay in package/system/nextui/res/palettes under that package's license. They are not copied here. The optional themes stay deferred.
+
+The default roles use the already shipped Zlyme palette, package/system/nextui/res/palettes/Zlyme.txt:
+
+- selected, #FA7C08, color1
+- selected text, #050608, color5
+- text, #F2F3F5, color4
+- hint, #EC2A01, color6
+
+Background is #000000. The prototype notice records that pure black as a presentation override, separate from color7 (#050608). That override is the approved default background. color7 is not the background.
+
+Muted, surface, border, and focus are derived for this one default, with the prototype's blend of those roles. They are not another palette file.
+
+- muted #aeafb0, text toward black by 0.28
+- surface #1f2022, secondary #050608 toward text by 0.11
+- border #3a3a3b, black toward text by 0.24
+- focus #301802, black toward selected by 0.19
+
+Rail icons, the clock, battery, and radio glyphs are not drawn. Those readings are not produced by this screen. Search, resume, and letter jump are not footer actions, because those commands are not implemented.

@@ -1,49 +1,189 @@
-/* Foundation fallback. This is not the approved ZlymeUI theme. */
+/* Approved default presentation. Roles are recorded in COLOR-PROVENANCE. */
 
 body {
 	width: 640px;
 	height: 480px;
-	font-family: DejaVu Sans;
-	font-size: 28px;
-	color: #f4f1ea;
-	background-color: #1a1c1f;
+	font-family: "Atkinson Hyperlegible";
+	font-size: 30px;
+	color: #f2f3f5;
+	background-color: #000000;
+	overflow: hidden;
 }
 
-/* Eight rows stay inside 640x480: title 36px, art 64px, row about 36px. */
-.title {
-	display: block;
-	margin: 8px 24px 4px 24px;
-	font-size: 24px;
-	color: #f4f1ea;
+#rail {
+	position: absolute;
+	left: 0px;
+	top: 0px;
+	width: 64px;
+	height: 480px;
+	background-color: #000000;
+	z-index: 2;
 }
 
-.art {
+.nav {
 	display: block;
-	width: 96px;
-	height: 64px;
-	margin: 0 24px 4px 24px;
+	width: 58px;
+	height: 76px;
+	margin: 8px 3px 0px 3px;
+	padding: 26px 2px 0px 2px;
+	font-size: 15px;
+	color: #aeafb0;
+	background-color: #000000;
+	border-radius: 5px;
+	text-align: center;
+	white-space: nowrap;
+	overflow: hidden;
+}
+
+.nav.active {
+	color: #fa7c08;
+	background-color: #301802;
+}
+
+#stage {
+	position: absolute;
+	left: 64px;
+	top: 0px;
+	width: 576px;
+	height: 480px;
+	z-index: 2;
+}
+
+#heading-row {
+	display: block;
+	height: 42px;
+	width: 320px;
+	margin: 0px 4px;
+}
+
+#heading {
+	display: inline-block;
+	width: 210px;
+	height: 42px;
+	font-size: 26px;
+	font-weight: bold;
+	color: #f2f3f5;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+#count {
+	display: inline-block;
+	width: 100px;
+	height: 42px;
+	font-size: 18px;
+	color: #f2f3f5;
+	white-space: nowrap;
+}
+
+.list {
+	display: block;
+	width: 320px;
+	overflow: hidden;
+}
+
+#system-list {
+	height: 400px;
+}
+
+#game-list, #collection-list, #collection-games, #home, #settings, #quick, #appearance, #about {
+	height: 400px;
+}
+
+#detail-body, #status {
+	display: block;
+	width: 320px;
+	height: 364px;
+	overflow: hidden;
 }
 
 .row {
 	display: block;
-	margin: 4px 24px;
-	padding: 6px 12px;
-	font-size: 22px;
-	background-color: #3d4450;
-	color: #f4f1ea;
+	box-sizing: border-box;
+	width: 304px;
+	height: 50px;
+	margin: 0px;
+	padding: 8px 8px 0px 8px;
+	font-size: 30px;
+	font-weight: normal;
+	color: #f2f3f5;
+	background-color: #000000;
+	border-radius: 5px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 .row.selected {
-	background-color: #d7d2c8;
-	color: #1a1c1f;
+	background-color: #fa7c08;
+	color: #050608;
+	font-weight: bold;
+	animation: select-in 0.11s;
 }
 
-.hidden {
-	display: none;
+@keyframes select-in {
+	from {
+		opacity: 0.68;
+	}
+	to {
+		opacity: 1;
+	}
 }
 
 .line {
 	display: block;
-	margin: 8px 32px;
-	color: #f4f1ea;
+	width: 304px;
+	margin: 4px 8px;
+	font-size: 21px;
+	color: #f2f3f5;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.system-art {
+	position: absolute;
+	left: 280px;
+	top: 48px;
+	width: 280px;
+	height: 360px;
+	z-index: 0;
+}
+
+.game-art {
+	position: absolute;
+	left: 328px;
+	top: 80px;
+	width: 232px;
+	height: 320px;
+	z-index: 1;
+}
+
+#footer {
+	position: absolute;
+	left: 0px;
+	top: 448px;
+	width: 576px;
+	height: 32px;
+	background-color: #000000;
+	z-index: 2;
+}
+
+.hint {
+	display: inline-block;
+	margin: 4px 8px 0px 4px;
+	font-size: 16px;
+	color: #f2f3f5;
+	white-space: nowrap;
+}
+
+.key {
+	color: #ec2a01;
+}
+
+#home.hidden, #library.hidden, #games.hidden, #collections.hidden, #collection.hidden,
+#details.hidden, #quick.hidden, #settings.hidden, #appearance.hidden, #about.hidden,
+#status.hidden, #heading-row.hidden, #system-art.hidden, #game-art.hidden, .hidden {
+	display: none;
 }
