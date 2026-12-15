@@ -1447,6 +1447,21 @@ CommandResult run_tool(const std::string& bin, const std::string& verb, const st
     return run_bounded(args, timeout_ms, cap, &quick_cancel);
 }
 
+std::string radio_effective(bool wifi, const CommandResult& status) {
+    if (!command_ok(status))
+        return "unknown";
+    const char* connected = wifi ? "wifi=connected" : "bluetooth=connected";
+    const char* disconnected = wifi ? "wifi=disconnected" : "bluetooth=disconnected";
+    const char* off = wifi ? "wifi=off" : "bluetooth=off";
+    if (status.output.find(connected) != std::string::npos)
+        return "connected";
+    if (status.output.find(disconnected) != std::string::npos)
+        return "disconnected";
+    if (status.output.find(off) != std::string::npos)
+        return "off";
+    return "unknown";
+}
+
 void start_quick(int row, int direction) {
     if (quick_running.load() || row < 0 || row > 6)
         return;
@@ -1536,45 +1551,30 @@ void start_quick(int row, int direction) {
             const bool turn_on = !enabled;
             const std::string apply = status_tool(wifi ? "zlyme-wifi" : "zlyme-bluetooth");
             const std::string verb = wifi ? (turn_on ? "enable" : "disable") : (turn_on ? "adapter-on" : "adapter-off");
+            bool command_failed = false;
             if (!wifi) {
                 const char* set_args[] = {ctl.c_str(), "set", name.c_str(), turn_on ? "on" : "off", nullptr};
                 const CommandResult set = run_bounded(set_args, 1500, 32, &quick_cancel);
-                if (!command_ok(set)) {
-                    const std::string saved_now = std::string("saved ") + (enabled ? "on" : "off");
-                    const std::string effective_now = "adapter unread";
-                    store_quick(row, "command failed", event_type, &saved_now, &effective_now);
-                    return;
-                }
+                command_failed = !command_ok(set);
             }
             // zlyme-wifi enable waits up to 5s for the interface. adapter-on
             // waits up to 5s for hci0 and then up to 4s for BlueZ. A 1.5s
             // kill stops those loops and can leave the saved flag ahead of
             // the adapter. The init script itself has no fixed bound.
             const int radio_ms = wifi ? 20000 : 12000;
-            const CommandResult ran =
-                wifi ? run_tool(apply, verb, "", 256, radio_ms) : run_tool(apply, verb, "", 64, radio_ms);
+            if (!command_failed) {
+                const CommandResult ran =
+                    wifi ? run_tool(apply, verb, "", 256, radio_ms) : run_tool(apply, verb, "", 64, radio_ms);
+                command_failed = !command_ok(ran);
+            }
             const CommandResult again = run_tool(ctl, "get", name, 32, 1500);
             const std::string now = command_ok(again) ? command_text(again) : std::string();
             const char* saved_text = flag_label(now);
-            const char* link = "adapter unread";
-            if (wifi) {
-                if (!command_ok(ran)) {
-                    link = "association unread";
-                    text = std::string(saved_text) + "; command failed";
-                } else {
-                    const CommandResult status = run_tool(apply, "status", "", 512, 1500);
-                    const bool associated =
-                        command_ok(status) && status.output.find("wpa_state=COMPLETED") != std::string::npos;
-                    link = !command_ok(status) ? "association unread"
-                           : associated        ? "associated"
-                                               : "not associated";
-                    text = std::string(saved_text) + "; " + link;
-                }
-            } else {
-                text = std::string(saved_text) + (command_ok(ran) ? "; adapter command finished" : "; adapter command failed");
-            }
+            const CommandResult live = run_tool(apply, wifi ? "link" : "status", "", 64, 1500);
+            const std::string live_state = radio_effective(wifi, live);
+            text = std::string(saved_text) + (command_failed ? "; command failed; " : "; ") + live_state;
             saved_line = saved_text;
-            effective_line = link;
+            effective_line = live_state;
             saved_ptr = &saved_line;
             effective_ptr = &effective_line;
         } else {
@@ -1681,37 +1681,15 @@ void start_quick_read() {
         if (!yield())
             flag("wifi", &wifi_saved);
         std::string wifi_effective = "unknown";
-        if (!yield()) {
-            const CommandResult status = run_tool(status_tool("zlyme-wifi"), "link", "", 64, 1500);
-            if (!command_ok(status))
-                wifi_effective = "unknown";
-            else if (status.output.find("wifi=connected") != std::string::npos)
-                wifi_effective = "connected";
-            else if (status.output.find("wifi=disconnected") != std::string::npos)
-                wifi_effective = "disconnected";
-            else if (status.output.find("wifi=off") != std::string::npos)
-                wifi_effective = "off";
-            else
-                wifi_effective = "unknown";
-        }
+        if (!yield())
+            wifi_effective = radio_effective(true, run_tool(status_tool("zlyme-wifi"), "link", "", 64, 1500));
         if (wifi_saved != "unread")
             put(2, wifi_saved, wifi_effective);
         if (!yield())
             flag("bluetooth", &bt_saved);
         std::string bt_effective = "unknown";
-        if (!yield()) {
-            const CommandResult status = run_tool(status_tool("zlyme-bluetooth"), "status", "", 64, 1500);
-            if (!command_ok(status))
-                bt_effective = "unknown";
-            else if (status.output.find("bluetooth=connected") != std::string::npos)
-                bt_effective = "connected";
-            else if (status.output.find("bluetooth=disconnected") != std::string::npos)
-                bt_effective = "disconnected";
-            else if (status.output.find("bluetooth=off") != std::string::npos)
-                bt_effective = "off";
-            else
-                bt_effective = "unknown";
-        }
+        if (!yield())
+            bt_effective = radio_effective(false, run_tool(status_tool("zlyme-bluetooth"), "status", "", 64, 1500));
         if (bt_saved != "unread")
             put(3, bt_saved, bt_effective);
         const char* names[] = {"ssh", "samba", "syncthing"};
@@ -2703,6 +2681,16 @@ bool script_matches(const std::string& cond) {
         const std::string& line = key == "qresult" ? quick_lines[model.row] : quick_saved[model.row];
         return line.find(value) != std::string::npos;
     }
+    if (key == "qeffective") {
+        std::lock_guard<std::mutex> lock(quick_mu);
+        if (model.row < 0 || model.row >= 7)
+            return false;
+        return quick_effective[model.row].find(value) != std::string::npos;
+    }
+    if (key == "qwifi") {
+        std::lock_guard<std::mutex> lock(quick_mu);
+        return quick_effective[2].find(value) != std::string::npos;
+    }
     if (key == "focus")
         return (model.focus == Focus::Rail ? "rail" : "content") == value;
     if (key == "builds")
@@ -2925,8 +2913,10 @@ std::string script_trace() {
                 " il=" + (pico_probe.inflight_launch ? "1" : "0");
     }
     std::string qline = "unread";
+    std::string qwifi = "unread";
     {
         std::lock_guard<std::mutex> lock(quick_mu);
+        qwifi = quick_effective[2];
         if (model.row >= 0 && model.row < 7)
             qline = quick_lines[model.row];
     }
@@ -2937,7 +2927,7 @@ std::string script_trace() {
     return " held=" + std::string(selection_held ? "1" : "0") + " serial=" + std::to_string(library_serial) +
            " ident=" + ident + probe + " qd=" + std::to_string(quick_deferred.load()) +
            " ov=" + std::to_string(host_overlap.load()) + " builds=" + std::to_string(list_builds) +
-           " qline=" + qline;
+           " qline=" + qline + " qwifi=" + qwifi;
 }
 #endif
 

@@ -139,8 +139,15 @@ cat > "$work/zlyme-ctl" << 'EOF'
 if [ "$1" = get ] && [ "$2" = ssh ]; then
 	exit 1
 fi
+if [ "$1" = get ] && [ "$2" = syncthing ]; then
+	printf '%s\n' on
+	exit 0
+fi
 if [ "$1" = get ]; then
 	printf '%s\n' off
+	exit 0
+fi
+if [ "$1" = set ]; then
 	exit 0
 fi
 exit 1
@@ -558,6 +565,63 @@ EOF
 run_script quick-leave "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/quick-leave.txt" key
 grep -F ' qd=1 ' "$work/quick-leave.err" >/dev/null || fail "the volume press was not kept while Quick was closed"
 [ -e "$work/next" ] && fail "leaving Quick or confirming a power tile wrote a launch"
+cat > "$work/zlyme-wifi" << 'EOF'
+#!/bin/sh
+if [ "$1" = enable ] || [ "$1" = disable ]; then
+	: > "$0.toggled"
+	exit 0
+fi
+if [ "$1" = link ]; then
+	if [ -f "$0.toggled" ]; then
+		printf 'wifi=off\n'
+	else
+		printf 'wifi=connected\n'
+	fi
+	exit 0
+fi
+exit 1
+EOF
+cat > "$work/zlyme-bluetooth" << 'EOF'
+#!/bin/sh
+if [ "$1" = adapter-on ] || [ "$1" = adapter-off ]; then
+	: > "$0.toggled"
+	exit 0
+fi
+if [ "$1" = status ]; then
+	if [ -f "$0.toggled" ]; then
+		printf 'bluetooth=disconnected\n'
+	else
+		printf 'bluetooth=connected\n'
+	fi
+	exit 0
+fi
+exit 1
+EOF
+chmod 0755 "$work/zlyme-wifi" "$work/zlyme-bluetooth"
+cat > "$work/quick-radio.txt" << 'EOF'
+wait screen=library ready=1
+key confirm
+wait screen=games ready=1 row=0
+key menu
+wait screen=quick
+key down
+key down
+wait row=2 qeffective=connected
+key confirm
+wait row=2 qeffective=off qsaved=saved off
+key right
+key confirm
+wait row=3 qeffective=disconnected
+key down
+key right
+wait row=6 qsaved=saved on qwifi=off
+check-absent $work/next
+quit
+EOF
+run_script quick-radio "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/quick-radio.txt" key
+grep -F 'qwifi=off' "$work/quick-radio.err" >/dev/null || fail "Wi-Fi off did not stay the live link result"
+grep -F 'associated' "$work/quick-radio.err" >/dev/null && fail "a radio confirm stored an association word"
+grep -F 'adapter unread' "$work/quick-radio.err" >/dev/null && fail "a radio confirm stored adapter unread"
 sed 's/^key /pad /' "$work/quick.txt" > "$work/quick-pad.txt"
 run_script quick-pad "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/quick-pad.txt" pad
 grep -F ' qd=1 ' "$work/quick-pad.err" >/dev/null || fail "a pad press during the opening read was not queued"
