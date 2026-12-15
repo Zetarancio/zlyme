@@ -204,20 +204,59 @@ native_emulator_listed() {
 	' "$_defs/emu-alts.txt"
 }
 
+native_user_cores() {
+	if [ -n "${ZLYME_RA_USER_CORES:-}" ]; then
+		printf '%s\n' "$ZLYME_RA_USER_CORES"
+		return
+	fi
+	printf '%s\n' "${XDG_CONFIG_HOME:-/storage/.config}/retroarch/cores"
+}
+
+native_system_cores() {
+	if [ -n "${ZLYME_RA_SYSTEM_CORES:-}" ]; then
+		printf '%s\n' "$ZLYME_RA_SYSTEM_CORES"
+		return
+	fi
+	if [ -n "${ZLYME_CORES_PATH:-}" ]; then
+		printf '%s\n' "$ZLYME_CORES_PATH"
+		return
+	fi
+	if [ -n "${CORES_PATH:-}" ]; then
+		printf '%s\n' "$CORES_PATH"
+		return
+	fi
+	printf '%s\n' /usr/lib/libretro
+}
+
 native_core_file() {
 	_id=$1
 	_dir=$2
 	_alt=
 	[ -n "$_dir" ] || return 1
 	[ -f "$_dir/${_id}_libretro.so" ] && [ ! -L "$_dir/${_id}_libretro.so" ] && return 0
-	_alt=$(printf '%s' "$_id" | tr '_' '-')
-	[ "$_alt" != "$_id" ] || return 1
+	case "$_id" in
+		mupen64plus_next) _alt=mupen64plus-next ;;
+		mupen64plus-next) _alt=mupen64plus_next ;;
+		*) return 1 ;;
+	esac
 	[ -f "$_dir/${_alt}_libretro.so" ] && [ ! -L "$_dir/${_alt}_libretro.so" ]
 }
 
-# "-" is not an override. native needs the Pico runtime file.
-# A libretro core is accepted from the user directory before the system
-# directory. A pak that does not call ra-run is a standalone launcher.
+# A comment that mentions ra-run is not a libretro launcher.
+pak_invokes_ra_run() {
+	awk '
+		/^[[:space:]]*#/ { next }
+		{
+			for (i = 1; i <= NF; i++) if ($i == "ra-run") found = 1
+		}
+		END { exit found ? 0 : 1 }
+	' "$1"
+}
+
+# "-" is not an override. native needs the Pico runtime pair.
+# A libretro core is accepted from the writable directory before the
+# system directory, including the default retroarch/cores path.
+# A pak whose commands do not run ra-run is a standalone launcher.
 native_backend_ok() {
 	_tag=$1
 	_id=$2
@@ -233,15 +272,15 @@ native_backend_ok() {
 		zlyme_pico_any
 		return
 	fi
-	if native_core_file "$_id" "${ZLYME_RA_USER_CORES:-}"; then
+	if native_core_file "$_id" "$(native_user_cores)"; then
 		return 0
 	fi
-	if native_core_file "$_id" "${ZLYME_CORES_PATH:-${CORES_PATH:-/usr/lib/libretro}}"; then
+	if native_core_file "$_id" "$(native_system_cores)"; then
 		return 0
 	fi
 	_pak=${ZLYME_EMU_PAK_ROOT:-/usr/share/nextui/paks/Emus}/$_tag.pak/launch.sh
 	[ -f "$_pak" ] && [ ! -L "$_pak" ] || return 1
-	if grep -q ra-run "$_pak"; then
+	if pak_invokes_ra_run "$_pak"; then
 		return 1
 	fi
 	return 0

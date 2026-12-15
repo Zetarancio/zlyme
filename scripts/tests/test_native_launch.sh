@@ -130,7 +130,7 @@ fi
 printf 'PICO native\nP8 fake08\nNDS dsperate\nMD picodrive\n' >> "$work/systems/emu-defaults.txt"
 printf 'MD picodrive genesis_plus_gx\n' >> "$work/systems/emu-alts.txt"
 mkdir -p "$work/paks/NDS.pak" "$work/paks/PICO.pak" "$work/paks/MD.pak" "$work/user-cores"
-printf '%s\n' 'exec start_dsperate "$1"' > "$work/paks/NDS.pak/launch.sh"
+printf '%s\n' '# ra-run is not this launcher' 'exec start_dsperate "$1"' > "$work/paks/NDS.pak/launch.sh"
 printf '%s\n' 'if [ "$ZLYME_EMU_CORE" = native ]; then exec pico8 "$1"; fi' > "$work/paks/PICO.pak/launch.sh"
 printf '%s\n' 'exec ra-run -L "$CORES_PATH/${EMU_EXE}_libretro.so" "$1"' >> "$work/paks/PICO.pak/launch.sh"
 printf '%s\n' 'exec ra-run -L "$CORES_PATH/${EMU_EXE}_libretro.so" "$1"' > "$work/paks/MD.pak/launch.sh"
@@ -180,6 +180,19 @@ if ! ZLYME_INPUT_SYS=$work/empty-sys ZLYME_UDEV_DATA=$work/empty-udev \
 fi
 grep -F "$work/user-cores/picodrive_libretro.so" "$work/ra-argv" >/dev/null \
 	|| fail "ra-run did not pass the user core ($(cat "$work/ra-argv"))"
+unset ZLYME_RA_USER_CORES
+mkdir -p "$work/cfg/retroarch/cores"
+: > "$work/cfg/retroarch/cores/picodrive_libretro.so"
+rm -f "$work/cores/picodrive_libretro.so"
+native_backend_ok MD picodrive || fail "the default writable core directory was ignored"
+if ! ZLYME_INPUT_SYS=$work/empty-sys ZLYME_UDEV_DATA=$work/empty-udev \
+	sh "$ROOT/package/system/nextui/zlyme/ra-run.sh" -L "$work/cores/missing_libretro.so" "$rom" \
+	> "$work/ra-out" 2>"$work/ra-err"; then
+	echo "ra-run failed: $(cat "$work/ra-err")" >&2
+	fail "ra-run did not use the default writable directory"
+fi
+grep -F "$work/cfg/retroarch/cores/picodrive_libretro.so" "$work/ra-argv" >/dev/null \
+	|| fail "ra-run did not pass the default writable core ($(cat "$work/ra-argv"))"
 native_clear_request "$work/launch"
 if [ -e "$work/launch" ] || [ -e "$work/launch.meta" ]; then
 	fail "clearing a request left a file"
