@@ -546,6 +546,9 @@ with open(sys.argv[1], "wb") as out:
               chunk(b"IDAT", zlib.compress(pixels)) + chunk(b"IEND", b""))
 PY
 printf 'x\n' > "$work/visual-card/Roms/Super Nintendo Entertainment System (SFC)/Super Mario World.sfc"
+mkdir -p /tmp/zlyme-ui-visual/fixture
+cp "$work/visual-card/Roms/Game Boy (GB)/.media/Super Mario Land.png" \
+	/tmp/zlyme-ui-visual/fixture/super-mario-land.png
 printf '%s\n' "$work/visual-card" > "$work/visual-libs"
 printf '%s\n' 1 > "$work/visual-gen"
 printf '%s\t%s\n' "$work/visual-card" uuid-visual > "$work/visual-vol"

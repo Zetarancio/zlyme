@@ -239,11 +239,23 @@ body {
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	background-color: rgba(0, 0, 0, 0.68);
 	z-index: 5;
 }
 
+#detail-shade {
+	position: absolute;
+	left: 0px;
+	top: 0px;
+	width: 640px;
+	height: 480px;
+	background-color: #000000;
+	opacity: 0.68;
+	z-index: 0;
+}
+
 #detail-panel {
+	position: relative;
+	z-index: 1;
 	box-sizing: border-box;
 	width: 480px;
 	padding: 19px;

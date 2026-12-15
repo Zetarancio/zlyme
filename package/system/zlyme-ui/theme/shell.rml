@@ -58,6 +58,7 @@
 </div>
 </div>
 <div id="details" class="hidden">
+<div id="detail-shade"></div>
 <div id="detail-panel"><div id="detail-body"></div></div>
 </div>
 </body>

@@ -2605,6 +2605,37 @@ std::string script_trace() {
 
 }  // namespace
 
+// RmlUi treats a leading slash as a web root and removes it. Artwork and
+// other files on this system are absolute paths, so that slash has to stay.
+class FilesystemInterface : public Rml::SystemInterface {
+public:
+    explicit FilesystemInterface(Rml::SystemInterface* next) : next(next) {}
+    double GetElapsedTime() override { return next->GetElapsedTime(); }
+    int TranslateString(Rml::String& translated, const Rml::String& input) override {
+        return next->TranslateString(translated, input);
+    }
+    void JoinPath(Rml::String& translated_path, const Rml::String& document_path, const Rml::String& path) override {
+        if (!path.empty() && path.front() == '/') {
+            translated_path = path;
+            return;
+        }
+        next->JoinPath(translated_path, document_path, path);
+    }
+    bool LogMessage(Rml::Log::Type type, const Rml::String& message) override {
+        return next->LogMessage(type, message);
+    }
+    void SetMouseCursor(const Rml::String& cursor_name) override { next->SetMouseCursor(cursor_name); }
+    void SetClipboardText(const Rml::String& text) override { next->SetClipboardText(text); }
+    void GetClipboardText(Rml::String& text) override { next->GetClipboardText(text); }
+    void ActivateKeyboard(Rml::Vector2f caret_position, float line_height) override {
+        next->ActivateKeyboard(caret_position, line_height);
+    }
+    void DeactivateKeyboard() override { next->DeactivateKeyboard(); }
+
+private:
+    Rml::SystemInterface* next;
+};
+
 int shell_main(int argc, char** argv) {
     bool demo = false;
     std::string screenshot;
@@ -2643,7 +2674,8 @@ int shell_main(int argc, char** argv) {
     start_watch(&worker);
     int status = 0;
     bool rml = false;
-    Rml::SetSystemInterface(Backend::GetSystemInterface());
+    FilesystemInterface filesystem(Backend::GetSystemInterface());
+    Rml::SetSystemInterface(&filesystem);
     Rml::SetRenderInterface(Backend::GetRenderInterface());
     if (!Rml::Initialise()) {
         std::cerr << "zlyme-ui: RmlUi init failed\n";
