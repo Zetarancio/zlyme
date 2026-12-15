@@ -2239,7 +2239,8 @@ void paint_icon(Rml::ElementDocument* document, const char* id, LinkState state,
         src = off;
         tone = "status-off";
     }
-    element->SetClass("hidden", src == nullptr);
+    element->SetClass("hidden", false);
+    element->SetClass("status-blank", src == nullptr);
     element->SetClass("status-on", tone != nullptr && std::strcmp(tone, "status-on") == 0);
     element->SetClass("status-idle", tone != nullptr && std::strcmp(tone, "status-idle") == 0);
     element->SetClass("status-off", tone != nullptr && std::strcmp(tone, "status-off") == 0);

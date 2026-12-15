@@ -154,6 +154,12 @@ body {
 	color: #f2f3f5;
 }
 
+/* Unknown and unavailable stay in the flex slot. display:none would close it
+ * and slide the other radio icon across. */
+.status-blank {
+	visibility: hidden;
+}
+
 .status-on {
 	image-color: #fa7c08;
 }

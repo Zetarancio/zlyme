@@ -754,6 +754,78 @@ printf 'bluetooth=disconnected\n' > "$work/zlyme-bluetooth.out"
 printf 'capacity=82\ncharging=0\n' > "$work/zlyme-led.out"
 ZLYME_UI_STATUS_INTERVAL_MS=80 \
 	run_script rail "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/rail.txt" key
+slot_dir=$(mktemp -d /tmp/zlyme-ui-visual/frames.XXXXXXXX)
+cat > "$work/rail-slots.txt" << EOF
+wait screen=library stable=1 wifi=connected bt=disconnected
+boxes $slot_dir/both-known.boxes
+shot $slot_dir/both-known.png
+shell printf '%s\n' 'wifi=unknown' > "$work/zlyme-wifi.out"
+wait wifi=unknown bt=disconnected
+boxes $slot_dir/wifi-unknown.boxes
+shot $slot_dir/wifi-unknown.png
+shell printf '%s\n' 'wifi=connected' > "$work/zlyme-wifi.out" && printf '%s\n' 'bluetooth=unknown' > "$work/zlyme-bluetooth.out"
+wait wifi=connected bt=unknown
+boxes $slot_dir/bt-unknown.boxes
+shot $slot_dir/bt-unknown.png
+shell printf '%s\n' 'wifi=unavailable' > "$work/zlyme-wifi.out" && printf '%s\n' 'bluetooth=unavailable' > "$work/zlyme-bluetooth.out"
+wait wifi=unavailable bt=unavailable
+boxes $slot_dir/both-unavailable.boxes
+shot $slot_dir/both-unavailable.png
+shell printf '%s\n' 'wifi=connected' > "$work/zlyme-wifi.out" && printf '%s\n' 'bluetooth=disconnected' > "$work/zlyme-bluetooth.out"
+wait wifi=connected bt=disconnected
+boxes $slot_dir/restored.boxes
+shot $slot_dir/restored.png
+quit
+EOF
+printf 'wifi=connected\n' > "$work/zlyme-wifi.out"
+printf 'bluetooth=disconnected\n' > "$work/zlyme-bluetooth.out"
+printf 'capacity=82\ncharging=0\n' > "$work/zlyme-led.out"
+ZLYME_UI_STATUS_INTERVAL_MS=80 ZLYME_UI_RENDER_DRIVER=opengl \
+	run_script rail-slots "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/rail-slots.txt" key
+python3 - "$slot_dir" << 'PY'
+import sys
+from PIL import Image
+root = sys.argv[1]
+def load(name):
+    boxes = {}
+    for line in open(root + "/" + name):
+        parts = line.split()
+        if len(parts) != 5:
+            continue
+        boxes[parts[0]] = tuple(int(part) for part in parts[1:])
+    return boxes
+def near(label, got, exp):
+    if got is None:
+        raise SystemExit("%s missing" % label)
+    for actual, wanted in zip(got, exp):
+        if abs(actual - wanted) > 1:
+            raise SystemExit("%s %s != %s" % (label, got, exp))
+wifi = (6, 418, 22, 22)
+bt = (36, 418, 22, 22)
+for name in ("both-known", "wifi-unknown", "bt-unknown", "both-unavailable", "restored"):
+    boxes = load(name + ".boxes")
+    near(name + " wifi", boxes.get("wifi-icon"), wifi)
+    near(name + " bt", boxes.get("bt-icon"), bt)
+def pixel(name, x, y):
+    return Image.open(root + "/" + name).convert("RGB").getpixel((x, y))
+def blank(color):
+    return max(color) < 16
+def icon(color):
+    return not blank(color)
+# Known Wi-Fi is orange; disconnected Bluetooth is gray. A blank slot is black.
+if not icon(pixel("both-known.png", 17, 429)) or not icon(pixel("both-known.png", 47, 429)):
+    raise SystemExit("known radios did not draw")
+if not blank(pixel("wifi-unknown.png", 17, 429)) or not icon(pixel("wifi-unknown.png", 47, 429)):
+    raise SystemExit("wifi unknown shifted or drew a false icon %s %s" % (pixel("wifi-unknown.png", 17, 429), pixel("wifi-unknown.png", 47, 429)))
+if not icon(pixel("bt-unknown.png", 17, 429)) or not blank(pixel("bt-unknown.png", 47, 429)):
+    raise SystemExit("bluetooth unknown shifted or drew a false icon")
+if not blank(pixel("both-unavailable.png", 17, 429)) or not blank(pixel("both-unavailable.png", 47, 429)):
+    raise SystemExit("unavailable radios drew icons")
+if not icon(pixel("restored.png", 17, 429)) or not icon(pixel("restored.png", 47, 429)):
+    raise SystemExit("restored radios did not draw")
+print("radio slots held")
+PY
+echo "zlyme-ui radio slots: $slot_dir"
 printf 'wifi=connected\n' > "$work/zlyme-wifi.out"
 printf 'bluetooth=disconnected\n' > "$work/zlyme-bluetooth.out"
 printf 'capacity=82\ncharging=0\n' > "$work/zlyme-led.out"
