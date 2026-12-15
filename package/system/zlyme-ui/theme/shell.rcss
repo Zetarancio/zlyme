@@ -265,6 +265,10 @@ body {
 	border-radius: 9px;
 }
 
+.q-thumb.start {
+	margin-left: 0px;
+}
+
 .q-thumb.mid {
 	margin-left: -9px;
 }

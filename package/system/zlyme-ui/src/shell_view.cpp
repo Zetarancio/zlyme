@@ -2367,9 +2367,13 @@ std::string quick_panel() {
         body += "<img class=\"q-icon\" src=\"" + std::string(icon) + "\"/>";
         body += "<div class=\"q-name\">" + rml_text(label) + "</div><div class=\"q-track\">";
         if (show_meter) {
-            const std::string thumb = percent <= 0 ? "" : percent >= 100 ? " end" : " mid";
+            // Half the 18 px thumb is 9 px. On a few-hundred-pixel track that
+            // offset puts 1–2% left of 0% and 97–99% past 100%. The end classes
+            // keep the thumb inside without a second copy of the track width.
+            const char* thumb = percent <= 5 ? " start" : percent >= 95 ? " end" : " mid";
+            const int thumb_at = percent <= 5 ? 0 : percent;
             body += "<div class=\"q-fill\" style=\"width: " + std::to_string(percent) + "%;\"></div>";
-            body += "<div class=\"q-thumb" + thumb + "\" style=\"left: " + std::to_string(percent) + "%;\"></div>";
+            body += "<div class=\"q-thumb" + std::string(thumb) + "\" style=\"left: " + std::to_string(thumb_at) + "%;\"></div>";
         }
         const bool word = !show_meter;
         body += "</div><div class=\"q-value" + std::string(word ? " word" : "") + "\">";
