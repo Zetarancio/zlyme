@@ -8,6 +8,7 @@
 
 #include "launch_record.h"
 #include "library.h"
+#include "prefs.h"
 #include "shell_model.h"
 
 #include "deadline.h"
@@ -24,6 +25,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -77,6 +79,8 @@ bool open_collection_entry();
 void start_quick(int row, int direction);
 void start_quick_read();
 void stop_quick();
+void stop_prefs();
+void note_prefs_choice(const GameRow& game, const std::string& emulator, bool available);
 void stop_pico();
 void abandon_launch();
 std::string about_rml();
@@ -101,11 +105,13 @@ std::atomic<bool> quick_press_pending{false};
 std::atomic<int> quick_deferred{0};
 std::atomic<int> host_overlap{0};
 std::string host_shot_path;
+std::string host_box_path;
 Rml::ElementDocument* host_document = nullptr;
 #endif
 std::atomic<int> quick_press_row{-1};
 std::atomic<int> quick_press_direction{0};
 std::atomic<bool> quick_dirty{false};
+std::atomic<bool> prefs_dirty{false};
 std::atomic<bool> quick_cancel{false};
 std::atomic<bool> quick_expect{false};
 bool selection_held = false;
@@ -1227,6 +1233,14 @@ std::string game_art_path() {
     return system_art_unlocked();
 }
 
+enum class BackendState { Ready, Missing, Unchecked, Failed };
+BackendState backend_state(const std::string& tag, const std::string& id, const std::string& identity,
+                           std::uint64_t serial, bool fresh, const std::string& backend);
+std::mutex prefs_mu;
+PrefsFile prefs_cache;
+bool prefs_loaded = false;
+std::string preference_suffix(const GameRow& game, bool from_saved);
+
 std::string detail_rml() {
     std::lock_guard<std::mutex> lock(library_mu);
     const GameRow* game = selected_game();
@@ -1251,9 +1265,24 @@ std::string detail_rml() {
         PicoAnswer native_state = PicoAnswer::Unchecked;
         const std::vector<std::string> choices =
             emulator_choices(game->tag, false, &blocked, key, library_serial, &native_state, &native_seen);
+        const bool session = chosen_key == key && !chosen_emulator.empty();
+        bool from_saved = false;
         std::string selected = choices.empty() ? std::string() : choices[0];
-        if (chosen_key == key && !chosen_emulator.empty())
+        if (session)
             selected = chosen_emulator;
+        else {
+            std::lock_guard<std::mutex> pref(prefs_mu);
+            if (const PrefsRow* row = find_pref(prefs_cache, game->volume_id, game->relative)) {
+                selected = row->emulator;
+                from_saved = true;
+            }
+        }
+        std::string suffix = preference_suffix(*game, from_saved);
+        if (from_saved && suffix == "saved" && !selected.empty() &&
+            backend_state(game->tag, selected, key, library_serial, false, selected) != BackendState::Ready)
+            suffix = "unavailable";
+        if (suffix == "unreadable")
+            line("preferences unreadable");
         if (native_seen && native_state == PicoAnswer::Failed)
             line("emulator check failed");
         else if (native_seen && native_state == PicoAnswer::Unchecked)
@@ -1261,7 +1290,7 @@ std::string detail_rml() {
         else if (selected.empty())
             line("no installed emulator");
         else
-            line("emulator " + selected);
+            line("emulator " + selected + " · " + suffix);
     }
     const std::string pak = pak_root() + "/" + game->tag + ".pak/launch.sh";
     struct stat st;
@@ -1317,6 +1346,177 @@ bool launch_still_valid(const GameRow& game) {
     if (id.empty() || id == "-" || id == "ambiguous" || id != game.volume_id)
         return false;
     return true;
+}
+
+std::string prefs_live_path() {
+#ifdef ZLYME_UI_HOST_TEST
+    if (const char* env = std::getenv("ZLYME_UI_PREFS")) {
+        if (env[0] != '\0')
+            return env;
+    }
+#endif
+    return "/storage/.config/zlyme-ui/prefs.tsv";
+}
+
+enum class PrefsPaint { Loading, Default, Saved, Unavailable, Saving, NotSaved, Unreadable };
+
+struct PrefsChoice {
+    std::string library;
+    std::string relative;
+    std::string volume;
+    std::string emulator;
+    std::uint64_t generation = 0;
+};
+
+PrefsPaint prefs_paint = PrefsPaint::Loading;
+std::string prefs_paint_key;
+std::mutex prefs_req_mu;
+std::condition_variable prefs_cv;
+bool prefs_stop = false;
+bool prefs_have_req = false;
+PrefsChoice prefs_req;
+std::uint64_t prefs_generation = 0;
+std::thread prefs_thread;
+bool prefs_started = false;
+
+bool same_pref_key(const std::string& volume, const std::string& relative) {
+    return prefs_paint_key == volume + "\n" + relative;
+}
+
+void remember_pref_paint(const std::string& volume, const std::string& relative, PrefsPaint paint) {
+    prefs_paint_key = volume + "\n" + relative;
+    prefs_paint = paint;
+}
+
+void prefs_worker() {
+    {
+        std::lock_guard<std::mutex> lock(prefs_mu);
+        if (!prefs_loaded) {
+            prefs_cache = load_prefs(prefs_live_path());
+            prefs_loaded = true;
+            prefs_dirty.store(true);
+        }
+    }
+    while (true) {
+        PrefsChoice request;
+        {
+            std::unique_lock<std::mutex> lock(prefs_req_mu);
+            prefs_cv.wait(lock, [] { return prefs_stop || prefs_have_req; });
+            if (prefs_stop && !prefs_have_req)
+                break;
+            request = prefs_req;
+            prefs_have_req = false;
+        }
+        bool fresh = false;
+        {
+            std::lock_guard<std::mutex> lock(library_mu);
+            for (const GameRow& game : library_view.games) {
+                if (game.library == request.library && game.relative == request.relative &&
+                    game.volume_id == request.volume && launch_still_valid(game))
+                    fresh = true;
+            }
+        }
+        PublishResult published = PublishResult::Rejected;
+        if (fresh) {
+            const PrefsFile live = load_prefs(prefs_live_path());
+            if (live.status == PrefsStatus::Ready || live.status == PrefsStatus::Absent) {
+                std::vector<PrefsRow> rows = live.rows;
+                bool found = false;
+                for (PrefsRow& row : rows) {
+                    if (row.volume == request.volume && row.relative == request.relative) {
+                        row.emulator = request.emulator;
+                        found = true;
+                    }
+                }
+                if (!found)
+                    rows.push_back(PrefsRow{request.volume, request.relative, request.emulator, {}});
+                std::string error;
+                published = publish_prefs(prefs_live_path(), rows, &error);
+            }
+        }
+        {
+            std::lock_guard<std::mutex> lock(prefs_mu);
+            if (published == PublishResult::Replaced)
+                prefs_cache = load_prefs(prefs_live_path());
+            std::lock_guard<std::mutex> req(prefs_req_mu);
+            if (request.generation == prefs_generation) {
+                remember_pref_paint(request.volume, request.relative,
+                                    published == PublishResult::Replaced ? PrefsPaint::Saved : PrefsPaint::NotSaved);
+            }
+        }
+        prefs_dirty.store(true);
+    }
+}
+
+void start_prefs() {
+    if (prefs_started)
+        return;
+    prefs_started = true;
+    struct stat st;
+    if (lstat(prefs_live_path().c_str(), &st) != 0 && errno == ENOENT) {
+        std::lock_guard<std::mutex> lock(prefs_mu);
+        prefs_loaded = true;
+        prefs_cache = PrefsFile{};
+    }
+    prefs_thread = std::thread(prefs_worker);
+}
+
+void stop_prefs() {
+    if (!prefs_started)
+        return;
+    {
+        std::lock_guard<std::mutex> lock(prefs_req_mu);
+        prefs_stop = true;
+    }
+    prefs_cv.notify_all();
+    if (prefs_thread.joinable())
+        prefs_thread.join();
+    prefs_started = false;
+}
+
+void note_prefs_choice(const GameRow& game, const std::string& emulator, bool available) {
+    start_prefs();
+    const bool durable = preference_key_ok(game.volume_id, game.relative) && launch_still_valid(game);
+    std::lock_guard<std::mutex> lock(prefs_mu);
+    if (!available || !durable) {
+        remember_pref_paint(game.volume_id, game.relative, PrefsPaint::NotSaved);
+        return;
+    }
+    if (prefs_loaded && (prefs_cache.status == PrefsStatus::Invalid || prefs_cache.status == PrefsStatus::Newer)) {
+        remember_pref_paint(game.volume_id, game.relative, PrefsPaint::NotSaved);
+        return;
+    }
+    if (const PrefsRow* row = find_pref(prefs_cache, game.volume_id, game.relative)) {
+        if (row->emulator == emulator) {
+            remember_pref_paint(game.volume_id, game.relative, PrefsPaint::Saved);
+            return;
+        }
+    }
+    remember_pref_paint(game.volume_id, game.relative, PrefsPaint::Saving);
+    {
+        std::lock_guard<std::mutex> req(prefs_req_mu);
+        prefs_generation += 1;
+        prefs_req = PrefsChoice{game.library, game.relative, game.volume_id, emulator, prefs_generation};
+        prefs_have_req = true;
+    }
+    prefs_cv.notify_all();
+}
+
+std::string preference_suffix(const GameRow& game, bool from_saved) {
+    std::lock_guard<std::mutex> lock(prefs_mu);
+    if (!prefs_loaded)
+        return "loading";
+    if (prefs_cache.status == PrefsStatus::Invalid)
+        return "unreadable";
+    if (same_pref_key(game.volume_id, game.relative) && prefs_paint == PrefsPaint::Saving)
+        return "saving";
+    if (same_pref_key(game.volume_id, game.relative) && prefs_paint == PrefsPaint::NotSaved)
+        return "not saved";
+    if (same_pref_key(game.volume_id, game.relative) && prefs_paint == PrefsPaint::Saved)
+        return "saved";
+    if (from_saved)
+        return "saved";
+    return "default";
 }
 
 bool open_collection_entry() {
@@ -1959,8 +2159,6 @@ bool standalone_pak(const std::string& tag) {
     return !pak_invokes_ra_run(pak);
 }
 
-enum class BackendState { Ready, Missing, Unchecked, Failed };
-
 BackendState backend_state(const std::string& tag, const std::string& id, const std::string& identity,
                            std::uint64_t serial, bool fresh, const std::string& backend) {
     if (id == "native") {
@@ -2058,20 +2256,34 @@ void cycle_emulator(int direction) {
     if (game == nullptr || selection_held)
         return;
     const std::string key = game->library + "\n" + game->relative + "\n" + game->volume_id;
-    const std::vector<std::string> choices =
-        emulator_choices(game->tag, false, nullptr, key, library_serial, nullptr);
+    std::vector<std::string> choices = emulator_choices(game->tag, false, nullptr, key, library_serial, nullptr);
+    std::string saved;
+    {
+        std::lock_guard<std::mutex> pref(prefs_mu);
+        if (const PrefsRow* row = find_pref(prefs_cache, game->volume_id, game->relative))
+            saved = row->emulator;
+    }
+    const bool saved_listed = !saved.empty() &&
+                              std::find(choices.begin(), choices.end(), saved) != choices.end();
+    if (!saved.empty() && !saved_listed)
+        choices.insert(choices.begin(), saved);
     if (choices.size() < 2)
         return;
+    std::string current = choices[0];
+    if (chosen_key == key && !chosen_emulator.empty())
+        current = chosen_emulator;
+    else if (!saved.empty())
+        current = saved;
     int index = 0;
-    if (chosen_key == key) {
-        for (int i = 0; i < static_cast<int>(choices.size()); ++i) {
-            if (choices[static_cast<size_t>(i)] == chosen_emulator)
-                index = i;
-        }
+    for (int i = 0; i < static_cast<int>(choices.size()); ++i) {
+        if (choices[static_cast<size_t>(i)] == current)
+            index = i;
     }
     index = (index + direction + static_cast<int>(choices.size())) % static_cast<int>(choices.size());
     chosen_key = key;
     chosen_emulator = choices[static_cast<size_t>(index)];
+    const bool available = saved.empty() || saved_listed || chosen_emulator != saved;
+    note_prefs_choice(*game, chosen_emulator, available);
 }
 
 bool try_launch() {
@@ -2096,8 +2308,17 @@ bool try_launch() {
     const char* dest_env = std::getenv("ZLYME_LAUNCH_FILE");
     const std::string dest = (dest_env != nullptr && dest_env[0] != '\0') ? dest_env : "/tmp/next";
     const std::string key = game->library + "\n" + game->relative + "\n" + game->volume_id;
-    const std::string launch_backend =
-        (chosen_key == key && !chosen_emulator.empty()) ? chosen_emulator : std::string("auto");
+    std::string saved_emulator;
+    {
+        std::lock_guard<std::mutex> pref(prefs_mu);
+        if (!prefs_loaded)
+            return false;
+        if (const PrefsRow* row = find_pref(prefs_cache, game->volume_id, game->relative))
+            saved_emulator = row->emulator;
+    }
+    const bool session = chosen_key == key && !chosen_emulator.empty();
+    const std::string explicit_id = session ? chosen_emulator : saved_emulator;
+    const std::string launch_backend = explicit_id.empty() ? std::string("auto") : explicit_id;
     bool blocked = false;
     bool native_seen = false;
     PicoAnswer native_state = PicoAnswer::Unchecked;
@@ -2106,9 +2327,9 @@ bool try_launch() {
     std::string shown;
     if (!choices.empty())
         shown = choices[0];
-    const bool explicit_pick = chosen_key == key && !chosen_emulator.empty();
+    const bool explicit_pick = !explicit_id.empty();
     if (explicit_pick)
-        shown = chosen_emulator;
+        shown = explicit_id;
     if (native_seen && !pico_probe_settled(native_state))
         return false;
     if (native_seen && native_state == PicoAnswer::Absent && shown.empty())
@@ -2788,6 +3009,36 @@ bool script_matches(const std::string& cond) {
     }
     if (key == "focus")
         return (model.focus == Focus::Rail ? "rail" : "content") == value;
+    if (key == "pstate" || key == "pemu") {
+        std::lock_guard<std::mutex> lock(library_mu);
+        const GameRow* game = selected_game();
+        if (game == nullptr)
+            return false;
+        const std::string identity = game->library + "\n" + game->relative + "\n" + game->volume_id;
+        const bool session = chosen_key == identity && !chosen_emulator.empty();
+        std::string saved;
+        {
+            std::lock_guard<std::mutex> pref(prefs_mu);
+            if (const PrefsRow* row = find_pref(prefs_cache, game->volume_id, game->relative))
+                saved = row->emulator;
+        }
+        std::string suffix = preference_suffix(*game, !session && !saved.empty());
+        std::string selected = session ? chosen_emulator : saved;
+        if (!session && saved.empty()) {
+            const std::vector<std::string> choices =
+                emulator_choices(game->tag, false, nullptr, identity, library_serial, nullptr);
+            if (!choices.empty())
+                selected = choices[0];
+        }
+        if (!session && !saved.empty() && suffix == "saved" &&
+            backend_state(game->tag, saved, identity, library_serial, false, saved) != BackendState::Ready)
+            suffix = "unavailable";
+        if (suffix == "not saved")
+            suffix = "notsaved";
+        if (key == "pemu")
+            return selected == value;
+        return suffix == value;
+    }
     if (key == "builds")
         return std::to_string(list_builds) == value;
     if (key == "stable") {
@@ -2996,12 +3247,11 @@ bool drive_script() {
             return true;
         }
         if (pending.compare(0, 6, "boxes ") == 0) {
-            if (!write_boxes(host_document, pending.substr(6))) {
-                std::cerr << "zlyme-ui: boxes were not written\n";
+            host_box_path = pending.substr(6);
+            if (host_box_path.empty())
                 return false;
-            }
             pending.clear();
-            continue;
+            return true;
         }
         if (pending.compare(0, 13, "check-absent ") == 0) {
             const std::string file = pending.substr(13);
@@ -3257,6 +3507,7 @@ int shell_main(int argc, char** argv) {
         }
     }
     std::uint64_t last_visual_change = 0;
+    start_prefs();
     if (status == 0) {
         while (!model.quit) {
             frame_painted = false;
@@ -3266,6 +3517,8 @@ int shell_main(int argc, char** argv) {
                 if (!quick_running.load() && !quick_reading.load() && !quick_press_pending.load())
                     quick_expect.store(false);
             }
+            if (prefs_dirty.exchange(false))
+                dirty = true;
             dispatch_quick_press();
             start_deferred_pico();
             if (pico_dirty.exchange(false)) {
@@ -3360,6 +3613,14 @@ int shell_main(int argc, char** argv) {
                                    !screenshot.empty() && !shot;
             bool frame_ok;
 #ifdef ZLYME_UI_HOST_TEST
+            if (!host_box_path.empty()) {
+                if (!write_boxes(document, host_box_path)) {
+                    std::cerr << "zlyme-ui: boxes were not written\n";
+                    status = 1;
+                    break;
+                }
+                host_box_path.clear();
+            }
             if (capture_stable && !host_shot_path.empty()) {
                 bool captured = false;
                 frame_ok = present(true, host_shot_path, &captured, &err) && captured;
@@ -3484,6 +3745,7 @@ int shell_main(int argc, char** argv) {
     // The host script exits here so a failed image load cannot wedge
     // static teardown. This does not run worker.stop(), the library
     // watch, or Rml::Shutdown. Production shutdown is the path below.
+    stop_prefs();
     std::cerr << "zlyme-ui: shell exit status " << status << "\n";
     std::cerr.flush();
     _exit(status);
@@ -3492,6 +3754,7 @@ int shell_main(int argc, char** argv) {
     stop_library();
     stop_pico();
     stop_quick();
+    stop_prefs();
     active_worker = nullptr;
     worker.stop();
     if (document != nullptr)

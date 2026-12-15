@@ -38,7 +38,7 @@ c++ -std=c++17 -Wall -Wextra -Werror -DZLYME_UI_HOST_TEST -DRMLUI_SDL_VERSION_MA
 	-o "$work/zlyme-ui" \
 	"$src/shell_model.cpp" "$src/shell_view.cpp" "$src/os_status.cpp" "$src/tool_parse.cpp" \
 	"$src/probe_result.cpp" "$src/probe_notify.cpp" "$src/library.cpp" \
-	"$src/launch_record.cpp" \
+	"$src/launch_record.cpp" "$src/prefs.cpp" \
 	"$src/screenshot_path.cpp" "$src/tracer.cpp" \
 	"$rmlui/Backends/RmlUi_Platform_SDL.cpp" \
 	"$rmlui/Backends/RmlUi_Renderer_SDL.cpp" \
@@ -166,7 +166,8 @@ run_script() {
 	rm -f "$work/next" "$work/next.meta"
 	PATH="$work:$PATH" \
 		ZLYME_UI_TOOL_ROOT="$work" \
-		ZLYME_SYSTEMS_DIR="$ROOT/package/system/zlyme-systems" \
+		ZLYME_SYSTEMS_DIR="${ZLYME_UI_SYSTEMS:-$ROOT/package/system/zlyme-systems}" \
+		ZLYME_UI_PREFS="${ZLYME_UI_PREFS:-$work/prefs-unused.tsv}" \
 		ZLYME_UI_THEME="$ROOT/package/system/zlyme-ui/theme" \
 		ZLYME_UI_RENDER_DRIVER="${ZLYME_UI_RENDER_DRIVER:-software}" \
 		ZLYME_UI_INPUT="$input" \
@@ -782,6 +783,7 @@ printf 'bluetooth=disconnected\n' > "$work/zlyme-bluetooth.out"
 printf 'capacity=82\ncharging=0\n' > "$work/zlyme-led.out"
 ZLYME_UI_STATUS_INTERVAL_MS=80 ZLYME_UI_RENDER_DRIVER=opengl \
 	run_script rail-slots "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/rail-slots.txt" key
+python3 -c 'import PIL' || fail "python3-pil is required for the radio-slot pixel check"
 python3 - "$slot_dir" << 'PY'
 import sys
 from PIL import Image
@@ -1577,5 +1579,194 @@ PATH="$work:$PATH" ZLYME_UI_TOOL_ROOT="$work" ZLYME_SYSTEMS_DIR="$ROOT/package/s
 grep -F 'Using SDL renderer: opengl' "$work/status.err" >/dev/null || fail "status frame did not use OpenGL"
 grep -q 'screen status' "$work/status.err" || fail "status screen was not reached"
 echo "zlyme-ui tour: $tour"
+
+mkdir -p "$work/pref-card/Roms/Game Boy (GB)" "$work/pref-card/Collections" "$work/prefdir" "$work/pref-systems"
+cp -a "$ROOT/package/system/zlyme-systems/." "$work/pref-systems/"
+printf '%s\n' 'GB mgba' >> "$work/pref-systems/emu-alts.txt"
+: > "$work/user-cores/mgba_libretro.so"
+printf 'x\n' > "$work/pref-card/Roms/Game Boy (GB)/Alpha.gb"
+printf 'x\n' > "$work/pref-card/Roms/Game Boy (GB)/Beta.gb"
+printf '%s\n' 'Roms/Game Boy (GB)/Alpha.gb' > "$work/pref-card/Collections/Mine.txt"
+printf '%s\n' "$work/pref-card" > "$work/pref-libs"
+printf '%s\n' 4 > "$work/pref-gen"
+printf '%s\t%s\n' "$work/pref-card" uuid-pref > "$work/pref-vol"
+cat > "$work/pref-open.txt" << EOF
+wait screen=library ready=1
+key down
+key confirm
+wait screen=games ready=1 row=0
+key confirm
+wait screen=details pstate=default pemu=gambatte
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-open "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-open.txt" key
+[ ! -e "$work/prefdir/prefs.tsv" ] || fail "opening Details wrote a preference"
+[ ! -e "$work/zlyme-prefs.txt" ] || fail "the legacy preference file was created"
+cat > "$work/pref-save.txt" << EOF
+wait screen=library ready=1
+key down
+key confirm
+wait screen=games ready=1 row=0
+key confirm
+wait screen=details pstate=default pemu=gambatte
+key right
+wait pstate=saved pemu=mgba
+key back
+key down
+key confirm
+wait screen=details row=1 pstate=default pemu=gambatte
+key back
+key up
+key confirm
+wait screen=details row=0 pstate=saved pemu=mgba
+key back
+key back
+key up
+key confirm
+wait screen=collections ready=1
+key confirm
+wait screen=collection ready=1
+key confirm
+wait screen=details pstate=saved pemu=mgba
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-save "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-save.txt" key
+grep -F 'uuid-pref' "$work/prefdir/prefs.tsv" >/dev/null || fail "the saved preference has no volume"
+grep -F 'Roms/Game Boy (GB)/Alpha.gb' "$work/prefdir/prefs.tsv" >/dev/null || fail "the saved preference has no relative path"
+grep -F 'mgba' "$work/prefdir/prefs.tsv" >/dev/null || fail "the saved emulator was not written"
+grep -F 'Beta.gb' "$work/prefdir/prefs.tsv" >/dev/null && fail "the other game was written into the preference"
+cat > "$work/pref-restart.txt" << EOF
+wait screen=library ready=1
+key down
+key confirm
+wait screen=games ready=1
+key confirm
+wait screen=details pstate=saved pemu=mgba
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-restart "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-restart.txt" key
+mkdir -p "$work/pref-remount/Roms/Game Boy (GB)"
+printf 'x\n' > "$work/pref-remount/Roms/Game Boy (GB)/Alpha.gb"
+printf 'x\n' > "$work/pref-remount/Roms/Game Boy (GB)/Beta.gb"
+printf '%s\n' "$work/pref-remount" > "$work/pref-remount-libs"
+printf '%s\t%s\n' "$work/pref-remount" uuid-pref > "$work/pref-remount-vol"
+cat > "$work/pref-remount.txt" << EOF
+wait screen=library ready=1
+key confirm
+wait screen=games ready=1
+key confirm
+wait screen=details pstate=saved pemu=mgba
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-remount "$work/pref-remount" "$work/pref-remount-libs" "$work/pref-gen" "$work/pref-remount-vol" "$work/pref-remount.txt" key
+printf '%s\t%s\n' "$work/pref-card" uuid-other > "$work/pref-other-vol"
+printf '%s\n' 5 > "$work/pref-gen"
+cat > "$work/pref-replace.txt" << EOF
+wait screen=library ready=1
+key down
+key confirm
+wait screen=games ready=1
+key confirm
+wait screen=details pstate=default pemu=gambatte
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-replace "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-other-vol" "$work/pref-replace.txt" key
+grep -F 'uuid-pref' "$work/prefdir/prefs.tsv" >/dev/null || fail "replacing the card rewrote the old preference"
+printf '%s\n' 4 > "$work/pref-gen"
+printf '%s\t%s\n' "$work/pref-card" uuid-pref > "$work/pref-vol"
+cat > "$work/pref-launch.txt" << EOF
+wait screen=library ready=1
+key down
+key confirm
+wait screen=games ready=1
+key confirm
+wait screen=details pstate=saved pemu=mgba
+key confirm
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-launch "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-launch.txt" key
+grep -F 'emulator=mgba' "$work/next.meta" >/dev/null || fail "the explicit preference was not in the launch metadata"
+grep -F 'emulator=-' "$work/next.meta" >/dev/null && fail "an explicit preference launched as the legacy default"
+cat > "$work/pref-default-launch.txt" << EOF
+wait screen=library ready=1
+key down
+key confirm
+wait screen=games ready=1
+key down
+key confirm
+wait screen=details row=1 pstate=default pemu=gambatte
+key confirm
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-default-launch "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-default-launch.txt" key
+grep -F 'emulator=-' "$work/next.meta" >/dev/null || fail "a game without a preference did not keep emulator=-"
+grep -F 'Beta.gb' "$work/prefdir/prefs.tsv" >/dev/null && fail "launching the default wrote a preference"
+python3 - "$work/prefdir/prefs.tsv" << 'PY'
+import pathlib, sys
+path = pathlib.Path(sys.argv[1])
+original = path.read_bytes()
+path.write_bytes(b"zlyme-prefs 1\nuuid-pref\tRoms/Game Boy (GB)/Alpha.gb\tgone\nend\n")
+path.with_name("gone-before").write_bytes(path.read_bytes())
+PY
+cat > "$work/pref-unavailable.txt" << EOF
+wait screen=library ready=1
+key down
+key confirm
+wait screen=games ready=1
+key confirm
+wait screen=details pstate=unavailable pemu=gone
+key confirm
+check-absent $work/next
+key right
+wait pstate=saved pemu=gambatte
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-unavailable "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-unavailable.txt" key
+grep -F 'gambatte' "$work/prefdir/prefs.tsv" >/dev/null || fail "the replacement backend was not saved"
+saved=$(cat "$work/prefdir/prefs.tsv")
+chmod 0555 "$work/prefdir"
+cat > "$work/pref-fail.txt" << EOF
+wait screen=library ready=1
+key down
+key confirm
+wait screen=games ready=1
+key confirm
+wait screen=details pstate=saved
+key right
+wait pstate=notsaved
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-fail "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-fail.txt" key || {
+	chmod 0755 "$work/prefdir"
+	fail "preference failure script did not finish"
+}
+chmod 0755 "$work/prefdir"
+[ "$saved" = "$(cat "$work/prefdir/prefs.tsv")" ] || fail "a failed save replaced the live preference"
+printf '%s\n' 9 > "$work/pref-gen"
+cat > "$work/pref-stale.txt" << EOF
+wait screen=library ready=1
+key down
+key confirm
+wait screen=games ready=1
+key confirm
+wait screen=details pstate=saved
+shell printf '%s\n' 10 > "$work/pref-gen"
+key right
+wait pstate=notsaved
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-stale "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-stale.txt" key
+[ "$saved" = "$(cat "$work/prefdir/prefs.tsv")" ] || fail "a stale publication wrote a preference"
+[ ! -e "$work/zlyme-prefs.txt" ] || fail "a native preference wrote the legacy file"
 
 echo "zlyme-ui host ok"

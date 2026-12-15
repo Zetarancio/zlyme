@@ -43,6 +43,9 @@ define ZLYME_UI_BUILD_CMDS
 		-c -o $(@D)/launch-record.o $(@D)/src/launch_record.cpp
 	$(TARGET_CXX) $(TARGET_CXXFLAGS) -Wall -Wextra -Werror -std=c++17 \
 		-I$(@D)/src \
+		-c -o $(@D)/prefs.o $(@D)/src/prefs.cpp
+	$(TARGET_CXX) $(TARGET_CXXFLAGS) -Wall -Wextra -Werror -std=c++17 \
+		-I$(@D)/src \
 		-c -o $(@D)/probe-result.o $(@D)/src/probe_result.cpp
 	$(TARGET_CXX) $(TARGET_CXXFLAGS) -Wall -Wextra -Werror -std=c++17 \
 		-I$(@D)/src -I$(RMLUI_DIR)/Backends \
@@ -64,7 +67,7 @@ define ZLYME_UI_BUILD_CMDS
 		-c -o $(@D)/backend.o $(RMLUI_DIR)/Backends/RmlUi_Backend_SDL_SDLrenderer.cpp
 	$(TARGET_CXX) -o $(@D)/zlyme-ui $(@D)/tracer.o $(@D)/screenshot.o \
 		$(@D)/shell-model.o $(@D)/shell-view.o $(@D)/os-status.o $(@D)/tool-parse.o \
-		$(@D)/library.o $(@D)/launch-record.o $(@D)/probe-result.o $(@D)/probe-notify.o \
+		$(@D)/library.o $(@D)/launch-record.o $(@D)/prefs.o $(@D)/probe-result.o $(@D)/probe-notify.o \
 		$(@D)/platform.o $(@D)/renderer.o $(@D)/backend.o \
 		$(TARGET_LDFLAGS) -lrmlui -lSDL3_image -lSDL3 -lfreetype -pthread
 endef

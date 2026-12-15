@@ -11,6 +11,27 @@ c++ -std=c++17 -Wall -Wextra -Werror -I"$src" -o "$work/shell" \
 "$work/shell"
 c++ -std=c++17 -Wall -Wextra -Werror -I"$src" -o "$work/launch" "$src/launch_record.cpp" "$src/launch_record_test.cpp"
 "$work/launch"
+c++ -std=c++17 -Wall -Wextra -Werror -I"$src" -o "$work/prefs" "$src/prefs.cpp" "$src/prefs_test.cpp"
+"$work/prefs"
+# An explicit ZLYME_LAUNCH_EMU wins over the legacy path-keyed file.
+printf 'rom\tGB\tRoms/GB/One.gb\t\tgambatte\n' > "$work/legacy-prefs.txt"
+(
+	# shellcheck disable=SC1091
+	. "$ROOT/package/system/zlyme-session/zlyme-library.sh"
+	ZLYME_PREFS_FILE=$work/legacy-prefs.txt
+	ZLYME_PREFS=$(zlyme_prefs_file)
+	legacy=$(zlyme_pref_field rom GB 'Roms/GB/One.gb' emu)
+	[ "$legacy" = gambatte ] || exit 1
+	_explicit_emu=mgba
+	ZLYME_EMU_CORE=$legacy
+	if [ -n "$_explicit_emu" ]; then
+		ZLYME_EMU_CORE=$_explicit_emu
+	fi
+	[ "$ZLYME_EMU_CORE" = mgba ] || exit 1
+) || {
+	echo "explicit emulator did not override the legacy preference" >&2
+	exit 1
+}
 c++ -std=c++17 -Wall -Wextra -Werror -I"$src" -o "$work/library" "$src/library.cpp" "$src/library_test.cpp"
 c++ -std=c++17 -Wall -Wextra -Werror -I"$src" -o "$work/pico-probe" \
 	"$src/probe_result.cpp" "$src/probe_result_test.cpp" "$src/tool_parse.cpp"

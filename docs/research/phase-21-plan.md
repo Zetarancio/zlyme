@@ -413,6 +413,8 @@ Shared layout, 2026-12-15. This does not close 21D, 21E, or 21F. At `dd0492b3` t
 
 Radio slots, 2026-12-16. This does not close 21D, 21E, or 21F. `display: none` on an unknown radio closed its flex slot and moved the other icon. `visibility: hidden` keeps the 22 px slot and draws nothing. Host boxes in `/tmp/zlyme-ui-visual/frames.Piwrf2Mw` kept Wi-Fi at x=6 and Bluetooth at x=36 for both known, either one unknown, both unavailable, and the restored reading. Preferences stay unwritten.
 
+Explicit emulator preferences, 2026-12-16. This does not close 21D, 21E, or 21F. The proposal above that preferences are not written is superseded for one file only. `/storage/.config/zlyme-ui/prefs.tsv` stores a unique filesystem UUID, the relative ROM path, and the emulator id chosen with Left or Right on Launch Details. Recents, migration, and `zlyme-prefs.txt` are unchanged. The grammar, the rejected writes, and the `emulator=-` coexistence rule are in the architecture note of the same date. A higher schema is not rewritten. Power loss on exFAT remains unproven. [49670570240](https://github.com/Zetarancio/zlyme/actions/runs/49670570240) and [49670580245](https://github.com/Zetarancio/zlyme/actions/runs/49670580245) passed on `fe46ef6b`.
+
 ## Sequence
 
 | Phase | Deliverable and gate |
