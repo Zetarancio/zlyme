@@ -11,6 +11,17 @@ c++ -std=c++17 -Wall -Wextra -Werror -I"$src" -o "$work/shell" "$src/shell_test.
 c++ -std=c++17 -Wall -Wextra -Werror -I"$src" -o "$work/launch" "$src/launch_record.cpp" "$src/launch_record_test.cpp"
 "$work/launch"
 c++ -std=c++17 -Wall -Wextra -Werror -I"$src" -o "$work/library" "$src/library.cpp" "$src/library_test.cpp"
+c++ -std=c++17 -Wall -Wextra -Werror -I"$src" $(pkg-config --cflags sdl3) -o "$work/pico-probe" \
+	"$src/probe_result.cpp" "$src/probe_result_test.cpp" "$src/os_status.cpp" $(pkg-config --libs sdl3)
+mkdir -p "$work/present/Bios/PICO" "$work/absent/Bios" "$work/bin"
+printf 'bin' > "$work/present/Bios/PICO/pico8_64"
+printf 'dat' > "$work/present/Bios/PICO/pico8.dat"
+printf '%s\n' "$work/present" > "$work/present-libs"
+printf '%s\n' "$work/absent" > "$work/absent-libs"
+printf '%s\n' 'return 1' > "$work/broken-runtime.sh"
+printf '%s\n' '#!/bin/sh' 'exit 1' > "$work/bin/mktemp"
+chmod 0755 "$work/bin/mktemp"
+ZLYME_PROBE_ROOT="$ROOT" ZLYME_PROBE_WORK="$work" "$work/pico-probe"
 ZLYME_SYSTEMS_DIR=$ROOT/package/system/zlyme-systems "$work/library"
 mkdir -p "$work/front"
 : > "$work/front/zlyme-ui"

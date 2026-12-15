@@ -11,6 +11,7 @@
 
 #include "deadline.h"
 #include "os_status.h"
+#include "probe_result.h"
 #include "screenshot_path.h"
 
 #include "RmlUi_Backend.h"
@@ -56,7 +57,9 @@ void stop_quick();
 void stop_pico();
 std::string about_rml();
 void cycle_emulator(int direction);
-std::vector<std::string> emulator_choices(const std::string& tag, bool fresh = false, bool* blocked = nullptr);
+std::vector<std::string> emulator_choices(const std::string& tag, bool fresh = false, bool* blocked = nullptr,
+                                          const std::string& identity = {}, std::uint64_t serial = 0,
+                                          PicoAnswer* native_state = nullptr, bool* native_seen = nullptr);
 void apply_return_record();
 bool sync_lists();
 std::string quick_lines[7] = {"unread", "unread", "unread", "unread", "unread", "unread", "unread"};
@@ -1053,11 +1056,16 @@ std::string detail_rml() {
     {
         const std::string key = game->library + "\n" + game->relative + "\n" + game->volume_id;
         bool blocked = false;
-        const std::vector<std::string> choices = emulator_choices(game->tag, false, &blocked);
+        bool native_seen = false;
+        PicoAnswer native_state = PicoAnswer::Unchecked;
+        const std::vector<std::string> choices =
+            emulator_choices(game->tag, false, &blocked, key, library_serial, &native_state, &native_seen);
         std::string selected = choices.empty() ? std::string() : choices[0];
         if (chosen_key == key && !chosen_emulator.empty())
             selected = chosen_emulator;
-        if (blocked && (selected.empty() || (chosen_key == key && chosen_emulator == "native" && selected != "native")))
+        if (native_seen && native_state == PicoAnswer::Failed)
+            line("emulator check failed");
+        else if (native_seen && native_state == PicoAnswer::Unchecked)
             line("emulator checking");
         else if (selected.empty())
             line("no installed emulator");
@@ -1305,8 +1313,9 @@ void start_quick(int row, int direction) {
                 text = std::string(name) + " " + std::to_string(number) + " readback";
             if (set.started || got.started) {
                 if (row == 0) {
-                    saved_line = "unread";
-                    effective_line = read ? "effective " + std::to_string(number) : "readback failed";
+                    const VolumeReadback lines = volume_readback(got);
+                    saved_line = lines.saved;
+                    effective_line = lines.effective;
                 } else {
                     saved_line = read ? "saved " + std::to_string(number) : "readback failed";
                     effective_line = "panel unread";
@@ -1444,11 +1453,8 @@ void start_quick_read() {
         auto yield = [] { return quick_press_pending.load() || quick_cancel.load(); };
         if (!yield()) {
             const CommandResult volume = run_tool(status_tool("zlyme-audio"), "getSystemVolume", "", 32, 1500);
-            int number = -1;
-            if (parse_tool_number(volume, 100, &number))
-                put(0, "unread", "effective " + std::to_string(number));
-            else
-                put(0, "unread", "readback failed");
+            const VolumeReadback lines = volume_readback(volume);
+            put(0, lines.saved, lines.effective);
         }
         if (!yield()) {
             const CommandResult bright = run_tool(status_tool("zlyme-brightness"), "get", "", 32, 1500);
@@ -1547,71 +1553,72 @@ std::string user_cores_dir() {
     return root + "/retroarch/cores";
 }
 
-enum class PicoAnswer { Unchecked, Present, Absent, Failed };
-
 struct PicoProbe {
     std::mutex mu;
     std::thread thread;
-    bool running = false;
+    std::atomic<bool> running{false};
     bool have = false;
-    bool launch_waiting = false;
-    bool present = false;
-    bool failed = false;
+    PicoAnswer answer = PicoAnswer::Unchecked;
+    std::string key;
+    std::uint64_t serial = 0;
+    std::string inflight_key;
+    std::uint64_t inflight_serial = 0;
 };
 
 PicoProbe pico_probe;
 std::atomic<bool> pico_dirty{false};
+std::atomic<bool> pico_expect{false};
 
-void pico_spawn() {
+void pico_spawn(const std::string& key, std::uint64_t serial) {
     if (pico_probe.thread.joinable())
         pico_probe.thread.join();
-    pico_probe.thread = std::thread([] {
-        const char* args[] = {"/bin/sh", "-c",
-                              ". \"${ZLYME_PICO_RUNTIME:-/usr/share/zlyme/pico-runtime.sh}\"; zlyme_pico_any",
-                              nullptr};
-        const CommandResult result = run_bounded(args, 1500, 64, nullptr);
-        const bool ran = result.started && result.finished && !result.killed && !result.truncated;
+    const std::uint32_t event_type = active_worker != nullptr ? active_worker->event_type() : 0;
+    pico_expect.store(true);
+    pico_probe.thread = std::thread([key, serial, event_type] {
+        const char* args[] = {"/bin/sh", "-c", pico_probe_shell(), nullptr};
+        const CommandResult result = run_bounded(args, 1500, 256, nullptr);
+        const PicoAnswer answer = classify_pico(result);
         {
             std::lock_guard<std::mutex> lock(pico_probe.mu);
-            pico_probe.failed = !ran;
-            pico_probe.present = ran && result.status == 0;
+            pico_probe.answer = answer;
+            pico_probe.key = key;
+            pico_probe.serial = serial;
             pico_probe.have = true;
-            pico_probe.running = false;
+            pico_probe.running.store(false);
         }
-        pico_dirty.store(true);
+        if (!wake_live.load()) {
+            pico_dirty.store(true);
+            pico_expect.store(true);
+            return;
+        }
+        std::lock_guard<std::mutex> wake(sdl_wake_mu);
+        if (!wake_live.load()) {
+            pico_dirty.store(true);
+            pico_expect.store(true);
+            return;
+        }
+        signal_completion(event_type, &pico_expect, &pico_dirty);
     });
 }
 
-PicoAnswer pico_answer(bool for_launch) {
+PicoAnswer pico_answer(const std::string& key, std::uint64_t serial) {
     bool start = false;
     {
         std::lock_guard<std::mutex> lock(pico_probe.mu);
-        if (for_launch && pico_probe.have && pico_probe.launch_waiting) {
-            const PicoAnswer answer = pico_probe.failed    ? PicoAnswer::Failed
-                                      : pico_probe.present ? PicoAnswer::Present
-                                                           : PicoAnswer::Absent;
+        if (pico_probe.have && pico_result_current(pico_probe.key, pico_probe.serial, key, serial))
+            return pico_probe.answer;
+        if (pico_probe.running.load() && pico_probe.inflight_key == key && pico_probe.inflight_serial == serial)
+            return PicoAnswer::Unchecked;
+        if (!pico_probe.running.load() && !key.empty()) {
+            pico_probe.running.store(true);
             pico_probe.have = false;
-            pico_probe.launch_waiting = false;
-            return answer;
-        }
-        if (for_launch) {
-            pico_probe.have = false;
-            pico_probe.launch_waiting = true;
-            if (!pico_probe.running) {
-                pico_probe.running = true;
-                start = true;
-            }
-        } else if (pico_probe.have) {
-            if (pico_probe.failed)
-                return PicoAnswer::Failed;
-            return pico_probe.present ? PicoAnswer::Present : PicoAnswer::Absent;
-        } else if (!pico_probe.running) {
-            pico_probe.running = true;
+            pico_probe.inflight_key = key;
+            pico_probe.inflight_serial = serial;
             start = true;
         }
     }
     if (start)
-        pico_spawn();
+        pico_spawn(key, serial);
     return PicoAnswer::Unchecked;
 }
 
@@ -1659,15 +1666,18 @@ bool standalone_pak(const std::string& tag) {
     return !pak_invokes_ra_run(pak);
 }
 
-enum class BackendState { Ready, Missing, Unchecked };
+enum class BackendState { Ready, Missing, Unchecked, Failed };
 
-BackendState backend_state(const std::string& tag, const std::string& id, bool for_launch) {
+BackendState backend_state(const std::string& tag, const std::string& id, const std::string& identity,
+                           std::uint64_t serial) {
     if (id == "native") {
-        const PicoAnswer answer = pico_answer(for_launch);
+        const PicoAnswer answer = pico_answer(identity, serial);
         if (answer == PicoAnswer::Present)
             return BackendState::Ready;
         if (answer == PicoAnswer::Absent)
             return BackendState::Missing;
+        if (answer == PicoAnswer::Failed)
+            return BackendState::Failed;
         return BackendState::Unchecked;
     }
     if (so_present(user_cores_dir(), id) || so_present(cores_dir(), id))
@@ -1677,23 +1687,32 @@ BackendState backend_state(const std::string& tag, const std::string& id, bool f
     return BackendState::Missing;
 }
 
-std::vector<std::string> emulator_choices(const std::string& tag, bool fresh, bool* blocked) {
+std::vector<std::string> emulator_choices(const std::string& tag, bool fresh, bool* blocked,
+                                          const std::string& identity, std::uint64_t serial, PicoAnswer* native_state,
+                                          bool* native_seen) {
     std::vector<std::string> choices;
     PicoAnswer native_answer = PicoAnswer::Unchecked;
     bool native_asked = false;
     auto state_of = [&](const std::string& id) {
         if (id != "native")
-            return backend_state(tag, id, false);
+            return backend_state(tag, id, identity, serial);
         if (!native_asked) {
-            native_answer = pico_answer(fresh);
+            native_answer = pico_answer(identity, serial);
             native_asked = true;
+            if (native_state != nullptr)
+                *native_state = native_answer;
+            if (native_seen != nullptr)
+                *native_seen = true;
         }
         if (native_answer == PicoAnswer::Present)
             return BackendState::Ready;
         if (native_answer == PicoAnswer::Absent)
             return BackendState::Missing;
+        if (native_answer == PicoAnswer::Failed)
+            return BackendState::Failed;
         return BackendState::Unchecked;
     };
+    (void)fresh;
     auto take = [&](const std::string& path, bool first_only) {
         std::ifstream in(path);
         std::string row;
@@ -1706,7 +1725,7 @@ std::vector<std::string> emulator_choices(const std::string& tag, bool fresh, bo
             std::string word;
             auto consider = [&](const std::string& id) {
                 const BackendState state = state_of(id);
-                if (state == BackendState::Unchecked) {
+                if (state == BackendState::Unchecked || state == BackendState::Failed) {
                     if (blocked != nullptr)
                         *blocked = true;
                     return;
@@ -1747,7 +1766,8 @@ void cycle_emulator(int direction) {
     if (game == nullptr || selection_held)
         return;
     const std::string key = game->library + "\n" + game->relative + "\n" + game->volume_id;
-    const std::vector<std::string> choices = emulator_choices(game->tag);
+    const std::vector<std::string> choices =
+        emulator_choices(game->tag, false, nullptr, key, library_serial, nullptr);
     if (choices.size() < 2)
         return;
     int index = 0;
@@ -1785,23 +1805,26 @@ bool try_launch() {
     const std::string dest = (dest_env != nullptr && dest_env[0] != '\0') ? dest_env : "/tmp/next";
     const std::string key = game->library + "\n" + game->relative + "\n" + game->volume_id;
     bool blocked = false;
-    const std::vector<std::string> choices = emulator_choices(game->tag, true, &blocked);
+    bool native_seen = false;
+    PicoAnswer native_state = PicoAnswer::Unchecked;
+    const std::vector<std::string> choices =
+        emulator_choices(game->tag, true, &blocked, key, library_serial, &native_state, &native_seen);
     std::string shown;
     if (!choices.empty())
         shown = choices[0];
     const bool explicit_pick = chosen_key == key && !chosen_emulator.empty();
     if (explicit_pick)
         shown = chosen_emulator;
-    if (!explicit_pick && blocked)
+    if (native_seen && !pico_probe_settled(native_state))
         return false;
-    if (explicit_pick) {
-        bool listed = false;
-        for (const std::string& id : choices) {
-            if (id == shown)
-                listed = true;
-        }
-        if (!listed)
+    if (explicit_pick && shown == "native") {
+        if (native_state != PicoAnswer::Present)
             return false;
+    } else if (explicit_pick) {
+        if (backend_state(game->tag, shown, key, library_serial) != BackendState::Ready)
+            return false;
+    } else if (blocked) {
+        return false;
     }
     std::string table_default;
     {
@@ -2155,8 +2178,11 @@ int shell_main(int argc, char** argv) {
                     quick_expect.store(false);
             }
             dispatch_quick_press();
-            if (pico_dirty.exchange(false))
+            if (pico_dirty.exchange(false)) {
                 dirty = true;
+                if (!pico_probe.running.load())
+                    pico_expect.store(false);
+            }
             if (library_refresh.exchange(false))
                 library_retry = true;
             sync_lists();
@@ -2273,7 +2299,7 @@ int shell_main(int argc, char** argv) {
             int wait = wait_ms(deadline, static_cast<std::uint64_t>(SDL_GetTicks()));
             const bool scan_ready = scan_state != nullptr && scan_state->done.load();
             if (wait < 0 && (worker.event_type() == 0 || worker.busy() || library_scanning.load() ||
-                             library_refresh.load() || scan_ready || quick_expect.load()))
+                             library_refresh.load() || scan_ready || quick_expect.load() || pico_expect.load()))
                 wait = 50;
             if (wait == 0)
                 continue;

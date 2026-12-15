@@ -377,7 +377,9 @@ The Pico recheck that landed in `907a2edac65ed60b1780a88b491a3fd9bdc52c03` was n
 
 Correction, 2026-12-15, later the same night. Closing Quick Menu after a scan does not save the row that is now on screen before the volume check. A control press during the opening read is not discarded. The command's readback replaces that row's saved and effective text.
 
-Follow-up, 2026-12-15. Review `d7c5686d-9e15-4d6b-a891-623d2bf76723` confirmed that the close still left the old row active until a later scan, and that a failed `zlyme-ctl get` left the previous saved line in place. The correction after that review applies the pending catalog before the next press, refuses a collection confirm whose row is not the saved entry, and writes `readback failed` into the saved and effective lines when the get fails. That correction was not reviewed. The review budget for this batch is spent.
+Follow-up, 2026-12-15. Review `d7c5686d-9e15-4d6b-a891-623d2bf76723` confirmed that the close still left the old row active until a later scan, and that a failed `zlyme-ctl get` left the previous saved line in place. The correction after that review applies the pending catalog before the next press, refuses a collection confirm whose row is not the saved entry, and writes `readback failed` into the saved and effective lines when the get fails. That correction was not reviewed. The review budget for that batch is spent.
+
+Pico probe, 2026-12-15. `zlyme_pico_any` and `zlyme_pico_find` return 2 when `mktemp` fails. A completed search that finds no pair still returns 1. Callers that only test success still fail closed. The shell probe prints `pico-status=present`, `absent`, or `failed`. Only `absent` may offer `fake08`. `getSystemVolume` is labeled as the saved route percent. A host SDL/RmlUi sequence that closes Quick Menu and confirms in the same batch after a published scan has not been run. That sequence remains validation debt.
 
 ## Sequence
 
