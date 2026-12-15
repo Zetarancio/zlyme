@@ -759,9 +759,11 @@ printf 'bluetooth=disconnected\n' > "$work/zlyme-bluetooth.out"
 printf 'capacity=82\ncharging=0\n' > "$work/zlyme-led.out"
 cat > "$work/visual.txt" << EOF
 wait screen=library ready=1 focus=content wifi=connected bt=disconnected bat=82 charge=0
+boxes $visual_dir/systems.boxes
 shot $visual_dir/systems.png
 key confirm
 wait screen=games ready=1 row=0 focus=content
+boxes $visual_dir/games.boxes
 shot $visual_dir/games.png
 key left
 wait screen=games focus=rail row=0
@@ -770,11 +772,13 @@ key down
 wait screen=settings focus=rail
 key right
 wait screen=settings focus=content
+boxes $visual_dir/settings.boxes
 shot $visual_dir/settings.png
 key menu
 wait screen=quick focus=content
 shot $visual_dir/quick-pending.png
 wait qsaved0=saved 40 qsaved1=saved 5 qeff2=connected qeff3=disconnected qsaved4=readback failed qsaved5=saved off qsaved6=saved on
+boxes $visual_dir/quick.boxes
 shot $visual_dir/quick.png
 key back
 wait screen=settings focus=content
@@ -784,11 +788,13 @@ key right
 wait screen=games focus=content row=0
 key confirm
 wait screen=details held=0
+boxes $visual_dir/details.boxes
 shot $visual_dir/details.png
 quit
 EOF
-ZLYME_UI_CLOCK=14:37 \
+ZLYME_UI_CLOCK=14:37 ZLYME_UI_RENDER_DRIVER=opengl \
 	run_script visual "$work/visual-card" "$work/visual-libs" "$work/visual-gen" "$work/visual-vol" "$work/visual.txt" key
+grep -F 'Using SDL renderer: opengl' "$work/visual.err" >/dev/null || fail "the layout frames did not use the OpenGL renderer"
 [ -s "$visual_dir/systems.png" ] || fail "systems screenshot was not written"
 [ -s "$visual_dir/games.png" ] || fail "games screenshot was not written"
 [ -s "$visual_dir/details.png" ] || fail "details screenshot was not written"
@@ -860,6 +866,69 @@ CPP
 c++ -std=c++17 -Wall -Wextra -Werror $(pkg-config --cflags sdl3 "$image_pc") \
 	-o "$work/visual-check" "$work/visual-check.cpp" $(pkg-config --libs sdl3 "$image_pc")
 "$work/visual-check" "$visual_dir/systems.png" "$visual_dir/games.png" "$visual_dir/details.png" || fail "visual pixel checks failed; inspect $visual_dir"
+python3 - "$visual_dir" << 'PY'
+import sys
+root = sys.argv[1]
+def load(name):
+    boxes = {}
+    for line in open(root + "/" + name):
+        parts = line.split()
+        if len(parts) != 5 or parts[1] == "missing":
+            continue
+        boxes[parts[0]] = tuple(int(part) for part in parts[1:])
+    return boxes
+def near(label, got, exp, tol=1):
+    if got is None:
+        raise SystemExit("%s missing" % label)
+    for actual, wanted in zip(got, exp):
+        if abs(actual - wanted) > tol:
+            raise SystemExit("%s %s != %s" % (label, got, exp))
+systems = load("systems.boxes")
+games = load("games.boxes")
+quick = load("quick.boxes")
+details = load("details.boxes")
+settings = load("settings.boxes")
+near("rail", systems["rail"], (0, 0, 64, 480))
+near("stage", systems["stage"], (64, 0, 576, 480))
+near("canvas", systems["canvas"], (64, 0, 576, 448))
+near("footer", systems["footer"], (72, 448, 560, 32))
+near("library", systems["library"], (72, 8, 320, 432))
+near("system-list", systems["system-list"], (72, 8, 320, 432))
+near("clock", systems["rail-clock"], (0, 392, 64, 22))
+near("wifi", systems["wifi-icon"], (6, 418, 22, 22))
+near("battery", systems["battery-icon"], (2, 446, 22, 22))
+near("heading", games["heading-row"], (72, 8, 320, 42))
+near("games", games["games"], (72, 50, 320, 378))
+near("game-list", games["game-list"], (72, 50, 320, 378))
+near("game-row", games["row-0"], (72, 50, 320, 54))
+near("game-art", games["game-art"], (400, 80, 232, 320))
+near("quick", quick["quick"], (72, 8, 560, 436))
+near("volume", quick["q-slider-0"], (72, 8, 560, 52))
+near("brightness", quick["q-slider-1"], (72, 68, 560, 52))
+near("radios", quick["q-row-0"], (72, 128, 560, 100))
+near("services", quick["q-row-1"], (72, 236, 560, 100))
+near("power", quick["q-row-2"], (72, 344, 560, 100))
+near("settings-row", settings["row-0"], (72, 50, 320, 54))
+tiles = [quick["q-tile-0"], quick["q-tile-1"]]
+if abs(tiles[0][2] - tiles[1][2]) > 1:
+    raise SystemExit("radio tiles differ %s" % (tiles,))
+if tiles[0][0] + tiles[0][2] + 8 != tiles[1][0] and abs((tiles[0][0] + tiles[0][2] + 8) - tiles[1][0]) > 1:
+    raise SystemExit("radio gap %s" % (tiles,))
+track = quick["q-track-0"]
+lane = quick["q-thumb-lane-0"]
+thumb = quick["q-thumb-0"]
+if lane[2] != track[2] - 18 and abs(lane[2] - (track[2] - 18)) > 1:
+    raise SystemExit("thumb lane %s track %s" % (lane, track))
+travel = track[2] - 18
+expect = track[0] + int(round(0.40 * travel))
+if abs(thumb[0] - expect) > 1 or thumb[0] < track[0] or thumb[0] + thumb[2] > track[0] + track[2] + 1:
+    raise SystemExit("40%% thumb %s track %s" % (thumb, track))
+near("shade", details["detail-shade"], (0, 0, 640, 480))
+panel = details["detail-panel"]
+if abs(panel[0] - 80) > 2 or abs(panel[2] - 480) > 2:
+    raise SystemExit("dialog panel %s" % (panel,))
+print("layout boxes ok", "thumb", thumb, "track", track)
+PY
 
 fidelity_dir=$(mktemp -d /tmp/zlyme-ui-visual/frames.XXXXXXXX)
 cat > "$work/zlyme-audio" << 'EOF'
@@ -1069,6 +1138,9 @@ echo "zlyme-ui quick frames: $fidelity_dir"
 cat > "$work/zlyme-brightness" << 'EOF'
 #!/bin/sh
 if [ "$1" = get ]; then
+	if [ -f "$0.getfail" ]; then
+		exit 1
+	fi
 	cat "$0.out"
 	exit 0
 fi
@@ -1106,6 +1178,18 @@ key back
 quit
 EOF
 run_script quick-refresh "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/quick-refresh.txt" key
+cat > "$work/quick-readback.txt" << EOF
+wait screen=library ready=1
+key menu
+key down
+wait row=1 qshow=70%
+shell touch "$work/zlyme-brightness.getfail"
+key right
+wait row=1 qsaved=readback failed qshow=Failed qresult=readback failed
+key back
+quit
+EOF
+run_script quick-readback "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/quick-readback.txt" key
 
 # Saved intent and the live radio are separate words.
 cat > "$work/zlyme-ctl" << 'EOF'
@@ -1113,6 +1197,15 @@ cat > "$work/zlyme-ctl" << 'EOF'
 if [ "$1" = get ]; then
 	if [ -f "$0.fail-$2" ]; then
 		exit 1
+	fi
+	if [ -f "$0.count-$2" ]; then
+		n=$(cat "$0.count-$2")
+		n=$((n + 1))
+		printf '%s\n' "$n" > "$0.count-$2"
+		limit=$(cat "$0.limit-$2")
+		if [ "$n" -gt "$limit" ]; then
+			exit 1
+		fi
 	fi
 	cat "$0.$2"
 	exit 0
@@ -1187,13 +1280,19 @@ shell printf '%s\n' 'wifi=unknown' > "$work/zlyme-wifi.out"
 key menu
 key down
 key down
-wait row=2 qshow=Unknown
+wait row=2 qshow=Off · unknown qsaved=saved off
 key back
-shell printf '%s\n' 'wifi=unavailable' > "$work/zlyme-wifi.out"
+shell printf '%s\n' on > "$work/zlyme-ctl.wifi"
 key menu
 key down
 key down
-wait row=2 qshow=Unavailable
+wait row=2 qshow=On · unknown qsaved=saved on
+key back
+shell printf '%s\n' off > "$work/zlyme-ctl.wifi" && printf '%s\n' 'wifi=unavailable' > "$work/zlyme-wifi.out"
+key menu
+key down
+key down
+wait row=2 qshow=Off · unavailable qsaved=saved off
 key back
 shell touch "$work/zlyme-ctl.fail-wifi" && printf '%s\n' 'wifi=connected' > "$work/zlyme-wifi.out"
 key menu
@@ -1208,6 +1307,15 @@ key down
 wait row=2 qshow=Connected qresult=current
 key confirm
 wait row=2 qshow=Failed
+key back
+shell rm -f "$work/zlyme-wifi.fail" && printf '%s\n' on > "$work/zlyme-ctl.wifi" && printf '%s\n' 'wifi=connected' > "$work/zlyme-wifi.out"
+key menu
+key down
+key down
+wait row=2 qshow=Connected qsaved=saved on
+shell printf '%s\n' 0 > "$work/zlyme-ctl.count-wifi" && printf '%s\n' 1 > "$work/zlyme-ctl.limit-wifi"
+key confirm
+wait row=2 qsaved=readback failed qshow=Failed
 check-absent $work/next
 quit
 EOF
@@ -1237,5 +1345,165 @@ wait screen=quick row=0 qshow=100%
 quit
 EOF
 run_script quick-ends "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/quick-ends.txt" key
+
+layout_dir=$(mktemp -d /tmp/zlyme-ui-visual/frames.XXXXXXXX)
+cat > "$work/zlyme-audio" << 'EOF'
+#!/bin/sh
+if [ "$1" = getSystemVolume ]; then
+	cat "$0.out"
+	exit 0
+fi
+exit 0
+EOF
+chmod 0755 "$work/zlyme-audio"
+{
+	printf '%s\n' 'wait screen=library ready=1'
+	for percent in 0 1 2 5 6 40 70 94 95 97 99 100; do
+		printf 'shell printf %%s\\\\n %s > "%s"\n' "$percent" "$work/zlyme-audio.out"
+		printf '%s\n' 'key menu' "wait screen=quick row=0 qshow=${percent}%" "boxes $layout_dir/thumb-${percent}.boxes" 'key back' 'wait screen=library'
+	done
+	printf '%s\n' 'quit'
+} > "$work/layout-thumbs.txt"
+ZLYME_UI_RENDER_DRIVER=opengl \
+	run_script layout-thumbs "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/layout-thumbs.txt" key
+printf '%s\n' 40 > "$work/zlyme-audio.out"
+cat > "$work/layout-wide.txt" << EOF
+wait screen=library ready=1
+key menu
+wait screen=quick row=0 qshow=40%
+boxes $layout_dir/wide.boxes
+shot $layout_dir/wide-quick.png
+quit
+EOF
+ZLYME_UI_ROOT_WIDTH=960 ZLYME_UI_ROOT_HEIGHT=480 ZLYME_UI_RENDER_DRIVER=opengl \
+	run_script layout-wide "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/layout-wide.txt" key
+cat > "$work/layout-four.txt" << EOF
+wait screen=library ready=1
+key menu
+wait screen=quick row=0 qshow=40%
+boxes $layout_dir/four.boxes
+shot $layout_dir/four-quick.png
+key back
+wait screen=library
+boxes $layout_dir/four-library.boxes
+shot $layout_dir/four-library.png
+quit
+EOF
+ZLYME_UI_ROOT_WIDTH=800 ZLYME_UI_ROOT_HEIGHT=600 ZLYME_UI_RENDER_DRIVER=opengl \
+	run_script layout-four "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/layout-four.txt" key
+python3 - "$layout_dir" << 'PY'
+import sys
+root = sys.argv[1]
+def load(name):
+    boxes = {}
+    for line in open(root + "/" + name):
+        parts = line.split()
+        if len(parts) != 5 or parts[1] == "missing":
+            continue
+        boxes[parts[0]] = tuple(int(part) for part in parts[1:])
+    return boxes
+def place(name):
+    boxes = load(name)
+    track = boxes["q-track-0"]
+    thumb = boxes["q-thumb-0"]
+    if thumb[0] < track[0] or thumb[0] + thumb[2] > track[0] + track[2] + 1:
+        raise SystemExit("%s thumb outside %s %s" % (name, thumb, track))
+    travel = track[2] - 18
+    if travel <= 0:
+        raise SystemExit("%s no travel" % name)
+    return (thumb[0] - track[0]) / float(travel), track[2], thumb
+prev = -1.0
+for percent in (0, 1, 2, 5, 6, 40, 70, 94, 95, 97, 99, 100):
+    fraction, width, thumb = place("thumb-%s.boxes" % percent)
+    if fraction + 0.02 < prev:
+        raise SystemExit("thumb moved backward at %s (%s after %s)" % (percent, fraction, prev))
+    target = percent / 100.0
+    if abs(fraction - target) > 0.03:
+        raise SystemExit("thumb %s at %s expected %s width %s" % (percent, fraction, target, width))
+    prev = fraction
+    print("thumb", percent, round(fraction, 4), "track", width, thumb)
+wide = load("wide.boxes")
+four = load("four.boxes")
+base = load("thumb-40.boxes")
+if wide["q-slider-0"][2] <= base["q-slider-0"][2]:
+    raise SystemExit("wide slider did not grow %s" % (wide["q-slider-0"],))
+if four["canvas"][3] <= base["canvas"][3]:
+    raise SystemExit("taller canvas did not grow %s" % (four["canvas"],))
+if abs(four["library"][2] - 320) > 1 or abs(wide["rail"][2] - 64) > 1:
+    raise SystemExit("intentional sizes changed")
+wfrac = (wide["q-thumb-0"][0] - wide["q-track-0"][0]) / float(wide["q-track-0"][2] - 18)
+ffrac = (four["q-thumb-0"][0] - four["q-track-0"][0]) / float(four["q-track-0"][2] - 18)
+if abs(wfrac - 0.40) > 0.03 or abs(ffrac - 0.40) > 0.03:
+    raise SystemExit("resized 40%% thumb wide %s four %s" % (wfrac, ffrac))
+print("wide track", wide["q-track-0"], "four track", four["q-track-0"])
+PY
+echo "zlyme-ui layout: $layout_dir"
+
+tour=$(mktemp -d /tmp/zlyme-ui-visual/frames.XXXXXXXX)
+mkdir -p "$tour/card/Roms/Game Boy (GB)" "$tour/card/Collections"
+long="A Very Long Game Title That Must Stay On One Row"
+printf 'x\n' > "$tour/card/Roms/Game Boy (GB)/${long}.gb"
+printf 'x\n' > "$tour/card/Roms/Game Boy (GB)/Short.gb"
+printf '%s\n' "Roms/Game Boy (GB)/${long}.gb" > "$tour/card/Collections/Favorites.txt"
+printf '%s\n' "$tour/card" > "$work/tour-libs"
+printf '%s\n' 1 > "$work/tour-gen"
+printf '%s\t%s\n' "$tour/card" uuid-tour > "$work/tour-vol"
+cat > "$work/tour.txt" << EOF
+wait screen=library ready=1
+shot $tour/systems.png
+boxes $tour/systems.boxes
+key confirm
+wait screen=collections ready=1
+shot $tour/collections.png
+key confirm
+wait screen=collection ready=1
+shot $tour/collection.png
+key back
+key back
+key down
+key confirm
+wait screen=games ready=1
+shot $tour/games-long.png
+key left
+wait focus=rail screen=games
+shot $tour/rail-focus.png
+key down
+key right
+wait screen=settings focus=content
+key confirm
+wait screen=appearance
+shot $tour/appearance.png
+key back
+key down
+key confirm
+wait screen=about
+shot $tour/about.png
+key back
+key left
+key down
+key right
+wait screen=quick focus=content
+shot $tour/quick.png
+quit
+EOF
+ZLYME_UI_CLOCK=14:37 ZLYME_UI_RENDER_DRIVER=opengl \
+	run_script tour "$tour/card" "$work/tour-libs" "$work/tour-gen" "$work/tour-vol" "$work/tour.txt" key
+mkdir -p "$tour/empty/Roms"
+printf '%s\n' "$tour/empty" > "$work/empty-libs"
+printf '%s\n' 1 > "$work/empty-gen"
+printf '%s\t%s\n' "$tour/empty" uuid-empty > "$work/empty-vol"
+cat > "$work/empty.txt" << EOF
+wait screen=library ready=1
+shot $tour/empty-library.png
+quit
+EOF
+ZLYME_UI_RENDER_DRIVER=opengl \
+	run_script empty "$tour/empty" "$work/empty-libs" "$work/empty-gen" "$work/empty-vol" "$work/empty.txt" key
+PATH="$work:$PATH" ZLYME_UI_TOOL_ROOT="$work" ZLYME_SYSTEMS_DIR="$ROOT/package/system/zlyme-systems" \
+	ZLYME_UI_THEME="$ROOT/package/system/zlyme-ui/theme" ZLYME_UI_RENDER_DRIVER=opengl \
+	timeout 20 "$work/zlyme-ui" --shell --demo --screenshot "$tour/status.png" >"$work/status.out" 2>"$work/status.err"
+grep -F 'Using SDL renderer: opengl' "$work/status.err" >/dev/null || fail "status frame did not use OpenGL"
+grep -q 'screen status' "$work/status.err" || fail "status screen was not reached"
+echo "zlyme-ui tour: $tour"
 
 echo "zlyme-ui host ok"

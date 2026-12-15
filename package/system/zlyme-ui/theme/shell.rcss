@@ -1,6 +1,7 @@
 /* Native default layout. Visual reference: ZlymeUI 8b055d4b; see COLOR-PROVENANCE. */
 
 body {
+	position: relative;
 	width: 640px;
 	height: 480px;
 	margin: 0px;
@@ -12,19 +13,43 @@ body {
 	overflow: hidden;
 }
 
+#shell {
+	display: flex;
+	width: 100%;
+	height: 100%;
+}
+
 #rail {
-	position: absolute;
-	left: 0px;
-	top: 0px;
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	flex-shrink: 0;
 	width: 64px;
-	height: 480px;
+	height: 100%;
 	background-color: #000000;
 	z-index: 2;
 }
 
+#rail-status {
+	position: absolute;
+	left: 0px;
+	bottom: 12px;
+	display: flex;
+	flex-direction: column;
+	width: 64px;
+}
+
+#rail-radios, #rail-power {
+	display: flex;
+	align-items: center;
+	width: 64px;
+	height: 22px;
+}
+
 .nav {
-	position: relative;
-	display: block;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
 	box-sizing: border-box;
 	width: 58px;
 	height: 76px;
@@ -58,11 +83,9 @@ body {
 }
 
 .nav-icon {
-	position: absolute;
-	left: 12px;
-	top: 10px;
 	width: 34px;
 	height: 34px;
+	margin-top: 10px;
 	image-color: #a3a4aa;
 }
 
@@ -79,11 +102,9 @@ body {
 }
 
 .nav-label {
-	position: absolute;
-	top: 48px;
-	left: 0px;
 	width: 58px;
 	height: 20px;
+	margin-top: 4px;
 	font-size: 15px;
 	line-height: 20px;
 	text-align: center;
@@ -91,9 +112,6 @@ body {
 }
 
 #rail-clock {
-	position: absolute;
-	left: 0px;
-	top: 392px;
 	width: 64px;
 	height: 22px;
 	font-size: 16px;
@@ -103,34 +121,32 @@ body {
 	color: #f2f3f5;
 }
 
-#wifi-icon {
-	position: absolute;
-	left: 6px;
-	top: 418px;
+#rail-radios {
+	margin-top: 4px;
+}
+
+#wifi-icon, #bt-icon, #battery-icon {
 	width: 22px;
 	height: 22px;
+}
+
+#wifi-icon {
+	margin-left: 6px;
 }
 
 #bt-icon {
-	position: absolute;
-	left: 36px;
-	top: 418px;
-	width: 22px;
-	height: 22px;
+	margin-left: 8px;
+}
+
+#rail-power {
+	margin-top: 6px;
 }
 
 #battery-icon {
-	position: absolute;
-	left: 2px;
-	top: 446px;
-	width: 22px;
-	height: 22px;
+	margin-left: 2px;
 }
 
 #battery-text {
-	position: absolute;
-	left: 24px;
-	top: 446px;
 	width: 38px;
 	height: 22px;
 	font-size: 14px;
@@ -147,12 +163,22 @@ body {
 }
 
 #stage {
-	position: absolute;
-	left: 64px;
-	top: 0px;
-	width: 576px;
-	height: 480px;
+	position: relative;
+	flex-grow: 1;
+	flex-basis: 0px;
+	width: auto;
+	height: 100%;
 	z-index: 1;
+}
+
+#canvas {
+	position: absolute;
+	left: 0px;
+	right: 0px;
+	top: 0px;
+	bottom: 32px;
+	width: auto;
+	height: auto;
 }
 
 #heading-row {
@@ -203,9 +229,9 @@ body {
 
 #quick {
 	left: 8px;
+	right: 8px;
 	top: 8px;
-	display: block;
-	width: 560px;
+	width: auto;
 	height: 436px;
 }
 
@@ -217,7 +243,7 @@ body {
 	display: flex;
 	align-items: center;
 	box-sizing: border-box;
-	width: 560px;
+	width: 100%;
 	height: 52px;
 	padding: 0px 6px;
 	column-gap: 8px;
@@ -256,25 +282,25 @@ body {
 	border-radius: 4px;
 }
 
+/* The lane is the track minus the 18 px thumb. left: N% then moves the
+ * thumb by that fraction of the remaining travel, at either track width. */
+.q-thumb-lane {
+	position: absolute;
+	left: 0px;
+	right: 18px;
+	top: -5px;
+	height: 18px;
+	width: auto;
+}
+
 .q-thumb {
 	position: absolute;
-	top: -5px;
+	top: 0px;
+	margin-left: 0px;
 	width: 18px;
 	height: 18px;
 	background-color: #fa7c08;
 	border-radius: 9px;
-}
-
-.q-thumb.start {
-	margin-left: 0px;
-}
-
-.q-thumb.mid {
-	margin-left: -9px;
-}
-
-.q-thumb.end {
-	margin-left: -18px;
 }
 
 .q-value {
@@ -303,7 +329,7 @@ body {
 .q-row {
 	display: flex;
 	column-gap: 8px;
-	width: 560px;
+	width: 100%;
 	height: 100px;
 }
 
@@ -375,7 +401,7 @@ body {
 
 .list {
 	display: block;
-	width: 320px;
+	width: 100%;
 	height: 378px;
 	overflow: hidden;
 }
@@ -387,7 +413,7 @@ body {
 .row {
 	display: block;
 	box-sizing: border-box;
-	width: 320px;
+	width: 100%;
 	height: 54px;
 	margin: 0px;
 	padding: 0px 8px;
@@ -416,7 +442,7 @@ body {
 .line {
 	display: block;
 	box-sizing: border-box;
-	width: 320px;
+	width: 100%;
 	margin: 4px 0px;
 	padding: 0px 8px;
 	font-size: 21px;
@@ -446,14 +472,20 @@ body {
 #footer {
 	position: absolute;
 	left: 8px;
-	top: 448px;
-	width: 560px;
-	height: 32px;
+	right: 8px;
+	bottom: 0px;
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
+	width: auto;
+	height: 32px;
 	background-color: #000000;
 	z-index: 2;
+}
+
+#quick-body, #settings-body, #appearance-body, #about-body {
+	display: block;
+	width: 100%;
 }
 
 .hint {
@@ -473,8 +505,8 @@ body {
 	position: absolute;
 	left: 0px;
 	top: 0px;
-	width: 640px;
-	height: 480px;
+	width: 100%;
+	height: 100%;
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -485,8 +517,8 @@ body {
 	position: absolute;
 	left: 0px;
 	top: 0px;
-	width: 640px;
-	height: 480px;
+	width: 100%;
+	height: 100%;
 	background-color: #000000;
 	opacity: 0.68;
 	z-index: 0;

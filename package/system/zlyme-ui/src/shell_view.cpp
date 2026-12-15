@@ -101,6 +101,7 @@ std::atomic<bool> quick_press_pending{false};
 std::atomic<int> quick_deferred{0};
 std::atomic<int> host_overlap{0};
 std::string host_shot_path;
+Rml::ElementDocument* host_document = nullptr;
 #endif
 std::atomic<int> quick_press_row{-1};
 std::atomic<int> quick_press_direction{0};
@@ -2305,8 +2306,17 @@ std::string radio_words(const std::string& saved, const std::string& live) {
     }
     if (live == "off")
         return on ? "On · off" : "Off";
-    if (live == "unavailable")
+    if (live == "unavailable") {
+        if (on)
+            return "On · unavailable";
+        if (off)
+            return "Off · unavailable";
         return "Unavailable";
+    }
+    if (on)
+        return "On · unknown";
+    if (off)
+        return "Off · unknown";
     return "Unknown";
 }
 
@@ -2367,13 +2377,9 @@ std::string quick_panel() {
         body += "<img class=\"q-icon\" src=\"" + std::string(icon) + "\"/>";
         body += "<div class=\"q-name\">" + rml_text(label) + "</div><div class=\"q-track\">";
         if (show_meter) {
-            // Half the 18 px thumb is 9 px. On a few-hundred-pixel track that
-            // offset puts 1–2% left of 0% and 97–99% past 100%. The end classes
-            // keep the thumb inside without a second copy of the track width.
-            const char* thumb = percent <= 5 ? " start" : percent >= 95 ? " end" : " mid";
-            const int thumb_at = percent <= 5 ? 0 : percent;
             body += "<div class=\"q-fill\" style=\"width: " + std::to_string(percent) + "%;\"></div>";
-            body += "<div class=\"q-thumb" + std::string(thumb) + "\" style=\"left: " + std::to_string(thumb_at) + "%;\"></div>";
+            body += "<div class=\"q-thumb-lane\"><div class=\"q-thumb\" style=\"left: " + std::to_string(percent) +
+                    "%;\"></div></div>";
         }
         const bool word = !show_meter;
         body += "</div><div class=\"q-value" + std::string(word ? " word" : "") + "\">";
@@ -2816,6 +2822,50 @@ bool script_matches(const std::string& cond) {
     return false;
 }
 
+void collect_class(Rml::Element* node, const char* cls, std::vector<Rml::Element*>& out) {
+    if (node == nullptr || node->IsClassSet("hidden"))
+        return;
+    if (node->IsClassSet(cls))
+        out.push_back(node);
+    const int count = node->GetNumChildren();
+    for (int i = 0; i < count; ++i)
+        collect_class(node->GetChild(i), cls, out);
+}
+
+void write_box(std::ostream& out, const std::string& name, Rml::Element* element) {
+    if (element == nullptr) {
+        out << name << " missing\n";
+        return;
+    }
+    const Rml::Vector2f origin = element->GetAbsoluteOffset(Rml::BoxArea::Border);
+    const Rml::Vector2f size = element->GetBox().GetSize(Rml::BoxArea::Border);
+    out << name << ' ' << static_cast<int>(origin.x + 0.5f) << ' ' << static_cast<int>(origin.y + 0.5f) << ' '
+        << static_cast<int>(size.x + 0.5f) << ' ' << static_cast<int>(size.y + 0.5f) << '\n';
+}
+
+bool write_boxes(Rml::ElementDocument* document, const std::string& path) {
+    if (document == nullptr)
+        return false;
+    std::ofstream out(path);
+    if (!out)
+        return false;
+    const char* ids[] = {"shell", "rail", "stage", "canvas", "footer", "heading-row", "library", "games",
+                         "collections", "collection", "system-list", "game-list", "quick", "settings",
+                         "appearance", "about", "status", "home", "details", "detail-shade", "detail-panel",
+                         "system-art", "game-art", "rail-clock", "rail-games", "rail-status", "wifi-icon",
+                         "bt-icon", "battery-icon"};
+    for (const char* id : ids)
+        write_box(out, id, document->GetElementById(id));
+    const char* classes[] = {"q-slider", "q-track", "q-thumb-lane", "q-thumb", "q-row", "q-tile", "row"};
+    for (const char* cls : classes) {
+        std::vector<Rml::Element*> found;
+        collect_class(document, cls, found);
+        for (size_t i = 0; i < found.size(); ++i)
+            write_box(out, std::string(cls) + "-" + std::to_string(i), found[i]);
+    }
+    return static_cast<bool>(out);
+}
+
 bool drive_script() {
     const char* path = std::getenv("ZLYME_UI_SCRIPT");
     if (path == nullptr || path[0] == '\0')
@@ -2943,6 +2993,14 @@ bool drive_script() {
                 return false;
             pending.clear();
             return true;
+        }
+        if (pending.compare(0, 6, "boxes ") == 0) {
+            if (!write_boxes(host_document, pending.substr(6))) {
+                std::cerr << "zlyme-ui: boxes were not written\n";
+                return false;
+            }
+            pending.clear();
+            continue;
         }
         if (pending.compare(0, 13, "check-absent ") == 0) {
             const std::string file = pending.substr(13);
@@ -3088,7 +3146,15 @@ int shell_main(int argc, char** argv) {
         SDL_SetHint(SDL_HINT_RENDER_DRIVER, driver);
     else
         SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengles2");
-    if (!Backend::Initialize("Zlyme", 640, 480, false)) {
+    int view_w = 640;
+    int view_h = 480;
+#ifdef ZLYME_UI_HOST_TEST
+    if (const char* w = std::getenv("ZLYME_UI_ROOT_WIDTH"))
+        view_w = std::atoi(w) > 0 ? std::atoi(w) : view_w;
+    if (const char* h = std::getenv("ZLYME_UI_ROOT_HEIGHT"))
+        view_h = std::atoi(h) > 0 ? std::atoi(h) : view_h;
+#endif
+    if (!Backend::Initialize("Zlyme", view_w, view_h, false)) {
         std::cerr << "zlyme-ui: display init failed: " << SDL_GetError() << '\n';
         return 1;
     }
@@ -3134,7 +3200,7 @@ int shell_main(int argc, char** argv) {
     }
     Rml::Context* context = nullptr;
     if (status == 0) {
-        context = Rml::CreateContext("shell", Rml::Vector2i(640, 480));
+        context = Rml::CreateContext("shell", Rml::Vector2i(view_w, view_h));
         if (context == nullptr) {
             std::cerr << "zlyme-ui: context failed\n";
             status = 1;
@@ -3144,6 +3210,9 @@ int shell_main(int argc, char** argv) {
     if (status == 0) {
         const std::string path = theme_dir() + "/shell.rml";
         document = context->LoadDocument(path);
+#ifdef ZLYME_UI_HOST_TEST
+        host_document = document;
+#endif
         if (document == nullptr) {
             std::cerr << "zlyme-ui: document failed: " << path << '\n';
             status = 1;
@@ -3153,6 +3222,16 @@ int shell_main(int argc, char** argv) {
             else if (!override_family.empty())
                 document->SetProperty("font-family", override_family);
             document->Show();
+#ifdef ZLYME_UI_HOST_TEST
+            if (view_w != 640 || view_h != 480) {
+                document->SetProperty("width", std::to_string(view_w) + "px");
+                document->SetProperty("height", std::to_string(view_h) + "px");
+                if (Rml::Element* shell = document->GetElementById("shell")) {
+                    shell->SetProperty("width", std::to_string(view_w) + "px");
+                    shell->SetProperty("height", std::to_string(view_h) + "px");
+                }
+            }
+#endif
         }
     }
     bool presented = false;

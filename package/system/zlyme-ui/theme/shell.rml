@@ -4,18 +4,26 @@
 <link type="text/rcss" href="shell.rcss"/>
 </head>
 <body>
+<div id="shell">
 <div id="rail">
 <div id="rail-games" class="nav"><img class="nav-icon" src="rail-games.png"/><div class="nav-label">Games</div></div>
 <div id="rail-tools" class="nav unavailable"><img class="nav-icon" src="rail-tools.png"/><div class="nav-label">Tools</div></div>
 <div id="rail-settings" class="nav"><img class="nav-icon" src="rail-settings.png"/><div class="nav-label">Settings</div></div>
 <div id="rail-quick" class="nav"><img class="nav-icon" src="rail-quick.png"/><div class="nav-label">Quick</div></div>
+<div id="rail-status">
 <div id="rail-clock"></div>
+<div id="rail-radios">
 <img id="wifi-icon" class="status-icon hidden" src="status-wifi.png"/>
 <img id="bt-icon" class="status-icon hidden" src="status-bt.png"/>
+</div>
+<div id="rail-power">
 <img id="battery-icon" class="status-icon hidden" src="status-battery.png"/>
 <div id="battery-text"></div>
 </div>
+</div>
+</div>
 <div id="stage">
+<div id="canvas">
 <div id="heading-row">
 <div id="heading">Games</div>
 <div id="count"></div>
@@ -56,10 +64,12 @@
 </div>
 <img id="system-art" class="system-art hidden"/>
 <img id="game-art" class="game-art hidden"/>
+</div>
 <div id="footer">
 <div id="hint-primary" class="hint"></div>
 <div id="hint-back" class="hint"></div>
 <div id="hint-menu" class="hint"></div>
+</div>
 </div>
 </div>
 <div id="details" class="hidden">

@@ -157,7 +157,10 @@ Examples:
 - NextUI platform name;
 - update prefix;
 - DTB name;
-- patch ordering.
+- patch ordering;
+- a native UI length. The stylesheet owns the size. Application code owns the value shown there, not a second copy of the width or the position.
+
+A parent container places its children. Prefer normal flow, flexible layout, and a size relative to that parent. Absolute positioning is for an overlay, background artwork, or an element anchored to its containing box. The production logical composition stays 640×480 until a later display gate, and one future scale belongs to the renderer. Do not also scale the document.
 
 Duplication is acceptable for assertions that deliberately verify another source.
 

@@ -253,6 +253,22 @@ Keep ownership and cleanup obvious.
 
 Project-owned C/C++ should compile cleanly with at least `-Wall -Wextra` where practical.
 
+## Native UI
+
+The native shell is C++17, RmlUi, and SDL3. These rules apply to the screens that exist and to a later native screen:
+
+- C++ owns application state, focus, navigation, actions, and values.
+- RML owns the element hierarchy.
+- RCSS owns presentation and layout.
+- RmlUi calculates element positions and dimensions.
+- SDL3 owns display presentation and input integration.
+- A parent container places its children. Prefer normal flow, flexible layout, and parent-relative sizing.
+- A fixed length is an intentional design constraint, such as the 64 px rail, the 320 px list column, a 54 px row, or an 18 px thumb.
+- Do not copy the same length into both application code and a stylesheet.
+- Absolute positioning is for an overlay, background artwork, or an element anchored to its containing box.
+- Do not add a C++ layout engine, and do not add a second frontend for another resolution.
+- The production logical composition stays 640×480 until a later display gate. A future scale is one renderer logical presentation. Do not also scale the RmlUi context.
+
 ## Runtime
 
 Distinguish mandatory hardware from optional features.
