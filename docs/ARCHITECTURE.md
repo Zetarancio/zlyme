@@ -531,9 +531,11 @@ Kernel patch `9901` disables async suspend/resume by default. On the Flip, mem s
 
 ## 11. Frontend and PAK runtime
 
-Zlyme is the OS. NextUI is the frontend.
+Five roles stay distinct. Production boot still starts NextUI. That is the released default frontend. `zlyme-ui --shell` is the native development frontend. No boot script starts it, and the minimal image does not select the package. `zlyme-session` is the frontend-independent session owner: the lock, the launch record, the pak waiter, and the execution receipt. `ra-run` is still installed by the NextUI package at `/usr/bin/ra-run`. That path is a transitional dependency for RetroArch launches, not a second copy. After cutover, the shared launcher belongs with the session, and the NextUI compatibility names retire at 21J1. Host tests are not hardware acceptance, and this shell is not the accepted root.
 
-The product defconfig also selects `zlyme-ui`, which builds `/usr/bin/zlyme-ui`. No boot script starts it, so a normal boot still has one display owner. The minimal image does not select the package. A package build on 2026-12-13 produced an AArch64 PIE that needs `librmlui.so`, `libSDL3_image.so.0`, `libSDL3.so.0`, and `libfreetype.so.6`, with no RPATH. It has not been run, and it is not in the accepted root.
+The dated frontend notes in section 6 record how the native shell was built. They are not a second current contract. They stay until a maintainer accepts a retirement. The clause map for that review is `docs/research/phase-21-frontend-contract-map.md`.
+
+`zlyme-ui` is an AArch64 PIE that needs `librmlui.so`, `libSDL3_image.so.0`, `libSDL3.so.0`, and `libfreetype.so.6`, with no RPATH.
 
 ZcrapeGoat is the built-in artwork, manual, and cheat tool. Its tree is a vendored upstream import plus ordinary Zlyme commits, not a patch stack. It reads `/run/zlyme/libraries`. Artwork stays beside the ROM. Cheats stay on `/storage/Cheats`.
 
