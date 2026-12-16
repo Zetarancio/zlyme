@@ -2,12 +2,117 @@
 
 #include <cerrno>
 #include <string>
+#include <vector>
 
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 namespace zlyme {
+
+bool text_utf8_ok(const std::string& text) {
+    const auto* bytes = reinterpret_cast<const unsigned char*>(text.data());
+    std::size_t i = 0;
+    while (i < text.size()) {
+        const unsigned char lead = bytes[i];
+        std::size_t need = 0;
+        if (lead <= 0x7f) {
+            i += 1;
+            continue;
+        }
+        if ((lead & 0xe0) == 0xc0 && lead >= 0xc2)
+            need = 1;
+        else if ((lead & 0xf0) == 0xe0)
+            need = 2;
+        else if ((lead & 0xf8) == 0xf0 && lead <= 0xf4)
+            need = 3;
+        else
+            return false;
+        if (i + need >= text.size())
+            return false;
+        for (std::size_t n = 1; n <= need; ++n) {
+            if ((bytes[i + n] & 0xc0) != 0x80)
+                return false;
+        }
+        if (lead == 0xe0 && bytes[i + 1] < 0xa0)
+            return false;
+        if (lead == 0xed && bytes[i + 1] >= 0xa0)
+            return false;
+        if (lead == 0xf0 && bytes[i + 1] < 0x90)
+            return false;
+        if (lead == 0xf4 && bytes[i + 1] >= 0x90)
+            return false;
+        i += 1 + need;
+    }
+    return true;
+}
+
+bool text_unescape(const std::string& in, std::string* out) {
+    out->clear();
+    for (std::size_t i = 0; i < in.size(); ++i) {
+        const char ch = in[i];
+        if (ch == '\0' || ch == '\n' || ch == '\r' || ch == '\t')
+            return false;
+        if (ch != '\\') {
+            out->push_back(ch);
+            continue;
+        }
+        if (i + 1 >= in.size())
+            return false;
+        const char esc = in[++i];
+        if (esc == '\\')
+            out->push_back('\\');
+        else if (esc == 't')
+            out->push_back('\t');
+        else if (esc == 'n')
+            out->push_back('\n');
+        else if (esc == 'r')
+            out->push_back('\r');
+        else
+            return false;
+    }
+    return text_utf8_ok(*out);
+}
+
+std::string text_escape(const std::string& in) {
+    std::string out;
+    for (unsigned char ch : in) {
+        if (ch == '\\')
+            out += "\\\\";
+        else if (ch == '\t')
+            out += "\\t";
+        else if (ch == '\n')
+            out += "\\n";
+        else if (ch == '\r')
+            out += "\\r";
+        else
+            out.push_back(static_cast<char>(ch));
+    }
+    return out;
+}
+
+bool text_split_fields(const std::string& line, std::vector<std::string>* fields) {
+    fields->clear();
+    std::string current;
+    for (std::size_t i = 0; i < line.size(); ++i) {
+        if (line[i] == '\\') {
+            if (i + 1 >= line.size())
+                return false;
+            current.push_back('\\');
+            current.push_back(line[++i]);
+            continue;
+        }
+        if (line[i] == '\t') {
+            fields->push_back(std::move(current));
+            current.clear();
+            continue;
+        }
+        current.push_back(line[i]);
+    }
+    fields->push_back(std::move(current));
+    return true;
+}
+
 namespace {
 
 std::string dirname_of(const std::string& path) {

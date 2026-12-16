@@ -976,6 +976,7 @@ bool sync_lists() {
     int count = 0;
     if (current && library_view.registry_ok && library_view.catalog_ok) {
         model.collections_first = !library_view.collections.empty();
+        const bool had_recents = model.recents_first;
         model.recents_first = recents_count() > 0;
         if (library_serial != applied_serial) {
             selection_held = false;
@@ -1036,6 +1037,8 @@ bool sync_lists() {
                 }
             }
             applied_serial = library_serial;
+        } else if (!had_recents && model.recents_first && model.screen == Screen::Library && model.row >= 0) {
+            model.row += 1;
         }
         if (model.screen == Screen::Library)
             count = static_cast<int>(library_view.systems.size()) +
@@ -1086,6 +1089,24 @@ bool sync_lists() {
     return current;
 }
 
+std::string list_row(const std::string& label, bool selected) {
+    std::string body = "<div class=\"row";
+    if (selected)
+        body += " selected";
+    body += "\">";
+    body += rml_text(label);
+    body += "</div>";
+    return body;
+}
+
+const GameRow* catalog_game(const std::string& volume, const std::string& relative) {
+    for (const GameRow& game : library_view.games) {
+        if (game.volume_id == volume && game.relative == relative)
+            return &game;
+    }
+    return nullptr;
+}
+
 std::string list_rml(Screen screen) {
     std::lock_guard<std::mutex> lock(library_mu);
     if (!library_ready || library_scanning.load())
@@ -1098,13 +1119,7 @@ std::string list_rml(Screen screen) {
     auto row_text = [screen](int index, const std::string& text) {
         if (index < model.window || index >= model.window + visible_rows(screen))
             return std::string();
-        std::string body = "<div class=\"row";
-        if (index == model.row)
-            body += " selected";
-        body += "\">";
-        body += rml_text(text);
-        body += "</div>";
-        return body;
+        return list_row(text, index == model.row);
     };
     if (screen == Screen::Library) {
         std::string body;
@@ -1166,11 +1181,7 @@ std::string list_rml(Screen screen) {
         std::string body;
         int index = 0;
         for (const RecentRow& recent : file.rows) {
-            const GameRow* game = nullptr;
-            for (const GameRow& candidate : library_view.games) {
-                if (candidate.volume_id == recent.volume && candidate.relative == recent.relative)
-                    game = &candidate;
-            }
+            const GameRow* game = catalog_game(recent.volume, recent.relative);
             std::string label;
             if (game != nullptr)
                 label = display_game_name(game->name, game->relative);
@@ -1261,9 +1272,18 @@ const GameRow* selected_game() {
 
 std::string game_art_path() {
     std::lock_guard<std::mutex> lock(library_mu);
-    if (selection_held || (model.screen != Screen::Games && model.screen != Screen::Details))
+    if (selection_held || (model.screen != Screen::Games && model.screen != Screen::Details &&
+                           model.screen != Screen::Recents))
         return {};
-    const GameRow* game = selected_game();
+    const GameRow* game = nullptr;
+    if (model.screen == Screen::Recents) {
+        const RecentsFile file = recents_snapshot();
+        if (model.row >= 0 && static_cast<std::size_t>(model.row) < file.rows.size())
+            game = catalog_game(file.rows[static_cast<std::size_t>(model.row)].volume,
+                                file.rows[static_cast<std::size_t>(model.row)].relative);
+    } else {
+        game = selected_game();
+    }
     if (game == nullptr)
         return {};
     const auto slash = game->path.find_last_of('/');
@@ -3020,7 +3040,12 @@ void show_screen(Rml::ElementDocument* document) {
         heading = "Collections";
         count = std::to_string(model.list_count) + (model.list_count == 1 ? " list" : " lists");
     } else if (model.screen == Screen::Details) {
-        heading = "Collection";
+        if (model.back_screen == Screen::Recents)
+            heading = "Recently Played";
+        else if (model.back_screen == Screen::Collection)
+            heading = "Collection";
+        else
+            heading = "Games";
     } else if (model.screen == Screen::Quick)
         heading = "Quick";
     else if (model.screen == Screen::Settings)
@@ -3090,22 +3115,30 @@ void show_screen(Rml::ElementDocument* document) {
     if (Rml::Element* body = document->GetElementById("quick-body"))
         body->SetInnerRML(quick_panel());
     if (Rml::Element* body = document->GetElementById("settings-body")) {
-        body->SetInnerRML(std::string("<div class=\"row") + (model.row == 0 ? " selected" : "") +
-                          "\">Appearance</div><div class=\"row" + (model.row == 1 ? " selected" : "") +
-                          "\">About</div>");
+        body->SetInnerRML(list_row("Appearance", model.row == 0) + list_row("About", model.row == 1));
     }
     if (Rml::Element* body = document->GetElementById("appearance-body"))
         body->SetInnerRML("<div class=\"line\">Animations on</div><div class=\"line\">Theme default</div>");
     if (Rml::Element* body = document->GetElementById("about-body"))
         body->SetInnerRML(about_rml());
-    if (Rml::Element* list = document->GetElementById("system-list"))
-        list->SetInnerRML(list_rml(Screen::Library));
-    if (Rml::Element* list = document->GetElementById("game-list"))
-        list->SetInnerRML(list_rml(Screen::Games));
-    if (Rml::Element* list = document->GetElementById("collection-list"))
-        list->SetInnerRML(list_rml(Screen::Collections));
-    if (Rml::Element* list = document->GetElementById("collection-games"))
-        list->SetInnerRML(list_rml(model.screen == Screen::Recents ? Screen::Recents : Screen::Collection));
+    if (model.screen == Screen::Library) {
+        if (Rml::Element* list = document->GetElementById("system-list"))
+            list->SetInnerRML(list_rml(Screen::Library));
+    } else if (model.screen == Screen::Games ||
+               (model.screen == Screen::Details && model.back_screen == Screen::Games)) {
+        if (Rml::Element* list = document->GetElementById("game-list"))
+            list->SetInnerRML(list_rml(Screen::Games));
+    } else if (model.screen == Screen::Collections) {
+        if (Rml::Element* list = document->GetElementById("collection-list"))
+            list->SetInnerRML(list_rml(Screen::Collections));
+    } else if (model.screen == Screen::Collection || model.screen == Screen::Recents ||
+               (model.screen == Screen::Details &&
+                (model.back_screen == Screen::Collection || model.back_screen == Screen::Recents))) {
+        if (Rml::Element* list = document->GetElementById("collection-games"))
+            list->SetInnerRML(list_rml(model.back_screen == Screen::Recents || model.screen == Screen::Recents
+                                           ? Screen::Recents
+                                           : Screen::Collection));
+    }
     if (Rml::Element* body = document->GetElementById("detail-body"))
         body->SetInnerRML(detail_rml());
     {

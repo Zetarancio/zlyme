@@ -20,6 +20,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -580,32 +581,68 @@ static int exec_ack_wanted(void)
 	return flag != NULL && strcmp(flag, "1") == 0;
 }
 
-static void note_exec_mark(char *marks, size_t *used, char byte)
+static void note_exec_mark(char *marks, size_t *used, int *bad, char byte)
 {
-	if (*used + 1 < 16) {
-		marks[*used] = byte;
-		*used += 1;
-		marks[*used] = '\0';
+	if (*bad || *used + 1 >= 4096) {
+		*bad = 1;
+		return;
 	}
+	marks[*used] = byte;
+	*used += 1;
+	marks[*used] = '\0';
 }
 
-static void confirm_exec(const char *marks, size_t used)
+static int image_matches(pid_t pid, const char *announced)
+{
+	char link[64];
+	char exe[4096];
+	char real_exe[PATH_MAX];
+	char real_announced[PATH_MAX];
+	ssize_t n;
+	size_t len;
+
+	if (pid <= 1 || announced == NULL || announced[0] != '/')
+		return 0;
+	snprintf(link, sizeof link, "/proc/%d/exe", (int)pid);
+	n = readlink(link, exe, sizeof exe - 1);
+	if (n <= 0)
+		return 0;
+	exe[n] = '\0';
+	len = strlen(" (deleted)");
+	if ((size_t)n > len && strcmp(exe + n - (ssize_t)len, " (deleted)") == 0)
+		exe[n - (ssize_t)len] = '\0';
+	if (strcmp(exe, announced) == 0)
+		return 1;
+	if (realpath(exe, real_exe) == NULL || realpath(announced, real_announced) == NULL)
+		return 0;
+	return strcmp(real_exe, real_announced) == 0;
+}
+
+static void confirm_exec(const char *marks, size_t used, int bad)
 {
 	const char *pending = getenv("ZLYME_EXEC_PENDING");
 	const char *confirmed = getenv("ZLYME_EXEC_CONFIRMED");
+	const char *nl;
 	struct stat st;
-	size_t i;
-	int saw_s = 0;
-	int saw_bad = 0;
 
-	for (i = 0; i < used; i++) {
-		if (marks[i] == 'S')
-			saw_s = 1;
-		if (marks[i] == 'E' || marks[i] == 'W')
-			saw_bad = 1;
+	if (bad || used < 2 || marks[used - 1] != '\n')
+		return;
+	if (memchr(marks, '\n', used) != marks + used - 1)
+		return;
+	if (marks[0] == 'F' || marks[0] == 'W' || marks[0] != '/')
+		return;
+	nl = marks + used - 1;
+	if ((size_t)(nl - marks) >= PATH_MAX)
+		return;
+	{
+		char announced[PATH_MAX];
+
+		memcpy(announced, marks, (size_t)(nl - marks));
+		announced[nl - marks] = '\0';
+		if (!image_matches(child_pid, announced))
+			return;
 	}
-	if (!saw_s || saw_bad || pending == NULL || confirmed == NULL ||
-	    pending[0] == '\0' || confirmed[0] == '\0')
+	if (pending == NULL || confirmed == NULL || pending[0] == '\0' || confirmed[0] == '\0')
 		return;
 	if (lstat(pending, &st) != 0 || S_ISLNK(st.st_mode) || !S_ISREG(st.st_mode))
 		return;
@@ -613,25 +650,28 @@ static void confirm_exec(const char *marks, size_t used)
 		return;
 }
 
-static void drain_exec(int *fd, char *marks, size_t *used)
+static void drain_exec(int *fd, char *marks, size_t *used, int *bad)
 {
 	if (*fd < 0)
 		return;
 	for (;;) {
-		char buf[16];
+		char buf[256];
 		ssize_t n = read(*fd, buf, sizeof buf);
 		size_t i;
 
 		if (n > 0) {
 			for (i = 0; i < (size_t)n; i++)
-				note_exec_mark(marks, used, buf[i]);
+				note_exec_mark(marks, used, bad, buf[i]);
 			continue;
 		}
 		if (n < 0 && errno == EINTR)
 			continue;
 		if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
 			return;
-		confirm_exec(marks, *used);
+		if (n < 0)
+			*bad = 1;
+		if (n == 0)
+			confirm_exec(marks, *used, *bad);
 		close(*fd);
 		*fd = -1;
 		return;
@@ -643,8 +683,9 @@ int main(int argc, char **argv)
 	int fds[2];
 	int ack[2];
 	int exec_pipe[2] = {-1, -1};
-	char exec_marks[16];
+	char exec_marks[4096];
 	size_t exec_used = 0;
+	int exec_bad = 0;
 	int st = 0;
 	struct leader_identity identity;
 	struct proc_info waiter;
@@ -668,6 +709,12 @@ int main(int argc, char **argv)
 		return 127;
 	}
 	exec_marks[0] = '\0';
+#ifdef ZLYME_TESTING
+	if (getenv("ZLYME_TEST_ACK_PIPE_FAIL") != NULL) {
+		exec_pipe[0] = -1;
+		exec_pipe[1] = -1;
+	} else
+#endif
 	if (exec_ack_wanted() && pipe2(exec_pipe, O_CLOEXEC) != 0) {
 		exec_pipe[0] = -1;
 		exec_pipe[1] = -1;
@@ -788,7 +835,7 @@ int main(int argc, char **argv)
 			slot.fd = exec_pipe[0];
 			slot.events = POLLIN;
 			if (poll(&slot, 1, 50) > 0)
-				drain_exec(&exec_pipe[0], exec_marks, &exec_used);
+				drain_exec(&exec_pipe[0], exec_marks, &exec_used, &exec_bad);
 			got = waitpid(child_pid, &st, WNOHANG);
 			if (got == 0)
 				continue;
@@ -796,7 +843,7 @@ int main(int argc, char **argv)
 			got = waitpid(child_pid, &st, 0);
 		}
 		if (got == child_pid) {
-			drain_exec(&exec_pipe[0], exec_marks, &exec_used);
+			drain_exec(&exec_pipe[0], exec_marks, &exec_used, &exec_bad);
 			break;
 		}
 		if (got < 0 && errno == EINTR)

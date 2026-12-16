@@ -4,6 +4,7 @@
 
 #include <cctype>
 #include <cstdlib>
+#include <cstring>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -23,86 +24,9 @@ constexpr std::size_t kMaxRows = 20;
 TextFault recents_fault = TextFault::None;
 #endif
 
-bool utf8_ok(const std::string& text) {
-    const auto* bytes = reinterpret_cast<const unsigned char*>(text.data());
-    std::size_t i = 0;
-    while (i < text.size()) {
-        const unsigned char lead = bytes[i];
-        std::size_t need = 0;
-        if (lead <= 0x7f) {
-            i += 1;
-            continue;
-        }
-        if ((lead & 0xe0) == 0xc0 && lead >= 0xc2)
-            need = 1;
-        else if ((lead & 0xf0) == 0xe0)
-            need = 2;
-        else if ((lead & 0xf8) == 0xf0 && lead <= 0xf4)
-            need = 3;
-        else
-            return false;
-        if (i + need >= text.size())
-            return false;
-        for (std::size_t n = 1; n <= need; ++n) {
-            if ((bytes[i + n] & 0xc0) != 0x80)
-                return false;
-        }
-        if (lead == 0xe0 && bytes[i + 1] < 0xa0)
-            return false;
-        if (lead == 0xed && bytes[i + 1] >= 0xa0)
-            return false;
-        if (lead == 0xf0 && bytes[i + 1] < 0x90)
-            return false;
-        if (lead == 0xf4 && bytes[i + 1] >= 0x90)
-            return false;
-        i += 1 + need;
-    }
-    return true;
-}
+bool unescape(const std::string& in, std::string* out) { return text_unescape(in, out); }
 
-bool unescape(const std::string& in, std::string* out) {
-    out->clear();
-    for (std::size_t i = 0; i < in.size(); ++i) {
-        const char ch = in[i];
-        if (ch == '\0' || ch == '\n' || ch == '\r' || ch == '\t')
-            return false;
-        if (ch != '\\') {
-            out->push_back(ch);
-            continue;
-        }
-        if (i + 1 >= in.size())
-            return false;
-        const char esc = in[++i];
-        if (esc == '\\')
-            out->push_back('\\');
-        else if (esc == 't')
-            out->push_back('\t');
-        else if (esc == 'n')
-            out->push_back('\n');
-        else if (esc == 'r')
-            out->push_back('\r');
-        else
-            return false;
-    }
-    return utf8_ok(*out);
-}
-
-std::string escape(const std::string& in) {
-    std::string out;
-    for (unsigned char ch : in) {
-        if (ch == '\\')
-            out += "\\\\";
-        else if (ch == '\t')
-            out += "\\t";
-        else if (ch == '\n')
-            out += "\\n";
-        else if (ch == '\r')
-            out += "\\r";
-        else
-            out.push_back(static_cast<char>(ch));
-    }
-    return out;
-}
+std::string escape(const std::string& in) { return text_escape(in); }
 
 bool attempt_ok(const std::string& id) {
     if (id.empty() || id.size() > 64)
@@ -114,26 +38,20 @@ bool attempt_ok(const std::string& id) {
     return true;
 }
 
-bool split_fields(const std::string& line, std::vector<std::string>* fields) {
-    fields->clear();
-    std::string current;
-    for (std::size_t i = 0; i < line.size(); ++i) {
-        if (line[i] == '\\') {
-            if (i + 1 >= line.size())
-                return false;
-            current.push_back('\\');
-            current.push_back(line[++i]);
-            continue;
-        }
-        if (line[i] == '\t') {
-            fields->push_back(std::move(current));
-            current.clear();
-            continue;
-        }
-        current.push_back(line[i]);
+bool receipt_attempt_ok(const std::string& id) {
+    if (id.size() != 32)
+        return false;
+    for (unsigned char ch : id) {
+        if (ch >= 'A' && ch <= 'F')
+            return false;
+        if (!std::isxdigit(ch))
+            return false;
     }
-    fields->push_back(std::move(current));
     return true;
+}
+
+bool split_fields(const std::string& line, std::vector<std::string>* fields) {
+    return text_split_fields(line, fields);
 }
 
 int schema_of(const std::string& line, const char* prefix) {
@@ -183,22 +101,8 @@ std::mutex recents_mu;
 RecentsFile recents_cache;
 std::atomic<int> recents_rows{0};
 
-RecentsFile load_recents(const std::string& path) {
+RecentsFile parse_recents_body(const std::string& body) {
     RecentsFile file;
-    std::string body;
-    switch (read_regular(path, &body, kMaxFile)) {
-    case TextRead::Absent:
-        file.status = RecentsStatus::Absent;
-        return file;
-    case TextRead::Unreadable:
-        file.status = RecentsStatus::Unreadable;
-        return file;
-    case TextRead::Invalid:
-        file.status = RecentsStatus::Invalid;
-        return file;
-    case TextRead::Ok:
-        break;
-    }
     auto bad = [&](RecentsStatus status) {
         RecentsFile broken;
         broken.status = status;
@@ -258,22 +162,44 @@ RecentsFile load_recents(const std::string& path) {
     return file;
 }
 
+RecentsFile load_recents(const std::string& path) {
+    std::string body;
+    switch (read_regular(path, &body, kMaxFile)) {
+    case TextRead::Absent: {
+        RecentsFile file;
+        file.status = RecentsStatus::Absent;
+        return file;
+    }
+    case TextRead::Unreadable: {
+        RecentsFile file;
+        file.status = RecentsStatus::Unreadable;
+        return file;
+    }
+    case TextRead::Invalid: {
+        RecentsFile file;
+        file.status = RecentsStatus::Invalid;
+        return file;
+    }
+    case TextRead::Ok:
+        return parse_recents_body(body);
+    }
+    RecentsFile file;
+    file.status = RecentsStatus::Unreadable;
+    return file;
+}
+
 PublishResult publish_recents(const std::string& path, const std::vector<RecentRow>& rows, std::string* error) {
     if (rows.size() > kMaxRows)
         return PublishResult::Rejected;
     const std::string body = serialize(rows);
-    const RecentsFile candidate = [&] {
-        // parse the candidate through the same reader by a private path is
-        // unnecessary: load_recents needs a file. Check the serialized body
-        // by writing rules already applied in serialize.
-        RecentsFile parsed;
-        parsed.status = RecentsStatus::Ready;
-        parsed.rows = rows;
-        return parsed;
-    }();
-    (void)candidate;
-    if (body.size() > kMaxFile)
+    const RecentsFile candidate = parse_recents_body(body);
+    if (candidate.status != RecentsStatus::Ready || candidate.rows.size() != rows.size())
         return PublishResult::Rejected;
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        if (candidate.rows[i].volume != rows[i].volume || candidate.rows[i].relative != rows[i].relative ||
+            candidate.rows[i].attempt != rows[i].attempt || candidate.rows[i].extra != rows[i].extra)
+            return PublishResult::Rejected;
+    }
     const RecentsFile live = load_recents(path);
     if (live.status == RecentsStatus::Invalid || live.status == RecentsStatus::Newer)
         return PublishResult::Rejected;
@@ -308,7 +234,11 @@ LaunchReceipt load_receipt(const std::string& path) {
         return receipt;
     bool saw_end = false;
     bool first = true;
-    int fields = 0;
+    bool saw_attempt = false;
+    bool saw_volume = false;
+    bool saw_relative = false;
+    bool saw_tag = false;
+    bool saw_emulator = false;
     std::size_t at = 0;
     while (at < body.size()) {
         const std::size_t nl = body.find('\n', at);
@@ -329,26 +259,34 @@ LaunchReceipt load_receipt(const std::string& path) {
             continue;
         }
         const auto eq = line.find('=');
-        if (eq == std::string::npos || eq == 0)
+        if (eq == std::string::npos || eq == 0 || line.find('=') != eq)
             return LaunchReceipt{};
         const std::string key = line.substr(0, eq);
         const std::string value = line.substr(eq + 1);
+        auto take = [&](bool* seen, std::string* dest) {
+            if (*seen)
+                return false;
+            *seen = true;
+            *dest = value;
+            return true;
+        };
+        bool stored = false;
         if (key == "attempt")
-            receipt.attempt = value;
+            stored = take(&saw_attempt, &receipt.attempt);
         else if (key == "volume")
-            receipt.volume = value;
+            stored = take(&saw_volume, &receipt.volume);
         else if (key == "relative")
-            receipt.relative = value;
+            stored = take(&saw_relative, &receipt.relative);
         else if (key == "tag")
-            receipt.tag = value;
+            stored = take(&saw_tag, &receipt.tag);
         else if (key == "emulator")
-            receipt.emulator = value;
-        else
+            stored = take(&saw_emulator, &receipt.emulator);
+        if (!stored)
             return LaunchReceipt{};
-        fields += 1;
     }
-    if (!saw_end || fields != 5 || !attempt_ok(receipt.attempt) ||
-        !preference_key_ok(receipt.volume, receipt.relative))
+    if (!saw_end || !saw_attempt || !saw_volume || !saw_relative || !saw_tag || !saw_emulator ||
+        !receipt_attempt_ok(receipt.attempt) || !preference_key_ok(receipt.volume, receipt.relative) ||
+        receipt.tag.empty() || receipt.emulator.empty())
         return LaunchReceipt{};
     receipt.ok = true;
     return receipt;
@@ -392,6 +330,10 @@ void consume_launch_receipt(const std::string& recents_path, const std::string& 
     front.volume = receipt.volume;
     front.relative = receipt.relative;
     front.attempt = receipt.attempt;
+    for (const RecentRow& row : live.rows) {
+        if (same_game(row, receipt.volume, receipt.relative))
+            front.extra = row.extra;
+    }
     rows.push_back(front);
     for (const RecentRow& row : live.rows) {
         if (same_game(row, receipt.volume, receipt.relative))
@@ -431,7 +373,9 @@ std::string receipt_live_path() {
 }
 
 void load_recents_cache() {
-    consume_launch_receipt(recents_live_path(), receipt_live_path());
+    const char* session = std::getenv("ZLYME_UI_SESSION");
+    const bool native = session != nullptr && std::strcmp(session, "1") == 0;
+    consume_launch_receipt(recents_live_path(), native ? receipt_live_path() : std::string());
 }
 
 RecentsFile recents_snapshot() {

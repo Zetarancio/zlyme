@@ -1,24 +1,88 @@
-/* Replace this process with the emulator and tell the waiter.
+/* Replace this process with the emulator and name that image.
  *
- * ZLYME_EXEC_ACK_FD is a write end inherited from zlyme-pak-spawn.
- * 'S' is written, then the descriptor is close-on-exec. A successful
- * execve closes it with no further byte. Exec failure writes 'E'.
- * A shell that exits without reaching this program writes 'W' itself.
- * 'S' alone is the emulator image replacing this process, not a wrapper
- * and not a rendered frame.
+ * The write end is inherited from zlyme-pak-spawn. This program writes
+ * the absolute path it is about to exec, marks the descriptor
+ * close-on-exec, and execs. The kernel closes the descriptor when that
+ * exec replaces this image. Exec failure writes F after the path.
+ * The waiter confirms only when the still-live process image is that
+ * path. A close by itself is not confirmation.
  */
 #define _GNU_SOURCE
 
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+
+static int write_all(int fd, const char *buf, size_t len)
+{
+	size_t at = 0;
+
+	while (at < len) {
+		ssize_t n = write(fd, buf + at, len - at);
+
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n <= 0)
+			return -1;
+		at += (size_t)n;
+	}
+	return 0;
+}
+
+static int resolve_target(const char *file, char *out, size_t outlen)
+{
+	char found[PATH_MAX];
+
+	if (file == NULL || file[0] == '\0' || outlen < 2)
+		return -1;
+	if (strchr(file, '/') != NULL) {
+		if (access(file, X_OK) != 0 || realpath(file, found) == NULL)
+			return -1;
+	} else {
+		const char *path = getenv("PATH");
+		char spec[PATH_MAX];
+		size_t i = 0;
+
+		if (path == NULL || path[0] == '\0')
+			path = "/usr/bin:/bin";
+		found[0] = '\0';
+		while (path[i] != '\0') {
+			size_t start = i;
+			size_t len;
+			int end;
+
+			while (path[i] != '\0' && path[i] != ':')
+				i++;
+			len = i - start;
+			end = path[i] == ':';
+			if (end)
+				i++;
+			if (len == 0 || len + 1 + strlen(file) + 1 >= sizeof spec)
+				continue;
+			memcpy(spec, path + start, len);
+			spec[len] = '/';
+			memcpy(spec + len + 1, file, strlen(file) + 1);
+			if (access(spec, X_OK) == 0 && realpath(spec, found) != NULL)
+				break;
+			found[0] = '\0';
+		}
+		if (found[0] == '\0')
+			return -1;
+	}
+	if (strlen(found) + 1 > outlen)
+		return -1;
+	memcpy(out, found, strlen(found) + 1);
+	return 0;
+}
 
 int main(int argc, char **argv)
 {
 	const char *spec = getenv("ZLYME_EXEC_ACK_FD");
 	char *end = NULL;
+	char path[PATH_MAX];
 	long value;
 	int fd = -1;
 
@@ -31,20 +95,22 @@ int main(int argc, char **argv)
 	}
 	if (fd >= 0) {
 		int flags = fcntl(fd, F_GETFD);
-		char mark = 'S';
+		char line[PATH_MAX + 2];
 
-		if (flags >= 0)
-			fcntl(fd, F_SETFD, flags | FD_CLOEXEC);
-		if (write(fd, &mark, 1) != 1) {
-			/* The waiter will not see S, so this launch stays unconfirmed. */
+		if (resolve_target(argv[1], path, sizeof path) != 0 || flags < 0) {
+			if (write_all(fd, "F\n", 2) != 0)
+				_exit(127);
+			return 127;
 		}
+		memcpy(line, path, strlen(path));
+		line[strlen(path)] = '\n';
+		if (write_all(fd, line, strlen(path) + 1) != 0)
+			return 127;
+		if (fcntl(fd, F_SETFD, flags | FD_CLOEXEC) != 0)
+			return 127;
 	}
 	execvp(argv[1], &argv[1]);
-	if (fd >= 0) {
-		char mark = 'E';
-
-		if (write(fd, &mark, 1) < 0)
-			_exit(127);
-	}
+	if (fd >= 0 && write_all(fd, "F\n", 2) != 0)
+		_exit(127);
 	return 127;
 }
