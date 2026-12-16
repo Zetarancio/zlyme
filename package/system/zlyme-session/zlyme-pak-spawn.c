@@ -774,8 +774,14 @@ int main(int argc, char **argv)
 	close(ack[0]);
 	if (exec_pipe[1] >= 0)
 		close(exec_pipe[1]);
-	if (exec_pipe[0] >= 0)
-		fcntl(exec_pipe[0], F_SETFL, O_NONBLOCK);
+	if (exec_pipe[0] >= 0) {
+		int flags = fcntl(exec_pipe[0], F_GETFL);
+
+		if (flags < 0 || fcntl(exec_pipe[0], F_SETFL, flags | O_NONBLOCK) != 0) {
+			close(exec_pipe[0]);
+			exec_pipe[0] = -1;
+		}
+	}
 	memset(&identity, 0, sizeof identity);
 	if (read(fds[0], &identity, sizeof identity) !=
 	    (ssize_t)sizeof identity || identity.ok != 1 ||
