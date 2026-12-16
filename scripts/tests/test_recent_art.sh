@@ -6,7 +6,7 @@
 # shellcheck disable=SC1007
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
-SEED=$ROOT/package/system/nextui/zlyme/zlyme-stock-seed
+SEED=$ROOT/package/system/zlyme-session/zlyme-stock-seed
 SRC=$ROOT/package/system/zlyme-artbook/special/Recently\ Played/background.png
 SHARE=$ROOT/board/my355/fsoverlay/usr/share/zlyme
 fail() { echo "recent-art: $*" >&2; exit 1; }

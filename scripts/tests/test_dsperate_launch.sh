@@ -73,7 +73,7 @@ if grep -q 'NDS:.*7z' "$ROOT/package/system/nextui/rom-exts.txt"; then
 fi
 if grep -q 'start_drastic\|/usr/bin/drastic\|libdrastouch' \
 	"$ROOT/board/my355/assert-input-rootfs.sh" \
-	"$ROOT/package/system/nextui/zlyme/zlyme-stock-seed" \
+	"$ROOT/package/system/zlyme-session/zlyme-stock-seed" \
 	"$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-storage"; then
 	fail "an active product file still requires DraStic"
 fi

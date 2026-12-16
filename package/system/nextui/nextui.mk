@@ -182,10 +182,6 @@ define NEXTUI_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/share/nextui/rom-dirs.txt
 	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/rom-exts.txt \
 		$(TARGET_DIR)/usr/share/nextui/rom-exts.txt
-	$(INSTALL) -D -m 0755 $(NEXTUI_PKGDIR)/zlyme/zlyme-stock-seed \
-		$(TARGET_DIR)/usr/sbin/zlyme-stock-seed
-	$(INSTALL) -D -m 0755 $(NEXTUI_PKGDIR)/zlyme/zlyme-core-sync \
-		$(TARGET_DIR)/usr/sbin/zlyme-core-sync
 	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/zlyme/ppsspp-binds.sh \
 		$(TARGET_DIR)/usr/share/nextui/bin/ppsspp-binds.sh
 	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/zlyme/flycast-binds.sh \

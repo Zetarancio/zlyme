@@ -556,6 +556,7 @@ mkdir -p "$work/saves"
 XDG_CONFIG_HOME=$work/xdg BIOS_PATH=$work/bios SAVES_PATH=$work/saves \
 	SHARED_USERDATA_PATH=$work/shared \
 	HOME=$work/home EMU_TAG=GB ZLYME_RESOLVED_ROM="$ra_rom" \
+	ZLYME_RA_POLICY=$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-ra-policy \
 	"$RA" -L "/cores/gambatte_libretro.so" "$ra_rom" 2>/dev/null
 found=0
 i=1

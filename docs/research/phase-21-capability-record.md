@@ -151,7 +151,7 @@ Fourteen contracts were checked against source. None was retested on hardware in
 | --- | --- | --- |
 | arch.rcs | Class A list including `S19ubootmigrate`. | accepted for 44.6 |
 | arch.firstframe | First frame before `rc.late`. The replacement is measured. | 21B, 21I |
-| arch.seed | `zlyme-stock-seed`, when paths move. | 21H |
+| arch.seed | `zlyme-session` installs `zlyme-stock-seed` and `zlyme-core-sync`. The earlier install was `nextui.mk`. | 21H |
 | arch.rootfs-assert | The product gate must not need NextUI. | 21C1 |
 | arch.pad | InputPlumber virtual pad. | 21I |
 | arch.audio | One PipeWire graph; route readback. | 21F |
@@ -216,7 +216,7 @@ The importer reads legacy files and does not write them. A generation commits on
 | O7 | The achievements account, with a plaintext password, shares a file with appearance settings. | 21F, 21H |
 | O8 | The Settings backup takes all of `/storage/.config`. See K3. | 21H |
 | O9 | Contrast and saturation are stored and then forced to zero at every start. | 21C2 |
-| O10 | The timezone, VTree, PICO-8, Wine, Flycast, Dolphin, OpenBOR, Overlays, logs, and hooks live under `.config/nextui` without being frontend state. | 21C2, 21C3, 21G |
+| O10 | The timezone, VTree, PICO-8, Wine, Flycast, Dolphin, OpenBOR, Overlays, logs, and hooks live under `.config/nextui` without being frontend state. The stock seed still writes a missing Flycast `emu.cfg` under `.config/nextui/<platform>/.config/flycast`. The Dreamcast launcher reads `$XDG_CONFIG_HOME/flycast/emu.cfg`. Standalone reset deletes the NextUI directory. That write retires when cleanup no longer lists it. | 21C2, 21C3, 21G |
 
 ### Known issues kept for their gates
 
