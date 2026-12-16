@@ -1,6 +1,6 @@
 # Frontend contract review map
 
-Status: proposed, not integrated. Source baseline `df55a323cb146863d0bc3eb3f3ac95c4ae009d66`; original proposal tip `1aa84dbe4a6dcfa73ecdbff11e8a712dc6930153` remains an ancestor. Phase 20 reference is `952944097a51880ab8f6033c702ae1dd08561e7e`. This is a review of one coherent Architecture unit (storage publication and frontend/session), not a permission to retire source history or other canonical documents.
+Status: proposed, not integrated. The source branch's documentation-priority sequencing commit `bd6f6002daba1915a06c50bcf2a8931cf355cf2a` is included; its firmware tree is unchanged. Source baseline `df55a323cb146863d0bc3eb3f3ac95c4ae009d66`; original proposal tip `1aa84dbe4a6dcfa73ecdbff11e8a712dc6930153` remains an ancestor. Phase 20 reference is `952944097a51880ab8f6033c702ae1dd08561e7e`. This is a review of one coherent Architecture unit (storage publication and frontend/session), not a permission to retire source history or other canonical documents.
 
 ## Preservation review
 
@@ -37,6 +37,6 @@ Section 11 retains the Phase 20 PAK ownership, pidfd, cleanup latch, proxy, rese
 
 - Phase 21 active Architecture: 139892 UTF-8 bytes.
 - Previous proposal Architecture: 146609 UTF-8 bytes.
-- This proposed Architecture: 119162 UTF-8 bytes.
-- Reduction from active: 20730 bytes. From previous proposal: 27447 bytes.
+- This proposed Architecture: 119327 UTF-8 bytes.
+- Reduction from active: 20565 bytes. From previous proposal: 27282 bytes.
 - The map is a temporary review artifact, not a new permanent architecture or history file. Retire it by the same policy after acceptance.
