@@ -21,8 +21,10 @@ fi
 grep -q 'exec ra-run' "$dol" || fail "dolphin no longer execs ra-run"
 grep -q 'dolphin_libretro.so' "$dol" || fail "dolphin no longer names its core"
 grep -q 'exec flycast' "$dc" || fail "flycast no longer execs"
-grep -q '/usr/share/zlyme/flycast-binds.sh' "$dc" "$pak" \
-	|| fail "Flycast bind helper is not the session path"
+for caller in "$dc" "$pak"; do
+	grep -Fq '/usr/share/zlyme/flycast-binds.sh' "$caller" \
+		|| fail "Flycast bind helper is not the session path in $caller"
+done
 if grep -q '/usr/share/nextui/bin/flycast-binds.sh' "$dc" "$pak"; then
 	fail "a production default still uses the NextUI bind path"
 fi

@@ -1,8 +1,8 @@
 #!/bin/sh
 # Legacy NextUI visual contracts. A missing checkout fails this test.
 # It does not skip, and it does not gate the shared checks in test_phase9n.sh.
-# Discovery matches test_pak_launch.sh. The sibling checkout is the pin
-# named by NEXTUI_VERSION.
+# Discovery matches test_pak_launch.sh. Require the selected pin and
+# unmodified input files, not just a checkout with matching filenames.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 if [ -n "${NEXTUI_ROOT:-}" ]; then
@@ -11,6 +11,16 @@ elif NROOT=$(CDPATH= cd -- "$ROOT/../NextUI" && pwd); then
 	:
 else
 	echo "phase9n legacy: NextUI checkout not found. Set NEXTUI_ROOT." >&2
+	exit 1
+fi
+pin=$(sed -n 's/^NEXTUI_VERSION = //p' "$ROOT/package/system/nextui/nextui.mk")
+if [ -z "$pin" ] || [ "$(git -C "$NROOT" rev-parse HEAD)" != "$pin" ]; then
+	echo "phase9n legacy: checkout does not match NEXTUI_VERSION ($pin)" >&2
+	exit 1
+fi
+if ! git -C "$NROOT" diff --quiet "$pin" -- workspace/all/nextui/nextui.c \
+	workspace/my355/platform/platform.h workspace/all/common/utils.c; then
+	echo "phase9n legacy: tested files differ from the selected pin" >&2
 	exit 1
 fi
 ui=$NROOT/workspace/all/nextui/nextui.c

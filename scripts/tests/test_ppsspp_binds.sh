@@ -16,8 +16,10 @@ if grep -E '^[[:space:]]*trap[[:space:]]' "$psp"; then
 	fail "PSP.pak still unmounts from an EXIT trap"
 fi
 grep -q 'exec PPSSPPSDL' "$psp" || fail "PSP.pak no longer execs PPSSPPSDL"
-grep -q '/usr/share/zlyme/ppsspp-binds.sh' "$psp" "$pak" \
-	|| fail "PPSSPP bind helper is not the session path"
+for caller in "$psp" "$pak"; do
+	grep -Fq '/usr/share/zlyme/ppsspp-binds.sh' "$caller" \
+		|| fail "PPSSPP bind helper is not the session path in $caller"
+done
 if grep -q '/usr/share/nextui/bin/ppsspp-binds.sh' "$psp" "$pak"; then
 	fail "a production default still uses the NextUI bind path"
 fi
