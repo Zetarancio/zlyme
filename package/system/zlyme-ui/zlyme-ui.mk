@@ -15,8 +15,9 @@ ZLYME_UI_SITE = $(BR2_EXTERNAL_ZLYME_PATH)/package/system/zlyme-ui
 ZLYME_UI_SITE_METHOD = local
 # Original frontend code is MIT. DejaVu Sans keeps its Bitstream Vera
 # notice. Atkinson Hyperlegible is SIL OFL 1.1 (theme/ATKINSON-PROVENANCE).
+# Tabler Icons v3.59.0 are MIT (theme/icons/tabler/LICENSE).
 ZLYME_UI_LICENSE = MIT, Bitstream-Vera, OFL-1.1
-ZLYME_UI_LICENSE_FILES = LICENSE theme/DejaVu-LICENSE theme/Atkinson-OFL.txt
+ZLYME_UI_LICENSE_FILES = LICENSE theme/DejaVu-LICENSE theme/Atkinson-OFL.txt theme/icons/tabler/LICENSE
 ZLYME_UI_DEPENDENCIES = rmlui sdl3 sdl3_image freetype zlyme-systems
 
 define ZLYME_UI_BUILD_CMDS
@@ -72,37 +73,28 @@ define ZLYME_UI_BUILD_CMDS
 		$(TARGET_LDFLAGS) -lrmlui -lSDL3_image -lSDL3 -lfreetype -pthread
 endef
 
+ZLYME_UI_THEME_MASKS = \
+	rail-games.png rail-tools.png rail-settings.png rail-quick.png \
+	status-wifi.png status-wifi-idle.png status-wifi-off.png \
+	status-bt.png status-bt-idle.png status-bt-off.png \
+	status-battery.png status-charging.png \
+	q-wifi.png q-bt.png q-ssh.png q-samba.png q-sync.png \
+	q-sleep.png q-power.png q-reboot.png q-volume.png q-bright.png
+
 define ZLYME_UI_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(@D)/zlyme-ui $(TARGET_DIR)/usr/bin/zlyme-ui
 	$(INSTALL) -D -m 0644 $(@D)/theme/shell.rml $(TARGET_DIR)/usr/share/zlyme/ui/shell.rml
 	$(INSTALL) -D -m 0644 $(@D)/theme/shell.rcss $(TARGET_DIR)/usr/share/zlyme/ui/shell.rcss
-	$(INSTALL) -D -m 0644 $(@D)/theme/rail-games.png $(TARGET_DIR)/usr/share/zlyme/ui/rail-games.png
-	$(INSTALL) -D -m 0644 $(@D)/theme/rail-tools.png $(TARGET_DIR)/usr/share/zlyme/ui/rail-tools.png
-	$(INSTALL) -D -m 0644 $(@D)/theme/rail-settings.png $(TARGET_DIR)/usr/share/zlyme/ui/rail-settings.png
-	$(INSTALL) -D -m 0644 $(@D)/theme/rail-quick.png $(TARGET_DIR)/usr/share/zlyme/ui/rail-quick.png
-	$(INSTALL) -D -m 0644 $(@D)/theme/status-wifi.png $(TARGET_DIR)/usr/share/zlyme/ui/status-wifi.png
-	$(INSTALL) -D -m 0644 $(@D)/theme/status-wifi-idle.png $(TARGET_DIR)/usr/share/zlyme/ui/status-wifi-idle.png
-	$(INSTALL) -D -m 0644 $(@D)/theme/status-wifi-off.png $(TARGET_DIR)/usr/share/zlyme/ui/status-wifi-off.png
-	$(INSTALL) -D -m 0644 $(@D)/theme/status-bt.png $(TARGET_DIR)/usr/share/zlyme/ui/status-bt.png
-	$(INSTALL) -D -m 0644 $(@D)/theme/status-bt-idle.png $(TARGET_DIR)/usr/share/zlyme/ui/status-bt-idle.png
-	$(INSTALL) -D -m 0644 $(@D)/theme/status-bt-off.png $(TARGET_DIR)/usr/share/zlyme/ui/status-bt-off.png
-	$(INSTALL) -D -m 0644 $(@D)/theme/status-battery.png $(TARGET_DIR)/usr/share/zlyme/ui/status-battery.png
-	$(INSTALL) -D -m 0644 $(@D)/theme/status-charging.png $(TARGET_DIR)/usr/share/zlyme/ui/status-charging.png
-	$(INSTALL) -D -m 0644 $(@D)/theme/q-wifi.png $(TARGET_DIR)/usr/share/zlyme/ui/q-wifi.png
-	$(INSTALL) -D -m 0644 $(@D)/theme/q-bt.png $(TARGET_DIR)/usr/share/zlyme/ui/q-bt.png
-	$(INSTALL) -D -m 0644 $(@D)/theme/q-ssh.png $(TARGET_DIR)/usr/share/zlyme/ui/q-ssh.png
-	$(INSTALL) -D -m 0644 $(@D)/theme/q-samba.png $(TARGET_DIR)/usr/share/zlyme/ui/q-samba.png
-	$(INSTALL) -D -m 0644 $(@D)/theme/q-sync.png $(TARGET_DIR)/usr/share/zlyme/ui/q-sync.png
-	$(INSTALL) -D -m 0644 $(@D)/theme/q-sleep.png $(TARGET_DIR)/usr/share/zlyme/ui/q-sleep.png
-	$(INSTALL) -D -m 0644 $(@D)/theme/q-power.png $(TARGET_DIR)/usr/share/zlyme/ui/q-power.png
-	$(INSTALL) -D -m 0644 $(@D)/theme/q-reboot.png $(TARGET_DIR)/usr/share/zlyme/ui/q-reboot.png
-	$(INSTALL) -D -m 0644 $(@D)/theme/q-volume.png $(TARGET_DIR)/usr/share/zlyme/ui/q-volume.png
-	$(INSTALL) -D -m 0644 $(@D)/theme/q-bright.png $(TARGET_DIR)/usr/share/zlyme/ui/q-bright.png
+	set -eu; \
+	for mask in $(ZLYME_UI_THEME_MASKS); do \
+		$(INSTALL) -D -m 0644 $(@D)/theme/$$mask $(TARGET_DIR)/usr/share/zlyme/ui/$$mask; \
+	done
 	$(INSTALL) -D -m 0644 $(@D)/theme/DejaVuSans.ttf $(TARGET_DIR)/usr/share/zlyme/ui/DejaVuSans.ttf
 	$(INSTALL) -D -m 0644 $(@D)/theme/DejaVu-LICENSE $(TARGET_DIR)/usr/share/zlyme/ui/DejaVu-LICENSE
 	$(INSTALL) -D -m 0644 $(@D)/theme/AtkinsonHyperlegible-Regular.ttf $(TARGET_DIR)/usr/share/zlyme/ui/AtkinsonHyperlegible-Regular.ttf
 	$(INSTALL) -D -m 0644 $(@D)/theme/AtkinsonHyperlegible-Bold.ttf $(TARGET_DIR)/usr/share/zlyme/ui/AtkinsonHyperlegible-Bold.ttf
 	$(INSTALL) -D -m 0644 $(@D)/theme/Atkinson-OFL.txt $(TARGET_DIR)/usr/share/zlyme/ui/Atkinson-OFL.txt
+	$(INSTALL) -D -m 0644 $(@D)/theme/icons/tabler/LICENSE $(TARGET_DIR)/usr/share/zlyme/ui/Tabler-LICENSE
 endef
 
 $(eval $(generic-package))

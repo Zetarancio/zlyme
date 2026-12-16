@@ -269,6 +269,7 @@ The native shell is C++17, RmlUi, and SDL3. These rules apply to the screens tha
 - Do not add a C++ layout engine, and do not add a second frontend for another resolution.
 - The production logical composition stays 640×480 until a later display gate. A future scale is one renderer logical presentation. Do not also scale the RmlUi context.
 - Reuse a function, caller, or component that already owns the behavior. `docs/ENGINEERING_PRINCIPLES.md` section 11 is the rule: extract shared code when the duplicated behavior has the same reason to change, and do not merge unrelated subsystems.
+- Standard interface glyphs come from one pinned open-source family. This shell uses Tabler Icons. Do not draw a new glyph for a symbol that family already provides. Keep the upstream license, the selected revision, and the recorded raster command.
 
 ## Runtime
 

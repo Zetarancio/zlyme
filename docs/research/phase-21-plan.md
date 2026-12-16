@@ -421,6 +421,8 @@ Preference ownership, 2026-12-16. This does not close 21D, 21E, or 21F. Each acc
 
 Preference successors, 2026-12-16. This does not close 21D, 21E, or 21F. The ownership note above let a newer choice replace a request that the worker had already copied. That copy is now fixed. The newer choice is a queued successor. A non-durable volume is a session choice for that library and publication, not a row in the durable map. `publication_snapshot_ok` and `preference_view` are the shared checks. The publication check still does not cover every card-removal race.
 
+Interface masks, 2026-12-16. This does not close 21D, 21E, or 21F. The shell masks are Tabler Icons v3.59.0, commit `c703485ba549bed90bbaae32d87b74f794f97f9f`. The earlier original drawings stay recorded in `COLOR-PROVENANCE`. Accelerated frames from before the replacement are `/tmp/zlyme-ui-visual/icons-before`. The later OpenGL frames are `/tmp/zlyme-ui-visual/icons-after` and `/tmp/zlyme-ui-visual/frames.GwQA6igp`. Physical display scaling stays a later gate.
+
 ## Sequence
 
 | Phase | Deliverable and gate |

@@ -88,3 +88,32 @@ grep -q -- '--shell' "$work/probe/argv" || {
 	exit 1
 }
 sh "$ROOT/scripts/tests/test_native_launch.sh"
+theme=$ROOT/package/system/zlyme-ui/theme
+prov=$theme/icons/ICON-PROVENANCE
+grep -F 'c703485ba549bed90bbaae32d87b74f794f97f9f' "$prov" >/dev/null || {
+	echo "icon provenance has no Tabler commit" >&2
+	exit 1
+}
+grep -F 'v3.59.0' "$prov" >/dev/null || {
+	echo "icon provenance has no Tabler release" >&2
+	exit 1
+}
+[ -s "$theme/icons/tabler/LICENSE" ] || {
+	echo "Tabler license is missing" >&2
+	exit 1
+}
+for mask in rail-games.png rail-tools.png rail-settings.png rail-quick.png \
+	q-volume.png q-bright.png q-wifi.png q-bt.png q-ssh.png q-samba.png q-sync.png \
+	q-sleep.png q-power.png q-reboot.png status-wifi.png status-wifi-idle.png \
+	status-wifi-off.png status-bt.png status-bt-idle.png status-bt-off.png \
+	status-battery.png status-charging.png; do
+	[ -s "$theme/$mask" ] || {
+		echo "missing icon $mask" >&2
+		exit 1
+	}
+	grep -F "$mask" "$prov" >/dev/null || {
+		echo "provenance does not name $mask" >&2
+		exit 1
+	}
+done
+echo "icons ok"
