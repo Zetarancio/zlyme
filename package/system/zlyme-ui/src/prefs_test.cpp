@@ -45,7 +45,7 @@ int main() {
     zlyme::PrefsRow one{"uuid-a", "Roms/GB/One.gb", "gambatte", {}};
     zlyme::PrefsRow two{"uuid-b", "Roms/GB/One.gb", "mgba", {"kept"}};
     zlyme::PrefsRow escaped{"uuid-a", "Roms/GB/A\tB.gb", "sameboy", {}};
-    expect(zlyme::publish_prefs(path, {one, two, escaped}, &error) == zlyme::PublishResult::Replaced,
+    expect(zlyme::publish_prefs(path, {one, two, escaped}, &error) == zlyme::PublishResult::Published,
            "a valid file was not published");
     const std::string live = read_all(path);
     expect(live.find("zlyme-prefs 1\n") == 0, "the schema line was not first");
@@ -91,6 +91,36 @@ int main() {
 
     write_raw(path, before);
     expect(zlyme::load_prefs(path).status == zlyme::PrefsStatus::Ready, "the restored file did not load");
+    const std::string kept = read_all(path);
+    zlyme::PrefsRow bad = one;
+    bad.extra.push_back(std::string("\xff", 1));
+    expect(zlyme::publish_prefs(path, {bad}, &error) == zlyme::PublishResult::Rejected,
+           "an invalid extra field was published");
+    expect(read_all(path) == kept, "an invalid extra field changed the live file");
+    bad.extra = {std::string("a\0b", 3)};
+    expect(zlyme::publish_prefs(path, {bad}, &error) == zlyme::PublishResult::Rejected, "a NUL extra field was published");
+    expect(read_all(path) == kept, "a NUL extra field changed the live file");
+    expect(zlyme::publish_prefs(path, {one, one}, &error) == zlyme::PublishResult::Rejected,
+           "a duplicate candidate was published");
+    expect(read_all(path) == kept, "a duplicate candidate changed the live file");
+    zlyme::prefs_set_fault(zlyme::PrefsFault::ZeroWrite);
+    expect(zlyme::publish_prefs(path, {one}, &error) == zlyme::PublishResult::IoError, "a zero-length write replaced the file");
+    expect(read_all(path) == kept, "a zero-length write changed the live file");
+    zlyme::prefs_set_fault(zlyme::PrefsFault::Fsync);
+    expect(zlyme::publish_prefs(path, {one}, &error) == zlyme::PublishResult::IoError, "an fsync failure replaced the file");
+    expect(read_all(path) == kept, "an fsync failure changed the live file");
+    zlyme::prefs_set_fault(zlyme::PrefsFault::Rename);
+    expect(zlyme::publish_prefs(path, {one}, &error) == zlyme::PublishResult::IoError, "a rename failure replaced the file");
+    expect(read_all(path) == kept, "a rename failure changed the live file");
+    zlyme::prefs_set_fault(zlyme::PrefsFault::DirSync);
+    expect(zlyme::publish_prefs(path, {two}, &error) == zlyme::PublishResult::Uncertain,
+           "a directory sync failure was reported as unpublished");
+    expect(read_all(path).find("uuid-b") != std::string::npos, "an uncertain publish left the old bytes");
+    write_raw(path, kept);
+    zlyme::prefs_set_fault(zlyme::PrefsFault::DirOpen);
+    expect(zlyme::publish_prefs(path, {two}, &error) == zlyme::PublishResult::Uncertain,
+           "a directory open failure was ignored");
+    write_raw(path, kept);
     if (chmod(root.c_str(), 0555) == 0) {
         expect(zlyme::publish_prefs(path, {one}, &error) == zlyme::PublishResult::IoError,
                "a read-only directory accepted a write");

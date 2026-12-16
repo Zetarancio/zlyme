@@ -14,10 +14,20 @@
 // The key is volume + relative. A duplicate key, a missing end line, or a
 // broken escape is invalid. Extra fields are kept. Schema 2 or higher is
 // read-only when the same grammar still parses. A symlink is not a file.
+//
+// Publication:
+//   Published  — the candidate replaced the live file. Directory sync
+//                succeeded, or this filesystem does not support it.
+//   Uncertain  — the rename succeeded and a later directory sync failed.
+//                The new bytes are the live file. Durability is not claimed.
+//   Rejected   — the candidate or the live file was not publishable.
+//                The previous live bytes stay.
+//   IoError    — a write failed before rename. The previous live bytes stay.
+// Power loss on exFAT is not established.
 
 namespace zlyme {
 
-enum class PrefsStatus { Absent, Ready, Invalid, Newer };
+enum class PrefsStatus { Absent, Ready, Invalid, Newer, Unreadable };
 
 struct PrefsRow {
     std::string volume;
@@ -31,7 +41,7 @@ struct PrefsFile {
     std::vector<PrefsRow> rows;
 };
 
-enum class PublishResult { Replaced, Rejected, IoError };
+enum class PublishResult { Published, Uncertain, Rejected, IoError };
 
 PrefsFile load_prefs(const std::string& path);
 PublishResult publish_prefs(const std::string& path, const std::vector<PrefsRow>& rows, std::string* error);
@@ -40,5 +50,10 @@ PublishResult publish_prefs(const std::string& path, const std::vector<PrefsRow>
 bool preference_key_ok(const std::string& volume, const std::string& relative);
 
 const PrefsRow* find_pref(const PrefsFile& file, const std::string& volume, const std::string& relative);
+
+#ifdef ZLYME_UI_HOST_TEST
+enum class PrefsFault { None, ZeroWrite, Fsync, Rename, DirOpen, DirSync };
+void prefs_set_fault(PrefsFault fault);
+#endif
 
 }  // namespace zlyme
