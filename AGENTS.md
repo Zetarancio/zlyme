@@ -268,6 +268,7 @@ The native shell is C++17, RmlUi, and SDL3. These rules apply to the screens tha
 - Absolute positioning is for an overlay, background artwork, or an element anchored to its containing box.
 - Do not add a C++ layout engine, and do not add a second frontend for another resolution.
 - The production logical composition stays 640×480 until a later display gate. A future scale is one renderer logical presentation. Do not also scale the RmlUi context.
+- Reuse a function, caller, or component that already owns the behavior. `docs/ENGINEERING_PRINCIPLES.md` section 11 is the rule: extract shared code when the duplicated behavior has the same reason to change, and do not merge unrelated subsystems.
 
 ## Runtime
 

@@ -808,22 +808,26 @@ for name in ("both-known", "wifi-unknown", "bt-unknown", "both-unavailable", "re
     boxes = load(name + ".boxes")
     near(name + " wifi", boxes.get("wifi-icon"), wifi)
     near(name + " bt", boxes.get("bt-icon"), bt)
-def pixel(name, x, y):
-    return Image.open(root + "/" + name).convert("RGB").getpixel((x, y))
-def blank(color):
-    return max(color) < 16
-def icon(color):
-    return not blank(color)
-# Known Wi-Fi is orange; disconnected Bluetooth is gray. A blank slot is black.
-if not icon(pixel("both-known.png", 17, 429)) or not icon(pixel("both-known.png", 47, 429)):
+def box_visible(name, box):
+    image = Image.open(root + "/" + name).convert("RGB")
+    x, y, w, h = box
+    visible = 0
+    for yy in range(y, y + h):
+        for xx in range(x, x + w):
+            if max(image.getpixel((xx, yy))) >= 16:
+                visible += 1
+    return visible
+# A known icon has ink somewhere in its reserved box. An unknown slot is blank
+# across the whole box, so a different glyph is not required to cover the center.
+if box_visible("both-known.png", wifi) < 8 or box_visible("both-known.png", bt) < 8:
     raise SystemExit("known radios did not draw")
-if not blank(pixel("wifi-unknown.png", 17, 429)) or not icon(pixel("wifi-unknown.png", 47, 429)):
-    raise SystemExit("wifi unknown shifted or drew a false icon %s %s" % (pixel("wifi-unknown.png", 17, 429), pixel("wifi-unknown.png", 47, 429)))
-if not icon(pixel("bt-unknown.png", 17, 429)) or not blank(pixel("bt-unknown.png", 47, 429)):
+if box_visible("wifi-unknown.png", wifi) != 0 or box_visible("wifi-unknown.png", bt) < 8:
+    raise SystemExit("wifi unknown shifted or drew a false icon")
+if box_visible("bt-unknown.png", wifi) < 8 or box_visible("bt-unknown.png", bt) != 0:
     raise SystemExit("bluetooth unknown shifted or drew a false icon")
-if not blank(pixel("both-unavailable.png", 17, 429)) or not blank(pixel("both-unavailable.png", 47, 429)):
+if box_visible("both-unavailable.png", wifi) != 0 or box_visible("both-unavailable.png", bt) != 0:
     raise SystemExit("unavailable radios drew icons")
-if not icon(pixel("restored.png", 17, 429)) or not icon(pixel("restored.png", 47, 429)):
+if box_visible("restored.png", wifi) < 8 or box_visible("restored.png", bt) < 8:
     raise SystemExit("restored radios did not draw")
 print("radio slots held")
 PY
@@ -1931,5 +1935,239 @@ awk -F '\t' '$2 == "Roms/Game Boy (GB)/Alpha.gb" && $3 == "gambatte" { found = 1
 awk -F '\t' '$2 == "Roms/Game Boy (GB)/Beta.gb" && $3 == "gambatte" { found = 1 } END { exit !found }' \
 	"$work/prefdir/prefs.tsv" || fail "the successful game was erased by the failed game"
 printf 'x\n' > "$work/pref-card/Roms/Game Boy (GB)/Alpha.gb"
+
+printf 'zlyme-prefs 1\n%s\t%s\t%s\n%s\t%s\t%s\nend\n' \
+	uuid-pref 'Roms/Game Boy (GB)/Alpha.gb' gambatte \
+	uuid-pref 'Roms/Game Boy (GB)/Beta.gb' gambatte > "$work/prefdir/prefs.tsv"
+mkdir -p "$work/pref-sync"
+rm -f "$work/pref-sync/at" "$work/pref-sync"/go-*
+cat > "$work/pref-before.txt" << EOF
+wait screen=library ready=1
+key down
+key confirm
+wait screen=games ready=1 row=0
+key confirm
+wait screen=details pstate=saved pemu=gambatte
+key right
+shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != captured ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
+key back
+key down
+key confirm
+wait screen=details row=1 pstate=saved pemu=gambatte
+key right
+key right
+wait pstate=saving pemu=gambatte
+shell : > "$work/pref-sync/go-captured"
+shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != prepared ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
+shell : > "$work/pref-sync/go-prepared"
+shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != published ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
+shell : > "$work/pref-sync/go-published"
+shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != captured ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
+shell : > "$work/pref-sync/go-captured"
+shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != prepared ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
+shell : > "$work/pref-sync/go-prepared"
+shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != published ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
+shell : > "$work/pref-sync/go-published"
+wait pstate=saved pemu=gambatte
+key back
+key up
+key confirm
+wait screen=details row=0 pstate=saved pemu=mgba
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_PREFS_SYNC="$work/pref-sync" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-before "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-before.txt" key
+awk -F '\t' '$2 == "Roms/Game Boy (GB)/Alpha.gb" && $3 == "mgba" { found = 1 } END { exit !found }' \
+	"$work/prefdir/prefs.tsv" || fail "the request captured before the second game was lost"
+awk -F '\t' '$2 == "Roms/Game Boy (GB)/Beta.gb" && $3 == "gambatte" { found = 1 } END { exit !found }' \
+	"$work/prefdir/prefs.tsv" || fail "a choice queued before dequeue did not coalesce"
+
+printf 'zlyme-prefs 1\n%s\t%s\t%s\nend\n' \
+	uuid-pref 'Roms/Game Boy (GB)/Alpha.gb' gambatte > "$work/prefdir/prefs.tsv"
+rm -f "$work/pref-sync/at" "$work/pref-sync"/go-*
+cat > "$work/pref-after-capture.txt" << EOF
+wait screen=library ready=1
+key down
+key confirm
+wait screen=games ready=1 row=0
+key confirm
+wait screen=details pstate=saved pemu=gambatte
+key right
+shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != captured ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
+key right
+wait pstate=saving pemu=gambatte
+shell : > "$work/pref-sync/go-captured"
+shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != prepared ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
+shell : > "$work/pref-sync/go-prepared"
+shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != published ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
+shell : > "$work/pref-sync/go-published"
+shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != captured ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
+shell : > "$work/pref-sync/go-captured"
+shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != prepared ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
+shell : > "$work/pref-sync/go-prepared"
+shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != published ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
+shell : > "$work/pref-sync/go-published"
+wait pstate=saved pemu=gambatte
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_PREFS_SYNC="$work/pref-sync" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-after-capture "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-after-capture.txt" key
+awk -F '\t' '$2 == "Roms/Game Boy (GB)/Alpha.gb" && $3 == "gambatte" { found = 1 } END { exit !found }' \
+	"$work/prefdir/prefs.tsv" || fail "a choice accepted after capture did not replace the executing save"
+cat > "$work/pref-after-restart.txt" << EOF
+wait screen=library ready=1
+key down
+key confirm
+wait screen=games ready=1
+key confirm
+wait screen=details pstate=saved pemu=gambatte
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-after-restart "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-after-restart.txt" key
+printf 'zlyme-prefs 1\n%s\t%s\t%s\nend\n' \
+	uuid-pref 'Roms/Game Boy (GB)/Alpha.gb' gambatte > "$work/prefdir/prefs.tsv"
+rm -f "$work/pref-sync/at" "$work/pref-sync"/go-*
+cat > "$work/pref-prepared.txt" << EOF
+wait screen=library ready=1
+key down
+key confirm
+wait screen=games ready=1 row=0
+key confirm
+wait screen=details pstate=saved pemu=gambatte
+key right
+shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != captured ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
+shell : > "$work/pref-sync/go-captured"
+shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != prepared ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
+key right
+wait pstate=saving pemu=gambatte
+shell : > "$work/pref-sync/go-prepared"
+shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != published ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
+shell : > "$work/pref-sync/go-published"
+shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != captured ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
+shell : > "$work/pref-sync/go-captured"
+shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != prepared ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
+shell : > "$work/pref-sync/go-prepared"
+shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != published ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
+shell : > "$work/pref-sync/go-published"
+wait pstate=saved pemu=gambatte
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_PREFS_SYNC="$work/pref-sync" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-prepared "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-prepared.txt" key
+awk -F '\t' '$2 == "Roms/Game Boy (GB)/Alpha.gb" && $3 == "gambatte" { found = 1 } END { exit !found }' \
+	"$work/prefdir/prefs.tsv" || fail "a choice accepted during publication preparation was lost"
+printf 'zlyme-prefs 1\n%s\t%s\t%s\nend\n' \
+	uuid-pref 'Roms/Game Boy (GB)/Alpha.gb' gambatte > "$work/prefdir/prefs.tsv"
+rm -f "$work/pref-sync/at" "$work/pref-sync"/go-*
+cat > "$work/pref-published.txt" << EOF
+wait screen=library ready=1
+key down
+key confirm
+wait screen=games ready=1 row=0
+key confirm
+wait screen=details pstate=saved pemu=gambatte
+key right
+shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != captured ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
+shell : > "$work/pref-sync/go-captured"
+shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != prepared ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
+shell : > "$work/pref-sync/go-prepared"
+shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != published ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
+key right
+wait pstate=saving pemu=gambatte
+shell : > "$work/pref-sync/go-published"
+shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != captured ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
+shell : > "$work/pref-sync/go-captured"
+shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != prepared ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
+shell : > "$work/pref-sync/go-prepared"
+shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != published ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
+shell : > "$work/pref-sync/go-published"
+wait pstate=saved pemu=gambatte
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_PREFS_SYNC="$work/pref-sync" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-published "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-published.txt" key
+awk -F '\t' '$2 == "Roms/Game Boy (GB)/Alpha.gb" && $3 == "gambatte" { found = 1 } END { exit !found }' \
+	"$work/prefdir/prefs.tsv" || fail "a choice accepted after publication was certified by the older save"
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-published-restart "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-after-restart.txt" key
+
+mkdir -p "$work/id-dash/Roms/Game Boy (GB)" "$work/id-empty/Roms/Game Boy (GB)" \
+	"$work/id-a/Roms/Game Boy (GB)" "$work/id-b/Roms/Game Boy (GB)"
+printf 'x\n' > "$work/id-dash/Roms/Game Boy (GB)/Alpha.gb"
+printf 'x\n' > "$work/id-empty/Roms/Game Boy (GB)/Alpha.gb"
+printf 'x\n' > "$work/id-a/Roms/Game Boy (GB)/Alpha.gb"
+printf 'x\n' > "$work/id-b/Roms/Game Boy (GB)/Alpha.gb"
+printf '%s\n' "$work/id-dash" > "$work/id-dash-libs"
+printf '%s\t%s\n' "$work/id-dash" - > "$work/id-dash-vol"
+printf '%s\n' 4 > "$work/id-gen"
+rm -f "$work/prefdir/prefs.tsv"
+cat > "$work/pref-dash.txt" << EOF
+wait screen=library ready=1
+key confirm
+wait screen=games ready=1 row=0
+key confirm
+wait screen=details pstate=default pemu=gambatte
+key right
+wait pstate=notsaved pemu=mgba
+key back
+key confirm
+wait screen=details pstate=notsaved pemu=mgba
+key confirm
+check-absent $work/next
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-dash "$work/id-dash" "$work/id-dash-libs" "$work/id-gen" "$work/id-dash-vol" "$work/pref-dash.txt" key
+[ ! -e "$work/next" ] || fail "a missing volume id launched"
+[ ! -e "$work/prefdir/prefs.tsv" ] || fail "a missing volume id was written"
+cat > "$work/pref-dash-restart.txt" << EOF
+wait screen=library ready=1
+key confirm
+wait screen=games ready=1
+key confirm
+wait screen=details pstate=default pemu=gambatte
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-dash-restart "$work/id-dash" "$work/id-dash-libs" "$work/id-gen" "$work/id-dash-vol" "$work/pref-dash-restart.txt" key
+printf '%s\n' "$work/id-empty" > "$work/id-empty-libs"
+printf '%s\t%s\n' /unused-library uuid-other > "$work/id-empty-vol"
+cat > "$work/pref-empty.txt" << EOF
+wait screen=library ready=1
+key confirm
+wait screen=games ready=1
+key confirm
+wait screen=details pstate=default pemu=gambatte
+key right
+wait pstate=notsaved pemu=mgba
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-empty "$work/id-empty" "$work/id-empty-libs" "$work/id-gen" "$work/id-empty-vol" "$work/pref-empty.txt" key
+[ ! -e "$work/prefdir/prefs.tsv" ] || fail "an absent volume id was written"
+printf '%s\n%s\n' "$work/id-a" "$work/id-b" > "$work/id-both-libs"
+printf '%s\t%s\n%s\t%s\n' "$work/id-a" shared-uuid "$work/id-b" shared-uuid > "$work/id-both-vol"
+cat > "$work/pref-ambiguous.txt" << EOF
+wait screen=library ready=1
+key confirm
+wait screen=games ready=1 row=0
+key confirm
+wait screen=details pstate=default pemu=gambatte
+key right
+wait pstate=notsaved pemu=mgba
+key back
+key down
+key confirm
+wait screen=details row=1 pstate=default pemu=gambatte
+key back
+key up
+key confirm
+wait screen=details row=0 pstate=notsaved pemu=mgba
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-ambiguous "$work/id-a" "$work/id-both-libs" "$work/id-gen" "$work/id-both-vol" "$work/pref-ambiguous.txt" key
+[ ! -e "$work/prefdir/prefs.tsv" ] || fail "an ambiguous volume id was written"
 
 echo "zlyme-ui host ok"
