@@ -16,12 +16,6 @@ constexpr std::size_t kMaxFile = 64 * 1024;
 TextFault prefs_fault = TextFault::None;
 #endif
 
-bool utf8_ok(const std::string& text) { return text_utf8_ok(text); }
-
-bool unescape(const std::string& in, std::string* out) { return text_unescape(in, out); }
-
-std::string escape(const std::string& in) { return text_escape(in); }
-
 bool relative_ok(const std::string& path) {
     if (path.empty() || path.front() == '/' || path.back() == '/')
         return false;
@@ -45,17 +39,13 @@ bool emulator_ok(const std::string& id) {
         if (ch <= 0x20 || ch == 0x7f)
             return false;
     }
-    return utf8_ok(id);
+    return text_utf8_ok(id);
 }
 
 PrefsFile marked(PrefsStatus status) {
     PrefsFile file;
     file.status = status;
     return file;
-}
-
-bool split_fields(const std::string& line, std::vector<std::string>* fields) {
-    return text_split_fields(line, fields);
 }
 
 PrefsFile parse_prefs(const std::string& body) {
@@ -80,20 +70,9 @@ PrefsFile parse_prefs(const std::string& body) {
             return marked(PrefsStatus::Invalid);
         if (first) {
             first = false;
-            if (line.compare(0, 12, "zlyme-prefs ") != 0)
+            schema = text_schema_of(line, "zlyme-prefs ");
+            if (schema < 0)
                 return marked(PrefsStatus::Invalid);
-            const std::string number = line.substr(12);
-            if (number.empty() || number.size() > 9)
-                return marked(PrefsStatus::Invalid);
-            int value = 0;
-            for (char ch : number) {
-                if (ch < '0' || ch > '9')
-                    return marked(PrefsStatus::Invalid);
-                value = value * 10 + (ch - '0');
-            }
-            if (value < 1)
-                return marked(PrefsStatus::Invalid);
-            schema = value;
             continue;
         }
         if (line == "end") {
@@ -101,17 +80,17 @@ PrefsFile parse_prefs(const std::string& body) {
             continue;
         }
         std::vector<std::string> raw;
-        if (!split_fields(line, &raw) || raw.size() < 3)
+        if (!text_split_fields(line, &raw) || raw.size() < 3)
             return marked(PrefsStatus::Invalid);
         PrefsRow row;
-        if (!unescape(raw[0], &row.volume) || !unescape(raw[1], &row.relative) ||
-            !unescape(raw[2], &row.emulator))
+        if (!text_unescape(raw[0], &row.volume) || !text_unescape(raw[1], &row.relative) ||
+            !text_unescape(raw[2], &row.emulator))
             return marked(PrefsStatus::Invalid);
         if (!preference_key_ok(row.volume, row.relative) || !emulator_ok(row.emulator))
             return marked(PrefsStatus::Invalid);
         for (std::size_t i = 3; i < raw.size(); ++i) {
             std::string field;
-            if (!unescape(raw[i], &field))
+            if (!text_unescape(raw[i], &field))
                 return marked(PrefsStatus::Invalid);
             row.extra.push_back(std::move(field));
         }
@@ -130,9 +109,9 @@ PrefsFile parse_prefs(const std::string& body) {
 std::string serialize(const std::vector<PrefsRow>& rows) {
     std::string body = "zlyme-prefs 1\n";
     for (const PrefsRow& row : rows) {
-        body += escape(row.volume) + "\t" + escape(row.relative) + "\t" + escape(row.emulator);
+        body += text_escape(row.volume) + "\t" + text_escape(row.relative) + "\t" + text_escape(row.emulator);
         for (const std::string& field : row.extra)
-            body += "\t" + escape(field);
+            body += "\t" + text_escape(field);
         body += "\n";
     }
     body += "end\n";
@@ -144,7 +123,7 @@ std::string serialize(const std::vector<PrefsRow>& rows) {
 bool preference_key_ok(const std::string& volume, const std::string& relative) {
     if (volume.empty() || volume == "-" || volume == "ambiguous")
         return false;
-    if (!utf8_ok(volume) || !relative_ok(relative) || !utf8_ok(relative))
+    if (!text_utf8_ok(volume) || !relative_ok(relative) || !text_utf8_ok(relative))
         return false;
     return true;
 }
@@ -196,7 +175,11 @@ PublishResult publish_prefs(const std::string& path, const std::vector<PrefsRow>
                                                live.status == PrefsStatus::Unreadable,
                                                live.status == PrefsStatus::Invalid || live.status == PrefsStatus::Newer,
                                                hook, error);
-    switch (published) {
+    return as_publish_result(published);
+}
+
+PublishResult as_publish_result(TextResult result) {
+    switch (result) {
     case TextResult::Published:
         return PublishResult::Published;
     case TextResult::Uncertain:
@@ -210,28 +193,25 @@ PublishResult publish_prefs(const std::string& path, const std::vector<PrefsRow>
 }
 
 #ifdef ZLYME_UI_HOST_TEST
-void prefs_set_fault(PrefsFault fault) {
+TextFault text_fault_of(PrefsFault fault) {
     switch (fault) {
     case PrefsFault::None:
-        prefs_fault = TextFault::None;
-        break;
+        return TextFault::None;
     case PrefsFault::ZeroWrite:
-        prefs_fault = TextFault::ZeroWrite;
-        break;
+        return TextFault::ZeroWrite;
     case PrefsFault::Fsync:
-        prefs_fault = TextFault::Fsync;
-        break;
+        return TextFault::Fsync;
     case PrefsFault::Rename:
-        prefs_fault = TextFault::Rename;
-        break;
+        return TextFault::Rename;
     case PrefsFault::DirOpen:
-        prefs_fault = TextFault::DirOpen;
-        break;
+        return TextFault::DirOpen;
     case PrefsFault::DirSync:
-        prefs_fault = TextFault::DirSync;
-        break;
+        return TextFault::DirSync;
     }
+    return TextFault::None;
 }
+
+void prefs_set_fault(PrefsFault fault) { prefs_fault = text_fault_of(fault); }
 #endif
 
 }  // namespace zlyme

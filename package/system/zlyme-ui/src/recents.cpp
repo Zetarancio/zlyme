@@ -24,10 +24,6 @@ constexpr std::size_t kMaxRows = 20;
 TextFault recents_fault = TextFault::None;
 #endif
 
-bool unescape(const std::string& in, std::string* out) { return text_unescape(in, out); }
-
-std::string escape(const std::string& in) { return text_escape(in); }
-
 bool attempt_ok(const std::string& id) {
     if (id.empty() || id.size() > 64)
         return false;
@@ -50,32 +46,12 @@ bool receipt_attempt_ok(const std::string& id) {
     return true;
 }
 
-bool split_fields(const std::string& line, std::vector<std::string>* fields) {
-    return text_split_fields(line, fields);
-}
-
-int schema_of(const std::string& line, const char* prefix) {
-    const std::size_t length = std::char_traits<char>::length(prefix);
-    if (line.compare(0, length, prefix) != 0)
-        return -1;
-    const std::string number = line.substr(length);
-    if (number.empty() || number.size() > 9)
-        return -1;
-    int value = 0;
-    for (char ch : number) {
-        if (ch < '0' || ch > '9')
-            return -1;
-        value = value * 10 + (ch - '0');
-    }
-    return value < 1 ? -1 : value;
-}
-
 std::string serialize(const std::vector<RecentRow>& rows) {
     std::string body = "zlyme-recents 1\n";
     for (const RecentRow& row : rows) {
-        body += escape(row.volume) + "\t" + escape(row.relative) + "\t" + escape(row.attempt);
+        body += text_escape(row.volume) + "\t" + text_escape(row.relative) + "\t" + text_escape(row.attempt);
         for (const std::string& field : row.extra)
-            body += "\t" + escape(field);
+            body += "\t" + text_escape(field);
         body += "\n";
     }
     body += "end\n";
@@ -127,7 +103,7 @@ RecentsFile parse_recents_body(const std::string& body) {
             return bad(RecentsStatus::Invalid);
         if (first) {
             first = false;
-            schema = schema_of(line, "zlyme-recents ");
+            schema = text_schema_of(line, "zlyme-recents ");
             if (schema < 0)
                 return bad(RecentsStatus::Invalid);
             continue;
@@ -137,16 +113,17 @@ RecentsFile parse_recents_body(const std::string& body) {
             continue;
         }
         std::vector<std::string> raw;
-        if (!split_fields(line, &raw) || raw.size() < 3)
+        if (!text_split_fields(line, &raw) || raw.size() < 3)
             return bad(RecentsStatus::Invalid);
         RecentRow row;
-        if (!unescape(raw[0], &row.volume) || !unescape(raw[1], &row.relative) || !unescape(raw[2], &row.attempt))
+        if (!text_unescape(raw[0], &row.volume) || !text_unescape(raw[1], &row.relative) ||
+            !text_unescape(raw[2], &row.attempt))
             return bad(RecentsStatus::Invalid);
         if (!preference_key_ok(row.volume, row.relative) || !attempt_ok(row.attempt))
             return bad(RecentsStatus::Invalid);
         for (std::size_t i = 3; i < raw.size(); ++i) {
             std::string field;
-            if (!unescape(raw[i], &field))
+            if (!text_unescape(raw[i], &field))
                 return bad(RecentsStatus::Invalid);
             row.extra.push_back(std::move(field));
         }
@@ -211,17 +188,7 @@ PublishResult publish_recents(const std::string& path, const std::vector<RecentR
     const TextResult published =
         publish_bytes(path, body, ".recents.XXXXXX", ready, live.status == RecentsStatus::Unreadable, !ready, hook,
                       error);
-    switch (published) {
-    case TextResult::Published:
-        return PublishResult::Published;
-    case TextResult::Uncertain:
-        return PublishResult::Uncertain;
-    case TextResult::Rejected:
-        return PublishResult::Rejected;
-    case TextResult::IoError:
-        return PublishResult::IoError;
-    }
-    return PublishResult::IoError;
+    return as_publish_result(published);
 }
 
 LaunchReceipt load_receipt(const std::string& path) {
@@ -250,7 +217,7 @@ LaunchReceipt load_receipt(const std::string& path) {
             return LaunchReceipt{};
         if (first) {
             first = false;
-            if (schema_of(line, "zlyme-exec ") != 1)
+            if (text_schema_of(line, "zlyme-exec ") != 1)
                 return LaunchReceipt{};
             continue;
         }
@@ -386,28 +353,7 @@ RecentsFile recents_snapshot() {
 int recents_count() { return recents_rows.load(); }
 
 #ifdef ZLYME_UI_HOST_TEST
-void recents_set_fault(PrefsFault fault) {
-    switch (fault) {
-    case PrefsFault::None:
-        recents_fault = TextFault::None;
-        break;
-    case PrefsFault::ZeroWrite:
-        recents_fault = TextFault::ZeroWrite;
-        break;
-    case PrefsFault::Fsync:
-        recents_fault = TextFault::Fsync;
-        break;
-    case PrefsFault::Rename:
-        recents_fault = TextFault::Rename;
-        break;
-    case PrefsFault::DirOpen:
-        recents_fault = TextFault::DirOpen;
-        break;
-    case PrefsFault::DirSync:
-        recents_fault = TextFault::DirSync;
-        break;
-    }
-}
+void recents_set_fault(PrefsFault fault) { recents_fault = text_fault_of(fault); }
 #endif
 
 }  // namespace zlyme
