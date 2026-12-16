@@ -30,7 +30,7 @@ NEXTUI_SITE_METHOD = git
 NEXTUI_LICENSE = LicenseRef-PolyForm-Noncommercial-1.0.0
 NEXTUI_LICENSE_FILES = LICENSE NOTICE
 NEXTUI_INSTALL_STAGING = YES
-NEXTUI_DEPENDENCIES = sdl2 sdl2_image sdl2_ttf libpng freetype zlib libsamplerate openssl libdrm libcurl libglib2 zlyme-artbook zlyme-hdmi zlyme-session zlyme-systems
+NEXTUI_DEPENDENCIES = sdl2 sdl2_image sdl2_ttf libpng freetype zlib libsamplerate openssl libdrm libcurl libglib2 zlyme-artbook zlyme-emu-paks zlyme-hdmi zlyme-session zlyme-systems
 
 # Workspace directory from the selected device (Config.in). my355 today.
 NEXTUI_PLATFORM = $(call qstrip,$(BR2_PACKAGE_NEXTUI_PLATFORM))
@@ -166,16 +166,18 @@ define NEXTUI_INSTALL_TARGET_CMDS
 	# package tree. Nothing in the running frontend opens this directory.
 	rm -rf $(TARGET_DIR)/usr/share/nextui/res/branding
 	$(INSTALL) -d $(TARGET_DIR)/usr/share/nextui/paks
-	# These directories are image content. Recreate them so a pak removed
-	# from the package does not survive an incremental output tree.
-	rm -rf $(TARGET_DIR)/usr/share/nextui/paks/Emus \
-		$(TARGET_DIR)/usr/share/nextui/paks/Tools
-	cp -a $(NEXTUI_PKGDIR)/paks/Emus $(TARGET_DIR)/usr/share/nextui/paks/
+	# zlyme-emu-paks owns Emus. Recreate only Tools so a removed Tool
+	# does not survive an incremental tree, and do not delete Emus.
+	rm -rf $(TARGET_DIR)/usr/share/nextui/paks/Tools
 	cp -a $(NEXTUI_PKGDIR)/paks/Tools $(TARGET_DIR)/usr/share/nextui/paks/
 	rm -rf $(TARGET_DIR)/usr/share/nextui/paks/Tools/Update.pak \
 		$(TARGET_DIR)/usr/share/nextui/paks/Tools/Autocal.pak \
-		"$(TARGET_DIR)/usr/share/nextui/paks/Tools/Joystick Calibration.pak" \
-		$(TARGET_DIR)/usr/share/nextui/paks/Emus/RUFFLE.pak
+		"$(TARGET_DIR)/usr/share/nextui/paks/Tools/Joystick Calibration.pak"
+	# FLASH.pak has no license file, so it stays in this package.
+	$(INSTALL) -D -m 0755 $(NEXTUI_PKGDIR)/paks/Emus/FLASH.pak/launch.sh \
+		$(TARGET_DIR)/usr/share/nextui/paks/Emus/FLASH.pak/launch.sh
+	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/paks/Emus/FLASH.pak/pak.json \
+		$(TARGET_DIR)/usr/share/nextui/paks/Emus/FLASH.pak/pak.json
 	# Compatibility copies. The tables live in zlyme-systems. These
 	# paths follow the symlinks in this package directory.
 	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/rom-dirs.txt \

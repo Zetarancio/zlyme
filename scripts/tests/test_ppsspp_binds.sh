@@ -7,7 +7,7 @@ fail() {
 	echo "ppsspp-binds: $*" >&2
 	exit 1
 }
-psp=$ROOT/package/system/nextui/paks/Emus/PSP.pak/launch.sh
+psp=$ROOT/package/system/zlyme-emu-paks/paks/Emus/PSP.pak/launch.sh
 pak=$ROOT/package/system/zlyme-session/pak-launch.sh
 binds=$ROOT/package/system/nextui/zlyme/ppsspp-binds.sh
 pm=$ROOT/package/system/portmaster/zlyme-portmaster-mounts.sh
@@ -39,6 +39,10 @@ export ZLYME_FAKE_MOUNT_ARGV="$work/mount-argv"
 export ZLYME_PORTMASTER_MOUNTS="$pm"
 export ZLYME_MOUNTS_LIB="$mounts_lib"
 export ZLYME_PPSSPP_BINDS_SH="$binds"
+cat > "$work/prep-ok.sh" << 'EOF'
+return 0 2>/dev/null || exit 0
+EOF
+export ZLYME_LAUNCH_PREP_SH=$work/prep-ok.sh
 export ZLYME_LIBRARIES_FILE="$work/libraries"
 printf '%s\n' /storage /mnt/sd2 > "$work/libraries"
 printf '%s\n' 10 > "$work/seq"

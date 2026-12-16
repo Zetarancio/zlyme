@@ -41,14 +41,14 @@ if grep -q 'settle_user_cfg\|cfg_replace\|zlyme-ra-cores' "$RA"; then
 	fail "ra-run still migrates a configuration or builds a core view"
 fi
 if grep -q 'fly_ensure_resume\|maple_sdl_joystick' \
-	"$ROOT/package/system/nextui/paks/Emus/DC.pak/launch.sh"; then
+	"$ROOT/package/system/zlyme-emu-paks/paks/Emus/DC.pak/launch.sh"; then
 	fail "Flycast still rewrites an existing configuration"
 fi
 grep -q '^Dreamcast.AutoSaveState = yes$' "$FLY" || fail "flycast stock missed auto save"
 grep -q '^Dreamcast.AutoLoadState = yes$' "$FLY" || fail "flycast stock missed auto load"
 for launcher in \
-	"$ROOT/package/system/nextui/paks/Emus/FBNEO.pak/launch.sh" \
-	"$ROOT/package/system/nextui/paks/Emus/MAME.pak/launch.sh" \
+	"$ROOT/package/system/zlyme-emu-paks/paks/Emus/FBNEO.pak/launch.sh" \
+	"$ROOT/package/system/zlyme-emu-paks/paks/Emus/MAME.pak/launch.sh" \
 	"$ROOT/package/system/nextui/nextui.mk"
 do
 	if grep -q 'zlyme-arcade-stage' "$launcher"; then

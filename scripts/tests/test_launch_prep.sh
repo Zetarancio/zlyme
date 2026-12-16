@@ -6,7 +6,7 @@ ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 PREP=$ROOT/package/system/zlyme-session/launch-prep.sh
 LOG=$ROOT/package/system/zlyme-session/pak-log.sh
 LIB=$ROOT/package/system/zlyme-session/zlyme-library.sh
-GB=$ROOT/package/system/nextui/paks/Emus/GB.pak/launch.sh
+GB=$ROOT/package/system/zlyme-emu-paks/paks/Emus/GB.pak/launch.sh
 fail() { echo "launch-prep: $*" >&2; exit 1; }
 
 work=$(mktemp -d)

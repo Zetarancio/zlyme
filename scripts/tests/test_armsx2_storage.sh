@@ -11,9 +11,9 @@ grep -q 'BR2_PACKAGE_LIBRETRO_ARMSX2=y' "$ROOT/configs/zlyme_my355_defconfig" \
 if grep -q '^BR2_PACKAGE_AETHERSX2=y' "$ROOT/configs/zlyme_my355_defconfig"; then
 	fail "product defconfig still selects AetherSX2"
 fi
-grep -q 'exec start_armsx2' "$ROOT/package/system/nextui/paks/Emus/PS2.pak/launch.sh" \
+grep -q 'exec start_armsx2' "$ROOT/package/system/zlyme-emu-paks/paks/Emus/PS2.pak/launch.sh" \
 	|| fail "PS2 pak does not own the session"
-if grep -q 'BIOS_PATH' "$ROOT/package/system/nextui/paks/Emus/PS2.pak/launch.sh"; then
+if grep -q 'BIOS_PATH' "$ROOT/package/system/zlyme-emu-paks/paks/Emus/PS2.pak/launch.sh"; then
 	fail "PS2 pak still creates a BIOS directory"
 fi
 grep -q 'PS2	start_armsx2	bin' "$ROOT/package/system/nextui/emu-paks.txt" \
@@ -161,6 +161,7 @@ cmp -s "$bios_line/scph10000.bin" "$card_b/Bios/PS2/scph10000.bin" \
 
 # RetroArch's session file, not the core environment, chooses its state directory.
 RA="$ROOT/package/system/zlyme-session/ra-run.sh"
+export ZLYME_RA_POLICY=$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-ra-policy
 sys=$work/sys
 mkdir -p "$sys" "$work/ra-cfg/retroarch" "$work/ra-bios" "$work/Game Saves/PS2" \
 	"$work/Game Saves/GBA"

@@ -5,7 +5,7 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 mk=$ROOT/package/emulators/dsperate/dsperate.mk
 start=$ROOT/package/emulators/dsperate/start_dsperate.sh
-launch=$ROOT/package/system/nextui/paks/Emus/NDS.pak/launch.sh
+launch=$ROOT/package/system/zlyme-emu-paks/paks/Emus/NDS.pak/launch.sh
 defconfig=$ROOT/configs/zlyme_my355_defconfig
 fail() {
 	echo "dsperate-launch: $*" >&2

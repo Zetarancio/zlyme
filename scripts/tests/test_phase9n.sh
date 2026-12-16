@@ -18,20 +18,20 @@ grep -q 'workspace/$(MINUI_PRESENTER_PLATFORM)/platform' "$ROOT/package/system/m
 grep -q 'USE_WAYLAND_WSI=OFF' "$ROOT/package/emulators/ppsspp/ppsspp.mk"
 grep -q 'USE_VULKAN_DISPLAY_KHR=ON' "$ROOT/package/emulators/ppsspp/ppsspp.mk"
 grep -q 'enable-video-vulkan' "$ROOT/external.mk"
-if grep -q 'zlyme-weston-run' "$ROOT/package/system/nextui/paks/Emus/PSP.pak/launch.sh"; then
+if grep -q 'zlyme-weston-run' "$ROOT/package/system/zlyme-emu-paks/paks/Emus/PSP.pak/launch.sh"; then
 	echo "PPSSPP launch still wraps Weston" >&2
 	exit 1
 fi
-grep -F -q 'GraphicsBackend *= *3' "$ROOT/package/system/nextui/paks/Emus/PSP.pak/launch.sh"
-grep -q 'exec PPSSPPSDL' "$ROOT/package/system/nextui/paks/Emus/PSP.pak/launch.sh"
-grep -q 'VK_KHR_display' "$ROOT/package/system/nextui/paks/Emus/PSP.pak/launch.sh"
+grep -F -q 'GraphicsBackend *= *3' "$ROOT/package/system/zlyme-emu-paks/paks/Emus/PSP.pak/launch.sh"
+grep -q 'exec PPSSPPSDL' "$ROOT/package/system/zlyme-emu-paks/paks/Emus/PSP.pak/launch.sh"
+grep -q 'VK_KHR_display' "$ROOT/package/system/zlyme-emu-paks/paks/Emus/PSP.pak/launch.sh"
 if grep -q '"Delete game", "A"' /home/ale/zlyme-nextui/workspace/all/nextui/nextui.c; then
 	echo "delete row still draws an inline A" >&2
 	exit 1
 fi
 grep -q 'GFX_blitPillDark' /home/ale/zlyme-nextui/workspace/all/nextui/nextui.c
 grep -q 'export CFW_NAME=Zlyme' "$ROOT/package/system/portmaster/control.txt"
-grep -q 'zlyme-drm-release' "$ROOT/package/system/nextui/paks/Emus/PORTS.pak/launch.sh"
+grep -q 'zlyme-drm-release' "$ROOT/package/system/zlyme-emu-paks/paks/Emus/PORTS.pak/launch.sh"
 grep -F -q 'currentScreen == SCREEN_GAMELIST && (getAnimationDraw()' \
 	/home/ale/zlyme-nextui/workspace/all/nextui/nextui.c
 grep -F -q 'PADDING + PILL_SIZE + BUTTON_MARGIN' \

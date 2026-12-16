@@ -9,7 +9,7 @@ fail() {
 	exit 1
 }
 
-OPENBOR_LAUNCH=$ROOT/package/system/nextui/paks/Emus/OPENBOR.pak/launch.sh
+OPENBOR_LAUNCH=$ROOT/package/system/zlyme-emu-paks/paks/Emus/OPENBOR.pak/launch.sh
 OPENBOR_PATCH=$ROOT/package/emulators/openbor/0003-runtime-directories.patch
 CLEANUP=$ROOT/package/system/nextui/zlyme/zlyme-game-cleanup.sh
 MKXP_MK=$ROOT/package/emulators/libretro-mkxp-z/libretro-mkxp-z.mk
@@ -18,7 +18,7 @@ ROM_EXTS=$ROOT/package/system/nextui/rom-exts.txt
 WINE_MK=$ROOT/package/emulators/wine-amd64/wine-amd64.mk
 WINE_HASH=$ROOT/package/emulators/wine-amd64/wine-amd64.hash
 WINE_PREFIX=$ROOT/package/emulators/wine-amd64/zlyme-wine-prefix
-WINE_LAUNCH=$ROOT/package/system/nextui/paks/Emus/WINE.pak/launch.sh
+WINE_LAUNCH=$ROOT/package/system/zlyme-emu-paks/paks/Emus/WINE.pak/launch.sh
 SESSION=$ROOT/package/system/zlyme-session/zlyme-session
 POST=$ROOT/board/my355/post-update.sh
 BOX64=$ROOT/package/system/box64/box64.mk

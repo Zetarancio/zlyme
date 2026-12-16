@@ -9,7 +9,7 @@ fail() {
 }
 dol=$ROOT/package/emulators/libretro-dolphin/start_dolphin.sh
 dbinds=$ROOT/package/emulators/libretro-dolphin/dolphin-binds.sh
-dc=$ROOT/package/system/nextui/paks/Emus/DC.pak/launch.sh
+dc=$ROOT/package/system/zlyme-emu-paks/paks/Emus/DC.pak/launch.sh
 fbinds=$ROOT/package/system/nextui/zlyme/flycast-binds.sh
 pak=$ROOT/package/system/zlyme-session/pak-launch.sh
 pm=$ROOT/package/system/portmaster/zlyme-portmaster-mounts.sh
@@ -31,6 +31,10 @@ awk '
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+cat > "$work/prep-ok.sh" << 'EOF'
+return 0 2>/dev/null || exit 0
+EOF
+export ZLYME_LAUNCH_PREP_SH=$work/prep-ok.sh
 export PATH="$work/bin:$PATH"
 export ZLYME_PM_MOUNTINFO="$work/mountinfo"
 export ZLYME_PM_MOUNTS="$work/mounts"

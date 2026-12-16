@@ -195,7 +195,7 @@ mount() {
 	printf '%s\n' "$2" > "$ZLYME_TEST_BIND"
 }
 EOF
-pak=$ROOT/package/system/nextui/paks/Emus/PORTS.pak/launch.sh
+pak=$ROOT/package/system/zlyme-emu-paks/paks/Emus/PORTS.pak/launch.sh
 cat > "$work/port.sh" << 'EOF'
 #!/bin/sh
 set -eu

@@ -24,7 +24,7 @@ printf 'changed' > "$work/Pico-8 (PICO)/000) Splore.p8"
 "$BIN"
 grep -q changed "$work/Pico-8 (PICO)/000) Splore.p8"
 grep -q keep "$work/native/cdata/user"
-if grep -q seed_splore "$ROOT/package/system/nextui/paks/Emus/PICO.pak/launch.sh"; then
+if grep -q seed_splore "$ROOT/package/system/zlyme-emu-paks/paks/Emus/PICO.pak/launch.sh"; then
 	echo "PICO.pak still seeds Splore" >&2
 	exit 1
 fi
@@ -33,8 +33,8 @@ if grep -q zlyme-pico-splore "$ROOT/package/system/zlyme-session/zlyme-session";
 	exit 1
 fi
 grep -q 'rescan_nextui' "$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-storage"
-grep -q 'fake08' "$ROOT/package/system/nextui/paks/Emus/PICO.pak/launch.sh"
-grep -q 'native' "$ROOT/package/system/nextui/paks/Emus/P8.pak/launch.sh"
+grep -q 'fake08' "$ROOT/package/system/zlyme-emu-paks/paks/Emus/PICO.pak/launch.sh"
+grep -q 'native' "$ROOT/package/system/zlyme-emu-paks/paks/Emus/P8.pak/launch.sh"
 grep -q -- '-root_path' "$ROOT/package/emulators/pico8/start_pico8.sh"
 grep -q -- '-splore' "$ROOT/package/emulators/pico8/start_pico8.sh"
 if grep -q 'rm .*cdata' "$ROOT/package/emulators/pico8/start_pico8.sh"; then

@@ -11,6 +11,7 @@ fail() {
 }
 
 RA=$ROOT/package/system/zlyme-session/ra-run.sh
+export ZLYME_RA_POLICY=$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-ra-policy
 LAUNCH=$ROOT/package/system/nextui/paks/Tools/RetroArch.pak/launch.sh
 ETC=$ROOT/board/my355/fsoverlay/etc/retroarch.cfg
 SEED=$ROOT/board/my355/fsoverlay/usr/share/zlyme/retroarch/retroarch.cfg
@@ -174,7 +175,7 @@ grep -q 'paks/Tools' "$ROOT/package/system/nextui/nextui.mk" \
 # Close Content is CLI mode. A game passes -L and a ROM. The tool does not.
 # Quit from the menu is RetroArch's own exit. MENU+START asks the
 # identity-pinned spawn waiter to perform bounded TERM/KILL cleanup.
-grep -q 'exec retroarch --appendconfig' "$RA" || fail "ra-run no longer execs retroarch"
+grep -q 'zlyme_exec_emulator retroarch --appendconfig' "$RA" || fail "ra-run no longer execs retroarch"
 if grep -q 'retroarch' "$ROOT/package/system/zlyme-session/zlyme-pak-hotkey.c"; then
 	fail "the emergency hotkey special-cases RetroArch"
 fi
@@ -187,7 +188,7 @@ grep -q 'signal_session(leader, starttime, SIGTERM)' \
 grep -q 'signal_session(leader, starttime, SIGKILL)' \
 	"$ROOT/package/system/zlyme-session/zlyme-pak-spawn.c" ||
 	fail "spawn waiter no longer sends session KILL"
-grep -q 'exec ra-run -L' "$ROOT/package/system/nextui/paks/Emus/GB.pak/launch.sh" \
+grep -q 'exec ra-run -L' "$ROOT/package/system/zlyme-emu-paks/paks/Emus/GB.pak/launch.sh" \
 	|| fail "a game launcher no longer passes a core and ROM"
 out=$(run_ra "$work/xdg-quit" "$work/etc-stock" '' -L "$work/sys-cores/mgba_libretro.so" "$work/same.gb")
 printf '%s\n' "$out" | grep -q '^CORE=' || fail "game launch did not report a core"
@@ -203,7 +204,7 @@ grep -q '^Dreamcast.AutoSaveState = yes$' \
 grep -q '^Dreamcast.AutoLoadState = yes$' \
 	"$ROOT/board/my355/fsoverlay/usr/share/zlyme/emu-defaults/flycast/emu.cfg" \
 	|| fail "flycast seed missed auto load"
-fly=$ROOT/package/system/nextui/paks/Emus/DC.pak/launch.sh
+fly=$ROOT/package/system/zlyme-emu-paks/paks/Emus/DC.pak/launch.sh
 pak_launch=$ROOT/package/system/zlyme-session/pak-launch.sh
 mkdir -p "$work/fly-bin" "$work/fly-home" "$work/fly-xdg/flycast" \
 	"$work/fly-bios" "$work/fly-saves" "$work/fly-roms"

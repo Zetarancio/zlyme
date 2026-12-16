@@ -17,7 +17,8 @@ GUIDE = ROOT / "docs/USER_GUIDE.md"
 DIRS = ROOT / "package/system/nextui/rom-dirs.txt"
 CATALOG = ROOT / "package/system/nextui/emu-paks.txt"
 DEFAULTS = ROOT / "package/system/nextui/emu-defaults.txt"
-PAKS = ROOT / "package/system/nextui/paks/Emus"
+PAKS = ROOT / "package/system/zlyme-emu-paks/paks/Emus"
+FLASH_PAKS = ROOT / "package/system/nextui/paks/Emus"
 
 # The catalog uses the upstream core filename. The launcher uses the
 # short name, and the recipe installs both.
@@ -128,6 +129,9 @@ def main() -> None:
     if "MOONLIGHT" in tags:
         fail("Moonlight is a Tools pak, not a ROM system")
     launchers = {path.parent.name.removesuffix(".pak") for path in PAKS.glob("*.pak/launch.sh")}
+    launchers.update(
+        path.parent.name.removesuffix(".pak") for path in FLASH_PAKS.glob("*.pak/launch.sh")
+    )
     if launchers != tags:
         fail(
             "launcher set differs from ROM tags: "
@@ -143,7 +147,7 @@ def main() -> None:
             f"only catalog {sorted(set(catalog) - tags)} "
             f"missing {sorted((tags - {'FLASH'}) - set(catalog))}"
         )
-    flash = (PAKS / "FLASH.pak" / "launch.sh").read_text(encoding="utf-8")
+    flash = (FLASH_PAKS / "FLASH.pak" / "launch.sh").read_text(encoding="utf-8")
     if "rufflehandheld" not in flash:
         fail("FLASH launcher does not start Ruffle")
     defaults = mapping(DEFAULTS)

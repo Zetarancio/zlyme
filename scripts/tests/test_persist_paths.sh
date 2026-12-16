@@ -57,11 +57,11 @@ printf '%s\n' 'return 0 2>/dev/null || exit 0' > "$work/prep-ok.sh"
 out=$(ZLYME_DOOM_DRY=1 ZLYME_STATE_ROOT=$work/doom \
 	ZLYME_LAUNCH_PREP_SH=$work/prep-ok.sh \
 	BIOS_PATH=$work/doom/Bios SAVES_PATH=$work/doom/Saves \
-	"$ROOT/package/system/nextui/paks/Emus/DOOM.pak/launch.sh" "$work/doom/game.wad")
+	"$ROOT/package/system/zlyme-emu-paks/paks/Emus/DOOM.pak/launch.sh" "$work/doom/game.wad")
 printf '%s\n' "$out" | grep -F -q "home=$work/doom"
 printf '%s\n' "$out" | grep -F -q "config=$work/doom/.config/gzdoom"
 if grep -q 'menu_confirm\|menu_back' \
-	"$ROOT/package/system/nextui/paks/Emus/DOOM.pak/launch.sh"
+	"$ROOT/package/system/zlyme-emu-paks/paks/Emus/DOOM.pak/launch.sh"
 then
 	echo "doom launcher still sets menu_confirm" >&2
 	exit 1

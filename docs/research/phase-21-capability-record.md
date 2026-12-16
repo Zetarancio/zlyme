@@ -217,6 +217,7 @@ The importer reads legacy files and does not write them. A generation commits on
 | O8 | The Settings backup takes all of `/storage/.config`. See K3. | 21H |
 | O9 | Contrast and saturation are stored and then forced to zero at every start. | 21C2 |
 | O10 | The timezone, VTree, PICO-8, Wine, Flycast, Dolphin, OpenBOR, Overlays, logs, and hooks live under `.config/nextui` without being frontend state. The stock seed still writes a missing Flycast `emu.cfg` under `.config/nextui/<platform>/.config/flycast`. The Dreamcast launcher reads `$XDG_CONFIG_HOME/flycast/emu.cfg`. Standalone reset deletes the NextUI directory. That write retires when cleanup no longer lists it. | 21C2, 21C3, 21G |
+| O11 | `zlyme-emu-paks` installs `/usr/share/nextui/paks/Emus`. The tree is PolyForm Noncommercial except `PICO.pak`, which is MIT. `FLASH.pak` has no license file and stays installed by `nextui.mk`. `paks-version.sh` still hashes Emus and Tools together. That combined stamp retires when the Tools tree does. | 21C, 21J1 |
 
 ### Known issues kept for their gates
 

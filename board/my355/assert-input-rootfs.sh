@@ -133,15 +133,15 @@ check_copy package/emulators/pico8/start_pico8.sh usr/bin/pico8
 check_copy package/emulators/dsperate/start_dsperate.sh usr/bin/start_dsperate
 check_copy package/emulators/libretro-dolphin/start_dolphin.sh usr/bin/start_dolphin
 check_copy package/emulators/libretro-armsx2/start_armsx2.sh usr/bin/start_armsx2
-check_copy package/system/nextui/paks/Emus/NDS.pak/launch.sh usr/share/nextui/paks/Emus/NDS.pak/launch.sh
+check_copy package/system/zlyme-emu-paks/paks/Emus/NDS.pak/launch.sh usr/share/nextui/paks/Emus/NDS.pak/launch.sh
 check_copy board/my355/fsoverlay/usr/share/zlyme/emu-defaults/ppsspp.ini usr/share/zlyme/emu-defaults/ppsspp.ini
 check_copy board/my355/fsoverlay/usr/share/zlyme/emu-defaults/controls.ini usr/share/zlyme/emu-defaults/controls.ini
 check_copy board/my355/fsoverlay/usr/share/zlyme/emu-defaults/flycast/emu.cfg usr/share/zlyme/emu-defaults/flycast/emu.cfg
-check_copy package/system/nextui/paks/Emus/PSP.pak/launch.sh usr/share/nextui/paks/Emus/PSP.pak/launch.sh
-check_copy package/system/nextui/paks/Emus/DC.pak/launch.sh usr/share/nextui/paks/Emus/DC.pak/launch.sh
-check_copy package/system/nextui/paks/Emus/OPENBOR.pak/launch.sh usr/share/nextui/paks/Emus/OPENBOR.pak/launch.sh
-check_copy package/system/nextui/paks/Emus/PORTS.pak/launch.sh usr/share/nextui/paks/Emus/PORTS.pak/launch.sh
-check_copy package/system/nextui/paks/Emus/WINE.pak/launch.sh usr/share/nextui/paks/Emus/WINE.pak/launch.sh
+check_copy package/system/zlyme-emu-paks/paks/Emus/PSP.pak/launch.sh usr/share/nextui/paks/Emus/PSP.pak/launch.sh
+check_copy package/system/zlyme-emu-paks/paks/Emus/DC.pak/launch.sh usr/share/nextui/paks/Emus/DC.pak/launch.sh
+check_copy package/system/zlyme-emu-paks/paks/Emus/OPENBOR.pak/launch.sh usr/share/nextui/paks/Emus/OPENBOR.pak/launch.sh
+check_copy package/system/zlyme-emu-paks/paks/Emus/PORTS.pak/launch.sh usr/share/nextui/paks/Emus/PORTS.pak/launch.sh
+check_copy package/system/zlyme-emu-paks/paks/Emus/WINE.pak/launch.sh usr/share/nextui/paks/Emus/WINE.pak/launch.sh
 
 # USING_EGL plus USING_FBDEV swaps a null native window. The packed
 # binary must be the SDL KMSDRM build, and it must match this target tree.

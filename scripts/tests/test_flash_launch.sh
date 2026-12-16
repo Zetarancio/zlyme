@@ -9,6 +9,7 @@ grep -F -q 'Flash (FLASH)' "$dirs"
 grep -F -q 'FLASH: swf' "$exts"
 test -f "$pak"
 test ! -d "$ROOT/package/system/nextui/paks/Emus/RUFFLE.pak"
+test ! -d "$ROOT/package/system/zlyme-emu-paks/paks/Emus/RUFFLE.pak"
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

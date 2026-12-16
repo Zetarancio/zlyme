@@ -275,6 +275,7 @@ BR2_PACKAGE_SDL2_NET=y
 # JVGS bundles SDL_mixer 1.2, which needs libmodplug.so.1.
 BR2_PACKAGE_LIBMODPLUG=y
 BR2_PACKAGE_NEXTUI=y
+BR2_PACKAGE_ZLYME_EMU_PAKS=y
 BR2_PACKAGE_ZLYME_ARTBOOK=y
 BR2_PACKAGE_ZLYME_HDMI=y
 # Starts after the first frame with auto_manage=false. zlyme-input sets ManageAllDevices.

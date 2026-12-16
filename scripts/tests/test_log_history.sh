@@ -315,7 +315,7 @@ PATH="$ob/bin:$PATH" \
 	USERDATA_PATH="$ob/state" SAVES_PATH="$ob/saves" BIOS_PATH="$ob/bios" \
 	LOGS_PATH="$ob/logs/paks" ZLYME_PAK_LOG="$ob/logs/paks/OPENBOR.log" \
 	ZLYME_LAUNCH_PREP_SH=$work/prep-ok.sh \
-	"$ROOT/package/system/nextui/paks/Emus/OPENBOR.pak/launch.sh" "$ob/game.pak"
+	"$ROOT/package/system/zlyme-emu-paks/paks/Emus/OPENBOR.pak/launch.sh" "$ob/game.pak"
 grep -q 'OB-TAIL' "$ob/logs/paks/OPENBOR/OpenBOR.log"
 _obsz=$(wc -c < "$ob/logs/paks/OPENBOR/OpenBOR.log" | tr -d ' ')
 [ "$_obsz" -le 1048576 ]

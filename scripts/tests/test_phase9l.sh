@@ -58,8 +58,8 @@ test "$ZLYME_BIOS_SCANS" = 2
 test "$(cat "$td/run/bios/GB/gb_bios.bin")" = lose
 
 # PAK sources must not resolve again after pak-log
-if grep -n zlyme_library_for "$ROOT/package/system/nextui/paks/Emus/PICO.pak/launch.sh" \
-	"$ROOT/package/system/nextui/paks/Emus/P8.pak/launch.sh"; then
+if grep -n zlyme_library_for "$ROOT/package/system/zlyme-emu-paks/paks/Emus/PICO.pak/launch.sh" \
+	"$ROOT/package/system/zlyme-emu-paks/paks/Emus/P8.pak/launch.sh"; then
 	echo "PICO/P8 resolve after pak-log" >&2
 	exit 1
 fi
@@ -82,7 +82,7 @@ want MS genesis_plus_gx
 want GG genesis_plus_gx
 want PICO native
 want P8 fake08
-for pak in "$ROOT"/package/system/nextui/paks/Emus/*.pak/launch.sh; do
+for pak in "$ROOT"/package/system/zlyme-emu-paks/paks/Emus/*.pak/launch.sh; do
 	tag=$(basename "$(dirname "$pak")" .pak)
 	exe=$(sed -n 's/^EMU_EXE=//p' "$pak" | head -n 1)
 	[ -n "$exe" ] || continue

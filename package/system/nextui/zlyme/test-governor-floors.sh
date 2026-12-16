@@ -47,7 +47,7 @@ expect_policy 3DO "spruce= effective= profile=play"
 expect_policy DAPHNE "spruce= effective= profile=play"
 
 # Every shipped emulator tag must resolve.
-for pak in ../paks/Emus/*.pak; do
+for pak in ../../zlyme-emu-paks/paks/Emus/*.pak ../paks/Emus/*.pak; do
 	tag=$(basename "$pak" .pak)
 	got=$(ZLYME_CPU_FREQS="$freqs" "$gov" --policy "$tag")
 	case "$got" in
