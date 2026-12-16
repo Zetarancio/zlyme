@@ -1,0 +1,21 @@
+launch.sh and pak.json were written in this repository. Their first
+version is ea7dd2d9a9d3d0db5bfa711a401cd167bceb8894, then named
+RUFFLE.pak. 93e2dba84366b890c57114e7e1a768b1e2489176 registered the
+FLASH tag and added these files under that name. Later edits stayed
+in this repository.
+
+They are not files from SilverPsychoo/Ruffle-Handheld. The upstream
+v4.2 tree has port/rufflehandheld/port.json and a runtime launch.sh
+under port/rufflehandheld/rufflehandheld/runtime/core/launch.sh.
+Neither file is this pak. pak.json names that project because the
+launcher starts its runtime. That attribution is not a copyright
+assignment of this manifest.
+
+The repository LICENSE grants MIT to original Zlyme sources unless a
+file or directory says otherwise. These two files are that source.
+The NextUI package LICENSE is PolyForm Noncommercial 1.0.0 and covers
+NextUI. It does not name these files. Sibling Emus paks that are
+PolyForm say so in their own LICENSE files.
+
+The runtime installed by ruffle-handheld remains MIT and
+MIT OR Apache-2.0. It is not part of this pak.

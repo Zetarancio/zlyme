@@ -173,23 +173,22 @@ define NEXTUI_INSTALL_TARGET_CMDS
 	rm -rf $(TARGET_DIR)/usr/share/nextui/paks/Tools/Update.pak \
 		$(TARGET_DIR)/usr/share/nextui/paks/Tools/Autocal.pak \
 		"$(TARGET_DIR)/usr/share/nextui/paks/Tools/Joystick Calibration.pak"
-	# FLASH.pak has no license file, so it stays in this package.
+	# FLASH.pak stays here until it moves to zlyme-emu-paks.
+	# PROVENANCE records the MIT grant. The Ruffle runtime is separate.
 	# Recreate only this owned pak, including on an incremental rebuild.
 	rm -rf $(TARGET_DIR)/usr/share/nextui/paks/Emus/FLASH.pak
 	$(INSTALL) -D -m 0755 $(NEXTUI_PKGDIR)/paks/Emus/FLASH.pak/launch.sh \
 		$(TARGET_DIR)/usr/share/nextui/paks/Emus/FLASH.pak/launch.sh
 	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/paks/Emus/FLASH.pak/pak.json \
 		$(TARGET_DIR)/usr/share/nextui/paks/Emus/FLASH.pak/pak.json
+	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/paks/Emus/FLASH.pak/PROVENANCE \
+		$(TARGET_DIR)/usr/share/nextui/paks/Emus/FLASH.pak/PROVENANCE
 	# Compatibility copies. The tables live in zlyme-systems. These
 	# paths follow the symlinks in this package directory.
 	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/rom-dirs.txt \
 		$(TARGET_DIR)/usr/share/nextui/rom-dirs.txt
 	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/rom-exts.txt \
 		$(TARGET_DIR)/usr/share/nextui/rom-exts.txt
-	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/zlyme/ppsspp-binds.sh \
-		$(TARGET_DIR)/usr/share/nextui/bin/ppsspp-binds.sh
-	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/zlyme/flycast-binds.sh \
-		$(TARGET_DIR)/usr/share/nextui/bin/flycast-binds.sh
 	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/zlyme/gamecontrollerdb.txt \
 		$(TARGET_DIR)/usr/lib/gamecontrollerdb.txt
 	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/zlyme/gamecontrollerdb.txt \

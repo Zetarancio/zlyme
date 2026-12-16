@@ -11,7 +11,7 @@ ZLYME_SESSION_VERSION = local
 ZLYME_SESSION_SITE = $(BR2_EXTERNAL_ZLYME_PATH)/package/system/zlyme-session
 ZLYME_SESSION_SITE_METHOD = local
 ZLYME_SESSION_LICENSE = MIT
-ZLYME_SESSION_LICENSE_FILES = LICENSE ra-run.PROVENANCE stock-sync.PROVENANCE
+ZLYME_SESSION_LICENSE_FILES = LICENSE ra-run.PROVENANCE stock-sync.PROVENANCE binds.PROVENANCE
 
 define ZLYME_SESSION_BUILD_CMDS
 	$(TARGET_CC) $(TARGET_CFLAGS) -Wall -Wextra -Werror -o $(@D)/zlyme-session-lock \
@@ -52,6 +52,12 @@ define ZLYME_SESSION_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/share/zlyme/pak-log.sh
 	$(INSTALL) -D -m 0644 $(@D)/pak-launch.sh \
 		$(TARGET_DIR)/usr/share/zlyme/pak-launch.sh
+	$(INSTALL) -D -m 0644 $(@D)/ppsspp-binds.sh \
+		$(TARGET_DIR)/usr/share/zlyme/ppsspp-binds.sh
+	$(INSTALL) -D -m 0644 $(@D)/flycast-binds.sh \
+		$(TARGET_DIR)/usr/share/zlyme/flycast-binds.sh
+	rm -f $(TARGET_DIR)/usr/share/nextui/bin/ppsspp-binds.sh \
+		$(TARGET_DIR)/usr/share/nextui/bin/flycast-binds.sh
 	$(INSTALL) -D -m 0644 $(@D)/zlyme-library.sh \
 		$(TARGET_DIR)/usr/share/zlyme/zlyme-library.sh
 	$(INSTALL) -D -m 0644 $(@D)/native-launch.sh \

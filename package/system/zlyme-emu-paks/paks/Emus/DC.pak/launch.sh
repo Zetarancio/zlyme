@@ -38,7 +38,7 @@ fi
 # which is when it writes its autosave. pak-launch is outside the
 # process group and releases the recorded mount id after wait,
 # including when MENU+START has killed the group.
-_flycast_binds=${ZLYME_FLYCAST_BINDS_SH:-/usr/share/nextui/bin/flycast-binds.sh}
+_flycast_binds=${ZLYME_FLYCAST_BINDS_SH:-/usr/share/zlyme/flycast-binds.sh}
 if [ ! -r "$_flycast_binds" ]; then
 	echo "flycast: bind helper is missing" >&2
 	exit 1

@@ -527,7 +527,7 @@ wine_prefix_cleanup() {
 # shell, outside the pak group. Status 125 means that session's
 # ownership was not proved, so its mounts stay recorded and a later
 # launch does not release them.
-_flycast_binds_sh=${ZLYME_FLYCAST_BINDS_SH:-/usr/share/nextui/bin/flycast-binds.sh}
+_flycast_binds_sh=${ZLYME_FLYCAST_BINDS_SH:-/usr/share/zlyme/flycast-binds.sh}
 if [ -r "$_flycast_binds_sh" ]; then
 	# shellcheck disable=SC1090
 	. "$_flycast_binds_sh"
@@ -553,7 +553,7 @@ unset _dolphin_binds_sh
 # PSP.pak execs PPSSPPSDL. Release runs in this shell, outside the pak
 # group. Status 125 means the session's ownership was not proved, so
 # its mounts stay recorded.
-_ppsspp_binds_sh=${ZLYME_PPSSPP_BINDS_SH:-/usr/share/nextui/bin/ppsspp-binds.sh}
+_ppsspp_binds_sh=${ZLYME_PPSSPP_BINDS_SH:-/usr/share/zlyme/ppsspp-binds.sh}
 if [ -r "$_ppsspp_binds_sh" ]; then
 	# shellcheck disable=SC1090
 	. "$_ppsspp_binds_sh"

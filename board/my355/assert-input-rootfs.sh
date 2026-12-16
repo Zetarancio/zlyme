@@ -93,6 +93,8 @@ files=(
 	usr/sbin/nextui-session
 	usr/share/zlyme/zlyme-session.sh
 	usr/share/zlyme/pak-input.sh
+	usr/share/zlyme/ppsspp-binds.sh
+	usr/share/zlyme/flycast-binds.sh
 	usr/lib/gamecontrollerdb.txt
 	usr/bin/ra-run
 	usr/bin/pico8
@@ -127,6 +129,8 @@ if [ "$(readlink "$tmp/usr/sbin/nextui-session")" != zlyme-session ]; then
 	exit 1
 fi
 check_copy package/system/zlyme-session/pak-input.sh usr/share/zlyme/pak-input.sh
+check_copy package/system/zlyme-session/ppsspp-binds.sh usr/share/zlyme/ppsspp-binds.sh
+check_copy package/system/zlyme-session/flycast-binds.sh usr/share/zlyme/flycast-binds.sh
 check_copy package/system/nextui/zlyme/gamecontrollerdb.txt usr/lib/gamecontrollerdb.txt
 check_copy package/system/zlyme-session/ra-run.sh usr/bin/ra-run
 check_copy package/emulators/pico8/start_pico8.sh usr/bin/pico8
