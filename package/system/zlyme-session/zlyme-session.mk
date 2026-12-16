@@ -21,6 +21,8 @@ define ZLYME_SESSION_BUILD_CMDS
 		-o $(@D)/zlyme-pak-hotkey $(@D)/zlyme-pak-hotkey.c
 	$(TARGET_CC) $(TARGET_CFLAGS) -Wall -Wextra -Werror -std=gnu99 \
 		-o $(@D)/zlyme-pak-spawn $(@D)/zlyme-pak-spawn.c
+	$(TARGET_CC) $(TARGET_CFLAGS) -Wall -Wextra -Werror -std=gnu99 \
+		-o $(@D)/zlyme-exec-ack $(@D)/zlyme-exec-ack.c
 endef
 
 define ZLYME_SESSION_INSTALL_TARGET_CMDS
@@ -34,6 +36,8 @@ define ZLYME_SESSION_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/sbin/zlyme-pak-hotkey
 	$(INSTALL) -D -m 0755 $(@D)/zlyme-pak-spawn \
 		$(TARGET_DIR)/usr/sbin/zlyme-pak-spawn
+	$(INSTALL) -D -m 0755 $(@D)/zlyme-exec-ack \
+		$(TARGET_DIR)/usr/bin/zlyme-exec-ack
 	$(INSTALL) -D -m 0755 $(@D)/drm-release.py \
 		$(TARGET_DIR)/usr/bin/zlyme-drm-release
 	$(INSTALL) -D -m 0644 $(@D)/pak-input.sh \

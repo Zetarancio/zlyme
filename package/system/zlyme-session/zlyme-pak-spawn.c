@@ -30,6 +30,7 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <dirent.h>
+#include <poll.h>
 #include <unistd.h>
 
 #define TERM_POLLS 30
@@ -572,10 +573,78 @@ static int reap_recorded(const char *path)
 	return 0;
 }
 
+static int exec_ack_wanted(void)
+{
+	const char *flag = getenv("ZLYME_EXEC_ACK");
+
+	return flag != NULL && strcmp(flag, "1") == 0;
+}
+
+static void note_exec_mark(char *marks, size_t *used, char byte)
+{
+	if (*used + 1 < 16) {
+		marks[*used] = byte;
+		*used += 1;
+		marks[*used] = '\0';
+	}
+}
+
+static void confirm_exec(const char *marks, size_t used)
+{
+	const char *pending = getenv("ZLYME_EXEC_PENDING");
+	const char *confirmed = getenv("ZLYME_EXEC_CONFIRMED");
+	struct stat st;
+	size_t i;
+	int saw_s = 0;
+	int saw_bad = 0;
+
+	for (i = 0; i < used; i++) {
+		if (marks[i] == 'S')
+			saw_s = 1;
+		if (marks[i] == 'E' || marks[i] == 'W')
+			saw_bad = 1;
+	}
+	if (!saw_s || saw_bad || pending == NULL || confirmed == NULL ||
+	    pending[0] == '\0' || confirmed[0] == '\0')
+		return;
+	if (lstat(pending, &st) != 0 || S_ISLNK(st.st_mode) || !S_ISREG(st.st_mode))
+		return;
+	if (rename(pending, confirmed) != 0)
+		return;
+}
+
+static void drain_exec(int *fd, char *marks, size_t *used)
+{
+	if (*fd < 0)
+		return;
+	for (;;) {
+		char buf[16];
+		ssize_t n = read(*fd, buf, sizeof buf);
+		size_t i;
+
+		if (n > 0) {
+			for (i = 0; i < (size_t)n; i++)
+				note_exec_mark(marks, used, buf[i]);
+			continue;
+		}
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+			return;
+		confirm_exec(marks, *used);
+		close(*fd);
+		*fd = -1;
+		return;
+	}
+}
+
 int main(int argc, char **argv)
 {
 	int fds[2];
 	int ack[2];
+	int exec_pipe[2] = {-1, -1};
+	char exec_marks[16];
+	size_t exec_used = 0;
 	int st = 0;
 	struct leader_identity identity;
 	struct proc_info waiter;
@@ -598,12 +667,21 @@ int main(int argc, char **argv)
 		close(fds[1]);
 		return 127;
 	}
+	exec_marks[0] = '\0';
+	if (exec_ack_wanted() && pipe2(exec_pipe, O_CLOEXEC) != 0) {
+		exec_pipe[0] = -1;
+		exec_pipe[1] = -1;
+	}
 	child_pid = fork();
 	if (child_pid < 0) {
 		close(fds[0]);
 		close(fds[1]);
 		close(ack[0]);
 		close(ack[1]);
+		if (exec_pipe[0] >= 0)
+			close(exec_pipe[0]);
+		if (exec_pipe[1] >= 0)
+			close(exec_pipe[1]);
 		return 127;
 	}
 	if (child_pid == 0) {
@@ -633,11 +711,24 @@ int main(int argc, char **argv)
 		if (read(ack[0], &release, 1) != 1)
 			_exit(127);
 		close(ack[0]);
+		if (exec_pipe[0] >= 0)
+			close(exec_pipe[0]);
+		if (exec_pipe[1] >= 0) {
+			char spec[16];
+
+			fcntl(exec_pipe[1], F_SETFD, 0);
+			snprintf(spec, sizeof spec, "%d", exec_pipe[1]);
+			setenv("ZLYME_EXEC_ACK_FD", spec, 1);
+		}
 		execvp(argv[2], &argv[2]);
 		_exit(127);
 	}
 	close(fds[1]);
 	close(ack[0]);
+	if (exec_pipe[1] >= 0)
+		close(exec_pipe[1]);
+	if (exec_pipe[0] >= 0)
+		fcntl(exec_pipe[0], F_SETFL, O_NONBLOCK);
 	memset(&identity, 0, sizeof identity);
 	if (read(fds[0], &identity, sizeof identity) !=
 	    (ssize_t)sizeof identity || identity.ok != 1 ||
@@ -646,6 +737,8 @@ int main(int argc, char **argv)
 
 		close(fds[0]);
 		close(ack[1]);
+		if (exec_pipe[0] >= 0)
+			close(exec_pipe[0]);
 		exited = wait_child_bounded(child_pid, &st, 1);
 		if (exited == 1)
 			return 127;
@@ -660,6 +753,8 @@ int main(int argc, char **argv)
 	    write_leader(argv[1], child_pid, identity.starttime, getpid(),
 			 waiter.starttime) != 0) {
 		close(ack[1]);
+		if (exec_pipe[0] >= 0)
+			close(exec_pipe[0]);
 		if (stop_session_bounded(child_pid, identity.starttime, &st) != 0) {
 			fprintf(stderr, "pak spawn: unreported session cleanup failed\n");
 			return CLEANUP_FAILED;
@@ -668,6 +763,8 @@ int main(int argc, char **argv)
 	}
 	if (write(ack[1], "x", 1) != 1) {
 		close(ack[1]);
+		if (exec_pipe[0] >= 0)
+			close(exec_pipe[0]);
 		unlink(argv[1]);
 		if (stop_session_bounded(child_pid, identity.starttime, &st) != 0)
 			return CLEANUP_FAILED;
@@ -685,9 +782,23 @@ int main(int argc, char **argv)
 			}
 			return 128 + SIGTERM;
 		}
-		got = waitpid(child_pid, &st, 0);
-		if (got == child_pid)
+		if (exec_pipe[0] >= 0) {
+			struct pollfd slot;
+
+			slot.fd = exec_pipe[0];
+			slot.events = POLLIN;
+			if (poll(&slot, 1, 50) > 0)
+				drain_exec(&exec_pipe[0], exec_marks, &exec_used);
+			got = waitpid(child_pid, &st, WNOHANG);
+			if (got == 0)
+				continue;
+		} else {
+			got = waitpid(child_pid, &st, 0);
+		}
+		if (got == child_pid) {
+			drain_exec(&exec_pipe[0], exec_marks, &exec_used);
 			break;
+		}
 		if (got < 0 && errno == EINTR)
 			continue;
 		if (got < 0 && errno == ECHILD)

@@ -528,6 +528,45 @@ zlyme_before_pak() {
 	return 0
 }
 
+arm_exec_receipt() {
+	unset ZLYME_EXEC_ACK ZLYME_EXEC_PENDING ZLYME_EXEC_CONFIRMED
+	[ "$(basename "$frontend")" = zlyme-ui ] || return 0
+	[ -n "${native_volume:-}" ] || return 0
+	case "$native_volume" in
+		''|'-'|ambiguous) return 0 ;;
+	esac
+	[ -n "${native_relative:-}" ] || return 0
+	_exec_dir=${ZLYME_EXEC_DIR:-/run/zlyme}
+	mkdir -p "$_exec_dir" || return 0
+	_attempt=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n') || return 0
+	case "$_attempt" in
+		*[!0-9a-f]*|'') return 0 ;;
+	esac
+	_pending=${ZLYME_EXEC_PENDING_PATH:-$_exec_dir/exec-pending}
+	_confirmed=${ZLYME_EXEC_CONFIRMED_PATH:-$_exec_dir/exec-confirmed}
+	_tmp=$(mktemp "$_exec_dir/exec-pending.XXXXXX") || return 0
+	if ! printf 'zlyme-exec 1\nattempt=%s\nvolume=%s\nrelative=%s\ntag=%s\nemulator=%s\nend\n' \
+		"$_attempt" "$native_volume" "$native_relative" "$native_tag" \
+		"$native_emulator" > "$_tmp"; then
+		rm -f "$_tmp"
+		return 0
+	fi
+	if ! mv -f "$_tmp" "$_pending"; then
+		rm -f "$_tmp"
+		return 0
+	fi
+	export ZLYME_EXEC_ACK=1
+	export ZLYME_EXEC_PENDING="$_pending"
+	export ZLYME_EXEC_CONFIRMED="$_confirmed"
+}
+
+disarm_exec_receipt() {
+	if [ -n "${ZLYME_EXEC_PENDING:-}" ]; then
+		rm -f "$ZLYME_EXEC_PENDING"
+	fi
+	unset ZLYME_EXEC_ACK ZLYME_EXEC_PENDING ZLYME_EXEC_CONFIRMED
+}
+
 write_ui_return() {
 	_ret=${ZLYME_UI_RETURN:-/run/zlyme/ui-return}
 	_retdir=$(dirname "$_ret")
@@ -637,7 +676,9 @@ while [ -f "$EXEC_PATH" ]; do
 			if command -v zlyme-audio >/dev/null 2>&1; then
 				eval "$(zlyme-audio export 2>/dev/null)" || true
 			fi
+			arm_exec_receipt
 			launch_with_reload "$exe" "$rom"
+			disarm_exec_receipt
 			# Status 125 means the waiter could not prove that every
 			# process it owns is gone. Do not start another KMS client
 			# against an unresolved game or an unreadable /proc.

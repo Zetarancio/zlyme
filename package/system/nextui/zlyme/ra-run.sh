@@ -13,6 +13,20 @@
 # values back. Save Current Configuration still writes the running
 # settings, including the session paths.
 
+zlyme_exec_ack_drop() {
+	[ -n "${ZLYME_EXEC_ACK_FD:-}" ] || return 0
+	# The shell is still this script. Reaching EXIT means retroarch was not exec'd.
+	printf W >&"$ZLYME_EXEC_ACK_FD" 2>/dev/null || true
+}
+trap zlyme_exec_ack_drop EXIT
+
+zlyme_exec_emulator() {
+	if [ -n "${ZLYME_EXEC_ACK_FD:-}" ] && command -v zlyme-exec-ack >/dev/null 2>&1; then
+		exec zlyme-exec-ack "$@"
+	fi
+	exec "$@"
+}
+
 CFGDIR="${XDG_CONFIG_HOME:-/storage/.config}/retroarch"
 MINUI_RA=${ZLYME_RA_MINUI:-/tmp/zlyme-minui-ra.cfg}
 MINUI_SETTINGS="${SHARED_USERDATA_PATH:-/storage/.config/nextui/shared}/minuisettings.txt"
@@ -399,9 +413,9 @@ if [ -n "$ZLYME_PAK_LOG" ]; then
 	printf '%s\n' 'log_to_file = "false"' > "$_ra_log_cfg"
 	APPEND="${APPEND}|${_ra_log_cfg}"
 	mkdir -p "$(dirname "$ZLYME_PAK_LOG")"
-	exec retroarch -v --appendconfig "$APPEND" "$@"
+	zlyme_exec_emulator retroarch -v --appendconfig "$APPEND" "$@"
 fi
 if [ -n "$ZLYME_RA_DEBUG" ]; then
-	exec retroarch -v --log-file /tmp/ra-debug.log --appendconfig "$APPEND" "$@"
+	zlyme_exec_emulator retroarch -v --log-file /tmp/ra-debug.log --appendconfig "$APPEND" "$@"
 fi
-exec retroarch --appendconfig "$APPEND" "$@"
+zlyme_exec_emulator retroarch --appendconfig "$APPEND" "$@"
