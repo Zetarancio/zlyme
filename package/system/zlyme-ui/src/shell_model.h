@@ -13,6 +13,7 @@ enum class Screen {
     Games,
     Collections,
     Collection,
+    Recents,
     Details,
     Status,
     Quick,
@@ -50,6 +51,7 @@ struct Model {
     int system_index = 0;
     int collection_index = 0;
     int collection_row = 0;
+    int recents_row = 0;
     // Where Quick Menu was opened from. Closing it returns here.
     Screen quick_from = Screen::Library;
     Focus quick_from_focus = Focus::Content;
@@ -63,6 +65,7 @@ struct Model {
     // Column within a Quick Menu tile row. Sliders ignore it.
     int quick_col = 0;
     bool collections_first = false;
+    bool recents_first = false;
     Screen back_screen = Screen::Games;
     Status status{};
     int status_reads = 0;

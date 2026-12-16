@@ -9,6 +9,7 @@
 #include "launch_record.h"
 #include "library.h"
 #include "prefs.h"
+#include "recents.h"
 #include "shell_model.h"
 
 #include "deadline.h"
@@ -77,6 +78,7 @@ int rail_builds_now = -1;
 #endif
 bool try_launch();
 bool open_collection_entry();
+bool open_recent_entry();
 void start_quick(int row, int direction);
 void start_quick_read();
 void stop_quick();
@@ -338,6 +340,12 @@ bool on_key(Rml::Context* /*context*/, Rml::Input::KeyIdentifier key, int /*modi
         dirty = true;
         return false;
     }
+    if (content && model.screen == Screen::Recents && action == Action::Confirm) {
+        if (!selection_held)
+            open_recent_entry();
+        dirty = true;
+        return false;
+    }
     if (content && model.screen == Screen::Quick) {
         const bool slider = model.row == 0 || model.row == 1;
         const bool tile = model.row >= 2 && model.row <= 6;
@@ -420,6 +428,12 @@ void apply_note(const Note& note, std::vector<OpenPad>* pads, StatusWorker* work
     if (content && model.screen == Screen::Collection && action == Action::Confirm) {
         if (!selection_held)
             open_collection_entry();
+        dirty = true;
+        return;
+    }
+    if (content && model.screen == Screen::Recents && action == Action::Confirm) {
+        if (!selection_held)
+            open_recent_entry();
         dirty = true;
         return;
     }
@@ -941,7 +955,7 @@ bool sync_lists() {
     const bool current = library_ready && !library_scanning.load();
     const bool listing = model.screen == Screen::Library || model.screen == Screen::Games ||
                          model.screen == Screen::Details || model.screen == Screen::Collections ||
-                         model.screen == Screen::Collection;
+                         model.screen == Screen::Collection || model.screen == Screen::Recents;
     if (!listing) {
         // Settings and Quick do not own the game row. A catalog published
         // while they are open still moves the saved game, so the number
@@ -962,6 +976,7 @@ bool sync_lists() {
     int count = 0;
     if (current && library_view.registry_ok && library_view.catalog_ok) {
         model.collections_first = !library_view.collections.empty();
+        model.recents_first = recents_count() > 0;
         if (library_serial != applied_serial) {
             selection_held = false;
             const bool generation_changed = library_view.generation_kind != selected_kind ||
@@ -969,7 +984,7 @@ bool sync_lists() {
             if (!selected_tag.empty()) {
                 const int system = find_system(library_view, selected_tag);
             if (model.screen == Screen::Library)
-                model.row = system >= 0 ? system + (model.collections_first ? 1 : 0) : 0;
+                model.row = system >= 0 ? system + ((model.recents_first ? 1 : 0) + (model.collections_first ? 1 : 0)) : 0;
             if (model.screen == Screen::Games || model.screen == Screen::Details) {
                 if (system < 0) {
                     model.system_index = -1;
@@ -1023,7 +1038,10 @@ bool sync_lists() {
             applied_serial = library_serial;
         }
         if (model.screen == Screen::Library)
-            count = static_cast<int>(library_view.systems.size()) + (model.collections_first ? 1 : 0);
+            count = static_cast<int>(library_view.systems.size()) +
+                    ((model.recents_first ? 1 : 0) + (model.collections_first ? 1 : 0));
+        else if (model.screen == Screen::Recents)
+            count = recents_count();
         else if (model.screen == Screen::Collections) {
             std::string owner;
             std::string name;
@@ -1091,6 +1109,8 @@ std::string list_rml(Screen screen) {
     if (screen == Screen::Library) {
         std::string body;
         int index = 0;
+        if (model.recents_first)
+            body += row_text(index++, "Recently Played");
         if (model.collections_first)
             body += row_text(index++, "Collections");
         for (const SystemRow& system : library_view.systems)
@@ -1136,6 +1156,29 @@ std::string list_rml(Screen screen) {
                 label += "  missing";
             else if (entry.ambiguous)
                 label += "  ambiguous";
+            body += row_text(index, label);
+            index += 1;
+        }
+        return body.empty() ? "<div class=\"line\">No games</div>" : body;
+    }
+    if (screen == Screen::Recents) {
+        const RecentsFile file = recents_snapshot();
+        std::string body;
+        int index = 0;
+        for (const RecentRow& recent : file.rows) {
+            const GameRow* game = nullptr;
+            for (const GameRow& candidate : library_view.games) {
+                if (candidate.volume_id == recent.volume && candidate.relative == recent.relative)
+                    game = &candidate;
+            }
+            std::string label;
+            if (game != nullptr)
+                label = display_game_name(game->name, game->relative);
+            else {
+                const auto slash = recent.relative.find_last_of('/');
+                label = slash == std::string::npos ? recent.relative : recent.relative.substr(slash + 1);
+                label += "  unavailable";
+            }
             body += row_text(index, label);
             index += 1;
         }
@@ -1195,8 +1238,9 @@ bool regular_under(const std::string& path, std::uint64_t max_bytes) {
 std::string system_art_unlocked() {
     if (selection_held)
         return {};
-    const int index = model.screen == Screen::Library ?
-                      model.row - (model.collections_first ? 1 : 0) : model.system_index;
+    const int index = model.screen == Screen::Library
+                          ? model.row - ((model.recents_first ? 1 : 0) + (model.collections_first ? 1 : 0))
+                          : model.system_index;
     if (index < 0 || index >= static_cast<int>(library_view.systems.size()))
         return {};
     const std::string path = artbook_dir() + "/(" + library_view.systems[static_cast<size_t>(index)].tag + ").png";
@@ -1517,6 +1561,8 @@ void prefs_worker() {
         }
         prefs_notify();
     }
+    load_recents_cache();
+    prefs_notify();
     while (true) {
         PrefsChoice request;
         {
@@ -1805,6 +1851,46 @@ bool open_collection_entry() {
         model.system_index = system;
         model.row = row;
         model.back_screen = Screen::Collection;
+        model.screen = Screen::Details;
+        return true;
+    }
+    return false;
+}
+
+bool open_recent_entry() {
+    RecentRow recent;
+    {
+        const RecentsFile file = recents_snapshot();
+        if (model.row < 0 || static_cast<std::size_t>(model.row) >= file.rows.size())
+            return false;
+        recent = file.rows[static_cast<std::size_t>(model.row)];
+    }
+    std::lock_guard<std::mutex> lock(library_mu);
+    if (library_serial != applied_serial)
+        return false;
+    for (int system = 0; system < static_cast<int>(library_view.systems.size()); ++system) {
+        const std::string tag = library_view.systems[static_cast<size_t>(system)].tag;
+        int row = 0;
+        const GameRow* game = nullptr;
+        for (const GameRow& candidate : library_view.games) {
+            if (candidate.tag != tag)
+                continue;
+            if (candidate.relative == recent.relative && candidate.volume_id == recent.volume) {
+                game = &candidate;
+                break;
+            }
+            row += 1;
+        }
+        if (game == nullptr)
+            continue;
+        model.recents_row = model.row;
+        model.system_index = system;
+        model.row = row;
+        selected_tag = tag;
+        selected_library = game->library;
+        selected_relative = game->relative;
+        selected_volume = game->volume_id;
+        model.back_screen = Screen::Recents;
         model.screen = Screen::Details;
         return true;
     }
@@ -2884,7 +2970,7 @@ void show_screen(Rml::ElementDocument* document) {
     const bool games_backdrop = model.screen == Screen::Details && model.back_screen == Screen::Games;
     page("games", model.screen == Screen::Games || games_backdrop);
     page("collections", model.screen == Screen::Collections);
-    page("collection", model.screen == Screen::Collection);
+    page("collection", model.screen == Screen::Collection || model.screen == Screen::Recents);
     page("details", model.screen == Screen::Details);
     page("status", model.screen == Screen::Status);
     page("quick", model.screen == Screen::Quick);
@@ -2893,7 +2979,8 @@ void show_screen(Rml::ElementDocument* document) {
     page("about", model.screen == Screen::About);
     const bool games_section = model.screen == Screen::Home || model.screen == Screen::Library ||
                                model.screen == Screen::Games || model.screen == Screen::Collections ||
-                               model.screen == Screen::Collection || model.screen == Screen::Details;
+                               model.screen == Screen::Collection || model.screen == Screen::Recents ||
+                               model.screen == Screen::Details;
     const bool settings_section = model.screen == Screen::Settings || model.screen == Screen::Appearance ||
                                   model.screen == Screen::About;
     const bool rail = model.focus == Focus::Rail;
@@ -2926,6 +3013,9 @@ void show_screen(Rml::ElementDocument* document) {
                 heading = display_system_name(system.title, system.tag);
             }
         }
+    } else if (model.screen == Screen::Recents) {
+        heading = "Recently Played";
+        count = std::to_string(model.list_count) + (model.list_count == 1 ? " game" : " games");
     } else if (model.screen == Screen::Collections) {
         heading = "Collections";
         count = std::to_string(model.list_count) + (model.list_count == 1 ? " list" : " lists");
@@ -3015,7 +3105,7 @@ void show_screen(Rml::ElementDocument* document) {
     if (Rml::Element* list = document->GetElementById("collection-list"))
         list->SetInnerRML(list_rml(Screen::Collections));
     if (Rml::Element* list = document->GetElementById("collection-games"))
-        list->SetInnerRML(list_rml(Screen::Collection));
+        list->SetInnerRML(list_rml(model.screen == Screen::Recents ? Screen::Recents : Screen::Collection));
     if (Rml::Element* body = document->GetElementById("detail-body"))
         body->SetInnerRML(detail_rml());
     {
@@ -3115,6 +3205,8 @@ const char* screen_name() {
         return "collections";
     if (model.screen == Screen::Collection)
         return "collection";
+    if (model.screen == Screen::Recents)
+        return "recents";
     if (model.screen == Screen::Details)
         return "details";
     if (model.screen == Screen::Status)
@@ -3174,6 +3266,8 @@ bool script_matches(const std::string& cond) {
     const std::string value = cond.substr(eq + 1);
     if (key == "screen")
         return value == screen_name();
+    if (key == "recents")
+        return (model.recents_first ? "1" : "0") == value;
     if (key == "held")
         return (selection_held ? "1" : "0") == value;
     if (key == "ready") {
@@ -3725,8 +3819,10 @@ int shell_main(int argc, char** argv) {
                 if (!quick_running.load() && !quick_reading.load() && !quick_press_pending.load())
                     quick_expect.store(false);
             }
-            if (prefs_dirty.exchange(false))
+            if (prefs_dirty.exchange(false)) {
                 dirty = true;
+                model.recents_first = recents_count() > 0;
+            }
             dispatch_quick_press();
             start_deferred_pico();
             if (pico_dirty.exchange(false)) {

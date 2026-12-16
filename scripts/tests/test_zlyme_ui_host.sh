@@ -38,7 +38,7 @@ c++ -std=c++17 -Wall -Wextra -Werror -DZLYME_UI_HOST_TEST -DRMLUI_SDL_VERSION_MA
 	-o "$work/zlyme-ui" \
 	"$src/shell_model.cpp" "$src/shell_view.cpp" "$src/os_status.cpp" "$src/tool_parse.cpp" \
 	"$src/probe_result.cpp" "$src/probe_notify.cpp" "$src/library.cpp" \
-	"$src/launch_record.cpp" "$src/prefs.cpp" \
+	"$src/launch_record.cpp" "$src/prefs.cpp" "$src/text_store.cpp" "$src/recents.cpp" \
 	"$src/screenshot_path.cpp" "$src/tracer.cpp" \
 	"$rmlui/Backends/RmlUi_Platform_SDL.cpp" \
 	"$rmlui/Backends/RmlUi_Renderer_SDL.cpp" \
@@ -168,6 +168,8 @@ run_script() {
 		ZLYME_UI_TOOL_ROOT="$work" \
 		ZLYME_SYSTEMS_DIR="${ZLYME_UI_SYSTEMS:-$ROOT/package/system/zlyme-systems}" \
 		ZLYME_UI_PREFS="${ZLYME_UI_PREFS:-$work/prefs-unused.tsv}" \
+		ZLYME_UI_RECENTS="${ZLYME_UI_RECENTS:-$work/recents-unused.tsv}" \
+		ZLYME_EXEC_CONFIRMED="${ZLYME_EXEC_CONFIRMED:-$work/no-exec-receipt}" \
 		ZLYME_UI_THEME="$ROOT/package/system/zlyme-ui/theme" \
 		ZLYME_UI_RENDER_DRIVER="${ZLYME_UI_RENDER_DRIVER:-software}" \
 		ZLYME_UI_INPUT="$input" \
@@ -2169,5 +2171,26 @@ EOF
 ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
 	run_script pref-ambiguous "$work/id-a" "$work/id-both-libs" "$work/id-gen" "$work/id-both-vol" "$work/pref-ambiguous.txt" key
 [ ! -e "$work/prefdir/prefs.tsv" ] || fail "an ambiguous volume id was written"
+
+printf 'zlyme-recents 1\n%s\t%s\t%s\n%s\t%s\t%s\nend\n' \
+	uuid-pref 'Roms/Game Boy (GB)/Alpha.gb' aa \
+	uuid-other 'Roms/Game Boy (GB)/Alpha.gb' bb > "$work/prefdir/recents.tsv"
+rm -f "$work/prefdir/prefs.tsv"
+cat > "$work/pref-recents.txt" << EOF
+wait screen=library ready=1 recents=1
+key confirm
+wait screen=recents row=0
+key confirm
+wait screen=details pemu=gambatte
+key back
+wait screen=recents row=0
+key down
+key confirm
+wait screen=recents row=1
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_RECENTS="$work/prefdir/recents.tsv" \
+	ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-recents "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-recents.txt" key
 
 echo "zlyme-ui host ok"

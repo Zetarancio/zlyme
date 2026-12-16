@@ -1,13 +1,9 @@
 #include "prefs.h"
 
-#include <cerrno>
-#include <cstring>
+#include "text_store.h"
+
 #include <string>
 #include <vector>
-
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 namespace zlyme {
 namespace {
@@ -17,7 +13,7 @@ constexpr std::size_t kMaxLine = 1024;
 constexpr std::size_t kMaxFile = 64 * 1024;
 
 #ifdef ZLYME_UI_HOST_TEST
-PrefsFault prefs_fault = PrefsFault::None;
+TextFault prefs_fault = TextFault::None;
 #endif
 
 bool utf8_ok(const std::string& text) {
@@ -127,20 +123,6 @@ bool emulator_ok(const std::string& id) {
     return utf8_ok(id);
 }
 
-std::string dirname_of(const std::string& path) {
-    const auto slash = path.find_last_of('/');
-    if (slash == std::string::npos)
-        return ".";
-    if (slash == 0)
-        return "/";
-    return path.substr(0, slash);
-}
-
-bool real_dir(const std::string& path) {
-    struct stat st;
-    return lstat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode) && !S_ISLNK(st.st_mode);
-}
-
 PrefsFile marked(PrefsStatus status) {
     PrefsFile file;
     file.status = status;
@@ -238,23 +220,6 @@ PrefsFile parse_prefs(const std::string& body) {
     return file;
 }
 
-bool read_fd(int fd, std::string* body) {
-    body->clear();
-    char buf[4096];
-    while (body->size() <= kMaxFile) {
-        const ssize_t n = read(fd, buf, sizeof buf);
-        if (n < 0) {
-            if (errno == EINTR)
-                continue;
-            return false;
-        }
-        if (n == 0)
-            return true;
-        body->append(buf, static_cast<std::size_t>(n));
-    }
-    return true;
-}
-
 std::string serialize(const std::vector<PrefsRow>& rows) {
     std::string body = "zlyme-prefs 1\n";
     for (const PrefsRow& row : rows) {
@@ -288,27 +253,18 @@ const PrefsRow* find_pref(const PrefsFile& file, const std::string& volume, cons
 }
 
 PrefsFile load_prefs(const std::string& path) {
-    struct stat st;
-    if (lstat(path.c_str(), &st) != 0)
-        return marked(errno == ENOENT ? PrefsStatus::Absent : PrefsStatus::Unreadable);
-    if (S_ISLNK(st.st_mode) || !S_ISREG(st.st_mode))
-        return marked(PrefsStatus::Invalid);
-    const int fd = open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
-    if (fd < 0)
-        return marked(errno == ENOENT ? PrefsStatus::Absent : PrefsStatus::Unreadable);
-    struct stat opened;
-    if (fstat(fd, &opened) != 0 || !S_ISREG(opened.st_mode)) {
-        close(fd);
-        return marked(PrefsStatus::Invalid);
-    }
     std::string body;
-    const bool got = read_fd(fd, &body);
-    close(fd);
-    if (!got)
+    switch (read_regular(path, &body, kMaxFile)) {
+    case TextRead::Absent:
+        return marked(PrefsStatus::Absent);
+    case TextRead::Unreadable:
         return marked(PrefsStatus::Unreadable);
-    if (body.size() > kMaxFile)
+    case TextRead::Invalid:
         return marked(PrefsStatus::Invalid);
-    return parse_prefs(body);
+    case TextRead::Ok:
+        return parse_prefs(body);
+    }
+    return marked(PrefsStatus::Unreadable);
 }
 
 PublishResult publish_prefs(const std::string& path, const std::vector<PrefsRow>& rows, std::string* error) {
@@ -317,115 +273,58 @@ PublishResult publish_prefs(const std::string& path, const std::vector<PrefsRow>
             *error = why;
         return PublishResult::Rejected;
     };
-    auto io = [&](const char* why) {
-        if (error != nullptr)
-            *error = why;
-        return PublishResult::IoError;
-    };
     if (path.empty() || path.find('\0') != std::string::npos || path.front() != '/')
         return reject("path");
     const std::string body = serialize(rows);
     const PrefsFile candidate = parse_prefs(body);
     if (candidate.status != PrefsStatus::Ready || candidate.rows.size() != rows.size())
         return reject("candidate");
-    const std::string parent = dirname_of(path);
-    if (!real_dir(parent)) {
-        const std::string grand = dirname_of(parent);
-        if (!real_dir(grand) || mkdir(parent.c_str(), 0755) != 0 || !real_dir(parent))
-            return reject("directory");
-    }
     const PrefsFile live = load_prefs(path);
-    if (live.status == PrefsStatus::Unreadable)
-        return io("unreadable");
-    if (live.status == PrefsStatus::Invalid || live.status == PrefsStatus::Newer)
-        return reject(live.status == PrefsStatus::Newer ? "schema" : "invalid");
-    std::string tmpl = parent + "/.prefs.XXXXXX";
-    const int fd = mkstemp(tmpl.data());
-    if (fd < 0)
-        return io("temp");
-    auto fail_temp = [&](const char* why) {
-        close(fd);
-        unlink(tmpl.c_str());
-        return io(why);
-    };
-    std::size_t wrote = 0;
-    while (wrote < body.size()) {
-        ssize_t n = 0;
+    TextFault* hook = nullptr;
 #ifdef ZLYME_UI_HOST_TEST
-        if (prefs_fault == PrefsFault::ZeroWrite) {
-            prefs_fault = PrefsFault::None;
-            n = 0;
-        } else
+    hook = &prefs_fault;
 #endif
-            n = write(fd, body.data() + wrote, body.size() - wrote);
-        if (n < 0) {
-            if (errno == EINTR)
-                continue;
-            return fail_temp("write");
-        }
-        if (n == 0)
-            return fail_temp("write");
-        wrote += static_cast<std::size_t>(n);
-    }
-    int synced = 0;
-#ifdef ZLYME_UI_HOST_TEST
-    if (prefs_fault == PrefsFault::Fsync) {
-        prefs_fault = PrefsFault::None;
-        synced = -1;
-        errno = EIO;
-    } else
-#endif
-        synced = fsync(fd);
-    if (synced != 0)
-        return fail_temp("fsync");
-    if (close(fd) != 0) {
-        unlink(tmpl.c_str());
-        return io("write");
-    }
-#ifdef ZLYME_UI_HOST_TEST
-    if (prefs_fault == PrefsFault::Rename) {
-        prefs_fault = PrefsFault::None;
-        unlink(tmpl.c_str());
-        return io("rename");
-    }
-#endif
-    if (rename(tmpl.c_str(), path.c_str()) != 0) {
-        unlink(tmpl.c_str());
-        return io("rename");
-    }
-    bool dir_open_fault = false;
-    bool dir_sync_fault = false;
-#ifdef ZLYME_UI_HOST_TEST
-    if (prefs_fault == PrefsFault::DirOpen) {
-        prefs_fault = PrefsFault::None;
-        dir_open_fault = true;
-    } else if (prefs_fault == PrefsFault::DirSync) {
-        prefs_fault = PrefsFault::None;
-        dir_sync_fault = true;
-    }
-#endif
-    if (!dir_open_fault && !dir_sync_fault) {
-        const int dir = open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-        if (dir < 0) {
-            dir_open_fault = true;
-        } else {
-            const int dir_synced = fsync(dir);
-            const int err = errno;
-            close(dir);
-            if (dir_synced != 0 && err != EINVAL && err != ENOTSUP && err != EOPNOTSUPP)
-                dir_sync_fault = true;
-        }
-    }
-    if (dir_open_fault || dir_sync_fault) {
-        if (error != nullptr)
-            *error = dir_open_fault ? "directory open" : "directory sync";
+    const TextResult published = publish_bytes(path, body, ".prefs.XXXXXX",
+                                               live.status == PrefsStatus::Absent || live.status == PrefsStatus::Ready,
+                                               live.status == PrefsStatus::Unreadable,
+                                               live.status == PrefsStatus::Invalid || live.status == PrefsStatus::Newer,
+                                               hook, error);
+    switch (published) {
+    case TextResult::Published:
+        return PublishResult::Published;
+    case TextResult::Uncertain:
         return PublishResult::Uncertain;
+    case TextResult::Rejected:
+        return PublishResult::Rejected;
+    case TextResult::IoError:
+        return PublishResult::IoError;
     }
-    return PublishResult::Published;
+    return PublishResult::IoError;
 }
 
 #ifdef ZLYME_UI_HOST_TEST
-void prefs_set_fault(PrefsFault fault) { prefs_fault = fault; }
+void prefs_set_fault(PrefsFault fault) {
+    switch (fault) {
+    case PrefsFault::None:
+        prefs_fault = TextFault::None;
+        break;
+    case PrefsFault::ZeroWrite:
+        prefs_fault = TextFault::ZeroWrite;
+        break;
+    case PrefsFault::Fsync:
+        prefs_fault = TextFault::Fsync;
+        break;
+    case PrefsFault::Rename:
+        prefs_fault = TextFault::Rename;
+        break;
+    case PrefsFault::DirOpen:
+        prefs_fault = TextFault::DirOpen;
+        break;
+    case PrefsFault::DirSync:
+        prefs_fault = TextFault::DirSync;
+        break;
+    }
+}
 #endif
 
 }  // namespace zlyme

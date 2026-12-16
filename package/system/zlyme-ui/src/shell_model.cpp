@@ -4,6 +4,10 @@ namespace zlyme {
 
 namespace {
 
+int library_lead(const Model* model) {
+    return (model->recents_first ? 1 : 0) + (model->collections_first ? 1 : 0);
+}
+
 void enter_list(Model* model, Screen screen, int row) {
     model->screen = screen;
     model->row = row;
@@ -17,7 +21,7 @@ bool keeps_unavailable_selection(Screen screen, Action action) {
     if (action != Action::Up && action != Action::Down)
         return true;
     return screen != Screen::Games && screen != Screen::Collection && screen != Screen::Library &&
-           screen != Screen::Collections;
+           screen != Screen::Collections && screen != Screen::Recents;
 }
 
 void note_navigation(bool* held, Screen screen, Action action) {
@@ -33,7 +37,8 @@ bool settings_family(Screen screen) {
 
 void remember_games(Model* model) {
     if (model->screen == Screen::Library || model->screen == Screen::Games ||
-        model->screen == Screen::Collections || model->screen == Screen::Collection) {
+        model->screen == Screen::Collections || model->screen == Screen::Collection ||
+        model->screen == Screen::Recents) {
         model->games_place = model->screen;
         model->games_row = model->row;
         model->games_count = model->list_count;
@@ -146,7 +151,8 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
         return;
     }
     if (model->screen == Screen::Library || model->screen == Screen::Games ||
-        model->screen == Screen::Collections || model->screen == Screen::Collection) {
+        model->screen == Screen::Collections || model->screen == Screen::Collection ||
+        model->screen == Screen::Recents) {
         const int count = model->list_count;
         if (action == Action::Up && count > 0 && model->row > 0)
             model->row -= 1;
@@ -157,19 +163,23 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
             model->focus = Focus::Rail;
         } else if (action == Action::Back) {
             if (model->screen == Screen::Games)
-                enter_list(model, Screen::Library, model->system_index + (model->collections_first ? 1 : 0));
+                enter_list(model, Screen::Library, model->system_index + library_lead(model));
             else if (model->screen == Screen::Collection)
                 enter_list(model, Screen::Collections, model->collection_index);
             else if (model->screen == Screen::Collections)
+                enter_list(model, Screen::Library, model->recents_first ? 1 : 0);
+            else if (model->screen == Screen::Recents)
                 enter_list(model, Screen::Library, 0);
             else
                 model->focus = Focus::Rail;
         } else if (action == Action::Confirm && model->screen == Screen::Library &&
                    count > 0 && model->row >= 0 && model->row < count) {
-            if (model->collections_first && model->row == 0)
+            if (model->recents_first && model->row == 0)
+                enter_list(model, Screen::Recents, 0);
+            else if (model->collections_first && model->row == (model->recents_first ? 1 : 0))
                 enter_list(model, Screen::Collections, 0);
             else {
-                model->system_index = model->row - (model->collections_first ? 1 : 0);
+                model->system_index = model->row - library_lead(model);
                 enter_list(model, Screen::Games, 0);
             }
         } else if (action == Action::Confirm && model->screen == Screen::Games &&
@@ -291,6 +301,8 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
             model->focus = Focus::Content;
             if (model->back_screen == Screen::Collection)
                 model->row = model->collection_row;
+            else if (model->back_screen == Screen::Recents)
+                model->row = model->recents_row;
             remember_games(model);
         }
         return;

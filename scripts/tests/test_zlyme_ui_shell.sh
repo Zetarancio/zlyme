@@ -12,8 +12,11 @@ c++ -std=c++17 -Wall -Wextra -Werror -I"$src" -o "$work/shell" \
 c++ -std=c++17 -Wall -Wextra -Werror -I"$src" -o "$work/launch" "$src/launch_record.cpp" "$src/launch_record_test.cpp"
 "$work/launch"
 c++ -std=c++17 -Wall -Wextra -Werror -DZLYME_UI_HOST_TEST -I"$src" -o "$work/prefs" \
-	"$src/prefs.cpp" "$src/prefs_test.cpp"
+	"$src/prefs.cpp" "$src/text_store.cpp" "$src/prefs_test.cpp"
 "$work/prefs"
+c++ -std=c++17 -Wall -Wextra -Werror -DZLYME_UI_HOST_TEST -I"$src" -o "$work/recents" \
+	"$src/recents.cpp" "$src/text_store.cpp" "$src/prefs.cpp" "$src/recents_test.cpp"
+"$work/recents"
 # The production library preparation applies ZLYME_LAUNCH_EMU over zlyme-prefs.txt.
 mkdir -p "$work/legacy-card/Roms/Game Boy (GB)" "$work/legacy-card/Bios" "$work/legacy-run"
 printf 'x\n' > "$work/legacy-card/Roms/Game Boy (GB)/One.gb"
