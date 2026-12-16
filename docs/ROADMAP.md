@@ -12,9 +12,11 @@ Phase 18 is closed, 2026-11-21, after `zlyme44.5` was published and this documen
 
 ## Next action
 
-Documentation reconciliation is the priority before further Phase 21 feature development. Review the frontend/session Architecture unit on `phase-21-frontend-contract`, then reconcile Maintenance and the remaining canonical owners one unit at a time under WRITING. No unapproved retirement or wholesale rewrite. The [Phase 21 plan](research/phase-21-plan.md#consolidation-before-further-screen-expansion) owns the sequence and acceptance checks.
+The frontend/session Architecture unit is reconciled. Continue documentation reconciliation with Maintenance and the remaining canonical owners under WRITING; documentation stays the priority. The [Phase 21 plan](research/phase-21-plan.md#consolidation-before-further-screen-expansion) owns the sequence.
 
-21A is accepted for planning. 21B is implemented, but the complete SDL3 snapshot and native product root have not been accepted on the Flip. 21C–21F remain open. The native shell has host-tested layout, library, Quick Menu, preferences and bounded RetroArch recents; Settings is incomplete, and NextUI remains the boot frontend. After documentation acceptance, finish shared-component consolidation and neutral-runtime extraction, then remaining 21E–21G, migration (21H), integrated hardware acceptance (21I), legacy retirement (21J1) and final contract reconciliation (21J2). HDMI is a hardware gate. No intermediate merge, Phase 21 OTA or release; 21J3 and zlyme45 publication require separate approval. Reconcile release-only changes onto the development branch when needed, without merging it into main.
+After documentation acceptance, finish the necessary 21C shared-runtime extraction and establish a native-only development build. Bring forward the implementation-removal part of 21J1 when its dependency, build, runtime, recovery and applicable hardware gates pass; do not wait for all Settings and Tools screens. Preserve a pinned pre-cutover reference. Until that gate NextUI remains the boot frontend. Released main and zlyme44.6 stay unchanged.
+
+21A is accepted for planning. 21B is implemented, but the complete SDL3 snapshot and native product root have not been accepted on the Flip. 21C–21F remain open. After development cutover, consolidate shared native components and complete 21D–21G, data migration (21H), integrated hardware acceptance including HDMI (21I), final legacy-absence audit (21J1), and final contract reconciliation (21J2). No intermediate merge or public Phase 21 release. 21J3, device installation and zlyme45 publication retain their separate authorizations.
 
 ## Blockers and deferred work
 
