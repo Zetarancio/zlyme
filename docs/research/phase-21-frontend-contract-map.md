@@ -37,7 +37,8 @@ Section 11 retains the Phase 20 PAK ownership, pidfd, cleanup latch, proxy, rese
 
 - Phase 21 active Architecture: 139892 UTF-8 bytes.
 - Previous proposal Architecture: 146609 UTF-8 bytes.
-- This proposed Architecture, after the source corrections: 120036 UTF-8 bytes.
-- Reduction from active: 19856 bytes. From the previous proposal's 146609 bytes: 26573 bytes.
-- The local review measured 19851 added Architecture bytes against 40055 removed before the policy-owner clarification. That ratio (0.49) already exceeds the ordinary-retirement maximum of 0.20. The complete proposal must also count the positive additions to this review map, as required by WRITING. Recompute gross additions and removals against the active baseline before acceptance. The exception must be explicit, limited to this unit, and include the temporary map.
+- This proposed Architecture: 120821 UTF-8 bytes.
+- Gross Architecture bytes removed against `bd6f6002`: 40055. Gross Architecture bytes added: 20984.
+- This map is a new file. Its positive additions are 8352 UTF-8 bytes, and it removes nothing.
+- Gross positive documentation bytes added, Architecture plus this map: 29336. Net reduction: 10719. Ordinary-retirement ratio: 0.732. The maximum is 0.20. This unit exceeds it. Acceptance of that exception has to name this unit and include the temporary map.
 - The map is a temporary review artifact, not a new permanent architecture or history file. Retire it by the same policy after acceptance.
