@@ -57,7 +57,9 @@ grep -F -q 'Flash (FLASH)' "$ROOT/package/system/nextui/rom-dirs.txt"
 grep -F -q 'FLASH: swf' "$ROOT/package/system/nextui/rom-exts.txt"
 grep -F -q 'auto_update=0' \
 	"$ROOT/package/system/nextui/paks/Tools/Music Player.pak/launch.sh"
-if grep -F -q 'rm -rf $(TARGET_DIR)/usr/share/nextui/paks/Emus' \
+grep -F -q 'rm -rf $(TARGET_DIR)/usr/share/nextui/paks/Emus/FLASH.pak' \
+	"$ROOT/package/system/nextui/nextui.mk"
+if grep -E -q 'rm -rf[[:space:]]+"?\$\(TARGET_DIR\)/usr/share/nextui/paks/Emus/?"?([[:space:]]|$)' \
 	"$ROOT/package/system/nextui/nextui.mk"; then
 	echo "nextui.mk still deletes the Emus tree" >&2
 	fail=1

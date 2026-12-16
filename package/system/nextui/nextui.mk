@@ -174,6 +174,8 @@ define NEXTUI_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/share/nextui/paks/Tools/Autocal.pak \
 		"$(TARGET_DIR)/usr/share/nextui/paks/Tools/Joystick Calibration.pak"
 	# FLASH.pak has no license file, so it stays in this package.
+	# Recreate only this owned pak, including on an incremental rebuild.
+	rm -rf $(TARGET_DIR)/usr/share/nextui/paks/Emus/FLASH.pak
 	$(INSTALL) -D -m 0755 $(NEXTUI_PKGDIR)/paks/Emus/FLASH.pak/launch.sh \
 		$(TARGET_DIR)/usr/share/nextui/paks/Emus/FLASH.pak/launch.sh
 	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/paks/Emus/FLASH.pak/pak.json \
