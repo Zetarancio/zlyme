@@ -11,7 +11,7 @@ fail() {
 
 SEED=$ROOT/package/system/nextui/zlyme/zlyme-stock-seed
 SYNC=$ROOT/package/system/nextui/zlyme/zlyme-core-sync
-RA=$ROOT/package/system/nextui/zlyme/ra-run.sh
+RA=$ROOT/package/system/zlyme-session/ra-run.sh
 CLEAN=$ROOT/package/system/nextui/zlyme/zlyme-game-cleanup.sh
 STOCK=$ROOT/board/my355/fsoverlay/usr/share/zlyme/retroarch/retroarch.cfg
 FLY=$ROOT/board/my355/fsoverlay/usr/share/zlyme/emu-defaults/flycast/emu.cfg

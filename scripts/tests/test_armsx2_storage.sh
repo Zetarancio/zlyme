@@ -160,7 +160,7 @@ cmp -s "$bios_line/scph10000.bin" "$card_b/Bios/PS2/scph10000.bin" \
 [ -f "$card_a/Saves/PS2/Mcd001.ps2" ] || fail "existing memory card disappeared"
 
 # RetroArch's session file, not the core environment, chooses its state directory.
-RA="$ROOT/package/system/nextui/zlyme/ra-run.sh"
+RA="$ROOT/package/system/zlyme-session/ra-run.sh"
 sys=$work/sys
 mkdir -p "$sys" "$work/ra-cfg/retroarch" "$work/ra-bios" "$work/Game Saves/PS2" \
 	"$work/Game Saves/GBA"

@@ -63,7 +63,7 @@ if grep -n zlyme_library_for "$ROOT/package/system/nextui/paks/Emus/PICO.pak/lau
 	echo "PICO/P8 resolve after pak-log" >&2
 	exit 1
 fi
-if ! grep -q 'ZLYME_RESOLVED_ROM' "$ROOT/package/system/nextui/zlyme/ra-run.sh"; then
+if ! grep -q 'ZLYME_RESOLVED_ROM' "$ROOT/package/system/zlyme-session/ra-run.sh"; then
 	echo "ra-run always resolves" >&2
 	exit 1
 fi

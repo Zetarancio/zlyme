@@ -10,7 +10,7 @@ fail() {
 	exit 1
 }
 
-RA=$ROOT/package/system/nextui/zlyme/ra-run.sh
+RA=$ROOT/package/system/zlyme-session/ra-run.sh
 LAUNCH=$ROOT/package/system/nextui/paks/Tools/RetroArch.pak/launch.sh
 ETC=$ROOT/board/my355/fsoverlay/etc/retroarch.cfg
 SEED=$ROOT/board/my355/fsoverlay/usr/share/zlyme/retroarch/retroarch.cfg

@@ -5,7 +5,7 @@ ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 LAUNCH=$ROOT/package/system/zlyme-session/pak-launch.sh
 SESSION=$ROOT/package/system/zlyme-session/zlyme-session
 AUDIO=$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-audio
-RA=$ROOT/package/system/nextui/zlyme/ra-run.sh
+RA=$ROOT/package/system/zlyme-session/ra-run.sh
 if [ -n "${NEXTUI_ROOT:-}" ]; then
 	NROOT=$NEXTUI_ROOT
 else

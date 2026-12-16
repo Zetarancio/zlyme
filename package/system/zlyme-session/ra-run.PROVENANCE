@@ -1,0 +1,14 @@
+ra-run.sh
+
+This script was written in this repository. Its first version is
+ae9164c94fde24791d3c66511d0e80d7d726f6f3. It is not a file from
+LoveRetro/NextUI or from MinUI.
+
+The NextUI package license is PolyForm Noncommercial 1.0.0. That
+license covers the vendored NextUI sources named by
+package/system/nextui/LICENSE and NOTICE. It does not identify this
+script as NextUI upstream source.
+
+The script is Zlyme-authored work. It is distributed under the MIT
+license in LICENSE in this directory. The session package license
+is not what makes that true. The file had no separate inbound license.

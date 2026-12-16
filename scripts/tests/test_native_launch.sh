@@ -173,7 +173,7 @@ export ZLYME_RA_POLICY=$work/bin/zlyme-ra-policy
 # The production script resolves -L before exec. A missing system core
 # falls through to the request; the user core is selected first.
 if ! ZLYME_INPUT_SYS=$work/empty-sys ZLYME_UDEV_DATA=$work/empty-udev \
-	sh "$ROOT/package/system/nextui/zlyme/ra-run.sh" -L "$work/cores/missing_libretro.so" "$rom" \
+	sh "$ROOT/package/system/zlyme-session/ra-run.sh" -L "$work/cores/missing_libretro.so" "$rom" \
 	> "$work/ra-out" 2>"$work/ra-err"; then
 	echo "ra-run failed: $(cat "$work/ra-err")" >&2
 	fail "ra-run did not reach the stub retroarch"
@@ -186,7 +186,7 @@ mkdir -p "$work/cfg/retroarch/cores"
 rm -f "$work/cores/picodrive_libretro.so"
 native_backend_ok MD picodrive || fail "the default writable core directory was ignored"
 if ! ZLYME_INPUT_SYS=$work/empty-sys ZLYME_UDEV_DATA=$work/empty-udev \
-	sh "$ROOT/package/system/nextui/zlyme/ra-run.sh" -L "$work/cores/missing_libretro.so" "$rom" \
+	sh "$ROOT/package/system/zlyme-session/ra-run.sh" -L "$work/cores/missing_libretro.so" "$rom" \
 	> "$work/ra-out" 2>"$work/ra-err"; then
 	echo "ra-run failed: $(cat "$work/ra-err")" >&2
 	fail "ra-run did not use the default writable directory"

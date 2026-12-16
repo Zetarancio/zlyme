@@ -3,7 +3,7 @@
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 policy=$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-ra-policy
-run=$ROOT/package/system/nextui/zlyme/ra-run.sh
+run=$ROOT/package/system/zlyme-session/ra-run.sh
 fail() { echo "ra-policy: $*" >&2; exit 1; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

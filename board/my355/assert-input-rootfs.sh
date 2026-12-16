@@ -128,7 +128,7 @@ if [ "$(readlink "$tmp/usr/sbin/nextui-session")" != zlyme-session ]; then
 fi
 check_copy package/system/zlyme-session/pak-input.sh usr/share/zlyme/pak-input.sh
 check_copy package/system/nextui/zlyme/gamecontrollerdb.txt usr/lib/gamecontrollerdb.txt
-check_copy package/system/nextui/zlyme/ra-run.sh usr/bin/ra-run
+check_copy package/system/zlyme-session/ra-run.sh usr/bin/ra-run
 check_copy package/emulators/pico8/start_pico8.sh usr/bin/pico8
 check_copy package/emulators/dsperate/start_dsperate.sh usr/bin/start_dsperate
 check_copy package/emulators/libretro-dolphin/start_dolphin.sh usr/bin/start_dolphin

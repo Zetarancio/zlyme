@@ -3,7 +3,7 @@
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 PAK=$ROOT/package/system/zlyme-session/pak-log.sh
-RA=$ROOT/package/system/nextui/zlyme/ra-run.sh
+RA=$ROOT/package/system/zlyme-session/ra-run.sh
 EMUS=$ROOT/package/system/nextui/paks/Emus
 TOOLS=$ROOT/package/system/nextui/paks/Tools
 
