@@ -141,7 +141,7 @@ Consumers are `nextui.elf`, `settings.elf`, `minui-presenter`, `minui-list`, and
 | sdk.leds | keep | 21F | `zlyme-led`. |
 | sdk.ra | redesign | 21F | `settings.elf` links the offline ledger and can submit pending unlocks. Minarch, the unlock writer, is not built. |
 | sdk.audio | keep | 21C2 | `zlyme-audio`, `zlyme-jackd`, PipeWire. |
-| sdk.msettings | replace | 21C2 | libmsettings and `/SharedSettings`; host is `zlyme-keylidmon`. |
+| sdk.msettings | replace | 21C2 | libmsettings and `/SharedSettings`. `zlyme-keylidmon` is the host and also links the library. `nextui.elf` and `settings.elf` link it too. Do not move the library until that daemon has another host. |
 
 ### Architecture contracts
 
@@ -211,7 +211,7 @@ The importer reads legacy files and does not write them. A generation commits on
 | O2 | Wi-Fi and Bluetooth enabled state is a `zlyme-ctl` flag and a mirror in `minuisettings.txt`. | 21F |
 | O3 | Timezone is a TZif file, a zone-name file, and an index in `minuisettings.txt`. | 21C2 |
 | O4 | `zlyme-keylidmon` writes `msettings.bin` under a frontend-named directory. | 21C2 |
-| O5 | `ra-run.sh` calls `zlyme-ra-policy` and does not parse settings or search the source tree. The policy command reads the OS `ra-policy` file when it exists. Otherwise it still reads `minuisettings.txt`. `zlyme-card-defaults` still edits that file. The fallback retires at 21J1. | 21J1 |
+| O5 | `zlyme-session` installs the one path `/usr/bin/ra-run`. The script was written in this repository, first commit `ae9164c9`, and is not LoveRetro NextUI source. The earlier install was `nextui.mk`. It calls `zlyme-ra-policy` and does not parse settings. The legacy `minuisettings.txt` fallback, which `zlyme-card-defaults` still edits, retires at 21J1. Architecture section 11 states the file-selection rule. | 21J1 |
 | O6 | Readers and writers share one file and `.zlyme-prefs.lock` in that file's directory. The path chosen when the lock is taken is the path written. `ZLYME_PREFS_FILE` wins when set. Otherwise the OS file is used when it exists, and a new write creates it. An existing NextUI `zlyme-prefs.txt` is used only while the OS file is absent. The bytes are not moved in this phase. | 21H |
 | O7 | The achievements account, with a plaintext password, shares a file with appearance settings. | 21F, 21H |
 | O8 | The Settings backup takes all of `/storage/.config`. See K3. | 21H |
@@ -267,7 +267,7 @@ Engineering decisions, each with a recommended default in the review ledger:
 
 ## Evidence limits
 
-No card was read, so nothing here says what a card contains. The trees that emulators create under the legacy `HOME` were not enumerated. Crash behavior of a rename on the storage volume was not tested. Allowed ranges of retained settings were not re-read. The Moonlight UI's real state location and the program that reaches the Bluetooth rate limit were not traced to the end. The unlock writer is Minarch, which this recipe does not build. Whether a card holds a ledger was not read. On 2026-12-14, `zlyme-ui --shell` is an opt-in labelled shell with a read-only grouped system and game list. 21D is not hardware-accepted. The fallback face is the packaged DejaVu Sans named in the phase plan. Its Buildroot license metadata names MIT and Bitstream-Vera. Launch is not implemented. Hosted source CI still sets `ZLYME_UDEV_NAMESPACE=0` and does not run the synthetic udev event. Correction, 2026-12-15: the host shell can write a launch record when a session token is present. That sentence does not accept a device launch. Settings, Appearance, and About are informational host screens. Preferences and recents are not written.
+No card was read, so nothing here says what a card contains. The trees that emulators create under the legacy `HOME` were not enumerated. Crash behavior of a rename on the storage volume was not tested. Allowed ranges of retained settings were not re-read. The Moonlight UI's real state location and the program that reaches the Bluetooth rate limit were not traced to the end. The unlock writer is Minarch, which this recipe does not build. Whether a card holds a ledger was not read. On 2026-12-14, `zlyme-ui --shell` is an opt-in labelled shell with a read-only grouped system and game list. 21D is not hardware-accepted. The fallback face is the packaged DejaVu Sans named in the phase plan. Its Buildroot license metadata names MIT and Bitstream-Vera. Launch is not implemented. Hosted source CI still sets `ZLYME_UDEV_NAMESPACE=0` and does not run the synthetic udev event. Correction, 2026-12-15: the host shell can write a launch record when a session token is present. That sentence does not accept a device launch. Settings, Appearance, and About are informational host screens. Preferences and recents were not written on that date. That sentence is historical. Architecture section 11 is the current contract: both files are written, and launch accounting exists.
 
 ## 21A4 decisions
 
@@ -280,5 +280,5 @@ These are recommendations. None is shipped, and none is implemented.
 | dec.writer | Frontend reset, import, and restore share one writer. | 21H |
 | dec.package | One package, `package/system/zlyme-ui/`, in this repository. No private build dependency. | 21A5 |
 | dec.import | Per-file license manifest before any private source or asset is copied. | 21A5 |
-| dec.tools | Native screens. Apostrophe, presenter, list, `nextval.elf`, and `show.elf` are gone at 21J1. | 21G, 21J1 |
+| dec.tools | Native screens. Apostrophe, presenter, list, and `nextval.elf` retire with the NextUI frontend. `show.elf` is still called by `zlyme-session` for a rejected launch and by several Tools paks. It is not a permanent neutral package; it stays until those callers have a replacement. | 21G, 21J1 |
 | dec.adapters | Fixed paths and argument vectors over the commands that exist. No shell-string adapter. | 21C1, 21F |
