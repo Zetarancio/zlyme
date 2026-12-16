@@ -49,7 +49,6 @@
 #include <poll.h>
 #include <sys/stat.h>
 #include <sys/inotify.h>
-#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -82,7 +81,7 @@ void start_quick(int row, int direction);
 void start_quick_read();
 void stop_quick();
 void stop_prefs();
-void note_prefs_choice(const GameRow& game, const std::string& emulator, bool available);
+void note_prefs_choice(const GameRow& game, const Publication& seen, const std::string& emulator, bool available);
 void stop_pico();
 void abandon_launch();
 std::string about_rml();
@@ -1242,6 +1241,13 @@ std::mutex prefs_mu;
 PrefsFile prefs_cache;
 bool prefs_loaded = false;
 std::string preference_suffix(const GameRow& game, bool from_saved);
+std::string explicit_emulator(const GameRow& game);
+struct PrefView {
+    std::string selected;
+    std::string suffix;
+    bool explicit_choice = false;
+};
+PrefView preference_view(const GameRow& game, const std::vector<std::string>& choices);
 
 std::string detail_rml() {
     std::lock_guard<std::mutex> lock(library_mu);
@@ -1267,22 +1273,9 @@ std::string detail_rml() {
         PicoAnswer native_state = PicoAnswer::Unchecked;
         const std::vector<std::string> choices =
             emulator_choices(game->tag, false, &blocked, key, library_serial, &native_state, &native_seen);
-        const bool session = chosen_key == key && !chosen_emulator.empty();
-        bool from_saved = false;
-        std::string selected = choices.empty() ? std::string() : choices[0];
-        if (session)
-            selected = chosen_emulator;
-        else {
-            std::lock_guard<std::mutex> pref(prefs_mu);
-            if (const PrefsRow* row = find_pref(prefs_cache, game->volume_id, game->relative)) {
-                selected = row->emulator;
-                from_saved = true;
-            }
-        }
-        std::string suffix = preference_suffix(*game, from_saved);
-        if (from_saved && suffix == "saved" && !selected.empty() &&
-            backend_state(game->tag, selected, key, library_serial, false, selected) != BackendState::Ready)
-            suffix = "unavailable";
+        const PrefView view = preference_view(*game, choices);
+        const std::string selected = view.selected;
+        const std::string suffix = view.suffix;
         if (suffix == "unreadable")
             line("preferences unreadable");
         if (native_seen && native_state == PicoAnswer::Failed)
@@ -1363,34 +1356,54 @@ std::string prefs_live_path() {
 enum class PrefsPaint { Loading, Default, Saved, Unavailable, Saving, NotSaved, Unreadable, ReadOnly, Uncertain };
 
 struct PrefsChoice {
-    std::string library;
-    std::string relative;
-    std::string volume;
+    GameRow game;
+    Publication seen;
     std::string emulator;
     std::uint64_t id = 0;
+    std::string key() const { return game.volume_id + "\n" + game.relative; }
 };
 
-PrefsPaint prefs_paint = PrefsPaint::Loading;
-std::string prefs_paint_key;
-std::string prefs_paint_emulator;
+struct KeyState {
+    std::string emulator;
+    std::uint64_t id = 0;
+    PrefsPaint paint = PrefsPaint::Saving;
+};
+
+constexpr std::size_t kPrefsQueueMax = 8;
+
 std::mutex prefs_req_mu;
 std::condition_variable prefs_cv;
 bool prefs_stop = false;
 std::deque<PrefsChoice> prefs_queue;
 bool prefs_inflight = false;
 PrefsChoice prefs_inflight_choice;
+std::map<std::string, KeyState> prefs_keys;
 std::uint64_t prefs_generation = 0;
 std::thread prefs_thread;
 bool prefs_started = false;
 
-bool same_pref_key(const std::string& volume, const std::string& relative) {
-    return prefs_paint_key == volume + "\n" + relative;
+std::string pref_key(const GameRow& game) { return game.volume_id + "\n" + game.relative; }
+
+void remember_key(const std::string& key, const std::string& emulator, std::uint64_t id, PrefsPaint paint) {
+    prefs_keys[key] = KeyState{emulator, id, paint};
+    if (prefs_keys.size() <= 16)
+        return;
+    for (auto it = prefs_keys.begin(); it != prefs_keys.end() && prefs_keys.size() > 16;) {
+        if (it->second.paint == PrefsPaint::Saving)
+            ++it;
+        else
+            it = prefs_keys.erase(it);
+    }
 }
 
-void remember_pref_paint(const std::string& volume, const std::string& relative, PrefsPaint paint) {
-    prefs_paint_key = volume + "\n" + relative;
-    prefs_paint = paint;
+std::size_t prefs_accepted_locked() { return prefs_queue.size() + (prefs_inflight ? 1 : 0); }
+
+#ifdef ZLYME_UI_HOST_TEST
+bool prefs_stopping() {
+    std::lock_guard<std::mutex> lock(prefs_req_mu);
+    return prefs_stop;
 }
+#endif
 
 void prefs_notify() {
     prefs_dirty.store(true);
@@ -1413,10 +1426,16 @@ void prefs_gate() {
     static std::atomic<int> used{0};
     if (used.fetch_add(1) != 0)
         return;
+    const char* held = std::getenv("ZLYME_UI_PREFS_HELD");
+    if (held != nullptr && held[0] != '\0') {
+        const int mark = open(held, O_CREAT | O_WRONLY | O_TRUNC | O_CLOEXEC, 0644);
+        if (mark >= 0)
+            close(mark);
+    }
     const int fd = open(path, O_RDWR | O_CLOEXEC);
     if (fd < 0)
         return;
-    while (!prefs_stop) {
+    while (!prefs_stopping()) {
         pollfd slot{};
         slot.fd = fd;
         slot.events = POLLIN;
@@ -1433,10 +1452,7 @@ void prefs_gate() {
 #endif
 }
 
-bool publication_matches(const GameRow& game, const Publication& seen, std::uint64_t serial, std::uint64_t applied,
-                         bool scanning, bool scan_pending, bool held) {
-    if (held || scanning || scan_pending || serial != applied)
-        return false;
+bool publication_matches(const GameRow& game, const Publication& seen) {
     const Publication now = read_publication(registry_path(), generation_path());
     if (now.kind == GenerationKind::Busy || now.sidecar != SidecarKind::Present)
         return false;
@@ -1478,46 +1494,30 @@ void prefs_worker() {
             prefs_inflight_choice = request;
         }
         prefs_gate();
-        GameRow game;
-        Publication seen;
-        std::uint64_t serial = 0;
-        std::uint64_t applied = 0;
-        bool scanning = false;
-        bool held = false;
-        bool matched = false;
         {
-            std::lock_guard<std::mutex> lock(library_mu);
-            for (const GameRow& row : library_view.games) {
-                if (row.library == request.library && row.relative == request.relative &&
-                    row.volume_id == request.volume) {
-                    game = row;
-                    matched = true;
-                }
-            }
-            seen = library_view.seen;
-            serial = library_serial;
-            applied = applied_serial;
-            scanning = library_scanning.load();
-            held = selection_held;
+            std::lock_guard<std::mutex> lock(prefs_req_mu);
+            if (prefs_inflight)
+                request = prefs_inflight_choice;
         }
-        const bool scan_pending = scan_state != nullptr && scan_state->done.load();
-        const bool fresh = matched && publication_matches(game, seen, serial, applied, scanning, scan_pending, held);
+        auto fresh = [&] { return publication_matches(request.game, request.seen); };
         PublishResult published = PublishResult::Rejected;
         std::string error;
         PrefsFile written;
-        if (fresh && preference_key_ok(request.volume, request.relative)) {
+        if (fresh() && preference_key_ok(request.game.volume_id, request.game.relative)) {
             const PrefsFile live = load_prefs(prefs_live_path());
-            if (live.status == PrefsStatus::Ready || live.status == PrefsStatus::Absent) {
+            if (!fresh()) {
+                published = PublishResult::Rejected;
+            } else if (live.status == PrefsStatus::Ready || live.status == PrefsStatus::Absent) {
                 std::vector<PrefsRow> rows = live.rows;
                 bool found = false;
                 for (PrefsRow& row : rows) {
-                    if (row.volume == request.volume && row.relative == request.relative) {
+                    if (row.volume == request.game.volume_id && row.relative == request.game.relative) {
                         row.emulator = request.emulator;
                         found = true;
                     }
                 }
                 if (!found)
-                    rows.push_back(PrefsRow{request.volume, request.relative, request.emulator, {}});
+                    rows.push_back(PrefsRow{request.game.volume_id, request.game.relative, request.emulator, {}});
                 published = publish_prefs(prefs_live_path(), rows, &error);
                 if (published == PublishResult::Published || published == PublishResult::Uncertain)
                     written = load_prefs(prefs_live_path());
@@ -1527,13 +1527,14 @@ void prefs_worker() {
         }
         {
             std::lock_guard<std::mutex> lock(prefs_mu);
-            if (published == PublishResult::Published || published == PublishResult::Uncertain)
+            if ((published == PublishResult::Published || published == PublishResult::Uncertain) &&
+                written.status == PrefsStatus::Ready)
                 prefs_cache = written;
             std::lock_guard<std::mutex> req(prefs_req_mu);
             prefs_inflight = false;
             bool newer = false;
             for (const PrefsChoice& waiting : prefs_queue) {
-                if (waiting.volume == request.volume && waiting.relative == request.relative && waiting.id > request.id)
+                if (waiting.key() == request.key() && waiting.id > request.id)
                     newer = true;
             }
             if (!newer) {
@@ -1542,8 +1543,7 @@ void prefs_worker() {
                     paint = PrefsPaint::Saved;
                 else if (published == PublishResult::Uncertain)
                     paint = PrefsPaint::Uncertain;
-                remember_pref_paint(request.volume, request.relative, paint);
-                prefs_paint_emulator = request.emulator;
+                remember_key(request.key(), request.emulator, request.id, paint);
             }
         }
         prefs_notify();
@@ -1576,55 +1576,61 @@ void stop_prefs() {
     prefs_started = false;
 }
 
-void note_prefs_choice(const GameRow& game, const std::string& emulator, bool available) {
+void note_prefs_choice(const GameRow& game, const Publication& seen, const std::string& emulator, bool available) {
     start_prefs();
-    const bool durable = preference_key_ok(game.volume_id, game.relative) && launch_still_valid(game);
+    const std::string key = pref_key(game);
+    const bool durable = preference_key_ok(game.volume_id, game.relative) && publication_matches(game, seen);
     std::lock_guard<std::mutex> lock(prefs_mu);
     if (!available || !durable) {
-        remember_pref_paint(game.volume_id, game.relative, PrefsPaint::NotSaved);
+        remember_key(key, emulator, 0, PrefsPaint::NotSaved);
         return;
     }
-    if (prefs_loaded && (prefs_cache.status == PrefsStatus::Invalid || prefs_cache.status == PrefsStatus::Newer)) {
-        remember_pref_paint(game.volume_id, game.relative, PrefsPaint::NotSaved);
+    if (prefs_loaded && (prefs_cache.status == PrefsStatus::Invalid || prefs_cache.status == PrefsStatus::Newer ||
+                         prefs_cache.status == PrefsStatus::Unreadable)) {
+        remember_key(key, emulator, 0, PrefsPaint::NotSaved);
         return;
     }
     bool pending = false;
     {
         std::lock_guard<std::mutex> req(prefs_req_mu);
         for (const PrefsChoice& waiting : prefs_queue) {
-            if (waiting.volume == game.volume_id && waiting.relative == game.relative)
+            if (waiting.key() == key)
                 pending = true;
         }
-        if (prefs_inflight && prefs_inflight_choice.volume == game.volume_id &&
-            prefs_inflight_choice.relative == game.relative)
+        if (prefs_inflight && prefs_inflight_choice.key() == key)
             pending = true;
     }
     if (!pending) {
         if (const PrefsRow* row = find_pref(prefs_cache, game.volume_id, game.relative)) {
             if (row->emulator == emulator) {
-                remember_pref_paint(game.volume_id, game.relative, PrefsPaint::Saved);
-                prefs_paint_emulator = emulator;
+                remember_key(key, emulator, 0, PrefsPaint::Saved);
                 return;
             }
         }
     }
-    remember_pref_paint(game.volume_id, game.relative, PrefsPaint::Saving);
-    prefs_paint_emulator = emulator;
     {
         std::lock_guard<std::mutex> req(prefs_req_mu);
         prefs_generation += 1;
-        bool coalesced = false;
+        const std::uint64_t id = prefs_generation;
+        if (prefs_inflight && prefs_inflight_choice.key() == key) {
+            prefs_inflight_choice = PrefsChoice{game, seen, emulator, id};
+            remember_key(key, emulator, id, PrefsPaint::Saving);
+            return;
+        }
         for (PrefsChoice& waiting : prefs_queue) {
-            if (waiting.volume == game.volume_id && waiting.relative == game.relative) {
-                waiting.emulator = emulator;
-                waiting.id = prefs_generation;
-                coalesced = true;
+            if (waiting.key() == key) {
+                waiting = PrefsChoice{game, seen, emulator, id};
+                remember_key(key, emulator, id, PrefsPaint::Saving);
+                prefs_cv.notify_all();
+                return;
             }
         }
-        if (!coalesced) {
-            prefs_queue.push_back(
-                PrefsChoice{game.library, game.relative, game.volume_id, emulator, prefs_generation});
+        if (prefs_accepted_locked() >= kPrefsQueueMax) {
+            remember_key(key, emulator, id, PrefsPaint::NotSaved);
+            return;
         }
+        prefs_queue.push_back(PrefsChoice{game, seen, emulator, id});
+        remember_key(key, emulator, id, PrefsPaint::Saving);
     }
     prefs_cv.notify_all();
 }
@@ -1635,21 +1641,59 @@ std::string preference_suffix(const GameRow& game, bool from_saved) {
         return "loading";
     if (prefs_cache.status == PrefsStatus::Invalid || prefs_cache.status == PrefsStatus::Unreadable)
         return "unreadable";
-    if (prefs_cache.status == PrefsStatus::Newer && from_saved)
-        return "read only";
-    if (same_pref_key(game.volume_id, game.relative)) {
-        if (prefs_paint == PrefsPaint::Saving)
+    const auto found = prefs_keys.find(pref_key(game));
+    if (found != prefs_keys.end()) {
+        if (prefs_cache.status == PrefsStatus::Newer && found->second.paint != PrefsPaint::Saving &&
+            found->second.paint != PrefsPaint::NotSaved)
+            return "read only";
+        if (found->second.paint == PrefsPaint::Saving)
             return "saving";
-        if (prefs_paint == PrefsPaint::NotSaved)
+        if (found->second.paint == PrefsPaint::NotSaved)
             return "not saved";
-        if (prefs_paint == PrefsPaint::Uncertain)
+        if (found->second.paint == PrefsPaint::Uncertain)
             return "uncertain";
-        if (prefs_paint == PrefsPaint::Saved)
+        if (found->second.paint == PrefsPaint::Saved)
             return "saved";
     }
+    if (prefs_cache.status == PrefsStatus::Newer && from_saved)
+        return "read only";
     if (from_saved)
         return "saved";
     return "default";
+}
+
+PrefView preference_view(const GameRow& game, const std::vector<std::string>& choices) {
+    std::string selected = explicit_emulator(game);
+    bool session = false;
+    bool from_saved = false;
+    {
+        std::lock_guard<std::mutex> lock(prefs_mu);
+        session = prefs_keys.find(pref_key(game)) != prefs_keys.end();
+        from_saved = !session && find_pref(prefs_cache, game.volume_id, game.relative) != nullptr;
+    }
+    if (selected.empty() && !choices.empty())
+        selected = choices[0];
+    std::string suffix = preference_suffix(game, from_saved);
+    const std::string identity = game.library + "\n" + game.relative + "\n" + game.volume_id;
+    if ((session || from_saved) && !selected.empty() && suffix != "unreadable" && suffix != "loading" &&
+        suffix != "saving" && suffix != "uncertain" &&
+        backend_state(game.tag, selected, identity, library_serial, false, selected) != BackendState::Ready)
+        suffix = "unavailable";
+    PrefView view;
+    view.selected = selected;
+    view.suffix = suffix;
+    view.explicit_choice = session || from_saved;
+    return view;
+}
+
+std::string explicit_emulator(const GameRow& game) {
+    std::lock_guard<std::mutex> lock(prefs_mu);
+    const auto found = prefs_keys.find(pref_key(game));
+    if (found != prefs_keys.end() && !found->second.emulator.empty())
+        return found->second.emulator;
+    if (const PrefsRow* row = find_pref(prefs_cache, game.volume_id, game.relative))
+        return row->emulator;
+    return {};
 }
 
 bool open_collection_entry() {
@@ -2384,6 +2428,12 @@ std::vector<std::string> emulator_choices(const std::string& tag, bool fresh, bo
 }
 
 void cycle_emulator(int direction) {
+    GameRow chosen_game;
+    Publication seen;
+    std::string chosen_id;
+    bool accept = false;
+    bool available = false;
+    {
     std::lock_guard<std::mutex> lock(library_mu);
     const GameRow* game = selected_game();
     if (game == nullptr || selection_held)
@@ -2403,8 +2453,9 @@ void cycle_emulator(int direction) {
     if (choices.size() < 2)
         return;
     std::string current = choices[0];
-    if (chosen_key == key && !chosen_emulator.empty())
-        current = chosen_emulator;
+    const std::string intended = explicit_emulator(*game);
+    if (!intended.empty())
+        current = intended;
     else if (!saved.empty())
         current = saved;
     int index = 0;
@@ -2415,8 +2466,14 @@ void cycle_emulator(int direction) {
     index = (index + direction + static_cast<int>(choices.size())) % static_cast<int>(choices.size());
     chosen_key = key;
     chosen_emulator = choices[static_cast<size_t>(index)];
-    const bool available = saved.empty() || saved_listed || chosen_emulator != saved;
-    note_prefs_choice(*game, chosen_emulator, available);
+    available = saved.empty() || saved_listed || chosen_emulator != saved;
+    chosen_game = *game;
+    seen = library_view.seen;
+    chosen_id = chosen_emulator;
+    accept = true;
+    }
+    if (accept)
+        note_prefs_choice(chosen_game, seen, chosen_id, available);
 }
 
 bool try_launch() {
@@ -2441,16 +2498,9 @@ bool try_launch() {
     const char* dest_env = std::getenv("ZLYME_LAUNCH_FILE");
     const std::string dest = (dest_env != nullptr && dest_env[0] != '\0') ? dest_env : "/tmp/next";
     const std::string key = game->library + "\n" + game->relative + "\n" + game->volume_id;
-    std::string saved_emulator;
-    {
-        std::lock_guard<std::mutex> pref(prefs_mu);
-        if (!prefs_loaded)
-            return false;
-        if (const PrefsRow* row = find_pref(prefs_cache, game->volume_id, game->relative))
-            saved_emulator = row->emulator;
-    }
-    const bool session = chosen_key == key && !chosen_emulator.empty();
-    const std::string explicit_id = session ? chosen_emulator : saved_emulator;
+    if (!prefs_loaded)
+        return false;
+    const std::string explicit_id = explicit_emulator(*game);
     const std::string launch_backend = explicit_id.empty() ? std::string("auto") : explicit_id;
     bool blocked = false;
     bool native_seen = false;
@@ -3148,28 +3198,15 @@ bool script_matches(const std::string& cond) {
         if (game == nullptr)
             return false;
         const std::string identity = game->library + "\n" + game->relative + "\n" + game->volume_id;
-        const bool session = chosen_key == identity && !chosen_emulator.empty();
-        std::string saved;
-        {
-            std::lock_guard<std::mutex> pref(prefs_mu);
-            if (const PrefsRow* row = find_pref(prefs_cache, game->volume_id, game->relative))
-                saved = row->emulator;
-        }
-        std::string suffix = preference_suffix(*game, !session && !saved.empty());
-        std::string selected = session ? chosen_emulator : saved;
-        if (!session && saved.empty()) {
-            const std::vector<std::string> choices =
-                emulator_choices(game->tag, false, nullptr, identity, library_serial, nullptr);
-            if (!choices.empty())
-                selected = choices[0];
-        }
-        if (!session && !saved.empty() && suffix == "saved" &&
-            backend_state(game->tag, saved, identity, library_serial, false, saved) != BackendState::Ready)
-            suffix = "unavailable";
+        const std::vector<std::string> choices =
+            emulator_choices(game->tag, false, nullptr, identity, library_serial, nullptr);
+        const PrefView view = preference_view(*game, choices);
+        std::string suffix = view.suffix;
         if (suffix == "not saved")
             suffix = "notsaved";
         else if (suffix == "read only")
             suffix = "readonly";
+        const std::string& selected = view.selected;
         if (key == "pemu")
             return selected == value;
         return suffix == value;
@@ -3885,11 +3922,11 @@ int shell_main(int argc, char** argv) {
     std::cerr.flush();
     _exit(status);
 #endif
+    stop_prefs();
     stop_watch();
     stop_library();
     stop_pico();
     stop_quick();
-    stop_prefs();
     active_worker = nullptr;
     worker.stop();
     if (document != nullptr)

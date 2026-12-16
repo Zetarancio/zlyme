@@ -1821,5 +1821,115 @@ ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_PREFS_GATE="$work/pref-exit-ga
 	run_script pref-exit "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-exit.txt" key
 awk -F '\t' '$2 == "Roms/Game Boy (GB)/Beta.gb" && $3 == "gambatte" { found = 1 } END { exit !found }' \
 	"$work/prefdir/prefs.tsv" || fail "shutdown discarded the accepted save"
+rm -f "$work/pref-held"
+mkfifo "$work/pref-both-gate"
+cat > "$work/pref-both.txt" << EOF
+wait screen=library ready=1
+key down
+key confirm
+wait screen=games ready=1 row=0
+key confirm
+wait screen=details pstate=saved pemu=gambatte
+key right
+shell i=0; while [ ! -f "$work/pref-held" ]; do i=\$((i+1)); [ "\$i" -lt 400 ] || exit 1; done
+key back
+key down
+key confirm
+wait screen=details row=1 pstate=saved pemu=gambatte
+key right
+key back
+key up
+key confirm
+wait screen=details row=0 pstate=saving pemu=mgba
+key right
+wait screen=details row=0 pstate=saving pemu=gambatte
+shell printf x > "$work/pref-both-gate"
+wait pstate=saved pemu=gambatte
+key back
+key down
+key confirm
+wait screen=details row=1 pstate=saved pemu=mgba
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_PREFS_GATE="$work/pref-both-gate" \
+	ZLYME_UI_PREFS_HELD="$work/pref-held" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-both "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-both.txt" key
+awk -F '\t' '$2 == "Roms/Game Boy (GB)/Alpha.gb" && $3 == "gambatte" { found = 1 } END { exit !found }' \
+	"$work/prefdir/prefs.tsv" || fail "game A did not keep its latest choice"
+awk -F '\t' '$2 == "Roms/Game Boy (GB)/Beta.gb" && $3 == "mgba" { found = 1 } END { exit !found }' \
+	"$work/prefdir/prefs.tsv" || fail "game B did not keep its own choice"
+cat > "$work/pref-both-restart.txt" << EOF
+wait screen=library ready=1
+key down
+key confirm
+wait screen=games ready=1 row=0
+key confirm
+wait screen=details pstate=saved pemu=gambatte
+key back
+key down
+key confirm
+wait screen=details row=1 pstate=saved pemu=mgba
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-both-restart "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-both-restart.txt" key
+rm -f "$work/pref-held"
+mkfifo "$work/pref-stale-gate"
+cat > "$work/pref-held-stale.txt" << EOF
+wait screen=library ready=1
+key down
+key confirm
+wait screen=games ready=1 row=0
+key confirm
+wait screen=details pstate=saved pemu=gambatte
+key right
+shell i=0; while [ ! -f "$work/pref-held" ]; do i=\$((i+1)); [ "\$i" -lt 400 ] || exit 1; done
+shell printf '%s\n' 77 > "$work/pref-gen"
+shell printf x > "$work/pref-stale-gate"
+wait pstate=notsaved pemu=mgba
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_PREFS_GATE="$work/pref-stale-gate" \
+	ZLYME_UI_PREFS_HELD="$work/pref-held" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-held-stale "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-held-stale.txt" key
+awk -F '\t' '$2 == "Roms/Game Boy (GB)/Alpha.gb" && $3 == "gambatte" { found = 1 } END { exit !found }' \
+	"$work/prefdir/prefs.tsv" || fail "a stale held request saved against the new publication"
+printf '%s\n' 4 > "$work/pref-gen"
+rm -f "$work/pref-held"
+mkfifo "$work/pref-fail-gate"
+cat > "$work/pref-one-fail.txt" << EOF
+wait screen=library ready=1
+key down
+key confirm
+wait screen=games ready=1 row=0
+key confirm
+wait screen=details pstate=saved pemu=gambatte
+key right
+shell i=0; while [ ! -f "$work/pref-held" ]; do i=\$((i+1)); [ "\$i" -lt 400 ] || exit 1; done
+key back
+key down
+key confirm
+wait screen=details row=1 pstate=saved pemu=mgba
+key left
+shell rm -f "$work/pref-card/Roms/Game Boy (GB)/Alpha.gb"
+shell printf x > "$work/pref-fail-gate"
+key back
+key up
+key confirm
+wait screen=details row=0 pstate=notsaved pemu=mgba
+key back
+key down
+key confirm
+wait screen=details row=1 pstate=saved pemu=gambatte
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_PREFS_GATE="$work/pref-fail-gate" \
+	ZLYME_UI_PREFS_HELD="$work/pref-held" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-one-fail "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-one-fail.txt" key
+awk -F '\t' '$2 == "Roms/Game Boy (GB)/Alpha.gb" && $3 == "gambatte" { found = 1 } END { exit !found }' \
+	"$work/prefdir/prefs.tsv" || fail "the failed game was rewritten"
+awk -F '\t' '$2 == "Roms/Game Boy (GB)/Beta.gb" && $3 == "gambatte" { found = 1 } END { exit !found }' \
+	"$work/prefdir/prefs.tsv" || fail "the successful game was erased by the failed game"
+printf 'x\n' > "$work/pref-card/Roms/Game Boy (GB)/Alpha.gb"
 
 echo "zlyme-ui host ok"
