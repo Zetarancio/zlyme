@@ -14,9 +14,10 @@ MinUI attribution does not depend on the NextUI package remaining
 installed. The pak LICENSE files still name /usr/share/nextui/NOTICE.
 That path stays while NextUI is installed.
 
-FLASH.pak has no LICENSE file. It is not in this package. nextui.mk
-still installs that one directory. That is not a license grant and
-not ownership of the other paks.
+FLASH.pak is not in this package yet. Its launch.sh and pak.json are
+original Zlyme work under the repository MIT grant; see the
+FLASH.pak/PROVENANCE in package/system/nextui/paks/Emus. nextui.mk
+still installs that one directory, not the other paks.
 
 RUFFLE.pak is not in this tree. The install removes it if an older
 output left it behind.
