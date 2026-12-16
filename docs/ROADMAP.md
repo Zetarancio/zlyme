@@ -12,9 +12,9 @@ Phase 18 is closed, 2026-11-21, after `zlyme44.5` was published and this documen
 
 ## Next action
 
-The frontend/session Architecture unit is reconciled. Continue documentation reconciliation with Maintenance and the remaining canonical owners under WRITING; documentation stays the priority. The [Phase 21 plan](research/phase-21-plan.md#consolidation-before-further-screen-expansion) owns the sequence.
+Architecture and Maintenance are reconciled. Continue 21C shared-runtime extraction; reconcile any affected current contracts in their owning documents under WRITING. The [Phase 21 plan](research/phase-21-plan.md#consolidation-before-further-screen-expansion) owns the sequence.
 
-After documentation acceptance, finish the necessary 21C shared-runtime extraction and establish a native-only development build. Bring forward the implementation-removal part of 21J1 when its dependency, build, runtime, recovery and applicable hardware gates pass; do not wait for all Settings and Tools screens. Preserve a pinned pre-cutover reference. Until that gate NextUI remains the boot frontend. Released main and zlyme44.6 stay unchanged.
+Finish the necessary shared-runtime extraction and establish a native-only development build. `zlyme-session` now installs `ra-run`; stock configuration seeding and core synchronization are the next ownership batch. Bring forward the implementation-removal part of 21J1 when its dependency, build, runtime, recovery and applicable hardware gates pass; do not wait for all Settings and Tools screens. Preserve a pinned pre-cutover reference. Until that gate NextUI remains the boot frontend. Released main and zlyme44.6 stay unchanged.
 
 21A is accepted for planning. 21B is implemented, but the complete SDL3 snapshot and native product root have not been accepted on the Flip. 21C–21F remain open. After development cutover, consolidate shared native components and complete 21D–21G, data migration (21H), integrated hardware acceptance including HDMI (21I), final legacy-absence audit (21J1), and final contract reconciliation (21J2). No intermediate merge or public Phase 21 release. 21J3, device installation and zlyme45 publication retain their separate authorizations.
 
@@ -59,7 +59,7 @@ The installed root is SHA-256 `c7d8e16601f5b7d4d6a9a473ee78240ecb119ba687215da80
 | 18 | Closed, 2026-11-21. Published `zlyme44.5`. | [Phase 18](phases/phase-18.md) |
 | 19 | Closed with limitations, 2026-11-29. Not firmware. The 19F image SBOM was not produced. | [Phase 19](phases/phase-19.md) |
 | 20 | Accepted, 2026-12-13; zlyme44.6 published 2026-12-14. | [Phase 20](phases/phase-20.md) |
-| 21 | Open. Documentation reconciliation first; native shell host-tested, NextUI default, hardware and cutover pending. | [Phase 21 plan](research/phase-21-plan.md) |
+| 21 | Open. Canonical frontend/maintenance reconciliation accepted; shared-runtime extraction before native-only development cutover. | [Phase 21 plan](research/phase-21-plan.md) |
 
 ## Historical records
 
