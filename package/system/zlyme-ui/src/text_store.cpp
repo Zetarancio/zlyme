@@ -91,6 +91,24 @@ std::string text_escape(const std::string& in) {
     return out;
 }
 
+int text_schema_of(const std::string& line, const char* prefix) {
+    if (prefix == nullptr)
+        return -1;
+    const std::size_t length = std::char_traits<char>::length(prefix);
+    if (line.compare(0, length, prefix) != 0)
+        return -1;
+    const std::string number = line.substr(length);
+    if (number.empty() || number.size() > 9)
+        return -1;
+    int value = 0;
+    for (char ch : number) {
+        if (ch < '0' || ch > '9')
+            return -1;
+        value = value * 10 + (ch - '0');
+    }
+    return value < 1 ? -1 : value;
+}
+
 bool text_split_fields(const std::string& line, std::vector<std::string>* fields) {
     fields->clear();
     std::string current;

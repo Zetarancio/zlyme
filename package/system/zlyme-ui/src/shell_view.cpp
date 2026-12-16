@@ -1581,6 +1581,33 @@ void prefs_worker() {
         }
         prefs_notify();
     }
+#ifdef ZLYME_UI_HOST_TEST
+    {
+        const char* path = std::getenv("ZLYME_UI_RECENTS_GATE");
+        const char* held = std::getenv("ZLYME_UI_RECENTS_HELD");
+        if (path != nullptr && path[0] != '\0') {
+            if (held != nullptr && held[0] != '\0') {
+                const int mark = open(held, O_CREAT | O_WRONLY | O_TRUNC | O_CLOEXEC, 0644);
+                if (mark >= 0)
+                    close(mark);
+            }
+            const int gate = open(path, O_RDWR | O_CLOEXEC);
+            if (gate >= 0) {
+                while (!prefs_stopping()) {
+                    pollfd slot{};
+                    slot.fd = gate;
+                    slot.events = POLLIN;
+                    if (poll(&slot, 1, 50) > 0) {
+                        char byte = 0;
+                        if (read(gate, &byte, 1) > 0)
+                            break;
+                    }
+                }
+                close(gate);
+            }
+        }
+    }
+#endif
     load_recents_cache();
     prefs_notify();
     while (true) {
@@ -1888,21 +1915,15 @@ bool open_recent_entry() {
     std::lock_guard<std::mutex> lock(library_mu);
     if (library_serial != applied_serial)
         return false;
-    for (int system = 0; system < static_cast<int>(library_view.systems.size()); ++system) {
-        const std::string tag = library_view.systems[static_cast<size_t>(system)].tag;
-        int row = 0;
-        const GameRow* game = nullptr;
-        for (const GameRow& candidate : library_view.games) {
-            if (candidate.tag != tag)
-                continue;
-            if (candidate.relative == recent.relative && candidate.volume_id == recent.volume) {
-                game = &candidate;
-                break;
-            }
-            row += 1;
-        }
-        if (game == nullptr)
-            continue;
+    const GameRow* game = catalog_game(recent.volume, recent.relative);
+    if (game == nullptr)
+        return false;
+    const int system = find_system(library_view, game->tag);
+    const int row = find_game_row(library_view, game->tag, game->library, game->relative, game->volume_id, true);
+    if (system < 0 || row < 0)
+        return false;
+    {
+        const std::string tag = game->tag;
         model.recents_row = model.row;
         model.system_index = system;
         model.row = row;
@@ -1914,7 +1935,6 @@ bool open_recent_entry() {
         model.screen = Screen::Details;
         return true;
     }
-    return false;
 }
 
 void stop_quick() {
@@ -3852,10 +3872,8 @@ int shell_main(int argc, char** argv) {
                 if (!quick_running.load() && !quick_reading.load() && !quick_press_pending.load())
                     quick_expect.store(false);
             }
-            if (prefs_dirty.exchange(false)) {
+            if (prefs_dirty.exchange(false))
                 dirty = true;
-                model.recents_first = recents_count() > 0;
-            }
             dispatch_quick_press();
             start_deferred_pico();
             if (pico_dirty.exchange(false)) {

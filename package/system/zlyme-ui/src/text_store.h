@@ -18,6 +18,9 @@ bool text_unescape(const std::string& in, std::string* out);
 std::string text_escape(const std::string& in);
 bool text_split_fields(const std::string& line, std::vector<std::string>* fields);
 
+// Decimal schema after prefix, or -1. The caller keeps its own prefix and maximum.
+int text_schema_of(const std::string& line, const char* prefix);
+
 TextRead read_regular(const std::string& path, std::string* body, std::size_t max_bytes);
 
 // live_ready is true when the current file may be replaced.

@@ -2193,4 +2193,31 @@ ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_RECENTS="$work/prefdir/recents
 	ZLYME_UI_SYSTEMS="$work/pref-systems" \
 	run_script pref-recents "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-recents.txt" key
 
+mkdir -p "$work/shift-card/Roms/Game Boy (GB)"
+printf 'x\n' > "$work/shift-card/Roms/Game Boy (GB)/Alpha.gb"
+printf '%s\n' "$work/shift-card" > "$work/shift-libs"
+printf '%s\n' 4 > "$work/shift-gen"
+printf '%s\t%s\n' "$work/shift-card" uuid-shift > "$work/shift-vol"
+printf 'zlyme-recents 1\n%s\t%s\t%s\nend\n' \
+	uuid-shift 'Roms/Game Boy (GB)/Alpha.gb' aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa > "$work/shift-recents.tsv"
+rm -f "$work/shift-held"
+mkfifo "$work/shift-gate"
+cat > "$work/shift-recents.txt" << EOF
+wait screen=library ready=1 recents=0 row=0 focus=content
+shell i=0; while [ ! -f "$work/shift-held" ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
+key left
+wait focus=rail row=0
+shell printf x > "$work/shift-gate"
+wait recents=1 focus=rail row=1
+key right
+wait focus=content row=1
+key confirm
+wait screen=games row=0
+quit
+EOF
+ZLYME_UI_RECENTS="$work/shift-recents.tsv" ZLYME_UI_RECENTS_GATE="$work/shift-gate" \
+	ZLYME_UI_RECENTS_HELD="$work/shift-held" \
+	run_script shift-recents "$work/shift-card" "$work/shift-libs" "$work/shift-gen" "$work/shift-vol" \
+	"$work/shift-recents.txt" key
+
 echo "zlyme-ui host ok"

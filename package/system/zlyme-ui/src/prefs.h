@@ -1,5 +1,7 @@
 #pragma once
 
+#include "text_store.h"
+
 #include <string>
 #include <vector>
 
@@ -43,6 +45,8 @@ struct PrefsFile {
 
 enum class PublishResult { Published, Uncertain, Rejected, IoError };
 
+PublishResult as_publish_result(TextResult result);
+
 PrefsFile load_prefs(const std::string& path);
 PublishResult publish_prefs(const std::string& path, const std::vector<PrefsRow>& rows, std::string* error);
 
@@ -53,6 +57,7 @@ const PrefsRow* find_pref(const PrefsFile& file, const std::string& volume, cons
 
 #ifdef ZLYME_UI_HOST_TEST
 enum class PrefsFault { None, ZeroWrite, Fsync, Rename, DirOpen, DirSync };
+TextFault text_fault_of(PrefsFault fault);
 void prefs_set_fault(PrefsFault fault);
 #endif
 

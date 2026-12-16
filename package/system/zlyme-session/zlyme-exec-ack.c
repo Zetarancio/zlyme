@@ -12,6 +12,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -88,6 +89,13 @@ int main(int argc, char **argv)
 
 	if (argc < 2 || argv[1] == NULL || argv[1][0] == '\0')
 		return 127;
+	struct sigaction saved_pipe;
+	struct sigaction ignore_pipe;
+
+	sigaction(SIGPIPE, NULL, &saved_pipe);
+	ignore_pipe = saved_pipe;
+	ignore_pipe.sa_handler = SIG_IGN;
+	sigaction(SIGPIPE, &ignore_pipe, NULL);
 	if (spec != NULL && spec[0] != '\0') {
 		value = strtol(spec, &end, 10);
 		if (end != spec && end != NULL && *end == '\0' && value >= 0 && value < 1024)
@@ -96,21 +104,24 @@ int main(int argc, char **argv)
 	if (fd >= 0) {
 		int flags = fcntl(fd, F_GETFD);
 		char line[PATH_MAX + 2];
+		int accounted = 0;
 
-		if (resolve_target(argv[1], path, sizeof path) != 0 || flags < 0) {
-			if (write_all(fd, "F\n", 2) != 0)
-				_exit(127);
-			return 127;
+		if (flags >= 0 && resolve_target(argv[1], path, sizeof path) == 0) {
+			memcpy(line, path, strlen(path));
+			line[strlen(path)] = '\n';
+			if (write_all(fd, line, strlen(path) + 1) == 0 &&
+			    fcntl(fd, F_SETFD, flags | FD_CLOEXEC) == 0)
+				accounted = 1;
 		}
-		memcpy(line, path, strlen(path));
-		line[strlen(path)] = '\n';
-		if (write_all(fd, line, strlen(path) + 1) != 0)
-			return 127;
-		if (fcntl(fd, F_SETFD, flags | FD_CLOEXEC) != 0)
-			return 127;
+		if (!accounted) {
+			close(fd);
+			fd = -1;
+		}
 	}
+	sigaction(SIGPIPE, &saved_pipe, NULL);
 	execvp(argv[1], &argv[1]);
-	if (fd >= 0 && write_all(fd, "F\n", 2) != 0)
-		_exit(127);
+	sigaction(SIGPIPE, &ignore_pipe, NULL);
+	if (fd >= 0)
+		write_all(fd, "F\n", 2);
 	return 127;
 }
