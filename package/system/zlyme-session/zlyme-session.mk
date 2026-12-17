@@ -11,7 +11,7 @@ ZLYME_SESSION_VERSION = local
 ZLYME_SESSION_SITE = $(BR2_EXTERNAL_ZLYME_PATH)/package/system/zlyme-session
 ZLYME_SESSION_SITE_METHOD = local
 ZLYME_SESSION_LICENSE = MIT
-ZLYME_SESSION_LICENSE_FILES = LICENSE ra-run.PROVENANCE stock-sync.PROVENANCE binds.PROVENANCE
+ZLYME_SESSION_LICENSE_FILES = LICENSE ra-run.PROVENANCE stock-sync.PROVENANCE binds.PROVENANCE power.PROVENANCE
 
 define ZLYME_SESSION_BUILD_CMDS
 	$(TARGET_CC) $(TARGET_CFLAGS) -Wall -Wextra -Werror -o $(@D)/zlyme-session-lock \
@@ -44,6 +44,11 @@ define ZLYME_SESSION_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/sbin/zlyme-stock-seed
 	$(INSTALL) -D -m 0755 $(@D)/zlyme-core-sync \
 		$(TARGET_DIR)/usr/sbin/zlyme-core-sync
+	$(INSTALL) -D -m 0755 $(@D)/governor.sh \
+		$(TARGET_DIR)/usr/sbin/zlyme-governor
+	rm -f $(TARGET_DIR)/usr/share/nextui/bin/governor.sh
+	$(INSTALL) -D -m 0755 $(@D)/suspend \
+		$(TARGET_DIR)/usr/sbin/zlyme-suspend
 	$(INSTALL) -D -m 0755 $(@D)/drm-release.py \
 		$(TARGET_DIR)/usr/bin/zlyme-drm-release
 	$(INSTALL) -D -m 0644 $(@D)/pak-input.sh \

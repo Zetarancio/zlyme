@@ -90,6 +90,8 @@ files=(
 	usr/sbin/zlyme-pak-hotkey
 	usr/sbin/zlyme-keylidmon
 	usr/sbin/zlyme-session
+	usr/sbin/zlyme-governor
+	usr/sbin/zlyme-suspend
 	usr/sbin/nextui-session
 	usr/share/zlyme/zlyme-session.sh
 	usr/share/zlyme/pak-input.sh
@@ -124,6 +126,12 @@ check_copy() {
 }
 
 check_copy package/system/zlyme-session/zlyme-session usr/share/zlyme/zlyme-session.sh
+check_copy package/system/zlyme-session/governor.sh usr/sbin/zlyme-governor
+check_copy package/system/zlyme-session/suspend usr/sbin/zlyme-suspend
+if [ "$(readlink "$tmp/usr/share/nextui/bin/suspend")" != /usr/sbin/zlyme-suspend ]; then
+	echo "input-rootfs: NextUI suspend is not the zlyme-suspend link" >&2
+	exit 1
+fi
 if [ "$(readlink "$tmp/usr/sbin/nextui-session")" != zlyme-session ]; then
 	echo "input-rootfs: nextui-session is not the zlyme-session compatibility name" >&2
 	exit 1

@@ -162,8 +162,8 @@ static void do_mem_sleep(void)
 
 	run_command("/usr/sbin/zlyme-governor idle >/dev/null 2>&1");
 	run_command("/usr/sbin/zlyme-radios pre >/dev/null 2>&1");
-	if (access("/usr/share/nextui/bin/suspend", X_OK) == 0)
-		st = system("/usr/share/nextui/bin/suspend");
+	if (access("/usr/sbin/zlyme-suspend", X_OK) == 0)
+		st = system("/usr/sbin/zlyme-suspend");
 	else
 		st = system("echo mem > /sys/power/state");
 	run_command("/usr/sbin/zlyme-governor resume >/dev/null 2>&1");

@@ -3,7 +3,7 @@
 # production helper never touches the RTC alarm interface.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
-helper=$ROOT/package/system/nextui/zlyme/suspend
+helper=$ROOT/package/system/zlyme-session/suspend
 
 check_helper() {
 	file=$1

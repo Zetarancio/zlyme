@@ -152,7 +152,7 @@ They cannot bind the GPU simultaneously.
 
 Switching stacks is a reboot-level change.
 
-`gpudriver` (`package/system/gpudriver`) selects the stack. `zlyme-governor` (`package/system/nextui/zlyme/governor.sh`) sets the CPU, GPU devfreq, and DMC profiles. Both contain RK3566/my355 knowledge but live under `package/system`, not `board/my355`. `docs/DEVICE_PORTING.md` records that seam.
+`gpudriver` (`package/system/gpudriver`) selects the stack. `zlyme-governor` (`package/system/zlyme-session/governor.sh`) sets the CPU, GPU devfreq, and DMC profiles. Both contain RK3566/my355 knowledge but live under `package/system`, not `board/my355`. `docs/DEVICE_PORTING.md` records that seam.
 
 Do not generalize this dual-stack model into a requirement for future boards.
 

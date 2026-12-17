@@ -182,7 +182,7 @@ powersave    alias of idle
 
 Callers must not know RK3566 sysfs paths.
 
-The implementation is `package/system/nextui/zlyme/governor.sh`, installed by the nextui package as `/usr/sbin/zlyme-governor`. It is RK3566/my355-specific (OPP list, core hotplug, DMC rates) even though it does not live under `board/my355`. `gpudriver` (`package/system/gpudriver`) is in the same position. A second device must move or parameterize both.
+The implementation is `package/system/zlyme-session/governor.sh`, installed by `zlyme-session` as `/usr/sbin/zlyme-governor`. It is RK3566/my355-specific (OPP list, core hotplug, DMC rates) even though it does not live under `board/my355`. `gpudriver` (`package/system/gpudriver`) is in the same position. A second device must move or parameterize both.
 
 ### `zlyme-led`
 

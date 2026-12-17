@@ -6,9 +6,9 @@ ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 led=$ROOT/board/my355/fsoverlay/etc/init.d/S27led
 session=$ROOT/package/system/zlyme-session/zlyme-session
 update=$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-update
-gov=$ROOT/package/system/nextui/zlyme/governor.sh
+gov=$ROOT/package/system/zlyme-session/governor.sh
 keylid=$ROOT/package/system/zlyme-keylidmon/zlyme-keylidmon.c
-floors=$ROOT/package/system/nextui/zlyme/test-governor-floors.sh
+floors=$ROOT/package/system/zlyme-session/test-governor-floors.sh
 
 if grep -n 'apply-gov' "$led"; then
 	echo "S27led still applies the governor" >&2
@@ -42,7 +42,7 @@ awk '
 awk '
 	/do_mem_sleep/ { fn = 1 }
 	fn && /zlyme-governor idle/ && !idle { idle = NR }
-	fn && /bin\/suspend/ && !sus { sus = NR }
+	fn && /zlyme-suspend/ && !sus { sus = NR }
 	fn && /zlyme-governor resume/ && !res { res = NR }
 	fn && /zlyme-radios resume/ && !rad { rad = NR }
 	END {

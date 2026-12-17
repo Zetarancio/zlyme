@@ -298,7 +298,7 @@ These are recorded comparisons, not a promise to track any tree. Local clone pat
 | GL4ES ARMHF | `ptitSeb/gl4es` | `2037865590d410bcd7b8d1f22b841472ed6d39ac` | `GL4ES_ARMHF_VERSION`. MIT. Isolated under `/usr/lib/zlyme-armhf/gl4es`. Source SHA-256 `eaee3043a95eab40570539592f3f85f23d855286418dfacd961fa91d5211560d`, license SHA-256 `69a3049c77abd88658f6ad7cf6a5b6ceb5cf03b80e60f7c4657d90322cfab7bd`. Not the AArch64 ROCKNIX pin |
 | ROCKNIX | `ROCKNIX/distribution` `next` | `a55d58a1209b35e287dd55a3aad67a5543b467ce` | carries gpSP `8d268a6bb2cd799f8f2791ebb544a7ef550cfc6f`, the `package/emulators/libretro-gpsp` pin |
 | KNULLI | `knulli-cfw/knulli-linux` `knulli-main` | `6a23957a19a1df18989ac6aa5e9fff003ae611ed` | carries the older gpSP `d6decfa3`; compared, not adopted |
-| SpruceOS | `spruceUI/spruceOS` | `2b7bc4a79359de14ea4d4f00da9801a937e2846d` | Recorded CPU floor table in `package/system/nextui/zlyme/governor.sh`. Also the Miyoo Flip emulator-selection and handheld-configuration reference. This commit is the governor import, not a review of the whole tree |
+| SpruceOS | `spruceUI/spruceOS` | `2b7bc4a79359de14ea4d4f00da9801a937e2846d` | Recorded CPU floor table in `package/system/zlyme-session/governor.sh`. Also the Miyoo Flip emulator-selection and handheld-configuration reference. This commit is the governor import, not a review of the whole tree |
 | ROCKNIX | `ROCKNIX/distribution` | `fe127fad01f6006bea1734ebde87d1c02cc6d256` | RK817 patch `001`, applied as local `0003`; `002`, `005`, `008` not adopted |
 
 The Phase 14 Box/runtime comparison is a dated review, not a new

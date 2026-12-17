@@ -206,12 +206,10 @@ define NEXTUI_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/share/nextui/etc/wifi/wifi_init.sh
 	$(INSTALL) -D -m 0755 $(NEXTUI_PKGDIR)/zlyme/bt_init.sh \
 		$(TARGET_DIR)/usr/share/nextui/etc/bluetooth/bt_init.sh
-	$(INSTALL) -D -m 0755 $(NEXTUI_PKGDIR)/zlyme/governor.sh \
-		$(TARGET_DIR)/usr/share/nextui/bin/governor.sh
-	$(INSTALL) -D -m 0755 $(NEXTUI_PKGDIR)/zlyme/suspend \
-		$(TARGET_DIR)/usr/share/nextui/bin/suspend
-	$(INSTALL) -D -m 0755 $(NEXTUI_PKGDIR)/zlyme/governor.sh \
-		$(TARGET_DIR)/usr/sbin/zlyme-governor
+	# NextUI still looks up BIN_PATH/suspend before its own deep sleep.
+	# The link retires with that adapter. The governor command is
+	# /usr/sbin/zlyme-governor; this package does not install a second copy.
+	ln -sfn /usr/sbin/zlyme-suspend $(TARGET_DIR)/usr/share/nextui/bin/suspend
 	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/emu-alts.txt \
 		$(TARGET_DIR)/usr/share/nextui/emu-alts.txt
 	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/emu-defaults.txt \
