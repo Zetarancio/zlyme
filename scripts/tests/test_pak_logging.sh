@@ -6,7 +6,6 @@ PAK=$ROOT/package/system/zlyme-session/pak-log.sh
 RA=$ROOT/package/system/zlyme-session/ra-run.sh
 export ZLYME_RA_POLICY=$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-ra-policy
 EMUS=$ROOT/package/system/zlyme-emu-paks/paks/Emus
-FLASH=$ROOT/package/system/nextui/paks/Emus
 TOOLS=$ROOT/package/system/nextui/paks/Tools
 
 fail() {
@@ -47,7 +46,7 @@ export ZLYME_LAUNCH_PREP_SH=$work/prep-ok.sh
 
 # Every stock launcher uses the shared helper and does not open its own log.
 found=0
-for tree in "$EMUS" "$FLASH" "$TOOLS"; do
+for tree in "$EMUS" "$TOOLS"; do
 	for f in "$tree"/*/*.pak/launch.sh "$tree"/*.pak/launch.sh; do
 		[ -f "$f" ] || continue
 		found=$((found + 1))

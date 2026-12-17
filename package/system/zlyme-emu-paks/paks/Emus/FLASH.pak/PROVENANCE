@@ -13,9 +13,10 @@ assignment of this manifest.
 
 The repository LICENSE grants MIT to original Zlyme sources unless a
 file or directory says otherwise. These two files are that source.
-The NextUI package LICENSE is PolyForm Noncommercial 1.0.0 and covers
-NextUI. It does not name these files. Sibling Emus paks that are
-PolyForm say so in their own LICENSE files.
+LICENSE in this directory is that grant. The NextUI package LICENSE
+is PolyForm Noncommercial 1.0.0 and covers NextUI. It does not name
+these files. Sibling Emus paks that are PolyForm say so in their own
+LICENSE files.
 
 The runtime installed by ruffle-handheld remains MIT and
 MIT OR Apache-2.0. It is not part of this pak.

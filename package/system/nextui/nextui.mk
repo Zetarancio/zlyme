@@ -166,23 +166,13 @@ define NEXTUI_INSTALL_TARGET_CMDS
 	# package tree. Nothing in the running frontend opens this directory.
 	rm -rf $(TARGET_DIR)/usr/share/nextui/res/branding
 	$(INSTALL) -d $(TARGET_DIR)/usr/share/nextui/paks
-	# zlyme-emu-paks owns Emus. Recreate only Tools so a removed Tool
-	# does not survive an incremental tree, and do not delete Emus.
+	# zlyme-emu-paks replaces the Emus directory. Recreate only Tools
+	# so a removed Tool does not survive an incremental tree.
 	rm -rf $(TARGET_DIR)/usr/share/nextui/paks/Tools
 	cp -a $(NEXTUI_PKGDIR)/paks/Tools $(TARGET_DIR)/usr/share/nextui/paks/
 	rm -rf $(TARGET_DIR)/usr/share/nextui/paks/Tools/Update.pak \
 		$(TARGET_DIR)/usr/share/nextui/paks/Tools/Autocal.pak \
 		"$(TARGET_DIR)/usr/share/nextui/paks/Tools/Joystick Calibration.pak"
-	# FLASH.pak stays here until it moves to zlyme-emu-paks.
-	# PROVENANCE records the MIT grant. The Ruffle runtime is separate.
-	# Recreate only this owned pak, including on an incremental rebuild.
-	rm -rf $(TARGET_DIR)/usr/share/nextui/paks/Emus/FLASH.pak
-	$(INSTALL) -D -m 0755 $(NEXTUI_PKGDIR)/paks/Emus/FLASH.pak/launch.sh \
-		$(TARGET_DIR)/usr/share/nextui/paks/Emus/FLASH.pak/launch.sh
-	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/paks/Emus/FLASH.pak/pak.json \
-		$(TARGET_DIR)/usr/share/nextui/paks/Emus/FLASH.pak/pak.json
-	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/paks/Emus/FLASH.pak/PROVENANCE \
-		$(TARGET_DIR)/usr/share/nextui/paks/Emus/FLASH.pak/PROVENANCE
 	# Compatibility copies. The tables live in zlyme-systems. These
 	# paths follow the symlinks in this package directory.
 	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/rom-dirs.txt \

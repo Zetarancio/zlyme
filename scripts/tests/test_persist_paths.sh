@@ -27,7 +27,7 @@ out=$(ZLYME_RUFFLE_DRY=1 ZLYME_STATE_ROOT=$work/os \
 	ZLYME_RUN_DIR=$work/run \
 	ZLYME_BIOS_PY=$ROOT/board/my355/fsoverlay/usr/share/zlyme/bios-union.py \
 	ROM="$lib/Roms/Flash (FLASH)/Game.swf" \
-	"$ROOT/package/system/nextui/paks/Emus/FLASH.pak/launch.sh" \
+	"$ROOT/package/system/zlyme-emu-paks/paks/Emus/FLASH.pak/launch.sh" \
 	"$lib/Roms/Flash (FLASH)/Game.swf")
 printf '%s\n' "$out" | grep -F -q "data=$lib/Saves/FLASH/flash_data"
 printf '%s\n' "$out" | grep -F -q "romroot=$lib"

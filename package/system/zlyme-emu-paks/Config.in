@@ -5,5 +5,5 @@ config BR2_PACKAGE_ZLYME_EMU_PAKS
 	  /usr/share/nextui/paks/Emus so the current frontends keep
 	  their paths. Tools stay with NextUI. The tree is not MIT.
 	  Most launchers are PolyForm Noncommercial 1.0.0. PICO.pak
-	  is MIT. FLASH.pak is original Zlyme work, but still installs
-	  from NextUI pending its ownership transfer.
+	  and FLASH.pak are MIT. The Ruffle runtime is a separate
+	  package.

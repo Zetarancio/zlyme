@@ -4,11 +4,10 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 dirs=$ROOT/package/system/nextui/rom-dirs.txt
 exts=$ROOT/package/system/nextui/rom-exts.txt
-pak=$ROOT/package/system/nextui/paks/Emus/FLASH.pak/launch.sh
+pak=$ROOT/package/system/zlyme-emu-paks/paks/Emus/FLASH.pak/launch.sh
 grep -F -q 'Flash (FLASH)' "$dirs"
 grep -F -q 'FLASH: swf' "$exts"
 test -f "$pak"
-test ! -d "$ROOT/package/system/nextui/paks/Emus/RUFFLE.pak"
 test ! -d "$ROOT/package/system/zlyme-emu-paks/paks/Emus/RUFFLE.pak"
 
 work=$(mktemp -d)

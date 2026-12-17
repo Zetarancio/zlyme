@@ -1,23 +1,22 @@
-The Emus launchers in paks/Emus are the stock set. Fifty-three paks
+The Emus launchers in paks/Emus are the stock set. Fifty-four paks
 have a LICENSE file. Forty-seven share the GB.pak text. GC.pak and
-WII.pak share one text. NDS.pak, PORTS.pak, PS2.pak, and PICO.pak
-each have their own.
+WII.pak share one text. NDS.pak, PORTS.pak, PS2.pak, PICO.pak, and
+FLASH.pak each have their own.
 
-Every one of those files except PICO.pak is PolyForm Noncommercial
-1.0.0. They name LoveRetro/NextUI contributors and Shaun Inman's
-MinUI. They are not MIT. PICO.pak says its launch.sh is MIT.
-Splore.p8.png is MIT from josegonzalez/minui-pico-8-pak.
+Every one of those files except PICO.pak and FLASH.pak is PolyForm
+Noncommercial 1.0.0. They name LoveRetro/NextUI contributors and
+Shaun Inman's MinUI. They are not MIT. PICO.pak says its launch.sh
+is MIT. Splore.p8.png is MIT from josegonzalez/minui-pico-8-pak.
+FLASH.pak/LICENSE is the MIT grant for that pak's launch.sh and
+pak.json. The Ruffle runtime stays with ruffle-handheld.
 
 NOTICE is the NextUI NOTICE from pin
 f0aef33555d64f9ddd3be0e00c1f64a55978d219. It is copied here so the
 MinUI attribution does not depend on the NextUI package remaining
-installed. The pak LICENSE files still name /usr/share/nextui/NOTICE.
-That path stays while NextUI is installed.
+installed. The PolyForm pak LICENSE files still name
+/usr/share/nextui/NOTICE. Those sentences stay as written. NextUI
+still installs that path. This copy is the one that remains when
+that frontend path is removed.
 
-FLASH.pak is not in this package yet. Its launch.sh and pak.json are
-original Zlyme work under the repository MIT grant; see the
-FLASH.pak/PROVENANCE in package/system/nextui/paks/Emus. nextui.mk
-still installs that one directory, not the other paks.
-
-RUFFLE.pak is not in this tree. The install removes it if an older
-output left it behind.
+RUFFLE.pak is not in this tree. Replacing the installed Emus
+directory removes one left by an older image.

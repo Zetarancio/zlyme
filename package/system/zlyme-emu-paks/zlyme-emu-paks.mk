@@ -2,8 +2,8 @@
 #
 # zlyme-emu-paks
 #
-# One owner for /usr/share/nextui/paks/Emus. NextUI may install
-# FLASH.pak into that directory. It must not remove the directory.
+# One owner for /usr/share/nextui/paks/Emus. The install replaces that
+# directory. Tools stay with NextUI.
 #
 ################################################################################
 
@@ -18,28 +18,15 @@ ZLYME_EMU_PAKS_LICENSE_FILES = \
 	paks/Emus/PICO.pak/LICENSE \
 	paks/Emus/PORTS.pak/LICENSE \
 	paks/Emus/PS2.pak/LICENSE \
+	paks/Emus/FLASH.pak/LICENSE \
 	NOTICE \
 	PROVENANCE
 
 define ZLYME_EMU_PAKS_INSTALL_TARGET_CMDS
-	mkdir -p $(TARGET_DIR)/usr/share/nextui/paks/Emus
 	set -e; \
-	owned=$$(mktemp); \
-	trap 'rm -f "$$owned"' EXIT; \
-	for pak in $(@D)/paks/Emus/*.pak; do \
-		name=$$(basename "$$pak"); \
-		printf '%s\n' "$$name" >> "$$owned"; \
-		rm -rf $(TARGET_DIR)/usr/share/nextui/paks/Emus/$$name; \
-		cp -a "$$pak" $(TARGET_DIR)/usr/share/nextui/paks/Emus/; \
-	done; \
-	for installed in $(TARGET_DIR)/usr/share/nextui/paks/Emus/*.pak; do \
-		name=$$(basename "$$installed"); \
-		[ "$$name" = FLASH.pak ] && continue; \
-		grep -qx "$$name" "$$owned" && continue; \
-		rm -rf "$$installed"; \
-	done; \
-	rm -f "$$owned"
-	rm -rf $(TARGET_DIR)/usr/share/nextui/paks/Emus/RUFFLE.pak
+	rm -rf $(TARGET_DIR)/usr/share/nextui/paks/Emus; \
+	mkdir -p $(TARGET_DIR)/usr/share/nextui/paks; \
+	cp -a $(@D)/paks/Emus $(TARGET_DIR)/usr/share/nextui/paks/
 	$(INSTALL) -D -m 0644 $(@D)/NOTICE \
 		$(TARGET_DIR)/usr/share/zlyme/emu-paks/NOTICE
 	$(INSTALL) -D -m 0644 $(@D)/PROVENANCE \
