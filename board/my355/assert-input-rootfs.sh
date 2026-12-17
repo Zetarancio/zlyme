@@ -92,6 +92,7 @@ files=(
 	usr/sbin/zlyme-session
 	usr/sbin/zlyme-governor
 	usr/sbin/zlyme-suspend
+	usr/share/nextui/bin/suspend
 	usr/sbin/nextui-session
 	usr/share/zlyme/zlyme-session.sh
 	usr/share/zlyme/pak-input.sh

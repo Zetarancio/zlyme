@@ -25,9 +25,10 @@ check_helper() {
 	fi
 	awk '
 		/^[ \t]*sync[ \t]*$/ && !sync_line { sync_line = NR }
-		/^[ \t]*echo mem > \/sys\/power\/state[ \t]*$/ && !mem_line { mem_line = NR }
+		/echo mem >/ && !mem_line { mem_line = NR }
+		/^[ \t]*exit[ \t]+0[ \t]*$/ { forced = 1 }
 		END {
-			if (!sync_line || !mem_line || !(sync_line < mem_line)) exit 1
+			if (forced || !sync_line || !mem_line || !(sync_line < mem_line)) exit 1
 		}
 	' "$file"
 }
@@ -56,6 +57,18 @@ echo mem > /sys/power/state
 EOF
 if check_helper "$work/arm.sh"; then
 	echo "a helper that arms a relative alarm was accepted" >&2
+	exit 1
+fi
+
+# The helper must report the write. These paths are not /sys/power/state.
+ok=$work/state
+ZLYME_SUSPEND_STATE=$ok "$helper"
+[ "$(cat "$ok")" = mem ] || {
+	echo "successful suspend write was not mem" >&2
+	exit 1
+}
+if ZLYME_SUSPEND_STATE=$work/missing/state "$helper"; then
+	echo "a failed suspend write returned success" >&2
 	exit 1
 fi
 

@@ -1,6 +1,7 @@
 #!/bin/sh
-# NextUI BIN_PATH/suspend. Radios already stopped in PWR_enterSleep.
+# Mem suspend. The caller has already stopped the radios and set idle.
 # Leave any RTC wake alarm alone. The kernel still provides the RTC.
+# ZLYME_SUSPEND_STATE is the host-test seam. Production leaves it unset.
+state=${ZLYME_SUSPEND_STATE:-/sys/power/state}
 sync
-echo mem > /sys/power/state
-exit 0
+echo mem > "$state"
