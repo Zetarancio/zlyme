@@ -1,0 +1,19 @@
+gamecontrollerdb.txt
+
+This file was added in this repository at
+ae9164c94fde24791d3c66511d0e80d7d726f6f3. SHA-256
+50aaf9334f09803cfcb2dc10b2b962817200cacf2675025b4e1a3e0e03b42eaf.
+
+The Miyoo Flip Gamepad, Microsoft X-Box 360 pad, and retrogame_joypad
+lines are Zlyme mappings. The repository LICENSE grants MIT to
+original Zlyme sources unless a file or directory says otherwise.
+Those lines are that source.
+
+The four Nintendo Switch Pro Controller lines are marked in the file
+as SDL_GameControllerDB Linux mappings. That community database is
+Zlib. Those lines were not refreshed in this move, and this note is
+not a new upstream import.
+
+The NextUI package LICENSE is PolyForm Noncommercial 1.0.0. It does
+not name this file. The GPL-2.0-or-later license of zlyme-input.c
+does not cover this database.

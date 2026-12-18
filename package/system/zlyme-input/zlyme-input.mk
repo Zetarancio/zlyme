@@ -9,8 +9,8 @@
 ZLYME_INPUT_VERSION = local
 ZLYME_INPUT_SITE = $(BR2_EXTERNAL_ZLYME_PATH)/package/system/zlyme-input
 ZLYME_INPUT_SITE_METHOD = local
-ZLYME_INPUT_LICENSE = GPL-2.0-or-later
-ZLYME_INPUT_LICENSE_FILES = LICENSE
+ZLYME_INPUT_LICENSE = GPL-2.0-or-later, MIT, Zlib
+ZLYME_INPUT_LICENSE_FILES = LICENSE gamecontrollerdb.PROVENANCE
 ZLYME_INPUT_DEPENDENCIES = host-pkgconf dbus inputplumber
 
 define ZLYME_INPUT_BUILD_CMDS
@@ -23,6 +23,9 @@ endef
 define ZLYME_INPUT_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(@D)/zlyme-input $(TARGET_DIR)/usr/sbin/zlyme-input
 	$(INSTALL) -D -m 0755 $(@D)/S32zlyme-input $(TARGET_DIR)/etc/init.d/S32zlyme-input
+	$(INSTALL) -D -m 0644 $(@D)/gamecontrollerdb.txt \
+		$(TARGET_DIR)/usr/lib/gamecontrollerdb.txt
+	rm -f $(TARGET_DIR)/usr/share/zlyme/gamecontrollerdb.txt
 endef
 
 $(eval $(generic-package))

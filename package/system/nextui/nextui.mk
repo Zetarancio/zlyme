@@ -179,10 +179,6 @@ define NEXTUI_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/share/nextui/rom-dirs.txt
 	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/rom-exts.txt \
 		$(TARGET_DIR)/usr/share/nextui/rom-exts.txt
-	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/zlyme/gamecontrollerdb.txt \
-		$(TARGET_DIR)/usr/lib/gamecontrollerdb.txt
-	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/zlyme/gamecontrollerdb.txt \
-		$(TARGET_DIR)/usr/share/zlyme/gamecontrollerdb.txt
 	$(INSTALL) -D -m 0644 $(@D)/UPSTREAM \
 		$(TARGET_DIR)/usr/share/nextui/UPSTREAM
 	$(INSTALL) -D -m 0644 $(@D)/LICENSE \
