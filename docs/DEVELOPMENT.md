@@ -168,7 +168,7 @@ Buildroot copies a local package's source once and does not notice a later edit.
 
 | Package | Fingerprinted paths |
 | --- | --- |
-| `nextui` | `package/system/nextui`, `package/system/zlyme-input/virtpad.h` |
+| `nextui` | `package/system/nextui`, `package/system/zlyme-input/virtpad.h`, `package/system/zlyme-input/ff_gain.c`, `package/system/zlyme-input/ff_gain.h`, `package/system/zlyme-systems/rom-dirs.txt`, `package/system/zlyme-systems/rom-exts.txt`, `package/system/zlyme-systems/emu-alts.txt`, `package/system/zlyme-systems/emu-defaults.txt`, `package/system/zlyme-hdmi` |
 | `minui-list` | `package/system/minui-list`, `package/system/nextui/nextui.mk` |
 | `minui-presenter` | `package/system/minui-presenter`, `package/system/minui-list`, `package/system/nextui/nextui.mk` |
 | `zcrapegoat` | `package/system/zcrapegoat` |
@@ -176,6 +176,8 @@ Buildroot copies a local package's source once and does not notice a later edit.
 | `openbor` | `package/emulators/openbor` |
 | `ppsspp` | `package/emulators/ppsspp` |
 | `zlyme-input` | `package/system/zlyme-input` |
+| `zlyme-systems` | `package/system/zlyme-systems` |
+| `zlyme-emu-paks` | `package/system/zlyme-emu-paks` |
 | `zlyme-jackd` | `package/system/zlyme-jackd` |
 | `miyoo-flip-gamepad` | `package/drivers/miyoo-flip-gamepad` |
 | `rk3568-dmc` | `package/drivers/rk3568-dmc` |
