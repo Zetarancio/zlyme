@@ -1,6 +1,7 @@
 config BR2_PACKAGE_MUSIC_PLAYER
 	bool "music-player"
 	depends on BR2_aarch64
+	depends on BR2_PACKAGE_NEXTUI
 	select BR2_PACKAGE_FDK_AAC
 	select BR2_PACKAGE_LIBZIP
 	select BR2_PACKAGE_LIBSAMPLERATE
@@ -8,5 +9,6 @@ config BR2_PACKAGE_MUSIC_PLAYER
 	help
 	  Music Player v1.17.0. Local files under /storage/Music.
 	  The in-app updater and cpufreq writes are not used.
+	  The build uses the NextUI tree, so this package follows NextUI.
 
 	  https://github.com/nborodikhin/nextui-music-player
