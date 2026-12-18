@@ -51,6 +51,11 @@ case $(basename "$frontend") in
 		exit 1
 		;;
 esac
+if ! type zlyme_legacy_frontend >/dev/null 2>&1; then
+	zlyme_legacy_frontend() {
+		[ "$(basename "$frontend")" != zlyme-ui ]
+	}
+fi
 if [ ! -x "$frontend" ]; then
 	# The message is the failure. Exit 0 so the session lock clears
 	# its owner record. A non-zero exit leaves that record and the
@@ -204,9 +209,11 @@ factory=0
 # includes every card. Calling it here used to run while the list was
 # still only /storage and delete the synthetic row.
 
-# Update lives in Settings. Drop the old Tools pak every boot so an
-# older squashfs (or paks copy) cannot put it back.
-rm -rf "$card_root/Tools/my355/Update.pak"
+# Update lives in NextUI Settings. The native shell has no Tools seed
+# and does not delete a pak of that name.
+if zlyme_legacy_frontend; then
+	rm -rf "$card_root/Tools/my355/Update.pak"
+fi
 rm -f /storage/.config/zlyme/last-ota
 rm -f /storage/.config/zlyme/.zlyme-update-pak-pruned
 
@@ -234,9 +241,13 @@ interrupted=0
 [ -f "$lock" ] && interrupted=1
 
 apply_card_defaults() {
-	if [ -x /usr/sbin/zlyme-card-defaults ]; then
-		/usr/sbin/zlyme-card-defaults
-		return
+	# Native startup does not create or edit NextUI's shared settings.
+	if ! zlyme_legacy_frontend; then
+		return 0
+	fi
+	_defaults=${ZLYME_CARD_DEFAULTS:-/usr/sbin/zlyme-card-defaults}
+	if [ -x "$_defaults" ]; then
+		"$_defaults"
 	fi
 }
 
@@ -379,7 +390,9 @@ else
 	sync
 	copy_stock_paks "$seed/paks/Emus" "$card_root/Emus/my355"
 	copy_stock_paks "$seed/paks/Tools" "$card_root/Tools/my355"
-	rm -rf "$card_root/Tools/my355/Update.pak"
+	if zlyme_legacy_frontend; then
+		rm -rf "$card_root/Tools/my355/Update.pak"
+	fi
 	rm -rf "$card_root/Emus/my355/RUFFLE.pak"
 	apply_card_defaults
 	if [ -n "$img_ver" ]; then

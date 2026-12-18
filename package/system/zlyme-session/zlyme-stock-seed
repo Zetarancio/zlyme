@@ -77,12 +77,26 @@ seed_options() {
 		"$STORAGE/.config/retroarch/config"
 }
 
+# NextUI keeps a second Flycast file under its platform directory.
+# The native shell does not. Neutral Flycast and PPSSPP paths stay.
+legacy_frontend=1
+_conf=${ZLYME_CONF:-/etc/zlyme.conf}
+if [ -r "$_conf" ]; then
+	# shellcheck disable=SC1090
+	. "$_conf"
+	if ! zlyme_legacy_frontend; then
+		legacy_frontend=0
+	fi
+fi
+
 seed_standalones() {
-	_plat=$(platform_name)
 	install_cfg "$SHARE/emu-defaults/flycast/emu.cfg" \
 		"$STORAGE/.config/flycast/emu.cfg" 0
-	install_cfg "$SHARE/emu-defaults/flycast/emu.cfg" \
-		"$STORAGE/.config/nextui/$_plat/.config/flycast/emu.cfg" 0
+	if [ "$legacy_frontend" = 1 ]; then
+		_plat=$(platform_name)
+		install_cfg "$SHARE/emu-defaults/flycast/emu.cfg" \
+			"$STORAGE/.config/nextui/$_plat/.config/flycast/emu.cfg" 0
+	fi
 	install_cfg "$SHARE/emu-defaults/ppsspp.ini" \
 		"$STORAGE/.config/ppsspp/PSP/SYSTEM/ppsspp.ini" 0
 	install_cfg "$SHARE/emu-defaults/controls.ini" \

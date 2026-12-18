@@ -33,17 +33,10 @@ start() {
 		echo "frontend session: already running"
 		return 0
 	fi
-	printf "Starting frontend: "
-	if [ -x /usr/sbin/zlyme-stock-seed ]; then
-		/usr/sbin/zlyme-stock-seed || echo "stock configuration seed failed"
-	fi
-	if [ -x /usr/sbin/zlyme-core-sync ]; then
-		/usr/sbin/zlyme-core-sync || echo "libretro core sync failed"
-	fi
 	mkdir -p /storage/.config/zlyme /tmp
 	# The same marker rc.late reads. The product image has no marker,
 	# so this stays /usr/bin/nextui.elf. A missing binary is not a
-	# reason to switch.
+	# reason to switch. Seed reads this choice and must not run first.
 	if [ -z "${ZLYME_FRONTEND:-}" ] && [ -r /etc/zlyme.conf ]; then
 		# shellcheck disable=SC1091
 		. /etc/zlyme.conf
@@ -52,6 +45,13 @@ start() {
 		if [ "$(basename "$ZLYME_FRONTEND")" = zlyme-ui ]; then
 			export ZLYME_UI_SESSION=1
 		fi
+	fi
+	printf "Starting frontend: "
+	if [ -x /usr/sbin/zlyme-stock-seed ]; then
+		/usr/sbin/zlyme-stock-seed || echo "stock configuration seed failed"
+	fi
+	if [ -x /usr/sbin/zlyme-core-sync ]; then
+		/usr/sbin/zlyme-core-sync || echo "libretro core sync failed"
 	fi
 	# The session descriptor stays on tmpfs. S15's seed already calls
 	# zlyme-logs in the background. Doing it here would sit on the
