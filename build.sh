@@ -389,10 +389,16 @@ refresh_compiled_package() {
 refresh_local_packages() {
     # settings.elf compiles ff_gain.c from zlyme-input; its source and
     # header must invalidate NextUI even when NextUI's own tree is unchanged.
+    # NextUI install copies the system tables through symlinks. find
+    # does not follow those links, so the real table files are inputs.
     refresh_compiled_package nextui BR2_PACKAGE_NEXTUI \
         package/system/nextui package/system/zlyme-input/virtpad.h \
         package/system/zlyme-input/ff_gain.c \
         package/system/zlyme-input/ff_gain.h \
+        package/system/zlyme-systems/rom-dirs.txt \
+        package/system/zlyme-systems/rom-exts.txt \
+        package/system/zlyme-systems/emu-alts.txt \
+        package/system/zlyme-systems/emu-defaults.txt \
         package/system/zlyme-hdmi
     # Helpers link objects built from the NextUI pin in nextui.mk.
     # Presenter also compiles minui-list's vendored parson.c.

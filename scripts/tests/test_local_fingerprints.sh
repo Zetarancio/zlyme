@@ -52,5 +52,17 @@ for src in package/system/zlyme-input/ff_gain.c package/system/zlyme-input/ff_ga
 		exit 1
 	}
 done
+# NextUI installs these through symlinks. The fingerprint must name the
+# regular files, because find does not follow the links.
+for src in package/system/zlyme-systems/rom-dirs.txt \
+	package/system/zlyme-systems/rom-exts.txt \
+	package/system/zlyme-systems/emu-alts.txt \
+	package/system/zlyme-systems/emu-defaults.txt
+do
+	printf '%s\n' "$nextui_inputs" | grep -Fq "$src" || {
+		echo "NextUI fingerprint misses copied system table $src" >&2
+		exit 1
+	}
+done
 
 echo "local fingerprints ok"
