@@ -10,7 +10,7 @@ ZLYME_INPUT_VERSION = local
 ZLYME_INPUT_SITE = $(BR2_EXTERNAL_ZLYME_PATH)/package/system/zlyme-input
 ZLYME_INPUT_SITE_METHOD = local
 ZLYME_INPUT_LICENSE = GPL-2.0-or-later, MIT, Zlib
-ZLYME_INPUT_LICENSE_FILES = LICENSE gamecontrollerdb.PROVENANCE
+ZLYME_INPUT_LICENSE_FILES = LICENSE gamecontrollerdb.ZLIB gamecontrollerdb.MIT gamecontrollerdb.PROVENANCE
 ZLYME_INPUT_DEPENDENCIES = host-pkgconf dbus inputplumber
 
 define ZLYME_INPUT_BUILD_CMDS
