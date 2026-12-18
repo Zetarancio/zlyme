@@ -60,14 +60,36 @@ if check_helper "$work/arm.sh"; then
 	exit 1
 fi
 
-# The helper must report the write. These paths are not /sys/power/state.
+# One production write, and no environment override. The fixture is a
+# copy with that one destination replaced. The real helper is not run.
+if grep -q 'ZLYME_SUSPEND_STATE' "$helper"; then
+	echo "suspend helper still has a path override" >&2
+	exit 1
+fi
+writes=$(grep -c 'echo mem > /sys/power/state' "$helper" || true)
+if [ "$writes" != 1 ]; then
+	echo "suspend helper does not have one fixed mem write ($writes)" >&2
+	exit 1
+fi
+fixture=$work/suspend
+sed 's#^echo mem > /sys/power/state$#echo mem > "$ZLYME_SUSPEND_FIXTURE"#' \
+	"$helper" > "$fixture"
+chmod 0755 "$fixture"
+if grep -q '/sys/power/state' "$fixture"; then
+	echo "suspend fixture can still reach the real power state" >&2
+	exit 1
+fi
+if ! grep -qx 'echo mem > "$ZLYME_SUSPEND_FIXTURE"' "$fixture"; then
+	echo "suspend fixture did not keep the production write" >&2
+	exit 1
+fi
 ok=$work/state
-ZLYME_SUSPEND_STATE=$ok "$helper"
+ZLYME_SUSPEND_FIXTURE=$ok "$fixture"
 [ "$(cat "$ok")" = mem ] || {
 	echo "successful suspend write was not mem" >&2
 	exit 1
 }
-if ZLYME_SUSPEND_STATE=$work/missing/state "$helper"; then
+if ZLYME_SUSPEND_FIXTURE=$work/missing/state "$fixture"; then
 	echo "a failed suspend write returned success" >&2
 	exit 1
 fi
