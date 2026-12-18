@@ -120,7 +120,7 @@ Do not introduce mutable state into squashfs paths.
 
 ## Logs
 
-Every boot, `rc.late` copies `/tmp/boot-timing` to `/storage/.config/zlyme/boot-timing` and `/tmp/nextui.txt` to `/storage/.config/nextui/my355/logs/nextui.txt`. It repeats the copy every 5 s for 30 s after the first frame, whatever the log setting. A boot that hangs the panel still leaves those two files on the card.
+Every boot, `rc.late` copies `/tmp/boot-timing` to `/storage/.config/zlyme/boot-timing`. When the selected frontend is NextUI, it also copies `/tmp/nextui.txt` to `/storage/.config/nextui/my355/logs/nextui.txt`. A native shell writes that same temporary file and the copy is skipped, so an existing NextUI log stays. The copies repeat every 5 s for 30 s after the first frame, whatever the log setting. A boot that hangs the panel still leaves the boot-timing file on the card, and the NextUI log when that frontend is selected.
 
 Full logs are off by default. Settings → System → Advanced → System logs is the request for the next boot. This boot keeps the state S15 latched in `/run/zlyme/logs-effective`. The early kernel copy also needs `/boot/zlyme-logs` and that saved request to be on. A stale boot-card marker does not produce it. A failed boot-card write is reported and is not treated as done. With the effective state on:
 
