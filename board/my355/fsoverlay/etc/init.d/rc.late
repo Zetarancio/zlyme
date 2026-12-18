@@ -122,12 +122,11 @@ fi
 	while [ "$n" -lt 6 ]; do
 		sleep 5
 		cp /tmp/boot-timing /storage/.config/zlyme/boot-timing 2>/dev/null || true
+		# Without zlyme.conf, the selected frontend is unknown.
+		# Preserve the legacy log instead of copying a possible native transcript.
 		if type snapshot_nextui_log >/dev/null 2>&1; then
 			snapshot_nextui_log /tmp/nextui.txt \
 				/storage/.config/nextui/my355/logs/nextui.txt
-		else
-			cp /tmp/nextui.txt \
-				/storage/.config/nextui/my355/logs/nextui.txt 2>/dev/null || true
 		fi
 		n=$((n + 1))
 	done

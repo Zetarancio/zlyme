@@ -49,8 +49,9 @@ grep -qx 'SENTINEL-nextui-log' "$work/product/logs/nextui.txt" \
 	|| fail "a symlink transcript replaced the NextUI log"
 
 grep -q 'type snapshot_nextui_log' "$ROOT/board/my355/fsoverlay/etc/init.d/rc.late" \
-	|| fail "rc.late does not keep a copy when zlyme.conf did not load"
-grep -q 'cp /tmp/nextui.txt' "$ROOT/board/my355/fsoverlay/etc/init.d/rc.late" \
-	|| fail "the NextUI fallback copy was removed"
+	|| fail "rc.late does not call the frontend-aware log helper"
+if grep -q 'cp /tmp/nextui.txt' "$ROOT/board/my355/fsoverlay/etc/init.d/rc.late"; then
+	fail "a missing selector still copies an unknown transcript into the NextUI log"
+fi
 
 echo "native log ok"
