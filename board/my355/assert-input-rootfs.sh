@@ -86,13 +86,15 @@ host=${HOST_DIR:?HOST_DIR is required}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
+# Shared by the product image and a native-only image. The
+# nextui-session symlink is a compatibility name, not evidence that
+# NextUI itself is installed.
 files=(
 	usr/sbin/zlyme-pak-hotkey
 	usr/sbin/zlyme-keylidmon
 	usr/sbin/zlyme-session
 	usr/sbin/zlyme-governor
 	usr/sbin/zlyme-suspend
-	usr/share/nextui/bin/suspend
 	usr/sbin/nextui-session
 	usr/share/zlyme/zlyme-session.sh
 	usr/share/zlyme/pak-input.sh
@@ -115,8 +117,55 @@ files=(
 	usr/share/nextui/paks/Emus/PORTS.pak/launch.sh
 	usr/share/nextui/paks/Emus/WINE.pak/launch.sh
 )
-"$host/bin/unsquashfs" -no-progress -match -d "$tmp" "$image" \
+# The packed marker selects the native shell. nextui.elf selects the
+# product image. The compatibility symlink is not that decision.
+probe=$tmp/probe
+mkdir -p "$probe"
+"$host/bin/unsquashfs" -no-progress -force -d "$probe" "$image" \
+	usr/bin/nextui.elf usr/share/zlyme/frontend >/dev/null 2>&1 || true
+native=0
+product=0
+if [ -f "$probe/usr/bin/nextui.elf" ]; then
+	product=1
+fi
+if [ -f "$probe/usr/share/zlyme/frontend" ] &&
+	[ ! -L "$probe/usr/share/zlyme/frontend" ] &&
+	[ "$(cat "$probe/usr/share/zlyme/frontend")" = "name=zlyme-ui" ]
+then
+	native=1
+fi
+if [ "$native" -eq 1 ] && [ "$product" -eq 1 ]; then
+	echo "input-rootfs: native marker and nextui.elf are both packed" >&2
+	exit 1
+fi
+if [ "$native" -eq 0 ] && [ "$product" -eq 0 ]; then
+	echo "input-rootfs: neither the native marker nor nextui.elf is packed" >&2
+	exit 1
+fi
+if [ "$native" -eq 1 ]; then
+	files+=(
+		usr/bin/zlyme-ui
+		usr/share/zlyme/frontend
+		usr/share/zlyme/ui/shell.rml
+		usr/share/zlyme/ui/shell.rcss
+		usr/share/zlyme/ui/AtkinsonHyperlegible-Regular.ttf
+		usr/share/zlyme/ui/Atkinson-OFL.txt
+		usr/share/zlyme/ui/Tabler-LICENSE
+	)
+else
+	files+=(usr/share/nextui/bin/suspend)
+fi
+
+# -match cannot extract an absolute symlink such as the NextUI
+# suspend link. A named file list still extracts only those paths.
+"$host/bin/unsquashfs" -no-progress -d "$tmp" "$image" \
 	"${files[@]}" >/dev/null
+for path in "${files[@]}"; do
+	if [ ! -e "$tmp/$path" ] && [ ! -L "$tmp/$path" ]; then
+		echo "input-rootfs: packed image is missing $path" >&2
+		exit 1
+	fi
+done
 
 check_copy() {
 	local source=$1 target=$2
@@ -129,9 +178,38 @@ check_copy() {
 check_copy package/system/zlyme-session/zlyme-session usr/share/zlyme/zlyme-session.sh
 check_copy package/system/zlyme-session/governor.sh usr/sbin/zlyme-governor
 check_copy package/system/zlyme-session/suspend usr/sbin/zlyme-suspend
-if [ "$(readlink "$tmp/usr/share/nextui/bin/suspend")" != /usr/sbin/zlyme-suspend ]; then
-	echo "input-rootfs: NextUI suspend is not the zlyme-suspend link" >&2
-	exit 1
+if [ "$product" -eq 1 ]; then
+	if [ "$(readlink "$tmp/usr/share/nextui/bin/suspend")" != /usr/sbin/zlyme-suspend ]; then
+		echo "input-rootfs: NextUI suspend is not the zlyme-suspend link" >&2
+		exit 1
+	fi
+fi
+if [ "$native" -eq 1 ]; then
+	if [ ! -x "$tmp/usr/bin/zlyme-ui" ]; then
+		echo "input-rootfs: zlyme-ui is not executable" >&2
+		exit 1
+	fi
+	for absent in usr/bin/nextui.elf usr/bin/settings.elf usr/bin/minui-list \
+		usr/bin/minui-presenter usr/lib/libmsettings.so
+	do
+		if [ -e "$tmp/$absent" ] || [ -L "$tmp/$absent" ]; then
+			echo "input-rootfs: native image still packs $absent" >&2
+			exit 1
+		fi
+	done
+	# The extract list did not request these. Confirm the archive
+	# does not contain them.
+	absent_list=$tmp/absent.txt
+	: > "$absent_list"
+	"$host/bin/unsquashfs" -lc "$image" > "$tmp/listing.txt"
+	for absent in usr/bin/nextui.elf usr/bin/settings.elf usr/bin/minui-list \
+		usr/bin/minui-presenter usr/lib/libmsettings.so
+	do
+		if grep -qx "squashfs-root/$absent" "$tmp/listing.txt"; then
+			echo "input-rootfs: native image still packs $absent" >&2
+			exit 1
+		fi
+	done
 fi
 if [ "$(readlink "$tmp/usr/sbin/nextui-session")" != zlyme-session ]; then
 	echo "input-rootfs: nextui-session is not the zlyme-session compatibility name" >&2

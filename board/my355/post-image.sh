@@ -82,7 +82,9 @@ gzip -9 -n -c "${BINARIES_DIR}/Image" > "${BINARIES_DIR}/Image.gz"
 	{ echo "post-image: rootfs.squashfs is missing" >&2
 	  exit 1; }
 
-if [ -f "${TARGET_DIR}/usr/sbin/nextui-session" ]; then
+# The compatibility name exists on a native image too. The packed
+# marker and nextui.elf choose the assertion mode.
+if [ -e "${TARGET_DIR}/usr/sbin/zlyme-session" ]; then
 	"${BOARD_DIR}/assert-input-rootfs.sh" "${BINARIES_DIR}/rootfs.squashfs"
 fi
 
