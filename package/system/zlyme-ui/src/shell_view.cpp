@@ -13,6 +13,7 @@
 #include "shell_model.h"
 
 #include "deadline.h"
+#include "frontend_ready.h"
 #include "os_status.h"
 #include "probe_result.h"
 #include "screenshot_path.h"
@@ -3862,6 +3863,7 @@ int shell_main(int argc, char** argv) {
         }
     }
     std::uint64_t last_visual_change = 0;
+    bool software_ready_published = false;
     start_prefs();
     if (status == 0) {
         while (!model.quit) {
@@ -3988,6 +3990,20 @@ int shell_main(int argc, char** argv) {
                 std::cerr << "zlyme-ui: " << err << '\n';
                 status = 1;
                 break;
+            }
+            if (!software_ready_published) {
+#ifdef ZLYME_UI_HOST_TEST
+                const char* ready_path = std::getenv("ZLYME_FRONTEND_READY");
+                if (ready_path != nullptr && ready_path[0] != '\0' &&
+                    zlyme_publish_software_ready(ready_path, "/usr/bin/zlyme-ui"))
+                    software_ready_published = true;
+#else
+                const char* ready_path = std::getenv("ZLYME_FRONTEND_READY");
+                if (ready_path == nullptr || ready_path[0] == '\0')
+                    ready_path = "/run/zlyme/frontend-ready";
+                if (zlyme_publish_software_ready(ready_path, "/usr/bin/zlyme-ui"))
+                    software_ready_published = true;
+#endif
             }
             if (demo && (settled || library_finished || (pad_input && !browse_input && shot)) &&
                 (screenshot.empty() || shot))

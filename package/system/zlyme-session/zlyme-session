@@ -17,15 +17,33 @@ trap 'trap - TERM; kill -- -$$ 2>/dev/null; exit 143' TERM
 # The selected frontend. NextUI remains the default. The tracer is not it.
 # NextUI paths and stock-pak preparation below are the compatibility
 # adapter. They retire at 21J1 with the live NextUI dependency.
-frontend=${ZLYME_FRONTEND:-/usr/bin/nextui.elf}
+# An explicit ZLYME_FRONTEND is the test and development override.
+# Boot does not set it. The immutable marker is the native-only image
+# selection. A missing nextui.elf does not choose zlyme-ui.
+_conf=${ZLYME_CONF:-/etc/zlyme.conf}
+if [ -r "$_conf" ]; then
+	# shellcheck disable=SC1090
+	. "$_conf"
+fi
+if [ -n "${ZLYME_FRONTEND:-}" ]; then
+	frontend=$ZLYME_FRONTEND
+elif type zlyme_selected_frontend >/dev/null 2>&1; then
+	frontend=$(zlyme_selected_frontend)
+else
+	frontend=/usr/bin/nextui.elf
+fi
 case $(basename "$frontend") in
 	nextui.elf|minui.elf) ;;
-	# Isolated development selection. The product default stays nextui.elf.
-	# The tracer is not accepted. ZLYME_UI_SESSION is not set by boot.
+	# The marker, or an explicit test that sets ZLYME_UI_SESSION, is
+	# the authorization. A path named zlyme-ui is not enough.
 	zlyme-ui)
 		if [ "${ZLYME_UI_SESSION:-}" != 1 ]; then
-			echo "zlyme-session: frontend $frontend is not the product frontend" >&2
-			exit 1
+			if type zlyme_frontend_marker >/dev/null 2>&1 && zlyme_frontend_marker; then
+				ZLYME_UI_SESSION=1
+			else
+				echo "zlyme-session: frontend $frontend is not the product frontend" >&2
+				exit 1
+			fi
 		fi
 		;;
 	*)
@@ -34,7 +52,10 @@ case $(basename "$frontend") in
 		;;
 esac
 if [ ! -x "$frontend" ]; then
-	echo "zlyme-session: no frontend at $frontend" >&2
+	# The message is the failure. Exit 0 so the session lock clears
+	# its owner record. A non-zero exit leaves that record and the
+	# next start in this boot is reported as unresolved pak cleanup.
+	echo "zlyme-session: selected frontend is missing: $frontend" >&2
 	exit 0
 fi
 
@@ -157,18 +178,27 @@ boot_mark session-start
 mkdir -p /mnt
 [ -e /mnt/SDCARD ] || ln -sfn /storage /mnt/SDCARD
 
-mkdir -p "$LOGS_PATH" "$HOOKS_PATH" "$SHARED_USERDATA_PATH/.minui" \
-	/storage/Roms /storage/Saves /storage/Bios
+# The native shell does not use the NextUI configuration tree.
+# Emulator HOME stays the exported path; this startup does not create it.
+card_root=${ZLYME_CARD_ROOT:-/storage}
+_stock_sh=${ZLYME_STOCK_PAKS_SH:-}
+if [ -z "$_stock_sh" ]; then
+	_stock_sh=$(CDPATH= cd -- "$(dirname "$0")" && pwd)/stock-paks.sh
+fi
+# shellcheck disable=SC1090
+. "$_stock_sh"
+prepare_frontend_dirs "$frontend" "$LOGS_PATH" "$HOOKS_PATH" "$SHARED_USERDATA_PATH"
+mkdir -p /storage/Roms /storage/Saves /storage/Bios
 
-seed=/usr/share/nextui
+seed=${ZLYME_STOCK_SEED:-/usr/share/nextui}
 # Pak sync uses the stock pak-set hash, not version.txt (the frontend pin).
 img_ver=""
 [ -r "$seed/paks-version.txt" ] && img_ver=$(cat "$seed/paks-version.txt")
-stamp=/storage/.config/zlyme/paks-version
+stamp=$card_root/.config/zlyme/paks-version
 card_ver=""
 [ -r "$stamp" ] && card_ver=$(cat "$stamp")
 factory=0
-[ -f /storage/.config/zlyme/factory-reset ] && factory=1
+[ -f "$card_root/.config/zlyme/factory-reset" ] && factory=1
 
 # Splore presence is owned by zlyme-storage, after the library list
 # includes every card. Calling it here used to run while the list was
@@ -176,7 +206,7 @@ factory=0
 
 # Update lives in Settings. Drop the old Tools pak every boot so an
 # older squashfs (or paks copy) cannot put it back.
-rm -rf /storage/Tools/my355/Update.pak
+rm -rf "$card_root/Tools/my355/Update.pak"
 rm -f /storage/.config/zlyme/last-ota
 rm -f /storage/.config/zlyme/.zlyme-update-pak-pruned
 
@@ -199,91 +229,9 @@ fi
 # Parent missing → full copy. Missing stock name → repair copy.
 # paks-version.txt / factory-reset / interrupted copy → overwrite those
 # names; extras stay.
-lock=/storage/.config/zlyme/paks-copying
+lock=$card_root/.config/zlyme/paks-copying
 interrupted=0
 [ -f "$lock" ] && interrupted=1
-
-copy_stock_paks() {
-	srcdir=$1
-	destdir=$2
-	[ -d "$srcdir" ] || return 0
-	overwrite=0
-	[ "$factory" = 1 ] && overwrite=1
-	[ "$interrupted" = 1 ] && overwrite=1
-	[ -n "$img_ver" ] && [ "$img_ver" != "$card_ver" ] && overwrite=1
-	if [ ! -d "$destdir" ]; then
-		mkdir -p "$destdir"
-		for src in "$srcdir"/*.pak; do
-			[ -d "$src" ] || continue
-			[ "$(basename "$src")" = "Update.pak" ] && continue
-			cp -a "$src" "$destdir/"
-		done
-		return 0
-	fi
-	for src in "$srcdir"/*.pak; do
-		[ -d "$src" ] || continue
-		base=$(basename "$src")
-		[ "$base" = "Update.pak" ] && continue
-		dest="$destdir/$base"
-		if [ "$overwrite" = 1 ]; then
-			rm -rf "$dest"
-			cp -a "$src" "$dest"
-		elif [ ! -d "$dest" ] || [ ! -f "$dest/launch.sh" ]; then
-			rm -rf "$dest"
-			cp -a "$src" "$dest"
-		fi
-	done
-}
-
-# map.txt is not a pak directory, so the stock copy does not install it.
-# Keep a user map's other lines. Settings.pak always uses the seed alias
-# so it sorts first and still displays as Settings.
-ensure_tools_map() {
-	seed_map=$seed/paks/Tools/map.txt
-	dest=/storage/Tools/my355/map.txt
-	[ -f "$seed_map" ] || return 0
-	mkdir -p /storage/Tools/my355 || return 0
-	line=$(grep '^Settings.pak	' "$seed_map" | head -n 1)
-	[ -n "$line" ] || return 0
-	if [ ! -f "$dest" ]; then
-		cp "$seed_map" "$dest"
-		return 0
-	fi
-	tmp=$(mktemp /tmp/zlyme-map.XXXXXX) || return 0
-	awk -v line="$line" '
-		BEGIN { found = 0 }
-		$0 ~ /^Settings\.pak\t/ { print line; found = 1; next }
-		{ print }
-		END { if (!found) print line }
-	' "$dest" > "$tmp" || {
-		rm -f "$tmp"
-		return 0
-	}
-	mv -f "$tmp" "$dest"
-}
-
-stock_paks_ready() {
-	[ ! -f "$lock" ] || return 1
-	[ "$factory" = 1 ] && return 1
-	[ -d /storage/Emus/my355 ] && [ -d /storage/Tools/my355 ] || return 1
-	if [ -n "$img_ver" ]; then
-		[ "$img_ver" = "$card_ver" ] || return 1
-		# Stamp matches a finished copy. Do not stat every launch.sh
-		# on squashfs+exFAT before the list (~50 paks).
-		return 0
-	fi
-	for src in "$seed/paks/Emus"/*.pak "$seed/paks/Tools"/*.pak; do
-		[ -d "$src" ] || continue
-		base=$(basename "$src")
-		[ "$base" = "Update.pak" ] && continue
-		case "$src" in
-			*/paks/Emus/*.pak) dest="/storage/Emus/my355/$base" ;;
-			*) dest="/storage/Tools/my355/$base" ;;
-		esac
-		[ -f "$dest/launch.sh" ] || return 1
-	done
-	return 0
-}
 
 apply_card_defaults() {
 	if [ -x /usr/sbin/zlyme-card-defaults ]; then
@@ -429,23 +377,23 @@ if stock_paks_ready; then
 else
 	: > "$lock"
 	sync
-	copy_stock_paks "$seed/paks/Emus" /storage/Emus/my355
-	copy_stock_paks "$seed/paks/Tools" /storage/Tools/my355
-	rm -rf /storage/Tools/my355/Update.pak
-	rm -rf /storage/Emus/my355/RUFFLE.pak
+	copy_stock_paks "$seed/paks/Emus" "$card_root/Emus/my355"
+	copy_stock_paks "$seed/paks/Tools" "$card_root/Tools/my355"
+	rm -rf "$card_root/Tools/my355/Update.pak"
+	rm -rf "$card_root/Emus/my355/RUFFLE.pak"
 	apply_card_defaults
 	if [ -n "$img_ver" ]; then
 		printf '%s\n' "$img_ver" > "$stamp"
 		card_ver=$img_ver
 	fi
-	rm -f /storage/.config/zlyme/factory-reset
+	rm -f "$card_root/.config/zlyme/factory-reset"
 	rm -f "$lock"
 	sync
 	boot_mark session-paks
 	if ! stock_paks_ready; then
 		boot_mark session-copy-fail
-		if [ ! -f /storage/.config/zlyme/paks-copy-reboot ]; then
-			: > /storage/.config/zlyme/paks-copy-reboot
+		if [ ! -f "$card_root/.config/zlyme/paks-copy-reboot" ]; then
+			: > "$card_root/.config/zlyme/paks-copy-reboot"
 			sync
 			snapshot_logs
 			if [ -x /usr/sbin/zlyme-halt ]; then
@@ -454,7 +402,7 @@ else
 			reboot -f
 		fi
 	else
-		rm -f /storage/.config/zlyme/paks-copy-reboot
+		rm -f "$card_root/.config/zlyme/paks-copy-reboot"
 	fi
 fi
 

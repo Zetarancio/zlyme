@@ -39,7 +39,7 @@ c++ -std=c++17 -Wall -Wextra -Werror -DZLYME_UI_HOST_TEST -DRMLUI_SDL_VERSION_MA
 	"$src/shell_model.cpp" "$src/shell_view.cpp" "$src/os_status.cpp" "$src/tool_parse.cpp" \
 	"$src/probe_result.cpp" "$src/probe_notify.cpp" "$src/library.cpp" \
 	"$src/launch_record.cpp" "$src/prefs.cpp" "$src/text_store.cpp" "$src/recents.cpp" \
-	"$src/screenshot_path.cpp" "$src/tracer.cpp" \
+	"$src/screenshot_path.cpp" "$src/frontend_ready.cpp" "$src/tracer.cpp" \
 	"$rmlui/Backends/RmlUi_Platform_SDL.cpp" \
 	"$rmlui/Backends/RmlUi_Renderer_SDL.cpp" \
 	"$rmlui/Backends/RmlUi_Backend_SDL_SDLrenderer.cpp" \

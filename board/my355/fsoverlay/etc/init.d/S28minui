@@ -41,6 +41,18 @@ start() {
 		/usr/sbin/zlyme-core-sync || echo "libretro core sync failed"
 	fi
 	mkdir -p /storage/.config/zlyme /tmp
+	# The same marker rc.late reads. The product image has no marker,
+	# so this stays /usr/bin/nextui.elf. A missing binary is not a
+	# reason to switch.
+	if [ -z "${ZLYME_FRONTEND:-}" ] && [ -r /etc/zlyme.conf ]; then
+		# shellcheck disable=SC1091
+		. /etc/zlyme.conf
+		ZLYME_FRONTEND=$(zlyme_selected_frontend)
+		export ZLYME_FRONTEND
+		if [ "$(basename "$ZLYME_FRONTEND")" = zlyme-ui ]; then
+			export ZLYME_UI_SESSION=1
+		fi
+	fi
 	# The session descriptor stays on tmpfs. S15's seed already calls
 	# zlyme-logs in the background. Doing it here would sit on the
 	# first-frame path and could remount the boot volume.

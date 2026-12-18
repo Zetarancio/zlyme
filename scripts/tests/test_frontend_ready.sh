@@ -144,11 +144,10 @@ chmod +x "$work/zlyme-ui"
 if ZLYME_FRONTEND=$work/zlyme-ui sh "$session"; then
 	fail "the tracer was accepted as the session frontend"
 fi
-if ZLYME_FRONTEND=$work/absent/nextui.elf sh "$session"; then
-	:
-else
-	fail "a missing product frontend was a hard failure"
-fi
+missing_rc=0
+ZLYME_FRONTEND=$work/absent/nextui.elf sh "$session" >"$work/missing.out" 2>"$work/missing.err" || missing_rc=$?
+[ "$missing_rc" -eq 0 ] || fail "a missing selected frontend left a non-zero status ($missing_rc)"
+grep -q 'selected frontend is missing' "$work/missing.err" || fail "a missing frontend was not named"
 
 grep -q 'pak_cleanup_failed' "$session" || fail "status 125 handling left the session"
 echo "frontend ready ok"

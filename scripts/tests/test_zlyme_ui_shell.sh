@@ -69,10 +69,16 @@ if ZLYME_FRONTEND="$work/front/zlyme-ui" sh "$ROOT/package/system/zlyme-session/
 	echo "zlyme-ui was accepted without the development selection" >&2
 	exit 1
 fi
-if ! ZLYME_UI_SESSION=1 ZLYME_FRONTEND="$work/front/zlyme-ui" sh "$ROOT/package/system/zlyme-session/zlyme-session" >/dev/null 2>&1; then
-	echo "the development frontend was rejected" >&2
+if ! ZLYME_UI_SESSION=1 ZLYME_FRONTEND="$work/front/zlyme-ui" \
+	sh "$ROOT/package/system/zlyme-session/zlyme-session" >/dev/null 2>"$work/missing-ui.err"
+then
+	echo "a missing authorized frontend poisoned the session status" >&2
 	exit 1
 fi
+grep -q 'selected frontend is missing' "$work/missing-ui.err" || {
+	echo "a missing authorized frontend was not named" >&2
+	exit 1
+}
 cat > "$work/front/zlyme-ui" << 'EOF'
 #!/bin/sh
 printf '%s\n' "$0" "$@" > "${ZLYME_ARGV_LOG:?}"

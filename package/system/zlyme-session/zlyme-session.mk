@@ -30,6 +30,8 @@ define ZLYME_SESSION_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/sbin/zlyme-session
 	$(INSTALL) -D -m 0755 $(@D)/zlyme-session \
 		$(TARGET_DIR)/usr/share/zlyme/zlyme-session.sh
+	$(INSTALL) -D -m 0644 $(@D)/stock-paks.sh \
+		$(TARGET_DIR)/usr/share/zlyme/stock-paks.sh
 	$(INSTALL) -D -m 0644 $(@D)/launch-prep.sh \
 		$(TARGET_DIR)/usr/share/zlyme/launch-prep.sh
 	$(INSTALL) -D -m 0755 $(@D)/zlyme-pak-hotkey \

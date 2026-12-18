@@ -404,6 +404,16 @@ rm -f "${TARGET_DIR}/usr/share/zlyme/retroarch/rgui-theme.cfg"
 # nextui.mk hashes the PAK tree when calibrate.elf is installed.
 # Target finalize strips that ELF afterward, so recompute the stamp
 # from the binaries that actually ship.
+# Native-only development images name the shell here. The product
+# image selects NextUI and must not keep a stale marker.
+_frontend_marker="${TARGET_DIR}/usr/share/zlyme/frontend"
+if br2_selected BR2_PACKAGE_NEXTUI || ! br2_selected BR2_PACKAGE_ZLYME_UI; then
+	rm -f "${_frontend_marker}"
+else
+	mkdir -p "${TARGET_DIR}/usr/share/zlyme"
+	printf '%s\n' 'name=zlyme-ui' > "${_frontend_marker}"
+fi
+
 if br2_selected BR2_PACKAGE_NEXTUI; then
 	paks_ver="$(cd "$(dirname "$0")/../../package/system/nextui" && pwd)/paks-version.sh"
 	sh "$paks_ver" \
