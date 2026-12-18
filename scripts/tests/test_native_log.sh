@@ -54,4 +54,60 @@ if grep -q 'cp /tmp/nextui.txt' "$ROOT/board/my355/fsoverlay/etc/init.d/rc.late"
 	fail "a missing selector still copies an unknown transcript into the NextUI log"
 fi
 
+# One iteration of the rc.late snapshot branch, with the sleep removed.
+# The missing-helper case does not source zlyme.conf.
+late=$ROOT/board/my355/fsoverlay/etc/init.d/rc.late
+branch=$work/branch.sh
+awk '
+	/cp \/tmp\/boot-timing/ { grab = 1 }
+	grab { print }
+	grab && /n=/ { exit }
+' "$late" | sed \
+	-e 's|/tmp/boot-timing|"$timing_src"|' \
+	-e 's|/storage/.config/zlyme/boot-timing|"$timing_dest"|' \
+	-e 's|/tmp/nextui.txt|"$transcript"|g' \
+	-e 's|/storage/.config/nextui/my355/logs/nextui.txt|"$card_log"|' \
+	-e '/^[[:space:]]*n=/d' > "$branch"
+run_branch() {
+	# A subshell so a sourced helper does not leak into the missing-helper case.
+	# shellcheck disable=SC1090
+	(
+		timing_src=$1 timing_dest=$2 transcript=$3 card_log=$4 helper=$5
+		if [ "$helper" = yes ]; then
+			. "$conf"
+		fi
+		. "$branch"
+	)
+}
+mkdir -p "$work/run-native" "$work/run-next" "$work/run-missing"
+printf '%s\n' 'SENTINEL-nextui-log' > "$work/run-native/nextui.txt"
+printf '%s\n' 'SENTINEL-nextui-log' > "$work/run-next/nextui.txt"
+printf '%s\n' 'SENTINEL-nextui-log' > "$work/run-missing/nextui.txt"
+printf '%s\n' 'native-shell-output' > "$work/run-native/transcript"
+printf '%s\n' 'nextui-shell-output' > "$work/run-next/transcript"
+printf '%s\n' 'unknown-transcript' > "$work/run-missing/transcript"
+printf '%s\n' 'boot-before' > "$work/run-native/boot-before" \
+	"$work/run-next/boot-before" "$work/run-missing/boot-before"
+printf '%s\n' '1.0 boot' > "$work/boot-now"
+ZLYME_FRONTEND_MARKER=$work/marker \
+	run_branch "$work/boot-now" "$work/run-native/boot-timing" \
+	"$work/run-native/transcript" "$work/run-native/nextui.txt" yes
+grep -qx 'SENTINEL-nextui-log' "$work/run-native/nextui.txt" \
+	|| fail "the rc.late branch replaced the NextUI log for the native shell"
+grep -qx '1.0 boot' "$work/run-native/boot-timing" \
+	|| fail "the rc.late branch skipped boot-timing for the native shell"
+ZLYME_FRONTEND=/usr/bin/nextui.elf \
+	run_branch "$work/boot-now" "$work/run-next/boot-timing" \
+	"$work/run-next/transcript" "$work/run-next/nextui.txt" yes
+grep -qx 'nextui-shell-output' "$work/run-next/nextui.txt" \
+	|| fail "the rc.late branch did not snapshot the NextUI log"
+grep -qx '1.0 boot' "$work/run-next/boot-timing" \
+	|| fail "the rc.late branch skipped boot-timing for NextUI"
+run_branch "$work/boot-now" "$work/run-missing/boot-timing" \
+	"$work/run-missing/transcript" "$work/run-missing/nextui.txt" no
+grep -qx 'SENTINEL-nextui-log' "$work/run-missing/nextui.txt" \
+	|| fail "a missing helper replaced the NextUI log"
+grep -qx '1.0 boot' "$work/run-missing/boot-timing" \
+	|| fail "a missing helper skipped boot-timing"
+
 echo "native log ok"
