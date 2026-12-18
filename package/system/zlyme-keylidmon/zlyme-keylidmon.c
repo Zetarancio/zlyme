@@ -1,7 +1,14 @@
 /*
  * Volume, MENU+vol brightness, and lid suspend while a pak owns the screen.
- * NextUI already applies volume/brightness in PWR_update; do not steal
- * those keys while nextui.elf is running. Stay the msettings shm host.
+ * NextUI applies volume, brightness, and lid itself. Do not steal those
+ * devices while nextui.elf, minui.elf, or settings.elf is visible. zlyme-ui
+ * does not read them, so this daemon keeps volume, brightness, lid, and
+ * power while that shell is visible and does not mark it as a pak. The
+ * legacy build stays the SharedSettings host, including the one-time
+ * brightness seed inside InitSettings. That path retires when the product
+ * image no longer selects NextUI. The native build uses zlyme-audio and
+ * zlyme-brightness and does not create the mapping or the NextUI
+ * configuration directory.
  */
 #include <dirent.h>
 #include <errno.h>
@@ -18,9 +25,18 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "keylid_owner.h"
 #include "lid_policy.h"
+#ifdef ZLYME_KEYLIDMON_LEGACY
 #include "msettings.h"
+#endif
 #include "virtpad.h"
+
+#ifdef ZLYME_KEYLIDMON_LEGACY
+#define ZLYME_KEYLID_LEGACY 1
+#else
+#define ZLYME_KEYLID_LEGACY 0
+#endif
 
 #define VOL_NAME "gpio-keys-volume"
 #define HALL_NAME "gpio-keys-hall"
@@ -53,15 +69,17 @@ static void on_term(int sig)
 	quit = 1;
 }
 
-static int menu_owns_keys(void)
+/* One scan. A legacy frontend wins if both it and zlyme-ui are alive. */
+static int screen_event(void)
 {
 	DIR *dir;
 	struct dirent *ent;
-	int alive = 0;
+	int shell = 0;
+	int legacy = 0;
 
 	dir = opendir("/proc");
 	if (!dir)
-		return 0;
+		return ZLYME_LID_EV_PAK;
 	while ((ent = readdir(dir))) {
 		char path[320];
 		char comm[64];
@@ -74,17 +92,21 @@ static int menu_owns_keys(void)
 		if (!f)
 			continue;
 		if (fgets(comm, sizeof(comm), f)) {
-			if (strncmp(comm, "nextui.elf", 10) == 0 ||
-			    strncmp(comm, "minui.elf", 9) == 0 ||
-			    strncmp(comm, "settings.elf", 12) == 0)
-				alive = 1;
+			if (zlyme_keylid_legacy_frontend(comm, ZLYME_KEYLID_LEGACY))
+				legacy = 1;
+			else if (zlyme_keylid_shell_comm(comm))
+				shell = 1;
 		}
 		fclose(f);
-		if (alive)
+		if (legacy)
 			break;
 	}
 	closedir(dir);
-	return alive;
+	if (legacy)
+		return ZLYME_LID_EV_MENU;
+	if (shell)
+		return ZLYME_LID_EV_SHELL;
+	return ZLYME_LID_EV_PAK;
 }
 
 static int open_by_name(const char *want)
@@ -191,12 +213,13 @@ static void maybe_lid(int ev)
 		do_mem_sleep();
 }
 
-static void sync_owner(int hall_fd, int menu)
+static void sync_owner(int hall_fd, int ev)
 {
 	zlyme_lid_observe(&lid_policy, hall_switch_closed(hall_fd));
-	maybe_lid(menu ? ZLYME_LID_EV_MENU : ZLYME_LID_EV_PAK);
+	maybe_lid(ev);
 }
 
+#ifdef ZLYME_KEYLIDMON_LEGACY
 static int route_is_codec(void)
 {
 	const char *root = getenv("ZLYME_PW_RUNTIME");
@@ -300,15 +323,29 @@ static void sync_route(void)
 	present_os_volume();
 }
 
+#endif
+
 static void apply_vol(int up)
 {
+#ifdef ZLYME_KEYLIDMON_LEGACY
 	sync_jack();
 	ZLYME_adjustVolume(up ? 1 : -1);
+#else
+	run_command(up
+		? "/usr/sbin/zlyme-audio setSystemVolume +5 >/dev/null 2>&1"
+		: "/usr/sbin/zlyme-audio setSystemVolume -5 >/dev/null 2>&1");
+#endif
 }
 
 static void apply_bri(int up)
 {
+#ifdef ZLYME_KEYLIDMON_LEGACY
 	ZLYME_adjustBrightness(up ? 1 : -1);
+#else
+	run_command(up
+		? "/usr/sbin/zlyme-brightness adjust +1 >/dev/null 2>&1"
+		: "/usr/sbin/zlyme-brightness adjust -1 >/dev/null 2>&1");
+#endif
 }
 
 struct menu_pad {
@@ -400,8 +437,11 @@ static void drain_inotify(int fd)
 		;
 }
 
+#ifdef ZLYME_KEYLIDMON_LEGACY
 /* Platform directory is ZLYME_NEXTUI_PLATFORM. my355 remains the
- * fallback when device.conf is missing. */
+ * fallback when device.conf is missing. InitSettings reads
+ * msettings.bin from this directory and seeds zlyme-brightness when
+ * the native preference is absent. */
 static void zlyme_set_userdata_path(void)
 {
 	FILE *f;
@@ -436,6 +476,7 @@ static void zlyme_set_userdata_path(void)
 	snprintf(path, sizeof(path), "/storage/.config/nextui/%s", plat);
 	setenv("USERDATA_PATH", path, 0);
 }
+#endif
 
 int main(void)
 {
@@ -450,8 +491,10 @@ int main(void)
 	sigaction(SIGTERM, &sa, NULL);
 	sigaction(SIGINT, &sa, NULL);
 
+#ifdef ZLYME_KEYLIDMON_LEGACY
 	zlyme_set_userdata_path();
 	InitSettings();
+#endif
 
 	vol_fd = open_by_name(VOL_NAME);
 	hall_fd = open_by_name(HALL_NAME);
@@ -473,10 +516,11 @@ int main(void)
 	while (!quit) {
 		struct pollfd pf[MAX_PADS + 4];
 		int nfd = 0;
-		int in_game = !menu_owns_keys();
+		int ev = screen_event();
+		int in_game = ev != ZLYME_LID_EV_MENU;
 		int i;
 
-		sync_owner(hall_fd, !in_game);
+		sync_owner(hall_fd, ev);
 
 		if (vol_fd >= 0 && grabbed != in_game) {
 			int g = in_game ? 1 : 0;
@@ -517,8 +561,10 @@ int main(void)
 				continue;
 			break;
 		}
+#ifdef ZLYME_KEYLIDMON_LEGACY
 		sync_jack();
 		sync_route();
+#endif
 
 		for (i = 0; i < nfd; i++) {
 			struct input_event ev;

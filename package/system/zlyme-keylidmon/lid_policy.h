@@ -5,9 +5,11 @@
  * One mem request for a lid close.
  *
  * NextUI owns the screen while it is running and calls the same mem
- * helper itself. zlyme-keylidmon owns the screen only after that
- * process has been seen and has exited (a pak). Boot, before the
- * frontend has appeared, does not treat a closed lid as a pak.
+ * helper itself. zlyme-ui does not read the lid or power devices, so
+ * this daemon still requests mem while that shell is visible. It is
+ * not a pak. A later emulator is a pak only after a frontend has been
+ * seen. Boot, before either frontend has appeared, does not treat a
+ * closed lid as a pak.
  *
  * A close while already suspended for this closed period is ignored.
  * The resume guard drops both a lid edge and a power edge. Opening
@@ -21,6 +23,7 @@
 
 enum {
 	ZLYME_LID_EV_MENU = 1,
+	ZLYME_LID_EV_SHELL,
 	ZLYME_LID_EV_PAK,
 	ZLYME_LID_EV_CLOSE,
 	ZLYME_LID_EV_OPEN,
@@ -30,6 +33,7 @@ enum {
 struct zlyme_lid_policy {
 	int menu_seen;
 	int menu_owns;
+	int shell_devices;
 	int in_pak;
 	int pak_latched;
 	int lid_closed;
@@ -49,11 +53,20 @@ static inline int zlyme_lid_apply(struct zlyme_lid_policy *p, int ev, int guard)
 	case ZLYME_LID_EV_MENU:
 		p->menu_seen = 1;
 		p->menu_owns = 1;
+		p->shell_devices = 0;
+		p->in_pak = 0;
+		p->pak_latched = 0;
+		break;
+	case ZLYME_LID_EV_SHELL:
+		p->menu_seen = 1;
+		p->menu_owns = 0;
+		p->shell_devices = 1;
 		p->in_pak = 0;
 		p->pak_latched = 0;
 		break;
 	case ZLYME_LID_EV_PAK:
 		p->menu_owns = 0;
+		p->shell_devices = 0;
 		if (!p->menu_seen || p->in_pak)
 			break;
 		p->in_pak = 1;
@@ -63,7 +76,9 @@ static inline int zlyme_lid_apply(struct zlyme_lid_policy *p, int ev, int guard)
 		break;
 	case ZLYME_LID_EV_CLOSE:
 		p->lid_closed = 1;
-		if (p->menu_owns || !p->in_pak || p->asleep || guard || p->busy)
+		if (p->menu_owns || p->asleep || guard || p->busy)
+			break;
+		if (!p->in_pak && !p->shell_devices)
 			break;
 		want = 1;
 		break;
