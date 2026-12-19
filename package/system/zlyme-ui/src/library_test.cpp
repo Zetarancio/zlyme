@@ -160,6 +160,47 @@ int main() {
     expect(games_named(view, "Weird Name.img") == 0, "an m3u did not hide its member");
     expect(games_named(view, "Game.img") == 0, "a ./ reference did not hide its file");
     expect(games_named(view, "Nested.img") == 0, "a subdirectory member stayed listed");
+    const zlyme::GameRow* playlist = nullptr;
+    const zlyme::GameRow* cue = nullptr;
+    for (const zlyme::GameRow& game : view.games) {
+        if (game.name == "List.m3u")
+            playlist = &game;
+        if (game.name == "Game.cue")
+            cue = &game;
+    }
+    expect(playlist != nullptr, "the playlist row was missing");
+    expect(cue != nullptr, "the cue row was missing");
+    if (playlist != nullptr) {
+        const std::vector<std::string> discs = zlyme::playlist_discs(*playlist);
+        expect(discs.size() == 2, "the playlist disc list was not the validated members");
+        expect(discs.size() == 2 && discs[0] == "Weird Name.img" && discs[1] == "./Game.img",
+               "the playlist disc list changed member order or kept a rejected path");
+        zlyme::GameRow ambiguous = *playlist;
+        ambiguous.volume_id = "ambiguous";
+        expect(zlyme::playlist_discs(ambiguous).empty(), "an ambiguous card still listed discs");
+    }
+    if (cue != nullptr)
+        expect(zlyme::playlist_discs(*cue).empty(), "a cue listed its tracks as discs");
+    write_file(a + "/Roms/Sony PlayStation (PS)/Gone.m3u", "Missing.img\n");
+    write_file(a + "/Roms/Sony PlayStation (PS)/Link.img", "disc");
+    if (symlink((a + "/Roms/Sony PlayStation (PS)/Link.img").c_str(),
+                (a + "/Roms/Sony PlayStation (PS)/Alias.img").c_str()) != 0)
+        expect(false, "the disc symlink fixture was not created");
+    write_file(a + "/Roms/Sony PlayStation (PS)/Unsafe.m3u",
+               "Missing.img\nAlias.img\n/tmp/abs.img\n../nope.img\nLink.img\n");
+    const zlyme::LibraryView again =
+        zlyme::scan_libraries(root + "/libraries", root + "/bios-generation", systems);
+    const zlyme::GameRow* unsafe = nullptr;
+    for (const zlyme::GameRow& game : again.games) {
+        if (game.name == "Unsafe.m3u")
+            unsafe = &game;
+    }
+    expect(unsafe != nullptr, "the unsafe playlist row was missing");
+    if (unsafe != nullptr) {
+        const std::vector<std::string> discs = zlyme::playlist_discs(*unsafe);
+        expect(discs.size() == 1 && discs[0] == "Link.img",
+               "a missing, symlink, absolute, or traversal entry was listed");
+    }
     int distinguished = 0;
     for (const zlyme::GameRow& game : view.games) {
         if (game.name == "same.gb" && !game.distinction.empty())

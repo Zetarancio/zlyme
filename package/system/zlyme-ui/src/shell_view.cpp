@@ -1369,6 +1369,12 @@ std::string detail_rml() {
         else
             line("emulator " + selected + " · " + suffix);
     }
+    const std::vector<std::string> discs = playlist_discs(*game);
+    if (!discs.empty()) {
+        line("Discs");
+        for (const std::string& disc : discs)
+            line(disc);
+    }
     const std::string pak = pak_root() + "/" + game->tag + ".pak/launch.sh";
     struct stat st;
     const bool installed = lstat(pak.c_str(), &st) == 0 && S_ISREG(st.st_mode) && !S_ISLNK(st.st_mode);
@@ -3397,6 +3403,22 @@ bool script_matches(const std::string& cond) {
         }
         return false;
     }
+    if (key == "discs") {
+        std::lock_guard<std::mutex> lock(library_mu);
+        const GameRow* game = selected_game();
+        if (game == nullptr)
+            return value == "-";
+        const std::vector<std::string> listed = playlist_discs(*game);
+        if (listed.empty())
+            return value == "-";
+        std::string joined;
+        for (size_t i = 0; i < listed.size(); ++i) {
+            if (i != 0)
+                joined += "|";
+            joined += listed[i];
+        }
+        return joined == value;
+    }
     if (key == "err")
         return (session_error_text.empty() ? "0" : "1") == value;
     if (key == "errmsg")
@@ -3678,11 +3700,22 @@ std::string script_trace() {
     if (std::getenv("ZLYME_UI_SCRIPT") == nullptr)
         return {};
     std::string ident = "held";
+    std::string discs = "-";
     {
         std::lock_guard<std::mutex> lock(library_mu);
         if (!selection_held && model.row >= 0) {
-            if (const GameRow* game = selected_game())
+            if (const GameRow* game = selected_game()) {
                 ident = game->relative + "@" + game->volume_id;
+                const std::vector<std::string> listed = playlist_discs(*game);
+                if (!listed.empty()) {
+                    discs.clear();
+                    for (size_t i = 0; i < listed.size(); ++i) {
+                        if (i != 0)
+                            discs += "|";
+                        discs += listed[i];
+                    }
+                }
+            }
         }
     }
     std::string probe;
@@ -3721,7 +3754,8 @@ std::string script_trace() {
            " ident=" + ident + probe + " qd=" + std::to_string(quick_deferred.load()) +
            " ov=" + std::to_string(host_overlap.load()) + " builds=" + std::to_string(list_builds) +
            " qline=" + qline + " qwifi=" + qwifi + " hint=" + hint +
-           " err=" + std::string(session_error_text.empty() ? "0" : "1");
+           " err=" + std::string(session_error_text.empty() ? "0" : "1") +
+           " discs=" + discs;
 }
 #endif
 

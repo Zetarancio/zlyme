@@ -848,6 +848,72 @@ bool durable_volume(const std::string& id) {
     return !id.empty() && id != "-" && id != "ambiguous";
 }
 
+namespace {
+
+bool path_inside(const std::string& root, const std::string& path) {
+    return path.size() > root.size() && path.compare(0, root.size(), root) == 0 &&
+           path[root.size()] == '/';
+}
+
+bool no_symlink_under(const std::string& root, const std::string& path) {
+    if (!path_inside(root, path) && path != root)
+        return false;
+    std::string walk = root;
+    std::string rest = path.size() == root.size() ? std::string() : path.substr(root.size() + 1);
+    while (!rest.empty()) {
+        const auto slash = rest.find('/');
+        const std::string piece = slash == std::string::npos ? rest : rest.substr(0, slash);
+        walk += "/";
+        walk += piece;
+        struct stat st;
+        if (lstat(walk.c_str(), &st) != 0 || S_ISLNK(st.st_mode))
+            return false;
+        if (slash == std::string::npos)
+            break;
+        rest = rest.substr(slash + 1);
+    }
+    return true;
+}
+
+}  // namespace
+
+std::vector<std::string> playlist_discs(const GameRow& game) {
+    std::vector<std::string> discs;
+    if (!durable_volume(game.volume_id))
+        return discs;
+    const std::string name = base_name(game.path);
+    if (extension_of(name) != "m3u")
+        return discs;
+    struct stat playlist_st;
+    if (!regular_file(game.path, &playlist_st))
+        return discs;
+    if (!path_inside(game.library, game.path) || !no_symlink_under(game.library, game.path))
+        return discs;
+    const auto slash = game.path.find_last_of('/');
+    if (slash == std::string::npos)
+        return discs;
+    const std::string dir = game.path.substr(0, slash);
+    std::ifstream in(game.path);
+    std::string line;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r')
+            line.pop_back();
+        if (line.empty() || line[0] == '#')
+            continue;
+        std::map<std::string, bool> owned;
+        if (!add_owned_path(&owned, dir, line) || owned.empty())
+            continue;
+        const std::string target = owned.begin()->first;
+        struct stat st;
+        if (!regular_file(target, &st))
+            continue;
+        if (!path_inside(game.library, target) || !no_symlink_under(game.library, target))
+            continue;
+        discs.push_back(line);
+    }
+    return discs;
+}
+
 std::string collection_entry_key(const CollectionEntry& entry) {
     if (!entry.missing && !entry.ambiguous && !entry.relative.empty()) {
         const std::string id = durable_volume(entry.volume_id) ? entry.volume_id : std::string("-");

@@ -118,6 +118,12 @@ int find_game_row(const LibraryView& view, const std::string& tag, const std::st
 // A unique filesystem UUID. Empty, "-", and "ambiguous" are not one.
 bool durable_volume(const std::string& id);
 
+// Validated M3U members for one playlist on its own library. A cue is
+// not a playlist. Absolute paths, traversal, symlinks, missing targets,
+// and a non-durable volume produce no entry. The playlist path stays
+// the game identity.
+std::vector<std::string> playlist_discs(const GameRow& game);
+
 // Index within one collection, or -1. key distinguishes a resolved game
 // from a missing line and includes that game's volume when it is durable.
 // occurrence is the nth identical key, so repeated lines stay distinct.

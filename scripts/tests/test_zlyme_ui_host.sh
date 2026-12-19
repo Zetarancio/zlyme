@@ -2284,4 +2284,41 @@ ZLYME_UI_SESSION=1 ZLYME_UI_ERROR="$work/ui-error" ZLYME_UI_RETURN="$work/ui-ret
 [ ! -e "$work/ui-error" ] || fail "the pak-failed record was left in place"
 assert_no_launch "session error dismiss on Details"
 
+# An m3u stays one row. Details lists only validated discs. Launch keeps
+# the playlist path. A cue does not list its tracks as discs.
+mkdir -p "$work/m3u-card/Roms/Sony PlayStation (PS)" "$work/paks/PS.pak"
+printf 'disc1\n' > "$work/m3u-card/Roms/Sony PlayStation (PS)/Disc1.img"
+printf 'disc2\n' > "$work/m3u-card/Roms/Sony PlayStation (PS)/Disc2.img"
+printf 'Disc1.img\nDisc2.img\nMissing.img\n../escape.img\n/tmp/abs.img\n' \
+	> "$work/m3u-card/Roms/Sony PlayStation (PS)/List.m3u"
+printf 'FILE "Track.bin" BINARY\n' > "$work/m3u-card/Roms/Sony PlayStation (PS)/Game.cue"
+printf 'track\n' > "$work/m3u-card/Roms/Sony PlayStation (PS)/Track.bin"
+printf '%s\n' '#!/bin/sh' 'exit 0' > "$work/paks/PS.pak/launch.sh"
+chmod 0755 "$work/paks/PS.pak/launch.sh"
+: > "$work/cores/pcsx_rearmed_libretro.so"
+printf '%s\n' "$work/m3u-card" > "$work/m3u-libs"
+printf '%s\n' 1 > "$work/m3u-gen"
+printf '%s\t%s\n' "$work/m3u-card" uuid-m3u > "$work/m3u-vol"
+cat > "$work/m3u.txt" << EOF
+wait screen=library ready=1
+key confirm
+wait screen=games ready=1
+key confirm
+wait screen=details held=0 discs=-
+key back
+wait screen=games
+key down
+key confirm
+wait screen=details held=0 discs=Disc1.img|Disc2.img
+shot $visual_dir/m3u-details.png
+wait pstate=default pemu=pcsx_rearmed
+key confirm
+EOF
+run_script m3u "$work/m3u-card" "$work/m3u-libs" "$work/m3u-gen" "$work/m3u-vol" "$work/m3u.txt" key
+assert_launch "m3u playlist" "$work/m3u-card/Roms/Sony PlayStation (PS)/List.m3u"
+grep -F 'rom='"$work/m3u-card/Roms/Sony PlayStation (PS)/List.m3u" "$work/next.meta" >/dev/null \
+	|| fail "the m3u launch metadata named another disc ($(cat "$work/next.meta"))"
+[ -s "$visual_dir/m3u-details.png" ] || fail "the m3u details screenshot was not written"
+echo "zlyme-ui m3u details: $visual_dir/m3u-details.png"
+
 echo "zlyme-ui host ok"
