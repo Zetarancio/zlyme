@@ -2661,6 +2661,29 @@ run_script controllers-released "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-
 
 cat > "$work/zlyme-input" << 'EOF'
 #!/bin/sh
+printf '%s\n' 'manage=1 builtin=virtual devices=composite0'
+printf '%s\n' 'extra leftover line'
+EOF
+cat > "$work/ctrl-multi.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key right
+key down
+key down
+key down
+key confirm
+wait screen=controllers controllers=unreadable:cal
+shot $visual_dir/controllers-multiline.png
+key back
+wait screen=settings row=3
+quit
+EOF
+run_script controllers-multiline "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/ctrl-multi.txt" key
+[ -s "$visual_dir/controllers-multiline.png" ] || fail "the multiline controllers screenshot was not written"
+
+cat > "$work/zlyme-input" << 'EOF'
+#!/bin/sh
 printf '%s\n' 'not a status line'
 EOF
 cat > "$work/ctrl-bad.txt" << EOF
@@ -2702,6 +2725,56 @@ quit
 EOF
 run_script controllers-failed "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/ctrl-fail.txt" key
 [ -s "$visual_dir/controllers-failed.png" ] || fail "the failed controllers screenshot was not written"
+
+cat > "$work/zlyme-input" << 'EOF'
+#!/bin/sh
+printf 'manage=1 builtin=virtual devices=composite0\001\n'
+EOF
+cat > "$work/ctrl-ctrl.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key right
+key down
+key down
+key down
+key confirm
+wait screen=controllers controllers=unreadable:cal
+key back
+wait screen=settings row=3
+quit
+EOF
+run_script controllers-control "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/ctrl-ctrl.txt" key
+
+cat > "$work/zlyme-input" << 'EOF'
+#!/bin/sh
+printf '%s\n' 'manage=1 builtin=virtual devices='
+EOF
+run_script controllers-empty-devices "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/ctrl-ctrl.txt" key
+
+cat > "$work/zlyme-input" << 'EOF'
+#!/bin/sh
+printf '%s\n' 'manage=1 builtin=virtual manage=0 builtin=released'
+EOF
+run_script controllers-duplicate "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/ctrl-ctrl.txt" key
+
+cat > "$work/zlyme-input" << 'EOF'
+#!/bin/sh
+sleep 3
+printf '%s\n' 'manage=1 builtin=virtual devices=composite0'
+EOF
+run_script controllers-timeout "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/ctrl-ctrl.txt" key
+
+cat > "$work/zlyme-input" << 'EOF'
+#!/bin/sh
+i=0
+while [ "$i" -lt 300 ]; do
+	printf 'x'
+	i=$((i + 1))
+done
+printf '\n'
+EOF
+run_script controllers-truncated "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/ctrl-ctrl.txt" key
 echo "zlyme-ui controllers: $visual_dir/controllers-present.png"
 
 echo "zlyme-ui host ok"

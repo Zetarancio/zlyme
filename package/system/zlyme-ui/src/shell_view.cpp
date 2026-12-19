@@ -922,26 +922,45 @@ ControllersView read_controllers() {
     const CommandResult input = run_bounded(input_args, 1500, 256, &controllers_cancel);
     if (command_complete(input) && input.status == 0) {
         std::string text = input.output;
-        while (!text.empty() && (text.back() == '\n' || text.back() == '\r'))
+        if (!text.empty() && text.back() == '\n')
             text.pop_back();
-        if (text == "unavailable") {
+        bool clean = !text.empty();
+        for (unsigned char ch : text) {
+            if (ch < 0x20 || ch == 0x7f)
+                clean = false;
+        }
+        if (clean && text == "unavailable") {
             view.input_unavailable = true;
-        } else if (text.compare(0, 7, "manage=") == 0) {
+        } else if (clean && text.compare(0, 7, "manage=") == 0) {
             const auto builtin_at = text.find(" builtin=");
-            if (builtin_at != std::string::npos && builtin_at == 8 && (text[7] == '0' || text[7] == '1')) {
+            if (builtin_at != std::string::npos && builtin_at == 8 && (text[7] == '0' || text[7] == '1') &&
+                text.find("manage=", 1) == std::string::npos) {
                 view.manage = text[7] - '0';
                 std::string rest = text.substr(builtin_at + 9);
                 const auto devices_at = rest.find(" devices=");
                 const std::string builtin = devices_at == std::string::npos ? rest : rest.substr(0, devices_at);
-                if (builtin == "virtual" || builtin == "released") {
-                    view.builtin = builtin;
-                    view.input_ok = true;
+                if ((builtin == "virtual" || builtin == "released") &&
+                    rest.find(" builtin=") == std::string::npos) {
+                    bool devices_ok = true;
+                    std::string devices;
                     if (devices_at != std::string::npos) {
-                        const std::string devices = rest.substr(devices_at + 9);
-                        if (devices.size() <= 128)
-                            view.devices = devices;
-                        else
-                            view.devices = "composite devices";
+                        devices = rest.substr(devices_at + 9);
+                        if (devices.empty() || devices.find(" devices=") != std::string::npos)
+                            devices_ok = false;
+                        size_t start = 0;
+                        while (devices_ok && start <= devices.size()) {
+                            const auto comma = devices.find(',', start);
+                            const size_t end = comma == std::string::npos ? devices.size() : comma;
+                            if (end == start)
+                                devices_ok = false;
+                            start = comma == std::string::npos ? devices.size() + 1 : comma + 1;
+                        }
+                    }
+                    if (devices_ok) {
+                        view.builtin = builtin;
+                        view.input_ok = true;
+                        if (!devices.empty())
+                            view.devices = devices.size() <= 128 ? devices : "composite devices";
                     }
                 }
             }
