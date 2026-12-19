@@ -9,7 +9,7 @@ if [ -n "${ROM:-}" ]; then
 	# shellcheck disable=SC1090
 	. "$_prep" || exit 1
 fi
-[ -r /usr/share/nextui/bin/pak-log.sh ] && . /usr/share/nextui/bin/pak-log.sh
+[ -r /usr/share/zlyme/pak-log.sh ] && . /usr/share/zlyme/pak-log.sh
 mkdir -p "$BIOS_PATH/GC" "$SAVES_PATH/$EMU_TAG"
 HOME="$USERDATA_PATH"
 cd "$HOME"

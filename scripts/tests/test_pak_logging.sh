@@ -51,6 +51,11 @@ for tree in "$EMUS" "$TOOLS"; do
 		[ -f "$f" ] || continue
 		found=$((found + 1))
 		grep -q 'pak-log.sh' "$f" || fail "$f does not source pak-log.sh"
+		case "$f" in
+		"$EMUS"/*)
+			grep -q '/usr/share/zlyme/pak-log.sh' "$f" || fail "$f does not source the neutral pak-log helper"
+			;;
+		esac
 		if grep -n -E 'exec >>|LOG_FILE=|^set -x$' "$f"; then
 			fail "$f opens its own diagnostic log"
 		fi
@@ -116,7 +121,7 @@ copy_launch() {
 	src=$1
 	dest_dir=$2
 	mkdir -p "$dest_dir"
-	sed "s|/usr/share/nextui/bin/pak-log.sh|$PAK|g" "$src" > "$dest_dir/launch.sh"
+	sed -e "s|/usr/share/zlyme/pak-log.sh|$PAK|g" -e "s|/usr/share/nextui/bin/pak-log.sh|$PAK|g" "$src" > "$dest_dir/launch.sh"
 	chmod 0755 "$dest_dir/launch.sh"
 }
 
