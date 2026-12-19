@@ -468,6 +468,39 @@ Native-only dependency readiness, 2026-12-19. This does not close 21C. The produ
 
 Native runtime readiness, 2026-12-19. This does not close 21C. Source shows `zlyme-session` does not select NextUI, and `zlyme-ui` selects RmlUi, SDL3, and systems. The product defconfig still selects NextUI, which selects the Emus tree and the session. `zlyme-keylidmon` links `libmsettings` only when NextUI is selected. `nextui.mk` still installs `zlyme-game-cleanup`, `show.elf`, and `zlyme-bcsh`. The retained `output/target` has the session helpers, the NextUI compatibility symlinks, and those NextUI binaries. The retained `packages-file-list.txt` still attributes `/usr/share/nextui/paks/Emus` to `nextui`, while `zlyme-emu-paks.mk` is the current install owner. Incremental `zlyme-ui` and `zlyme-session` rebuilds left empty `.files-list.txt` files. That bookkeeping was not rewritten. No packed native rootfs and no Flip run were used for this note. The timezone ownership rule above stays.
 
+Native HOME and helper paths, 2026-12-19. This does not close 21C. `zlyme-session` still exports `HOME` and `USERDATA_PATH` as `/storage/.config/nextui/my355`. Most Emus launchers `cd` to that HOME. A missing directory made `GB.pak` fail `cd` and continue in the previous working directory. Saves still came from launch preparation. `S15bootpart` creates the compatibility directories in a background seed, so a pak can start before that seed finishes. The session now creates `/storage/.config/nextui/shared` and `/storage/.config/nextui/my355` before a pak starts. HOME is unchanged. Those directories remain Phase 21H migration inputs for timezone, Pico-8, Flycast, and other consumers named in the capability record. Neutral writes already include `/storage/.config/zlyme`, `/storage/.config/retroarch`, and the launch-prep BIOS and save roots. `PORTS.pak` and the FLASH fallback now prefer the neutral library helper and keep the NextUI compatibility path. Optional `pak-log.sh` still uses the NextUI compatibility symlink.
+
+21C exit assessment, 2026-12-19. This does not close 21C.
+
+| Contract | 21C1 | 21C2 | 21C3 |
+| --- | --- | --- | --- |
+| Source-implemented and verified | Session, readiness marker, and package ownership of `ra-run`, helpers, and Emus. Product boot still selects NextUI. | Volume and brightness owners, governor, and keylidmon without NextUI linkage in the retained native target. | Launch preparation separate from logging. PORTS and FLASH prefer the neutral library helper. Session creates the compatibility HOME directories. |
+| Host-tested | Native session error, crash, and GB launch tests. | Existing audio, brightness, and keylidmon host checks. | `test_launch_prep.sh`, `test_native_pak_env.sh`, `test_flash_launch.sh`, `test_ports_library.sh`, and `test_portmaster_prepare.sh`. |
+| Incrementally compiled | Retained product `output/target` and the 2026-12-18 native output. Neither target contains this day's session or launcher edits. | Native-target `zlyme-keylidmon` does not link `libmsettings`. Product target still has `libmsettings`, `zlyme-bcsh`, and `show.elf`. | Native-target Emus tree is present. Its PORTS and FLASH launchers still name the NextUI helper path. |
+| Unproven in a clean native image | Product rootfs independent of NextUI. The retained native squashfs is from 2026-12-18 and was not listed here. | Timezone path, `libmsettings`, `zlyme-bcsh`, and reset. Native target is missing `/usr/share/zoneinfo/zone.tab`. | Clean packed Emus tree, HOME creation, and helper paths. |
+| Hardware acceptance required | Native boot, first frame, launch, and return. | HDMI, BCSH after modeset, jack, and lid. | Clean-card launch, saves, PortMaster bind, and cleanup latch. |
+| Blocked by an unresolved dependency | Product defconfig still selects NextUI. `show.elf`, Tools, and `pak-log.sh` compatibility paths remain. | `libmsettings` last consumers, timezone files under `.config/nextui`, and game-cleanup reset. | Game cleanup remains a NextUI consumer. HOME remains a 21H migration input. |
+
+The early 21J1 cutover stays blocked by a clean native-only build, packed-rootfs inspection, remaining NextUI consumers, and Flip validation.
+
+Native-only evidence, 2026-12-19. Tracked source: product defconfig selects NextUI; `zlyme-session` does not select NextUI; `nextui.mk` still installs `show.elf`, `zlyme-bcsh`, `libmsettings`, and `zlyme-game-cleanup`; splash, storage, and audio live in the board overlay. Configured product `output/.config` selects NextUI, timezone data, session, UI, Emus, HDMI, input, keylidmon, and PipeWire. The retained native `.config` does not select NextUI. Incremental product target has NextUI binaries and no frontend marker. Incremental native target from 2026-12-18 has the frontend marker, session, UI, Emus, splash, input, audio, HDMI, storage, and keylidmon, and lacks `nextui.elf`, `show.elf`, `zlyme-bcsh`, `libmsettings`, `zlyme-game-cleanup`, and `zone.tab`. It still contains `/usr/share/nextui`. Empty `.files-list.txt` files were not treated as install ownership. No packed-rootfs listing and no Flip run were used.
+
+Native-only clean-build and Flip checklist, separately authorized. Completing this checklist still needs that later authorization.
+
+1. Name a tracked native-only configuration and a clean output. Leave the product `output/` tree and the 2026-12-18 native output unused for that build.
+2. Build that configuration from the clean output. An incremental package rebuild is a different evidence class.
+3. Inspect the packed root from the squashfs path list. Stale or empty package file lists are not that inspection.
+4. Confirm `/usr/share/zlyme/frontend` contains `name=zlyme-ui`, and that `nextui.elf`, `settings.elf`, `minui-list`, and `minui-presenter` are absent.
+5. Confirm session, Emus, `launch-prep.sh`, `zlyme-library.sh`, splash, `frontend-ready`, input, audio, HDMI, and storage owners are present.
+6. Confirm `/usr/share/zoneinfo/zone.tab` remains from timezone data.
+7. Confirm remaining NextUI paths are only the documented compatibility installs, or record each leftover.
+8. Record whether `show.elf`, `zlyme-bcsh`, `libmsettings`, and `zlyme-game-cleanup` are absent, and which remaining callers that leaves.
+9. Boot the Flip from a physical card. Confirm native first frame and `/run/zlyme/frontend-ready`.
+10. On a clean card, launch and return from a representative pak before and after the background S15 seed. Confirm HOME exists and the pak entered it.
+11. Confirm BIOS and save roots, a removable-card library, PortMaster bind cleanup, and status 125.
+12. Confirm cleanup latch, recovery, HDMI reconnect, and panel state after an emulator modeset.
+13. Keep the pinned pre-cutover product reference bootable while coexistence still exists.
+
 ## Work and review
 
 ChatGPT specifies and reviews bounded diffs; Cursor or OpenCode implements locally, runs relevant checks and records evidence. Follow AGENTS and AUDITING: fresh post-change reviewer for nontrivial changes, original baseline and actual diff, one comprehensive review plus focused follow-up where required. No competing remote/local writers or force pushes. Report exact commits, changed files, executed tests, reviewer invocation and limitations. Firmware build, OTA, device mutation and release are distinct authorizations. The conditional baseline build above is inspection only. Keep the existing documentation owners; record future implementation changes as they are accepted, not as shipped features in advance.

@@ -258,7 +258,7 @@ Engineering decisions, each with a recommended default in the review ledger:
 | dec.levels | Brightness owner, the key daemon, and two volume levels under `zlyme-audio`. One store. | 21C2 |
 | dec.idle | Whether idle timers stay frontend settings. | 21C2 |
 | dec.handoff | How a launcher receives frontend values without parsing frontend files. | 21C3 |
-| dec.home | `HOME` for stock launchers. | 21C3 |
+| dec.home | `HOME` for stock launchers remains `/storage/.config/nextui/my355`. The session creates that directory before a pak starts. Moving `HOME` waits for 21H migration. | 21C3, 21H |
 | dec.identity | Game identity across cards. | 21E |
 | dec.recents | History rows for an absent library. | 21E |
 | dec.favorites | Whether favorites exist, and their file. | 21E |
