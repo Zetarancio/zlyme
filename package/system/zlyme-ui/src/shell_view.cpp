@@ -3934,7 +3934,8 @@ std::string about_rml() {
     }
     std::string version = "version unread";
     const char* ver_env = std::getenv("ZLYME_VERSION_FILE");
-    const std::string ver_path = (ver_env != nullptr && ver_env[0] != '\0') ? ver_env : "/ZLYME_VERSION";
+    const std::string ver_path = (ver_env != nullptr && ver_env[0] != '\0') ? ver_env
+                                                                              : "/usr/share/zlyme/version";
     std::ifstream ver(ver_path);
     std::string ver_line;
     if (std::getline(ver, ver_line) && !ver_line.empty())

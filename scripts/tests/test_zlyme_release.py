@@ -64,6 +64,12 @@ class VersionTests(unittest.TestCase):
             "zlyme44.5",
         ]
         self.assertFalse(rel.is_baseline("zlyme44.6"))
+        try:
+            rel.parse_version("zlyme21-dev")
+        except rel.ReleaseError:
+            pass
+        else:
+            self.fail("development identity was accepted as a release version")
         self.assertEqual(rel.eligible_base_versions("zlyme44", published), [])
         self.assertEqual(
             rel.eligible_base_versions("zlyme44.6", published),

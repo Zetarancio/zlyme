@@ -212,21 +212,14 @@ fi
 # first_run path.
 # Keep PRETTY_NAME so About → OS stays the Buildroot string.
 pm_short_version() {
-	local root="" zver="" verfile=""
+	local root="" zver=""
 	root="${BR2_EXTERNAL_ZLYME_PATH:-}"
 	if [ -z "$root" ]; then
 		root=$(cd "$(dirname "$0")/../.." && pwd)
 	fi
-	verfile="${root}/ZLYME_VERSION"
-	if [ ! -f "$verfile" ]; then
-		echo "post-build: ${verfile} is missing" >&2
-		return 1
-	fi
-	zver=$(tr -d ' \t\r\n' < "$verfile")
-	if [ -z "$zver" ]; then
-		echo "post-build: ZLYME_VERSION is empty" >&2
-		return 1
-	fi
+	# shellcheck disable=SC1091
+	. "$(cd "$(dirname "$0")" && pwd)/image-version.sh"
+	zver=$(zlyme_image_version "$root") || return 1
 	# The NextUI package install date is not the OS image date.
 	# This string uses the date from this build.sh invocation.
 	# shellcheck disable=SC1091

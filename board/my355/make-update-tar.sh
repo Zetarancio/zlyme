@@ -81,14 +81,33 @@ if [ -d "${BINARIES_DIR}/overlays" ]; then
 fi
 printf '%s\n' "$ver" "$stamp" > "$stage/VERSION"
 install -m 0755 "${BOARD_DIR}/pre-update.sh" "$stage/pre-update.sh"
-install -m 0755 "${BOARD_DIR}/post-update.sh" "$stage/post-update.sh"
-# zlyme44.6 is the only release whose archived hook schedules a bootloader
-# write. A later ZLYME_VERSION leaves the line empty.
-if [ "$(tr -d ' \t\r\n' < "${ROOT}/ZLYME_VERSION")" = zlyme44.6 ]; then
-	grep -qx 'ZLYME_UBOOT_MIGRATE=${ZLYME_UBOOT_MIGRATE-}' "$stage/post-update.sh" \
-		|| { echo "make-update-tar: post-update.sh lost the migration gate" >&2; exit 1; }
-	sed -i 's/^ZLYME_UBOOT_MIGRATE=${ZLYME_UBOOT_MIGRATE-}$/ZLYME_UBOOT_MIGRATE=zlyme44.6/' \
-		"$stage/post-update.sh"
+# shellcheck disable=SC1091
+. "${BOARD_DIR}/image-version.sh"
+image_ver=$(zlyme_image_version "$ROOT") || exit 1
+product_ver=$(zlyme_product_version "$ROOT") || exit 1
+# The native development candidate packs a hook that does not touch
+# persistent state and cannot arm the historical 44.6 bootloader write.
+if zlyme_native_dev_candidate; then
+	if [ "$image_ver" = zlyme44.6 ] || [ "$image_ver" = zlyme45 ]; then
+		echo "make-update-tar: development identity is a release name" >&2
+		exit 1
+	fi
+	install -m 0755 "${BOARD_DIR}/post-update-dev.sh" "$stage/post-update.sh"
+	if grep -F 'ZLYME_UBOOT_MIGRATE=zlyme44.6' "$stage/post-update.sh" >/dev/null; then
+		echo "make-update-tar: development hook still arms U-Boot" >&2
+		exit 1
+	fi
+else
+	install -m 0755 "${BOARD_DIR}/post-update.sh" "$stage/post-update.sh"
+	# zlyme44.6 is the only release whose archived hook schedules a bootloader
+	# write. A later ZLYME_VERSION, and every development identity, leaves
+	# the line empty.
+	if [ "$product_ver" = zlyme44.6 ] && [ "$image_ver" = zlyme44.6 ]; then
+		grep -qx 'ZLYME_UBOOT_MIGRATE=${ZLYME_UBOOT_MIGRATE-}' "$stage/post-update.sh" \
+			|| { echo "make-update-tar: post-update.sh lost the migration gate" >&2; exit 1; }
+		sed -i 's/^ZLYME_UBOOT_MIGRATE=${ZLYME_UBOOT_MIGRATE-}$/ZLYME_UBOOT_MIGRATE=zlyme44.6/' \
+			"$stage/post-update.sh"
+	fi
 fi
 
 base="${ZLYME_UPDATE_PREFIX}-${stamp}-${ver}.tar"

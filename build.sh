@@ -200,6 +200,7 @@ in_container() {
         -e SCREENSCRAPER_DEV_PASSWORD \
         -e ZLYME_REQUIRE_SCRAPEGOAT_CREDENTIALS \
         -e ZLYME_IMAGE_DATE \
+        -e ZLYME_DEFCONFIG \
         -v "${REPO}:/zlyme/src:ro" \
         -v "${ZLYME_BUILDROOT}:/zlyme/buildroot" \
         -v "${ZLYME_OUTPUT}:/zlyme/output" \
@@ -287,6 +288,7 @@ fi
 . "${REPO}/board/my355/image-date.sh"
 zlyme_require_image_date || die "ZLYME_IMAGE_DATE must be YYYY-MM-DD (got ${ZLYME_IMAGE_DATE})"
 export ZLYME_IMAGE_DATE
+export ZLYME_DEFCONFIG
 say "image date ${ZLYME_IMAGE_DATE}"
 
 if [ "${ACTION}" = shell ]; then

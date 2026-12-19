@@ -180,6 +180,8 @@ grep -F 'ZLYME_UBOOT_MIGRATE=zlyme44.6' "$ROOT/board/my355/make-update-tar.sh" >
 	|| fail "the packer does not bake the 44.6 gate"
 grep -F 'ZLYME_VERSION' "$ROOT/board/my355/make-update-tar.sh" >/dev/null \
 	|| fail "the packer does not limit the gate to this version"
+grep -F 'zlyme_native_dev_candidate' "$ROOT/board/my355/make-update-tar.sh" >/dev/null \
+	|| fail "the packer does not keep a native development OTA off the 44.6 gate"
 
 # Dry-run follows the archived hook, not a separate id member.
 dry=$work/dry
