@@ -3397,6 +3397,10 @@ bool script_matches(const std::string& cond) {
         }
         return false;
     }
+    if (key == "err")
+        return (session_error_text.empty() ? "0" : "1") == value;
+    if (key == "errmsg")
+        return session_error_text == value;
     if (key == "focus")
         return (model.focus == Focus::Rail ? "rail" : "content") == value;
     if (key == "pstate" || key == "pemu") {
@@ -3483,6 +3487,7 @@ bool write_boxes(Rml::ElementDocument* document, const std::string& path) {
     const char* ids[] = {"shell", "rail", "stage", "canvas", "footer", "heading-row", "library", "games",
                          "collections", "collection", "system-list", "game-list", "quick", "settings",
                          "appearance", "about", "status", "home", "details", "detail-shade", "detail-panel",
+                         "session-error", "session-error-panel",
                          "system-art", "game-art", "rail-clock", "rail-games", "rail-status", "wifi-icon",
                          "bt-icon", "battery-icon"};
     for (const char* id : ids)
@@ -3715,7 +3720,8 @@ std::string script_trace() {
     return " held=" + std::string(selection_held ? "1" : "0") + " serial=" + std::to_string(library_serial) +
            " ident=" + ident + probe + " qd=" + std::to_string(quick_deferred.load()) +
            " ov=" + std::to_string(host_overlap.load()) + " builds=" + std::to_string(list_builds) +
-           " qline=" + qline + " qwifi=" + qwifi + " hint=" + hint;
+           " qline=" + qline + " qwifi=" + qwifi + " hint=" + hint +
+           " err=" + std::string(session_error_text.empty() ? "0" : "1");
 }
 #endif
 
