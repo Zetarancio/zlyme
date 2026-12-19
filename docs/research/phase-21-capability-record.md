@@ -80,7 +80,7 @@ The nine approved Appearance removals stay removed: text size, show battery perc
 | set.about | open | 21F | `dec.about`. |
 | set.g.display, set.hdmi | keep | 21F, 21I | `zlyme-ctl`, `zlyme-hdmi`. |
 | set.g.audio | redesign | 21F | New presentation over `zlyme-audio set`. |
-| set.g.controllers, set.sticks | keep | 21F | Built-in pad only; `zlyme-input release` and `reclaim`. |
+| set.g.controllers, set.sticks | keep | 21F | Native Controllers reports `zlyme-input status` and `zlyme-gamepad-cal show`. Calibration, deadzone, rumble, `zlyme-input release`, and `reclaim` stay open. |
 | set.g.cleanup | keep | 21F, 21H | `zlyme-game-cleanup`. Known issue K2. |
 | set.g.ra, set.ra | redesign | 21F, 21H | Account state leaves the mixed settings file. Q1, `dec.ra-offline`. |
 | set.g.storage | keep | 21C3, 21F | Native Storage lists published library roots and volume identity. `zlyme-library-populate` and `zlyme-portmaster-root` stay the card helpers. Format and eject stay 21H. |
