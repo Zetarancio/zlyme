@@ -62,19 +62,47 @@ if ZLYME_LIBRARIES_FILE=$libs ZLYME_ROM_DIRS=$manifest "$BIN" "$gone"; then
 	exit 1
 fi
 
-# Without the override, the command uses the installed neutral table.
+# Without the override, the command uses its default manifest path.
+# A disposable copy points that default at a fixture table so the
+# success case runs on a host that does not have the installed path.
+default_manifest=$work/default-rom-dirs.txt
+cp "$ROOT/package/system/zlyme-systems/rom-dirs.txt" "$default_manifest"
+copy=$work/zlyme-library-populate
+sed "s|/usr/share/zlyme/systems/rom-dirs.txt|$default_manifest|" "$BIN" > "$copy"
+chmod 0755 "$copy"
+grep -F "manifest=\${ZLYME_ROM_DIRS:-$default_manifest}" "$copy" >/dev/null \
+	|| fail "the test copy did not take the fixture default"
 empty=$work/empty
 mkdir -p "$empty"
 printf '%s\n' "$empty" > "$libs"
 unset ZLYME_ROM_DIRS
-if [ -f /usr/share/zlyme/systems/rom-dirs.txt ]; then
-	ZLYME_LIBRARIES_FILE=$libs "$BIN" "$empty" || fail "the default neutral manifest was not read"
-	test -d "$empty/Roms/Game Boy (GB)" || fail "the default manifest did not create a system folder"
-else
-	if ZLYME_LIBRARIES_FILE=$libs "$BIN" "$empty"; then
-		fail "a missing default manifest populated a library"
+ZLYME_LIBRARIES_FILE=$libs "$copy" "$empty" || fail "the default neutral manifest was not read"
+test -d "$empty/Roms/Game Boy (GB)" || fail "the default manifest did not create a system folder"
+test -d "$empty/Roms/Nintendo Entertainment System (FC)" \
+	|| fail "the default manifest did not create a table-only system folder"
+printf 'keep' > "$empty/Roms/Game Boy (GB)/keep.gb"
+before=$(find "$empty" -type f -exec sha256sum {} \; | sort)
+ZLYME_LIBRARIES_FILE=$libs "$copy" "$empty" || fail "the default manifest was not additive"
+after=$(find "$empty" -type f -exec sha256sum {} \; | sort)
+test "$before" = "$after"
+test "$(cat "$empty/Roms/Game Boy (GB)/keep.gb")" = keep
+
+missing=$work/missing
+mkdir -p "$missing"
+printf '%s\n' "$missing" > "$libs"
+missing_copy=$work/missing-populate
+sed "s|/usr/share/zlyme/systems/rom-dirs.txt|$work/missing-rom-dirs.txt|" "$BIN" > "$missing_copy"
+chmod 0755 "$missing_copy"
+grep -F "manifest=\${ZLYME_ROM_DIRS:-$work/missing-rom-dirs.txt}" "$missing_copy" >/dev/null \
+	|| fail "the missing-default copy did not take the absent path"
+if ZLYME_LIBRARIES_FILE=$libs "$missing_copy" "$missing"; then
+	fail "a missing default manifest populated a library"
+fi
+test ! -d "$missing/Roms/Game Boy (GB)" || fail "a missing default manifest created a system folder"
+if [ ! -f /usr/share/zlyme/systems/rom-dirs.txt ]; then
+	if ZLYME_LIBRARIES_FILE=$libs "$BIN" "$missing"; then
+		fail "the installed default populated a library when that file was absent"
 	fi
-	test ! -d "$empty/Roms/Game Boy (GB)" || fail "a missing default manifest created a system folder"
 fi
 
 echo "library populate ok"
