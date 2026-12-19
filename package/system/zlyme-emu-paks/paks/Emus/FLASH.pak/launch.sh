@@ -32,7 +32,14 @@ fi
 command -v zlyme-governor >/dev/null 2>&1 && zlyme-governor emu "$EMU_TAG" >/dev/null 2>&1 || true
 
 if [ -z "${library:-}" ]; then
-	libsh=${ZLYME_LIBRARY_SH:-/usr/share/nextui/bin/zlyme-library.sh}
+	libsh=${ZLYME_LIBRARY_SH:-}
+	if [ -z "$libsh" ]; then
+		if [ -r /usr/share/zlyme/zlyme-library.sh ]; then
+			libsh=/usr/share/zlyme/zlyme-library.sh
+		else
+			libsh=/usr/share/nextui/bin/zlyme-library.sh
+		fi
+	fi
 	if [ -r "$libsh" ]; then
 		# shellcheck disable=SC1090
 		. "$libsh"

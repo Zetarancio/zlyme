@@ -2,6 +2,7 @@
 # Flash is a stock emulator. The SWF's library is the data root.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
+fail() { echo "flash-launch: $*" >&2; exit 1; }
 dirs=$ROOT/package/system/nextui/rom-dirs.txt
 exts=$ROOT/package/system/nextui/rom-exts.txt
 pak=$ROOT/package/system/zlyme-emu-paks/paks/Emus/FLASH.pak/launch.sh
@@ -49,4 +50,29 @@ check "$work/media/OTG" "$out"
 grep -q '/tmp/zlyme-ruffle/logs' "$pak"
 grep -q 'RUFFLE_AUX_LOG_DIR=$cfg/logs' "$pak"
 grep -q 'mkdir -p "$data" "$cfg/logs" "$RUFFLE_AUX_LOG_DIR"' "$pak"
+
+# A missing library helper must not invent a card.
+rc=0
+ZLYME_RUFFLE_DRY=1 ZLYME_STATE_ROOT=$work/os \
+	ZLYME_LAUNCH_PREP_SH=$ROOT/package/system/zlyme-session/launch-prep.sh \
+	ZLYME_LIBRARY_SH=$work/missing-lib ZLYME_LIBRARIES_FILE=$work/libs \
+	ROM="$work/storage/Roms/Flash (FLASH)/Game.swf" \
+	"$pak" "$work/storage/Roms/Flash (FLASH)/Game.swf" >/dev/null 2>"$work/missing.err" || rc=$?
+[ "$rc" -ne 0 ] || fail "FLASH continued without a library helper"
+
+# An existing SWF outside the listed libraries is not the OS card.
+mkdir -p "$work/unknown"
+printf 'swf' > "$work/unknown/Game.swf"
+rc=0
+ZLYME_RUFFLE_DRY=1 ZLYME_STATE_ROOT=$work/os \
+	ZLYME_LAUNCH_PREP_SH=$ROOT/package/system/zlyme-session/launch-prep.sh \
+	ZLYME_LIBRARY_SH=$libsh ZLYME_LIBRARIES_FILE=$work/libs \
+	ZLYME_RUN_DIR=$work/run \
+	ZLYME_BIOS_PY=$ROOT/board/my355/fsoverlay/usr/share/zlyme/bios-union.py \
+	ROM="$work/unknown/Game.swf" \
+	"$pak" "$work/unknown/Game.swf" >"$work/unknown.out" 2>"$work/unknown.err" || rc=$?
+[ "$rc" -ne 0 ] || fail "FLASH accepted a SWF outside the listed libraries"
+grep -q 'library is unknown' "$work/unknown.err" || fail "FLASH did not reject the unknown library ($(cat "$work/unknown.err"))"
+grep -q '^library=' "$work/unknown.out" && fail "FLASH invented a library for an unknown SWF"
+
 echo "flash launch ok"

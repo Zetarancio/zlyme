@@ -30,7 +30,14 @@ if [ -x "$prepare" ]; then
 	export controlfolder=/opt/system/Tools/PortMaster
 fi
 
-lib=${ZLYME_LIBRARY_SH:-/usr/share/nextui/bin/zlyme-library.sh}
+lib=${ZLYME_LIBRARY_SH:-}
+if [ -z "$lib" ]; then
+	if [ -r /usr/share/zlyme/zlyme-library.sh ]; then
+		lib=/usr/share/zlyme/zlyme-library.sh
+	else
+		lib=/usr/share/nextui/bin/zlyme-library.sh
+	fi
+fi
 [ -r "$lib" ] || exit 1
 . "$lib"
 # This shell has to stay so it can drop /roms/ports after the game.
