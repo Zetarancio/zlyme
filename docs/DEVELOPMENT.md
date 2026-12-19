@@ -58,6 +58,7 @@ The Miyoo Flip configurations are device-qualified:
 ```text
 configs/zlyme_my355_minimal_defconfig
 configs/zlyme_my355_defconfig
+configs/zlyme_my355_native_defconfig
 ```
 
 `./build.sh` with no `--config` builds the minimal image unless `ZLYME_DEFCONFIG` is set. That is the bring-up/debug base: the kernel, Wi-Fi, SSH, audio, and Mesa Panfrost, without the frontend, the gamepad module, `zlyme-keylidmon`, or the Mali stack. `post-build.sh` checks a package only when the active config selects it. `storage.sh.example` sets `ZLYME_DEFCONFIG=zlyme_my355_defconfig`.
@@ -69,6 +70,8 @@ The output tree records the defconfig that configured it in `.zlyme-defconfig`. 
 To change configuration, edit `configs/*_defconfig` directly, then run `build.sh` again. The edited file is newer than `.config`, so `build.sh` reapplies it. Use `menuconfig` to explore a symbol and its dependencies, then copy the line into the defconfig by hand. Do not use `savedefconfig`. `build.sh` mounts the repository read-only at `/zlyme/src`, and `BR2_DEFCONFIG` points into that mount, so it cannot write the file. Buildroot's minimal output would also drop the defconfig comments.
 
 `./build.sh --config zlyme_my355_defconfig` is the product image: frontend, emulators, PortMaster, Wine/Box64, and the other services.
+
+`./build.sh --config zlyme_my355_native_defconfig` is the native-only development image. It is not the product image and not a GitHub Build default. A clean native-only candidate, packed-rootfs inspection, and Flip acceptance remain separate authorizations. Do not treat a retained incremental target as that candidate.
 
 Keep shared configuration decisions synchronized deliberately. Do not blindly copy the entire full defconfig over the minimal one.
 
