@@ -80,6 +80,10 @@ n=0
 n=\$((n + 1))
 printf '%s\n' "\$n" > "$runs"
 printf '%s\n' "\$n" >> "$work/run-log"
+if [ "\$n" -gt 4 ]; then
+	echo "native-crash: frontend invocation limit" >&2
+	exit 99
+fi
 $1
 EOF
 	chmod +x "$front"
@@ -172,13 +176,28 @@ run_session || rc=$?
 grep -q 'automatic restart stopped' "$work/err" || fail "the second unauthorized launch was not diagnosed"
 [ ! -e "$work/pak-log" ] || fail "an unauthorized record started a pak"
 
-# A zero exit after a rejected record still starts the shell again.
-write_front 'if [ "$n" -eq 1 ]; then
-	printf "not-a-launch\n" > "'"$work"'/next"
-fi
+# One zero-exit malformed record may restart the shell. A second stops it.
+write_front 'printf "not-a-launch\n" > "'"$work"'/next"
 exit 0'
-run_session || fail "a zero exit after a rejected record did not end the session"
-[ "$(launch_count)" = 2 ] || fail "a zero-exit rejection did not return to the shell ($(launch_count))"
+rc=0
+run_session || rc=$?
+[ "$rc" -eq 0 ] || fail "repeated zero-exit malformed launches left status $rc"
+[ "$(launch_count)" = 2 ] || fail "zero-exit malformed launches started the shell $(launch_count) times"
+grep -q 'native launch rejected again' "$work/err" || fail "the second zero-exit rejection was not diagnosed"
+[ ! -e "$work/pak-log" ] || fail "a zero-exit malformed record started a pak"
+
+# One zero-exit unauthorized record may restart the shell. A second stops it.
+write_front 'token=${ZLYME_UI_LAUNCH_TOKEN:?}
+printf "ZLYME1\n2\n%s\n%s\n" "'"$work"'/GB.pak/launch.sh" "'"$card"'/Roms/GB/game.gb" > "'"$work"'/next"
+printf "token=wrong\nexe=%s\nrom=%s\nvolume=uuid-a\ngeneration=3\nlibrary=%s\nrelative=Roms/GB/game.gb\nemulator=-\n" \
+	"'"$work"'/GB.pak/launch.sh" "'"$card"'/Roms/GB/game.gb" "'"$card"'" > "'"$work"'/next.meta"
+exit 0'
+rc=0
+run_session || rc=$?
+[ "$rc" -eq 0 ] || fail "repeated zero-exit unauthorized launches left status $rc"
+[ "$(launch_count)" = 2 ] || fail "zero-exit unauthorized launches started the shell $(launch_count) times"
+grep -q 'native launch rejected again' "$work/err" || fail "the second zero-exit unauthorized launch was not diagnosed"
+[ ! -e "$work/pak-log" ] || fail "a zero-exit unauthorized record started a pak"
 
 # A rejected record, then a clean retry.
 write_front 'if [ "$n" -eq 1 ]; then

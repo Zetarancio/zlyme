@@ -560,8 +560,25 @@ native_crash_restart() {
 	return 1
 }
 
+# A rejected native launch may restart the shell once, whatever the
+# exit status. A successful authorized launch clears that count.
+# A removed permit never restarts.
+native_reject_restart() {
+	[ -f "$EXEC_PATH" ] || return 1
+	if [ "$native_reject_restarts" -eq 0 ]; then
+		native_reject_restarts=1
+		echo "$(/usr/bin/zlyme-logstamp) native launch rejected; restarting once" >> "$SESSION_LOG"
+		echo "zlyme-session: native launch rejected; restarting once" >&2
+		return 0
+	fi
+	echo "$(/usr/bin/zlyme-logstamp) native launch rejected again; automatic restart stopped" >> "$SESSION_LOG"
+	echo "zlyme-session: native launch rejected again; automatic restart stopped" >&2
+	return 1
+}
+
 boot_loop=1
 native_crash_restarts=0
+native_reject_restarts=0
 while [ -f "$EXEC_PATH" ]; do
 	# Tools/paks write /tmp/last.txt. Restoring into a .pak shows launch.sh
 	# and has crashed NextUI after Settings. Stay on the card root.
@@ -680,6 +697,7 @@ while [ -f "$EXEC_PATH" ]; do
 			if [ "$native_started" = 1 ]; then
 				write_ui_return || echo "$(/usr/bin/zlyme-logstamp) return record failed" >> "$SESSION_LOG"
 			fi
+			native_reject_restarts=0
 			killall -9 pico8_64 minui-list minui-presenter zcrapegoat 2>/dev/null || true
 			sleep 0.2
 			# Settings/paks use the same /tmp/reboot flag as nextui.elf.
@@ -703,12 +721,11 @@ while [ -f "$EXEC_PATH" ]; do
 				break
 			fi
 		fi
-		# A rejected record never starts a pak. A nonzero native exit on
-		# that attempt uses the same one-restart limit as a crash.
+		# A rejected record never starts a pak. The rejection count is
+		# separate from a crash that left no launch record.
 		if [ "$native_launch_rejected" = 1 ] &&
-			[ "$(basename "$frontend")" = zlyme-ui ] &&
-			[ "$front_st" -ne 0 ]; then
-			if native_crash_restart; then
+			[ "$(basename "$frontend")" = zlyme-ui ]; then
+			if native_reject_restart; then
 				continue
 			fi
 			rm -f "$EXEC_PATH"
