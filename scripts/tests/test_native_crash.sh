@@ -9,6 +9,7 @@ fail() { echo "native-crash: $*" >&2; exit 1; }
 src=$ROOT/package/system/zlyme-session/zlyme-session
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+command -v timeout >/dev/null 2>&1 || fail "timeout is required"
 
 card=$work/card
 mkdir -p "$card/Emus/my355" "$card/.config/zlyme/bin" "$work/bin" "$work/pak"
@@ -99,7 +100,7 @@ run_session() {
 	ZLYME_UI_LAUNCH_TOKEN_FILE=$work/token \
 	ZLYME_PAK_CLEANUP_FAILED=$work/latch \
 	ZLYME_SESSION_LOG_UNUSED=1 \
-		sh "$session" >"$work/out" 2>"$work/err"
+		timeout 20 sh "$session" >"$work/out" 2>"$work/err"
 }
 
 launch_count() {
@@ -140,7 +141,7 @@ rm -f "$runs" "$work/run-log" "$work/nextui_exec"
 ZLYME_UI_SESSION=1 ZLYME_FRONTEND=$front ZLYME_CARD_ROOT=$card \
 	ZLYME_STOCK_SEED=$work/seed ZLYME_UI_LAUNCH_TOKEN_FILE=$work/token \
 	ZLYME_PAK_CLEANUP_FAILED=$work/latch \
-	sh "$session" >"$work/out" 2>"$work/err" &
+	timeout 20 sh "$session" >"$work/out" 2>"$work/err" &
 session_pid=$!
 n=0
 while [ "$n" -lt 50 ]; do
@@ -221,13 +222,13 @@ rm -f "$work/latch"
 rm -f "$front"
 rc=0
 ZLYME_UI_SESSION=1 ZLYME_FRONTEND=$front ZLYME_CARD_ROOT=$card \
-	sh "$session" >"$work/out" 2>"$work/err" || rc=$?
+	timeout 20 sh "$session" >"$work/out" 2>"$work/err" || rc=$?
 [ "$rc" -eq 0 ] || fail "a missing shell returned $rc"
 grep -q 'selected frontend is missing' "$work/err" || fail "the missing shell was not named"
 
 write_front 'exit 0'
 rc=0
-ZLYME_FRONTEND=$front ZLYME_CARD_ROOT=$card sh "$session" >"$work/out" 2>"$work/err" || rc=$?
+ZLYME_FRONTEND=$front ZLYME_CARD_ROOT=$card timeout 20 sh "$session" >"$work/out" 2>"$work/err" || rc=$?
 [ "$rc" -ne 0 ] || fail "a shell without launch authorization was accepted"
 [ "$(launch_count)" = 0 ] || fail "an unauthorized shell ran"
 

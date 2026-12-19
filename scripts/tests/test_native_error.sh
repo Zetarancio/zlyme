@@ -6,12 +6,13 @@ ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 fail() { echo "native-error: $*" >&2; exit 1; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+command -v timeout >/dev/null 2>&1 || fail "timeout is required"
 
 c++ -std=c++17 -Wall -Wextra -Werror -I"$ROOT/package/system/zlyme-ui/src" \
 	-o "$work/session-error" \
 	"$ROOT/package/system/zlyme-ui/src/session_error.cpp" \
 	"$ROOT/package/system/zlyme-ui/src/session_error_test.cpp"
-"$work/session-error"
+timeout 5 "$work/session-error"
 
 card=$work/card
 mkdir -p "$card/Emus/my355" "$card/.config/zlyme/bin" "$work/GB.pak" "$card/Roms/GB" \
@@ -75,7 +76,7 @@ run_session() {
 	ZLYME_BIOS_GENERATION=$work/generation ZLYME_LIBRARIES_FILE=$work/libraries \
 	ZLYME_LIBRARY_VOLUMES=$work/volumes ZLYME_SYSTEMS_DIR=$work/systems \
 	ZLYME_CORES_PATH=$work/cores \
-		sh "$session" >"$work/out" 2>"$work/err"
+		timeout 20 sh "$session" >"$work/out" 2>"$work/err"
 }
 
 # Rejected launch publishes the fixed kind, then the retry exits cleanly.
@@ -119,7 +120,7 @@ ZLYME_MOUNTS_LIB=$ROOT/board/my355/fsoverlay/usr/share/zlyme/mounts.sh \
 ZLYME_BIOS_GENERATION=$work/generation ZLYME_LIBRARIES_FILE=$work/libraries \
 ZLYME_LIBRARY_VOLUMES=$work/volumes ZLYME_SYSTEMS_DIR=$work/systems \
 ZLYME_CORES_PATH=$work/cores \
-	sh "$session" >"$work/out" 2>"$work/err" || fail "a successful pak did not return ($(cat "$work/err"))"
+	timeout 20 sh "$session" >"$work/out" 2>"$work/err" || fail "a successful pak did not return ($(cat "$work/err"))"
 [ ! -e "$work/ui-error" ] || fail "a successful pak left a stale error record"
 
 # An ordinary pak failure publishes pak-failed.
