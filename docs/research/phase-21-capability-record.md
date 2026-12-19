@@ -36,7 +36,7 @@ Exact parity with NextUI is not a requirement. A disposition is a plan, and the 
 | games.resume, fe.resume, fe.autoresume | open | 21E | `dec.resume`. Candidate to retire. |
 | games.artwork, fe.art | keep | 21E | Art Book `(TAG).png` stays in that package. ZcrapeGoat `.media/<file>.png` stays beside the ROM. Folder backgrounds are not wired. |
 | games.aliases, fe.alias, fe.ext | keep | 21E | `map.txt` is applied. The launcher tables live in `zlyme-systems`. No new cores. The 2026-12-13 inventory did not wire launch. Correction, 2026-12-14: the host shell can write a `ZLYME1` record and name an installed core in the companion file. That is not a device session. |
-| games.playlists, fe.cue | open | 21E | A cue or m3u is one row and its companion disc is hidden. Native Details lists validated m3u members. Launch still uses the playlist path. Individual-disc launch is a separate 21E gate. |
+| games.playlists, fe.cue | open | 21E | A cue or m3u is one row and its companion disc is hidden. Native Details lists a bounded set of validated m3u members and says when more cannot be shown. Launch still uses the playlist path. Individual-disc launch is a separate 21E gate. |
 | fe.empty | open | 21E | The predicate was not read line by line. |
 | fe.merged | keep | 21E | Same-tag folders share one shell row. Identity stays the library plus the path. |
 | fe.last | redesign | 21E | Runtime state, `st.rt.last`. |
@@ -83,7 +83,7 @@ The nine approved Appearance removals stay removed: text size, show battery perc
 | set.g.controllers, set.sticks | keep | 21F | Built-in pad only; `zlyme-input release` and `reclaim`. |
 | set.g.cleanup | keep | 21F, 21H | `zlyme-game-cleanup`. Known issue K2. |
 | set.g.ra, set.ra | redesign | 21F, 21H | Account state leaves the mixed settings file. Q1, `dec.ra-offline`. |
-| set.g.storage | keep | 21C3, 21F | `zlyme-library-populate`, `zlyme-portmaster-root`. |
+| set.g.storage | keep | 21C3, 21F | Native Storage lists published library roots and volume identity. `zlyme-library-populate` and `zlyme-portmaster-root` stay the card helpers. Format and eject stay 21H. |
 | set.eject | keep, with a fix | 21H | Known issue K1. |
 | set.g.format, set.format | keep | 21H | `zlyme-storage-format`. |
 | set.g.misc | keep | 21F | LED, sleep, clock, timezone, haptics. `dec.idle`. |
