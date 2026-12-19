@@ -17,6 +17,7 @@
 #include "os_status.h"
 #include "probe_result.h"
 #include "screenshot_path.h"
+#include "session_error.h"
 
 #include "RmlUi_Backend.h"
 
@@ -295,6 +296,8 @@ Status begin_pending(void* /*ctx*/) {
     return status;
 }
 
+std::string session_error_text;
+
 bool on_key(Rml::Context* /*context*/, Rml::Input::KeyIdentifier key, int /*modifier*/,
             float /*scale*/, bool priority) {
     // High priority runs first. Returning false consumes the key so the
@@ -329,6 +332,12 @@ bool on_key(Rml::Context* /*context*/, Rml::Input::KeyIdentifier key, int /*modi
         return true;
     }
     const bool content = model.focus == Focus::Content;
+    if (!session_error_text.empty()) {
+        if (action == Action::Confirm || action == Action::Back)
+            session_error_text.clear();
+        dirty = true;
+        return false;
+    }
     if (content && model.screen == Screen::Details && action == Action::Confirm) {
         if (!selection_held && try_launch())
             model.quit = true;
@@ -420,6 +429,12 @@ void apply_note(const Note& note, std::vector<OpenPad>* pads, StatusWorker* work
     else if (note.kind == PadNote::Menu)
         action = Action::Menu;
     const bool content = model.focus == Focus::Content;
+    if (!session_error_text.empty()) {
+        if (action == Action::Confirm || action == Action::Back)
+            session_error_text.clear();
+        dirty = true;
+        return;
+    }
     if (content && model.screen == Screen::Details && action == Action::Confirm) {
         if (!selection_held && try_launch())
             model.quit = true;
@@ -3018,6 +3033,14 @@ void show_screen(Rml::ElementDocument* document) {
     page("settings", model.screen == Screen::Settings);
     page("appearance", model.screen == Screen::Appearance);
     page("about", model.screen == Screen::About);
+    if (Rml::Element* error = document->GetElementById("session-error")) {
+        error->SetClass("hidden", session_error_text.empty());
+        if (!session_error_text.empty()) {
+            if (Rml::Element* body = document->GetElementById("session-error-body"))
+                body->SetInnerRML("<div class=\"dialog-title\">" + session_error_text +
+                                  "</div><div class=\"detail-hints\">A Close</div>");
+        }
+    }
     const bool games_section = model.screen == Screen::Home || model.screen == Screen::Library ||
                                model.screen == Screen::Games || model.screen == Screen::Collections ||
                                model.screen == Screen::Collection || model.screen == Screen::Recents ||
@@ -3860,6 +3883,10 @@ int shell_main(int argc, char** argv) {
             std::ifstream pending(path);
             if (pending)
                 return_pending = true;
+            const char* error_env = std::getenv("ZLYME_UI_ERROR");
+            const std::string error_path =
+                (error_env != nullptr && error_env[0] != '\0') ? error_env : "/run/zlyme/ui-error";
+            session_error_text = zlyme::take_session_error(error_path);
         }
     }
     std::uint64_t last_visual_change = 0;

@@ -58,6 +58,9 @@ define ZLYME_UI_BUILD_CMDS
 		-I$(@D)/src \
 		-c -o $(@D)/frontend-ready.o $(@D)/src/frontend_ready.cpp
 	$(TARGET_CXX) $(TARGET_CXXFLAGS) -Wall -Wextra -Werror -std=c++17 \
+		-I$(@D)/src \
+		-c -o $(@D)/session-error.o $(@D)/src/session_error.cpp
+	$(TARGET_CXX) $(TARGET_CXXFLAGS) -Wall -Wextra -Werror -std=c++17 \
 		-I$(@D)/src -I$(RMLUI_DIR)/Backends \
 		-c -o $(@D)/shell-view.o $(@D)/src/shell_view.cpp
 	$(TARGET_CXX) $(TARGET_CXXFLAGS) -Wall -Wextra -Werror -std=c++17 \
@@ -76,7 +79,7 @@ define ZLYME_UI_BUILD_CMDS
 		-I$(RMLUI_DIR)/Backends \
 		-c -o $(@D)/backend.o $(RMLUI_DIR)/Backends/RmlUi_Backend_SDL_SDLrenderer.cpp
 	$(TARGET_CXX) -o $(@D)/zlyme-ui $(@D)/tracer.o $(@D)/screenshot.o \
-		$(@D)/shell-model.o $(@D)/shell-view.o $(@D)/os-status.o $(@D)/tool-parse.o \
+		$(@D)/shell-model.o $(@D)/shell-view.o $(@D)/session-error.o $(@D)/os-status.o $(@D)/tool-parse.o \
 		$(@D)/library.o $(@D)/launch-record.o $(@D)/text-store.o $(@D)/prefs.o $(@D)/recents.o \
 		$(@D)/probe-result.o $(@D)/probe-notify.o $(@D)/frontend-ready.o \
 		$(@D)/platform.o $(@D)/renderer.o $(@D)/backend.o \

@@ -506,6 +506,41 @@ body {
 	font-weight: bold;
 }
 
+/* A session error uses the same modal panel as Details. */
+#session-error {
+	position: absolute;
+	left: 0px;
+	top: 0px;
+	width: 100%;
+	height: 100%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	z-index: 6;
+}
+
+#session-error-shade {
+	position: absolute;
+	left: 0px;
+	top: 0px;
+	width: 100%;
+	height: 100%;
+	background-color: #000000;
+	opacity: 0.68;
+	z-index: 0;
+}
+
+#session-error-panel {
+	position: relative;
+	z-index: 1;
+	box-sizing: border-box;
+	width: 480px;
+	padding: 19px;
+	background-color: #191b20;
+	border: 1px solid #36383e;
+	border-radius: 9px;
+}
+
 /* Details is a modal over the existing list, not a second diagnostics page. */
 #details {
 	position: absolute;
@@ -594,7 +629,7 @@ body {
 }
 
 #home.hidden, #library.hidden, #games.hidden, #collections.hidden, #collection.hidden,
-#details.hidden, #quick.hidden, #settings.hidden, #appearance.hidden, #about.hidden,
+#session-error.hidden, #details.hidden, #quick.hidden, #settings.hidden, #appearance.hidden, #about.hidden,
 #status.hidden, #heading-row.hidden, #system-art.hidden, #game-art.hidden, .hidden {
 	display: none;
 }

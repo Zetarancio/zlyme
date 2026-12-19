@@ -76,5 +76,9 @@
 <div id="detail-shade"></div>
 <div id="detail-panel"><div id="detail-body"></div></div>
 </div>
+<div id="session-error" class="hidden">
+<div id="session-error-shade"></div>
+<div id="session-error-panel"><div id="session-error-body"></div></div>
+</div>
 </body>
 </rml>
