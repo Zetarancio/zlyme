@@ -41,6 +41,7 @@ jobs:
             sudo apt-get install -y tzdata
           fi
           python3 scripts/tests/test_timezone_selector.py
+          python3 scripts/tests/test_zone_tab_ownership.py
           python3 scripts/tests/test_zlyme_release.py
           sh scripts/tests/test_build_publish_gate.sh
           sh scripts/tests/test_build_job_permissions.sh
