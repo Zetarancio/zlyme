@@ -294,6 +294,8 @@ Mounted libraries are the lines in `/run/zlyme/libraries`. A USB library is `/mn
 
 The curated system names, ROM extensions and emulator mappings belong to `package/system/zlyme-systems`, installed at `/usr/share/zlyme/systems/`. The native shell reads these tables. The compatibility copies used by NextUI are described in section 11.
 
+`zlyme-library-populate` adds the standard `Roms`, `Bios`, and `Saves` folders on one listed library root. Its default manifest is `/usr/share/zlyme/systems/rom-dirs.txt`. `ZLYME_ROM_DIRS` overrides that path. Existing files stay. An unlisted or missing root is rejected.
+
 `zlyme-storage` publishes `/run/zlyme/libraries` (one decoded root per line) and `/run/zlyme/library-volumes` under the library generation lock. The sidecar associates each root with a filesystem UUID; `-` means unread, and a repeated UUID is ambiguous. Readers take the same lock only to copy the path list, sidecar and generation, without waiting for it. Failure to acquire the lock is not a snapshot. `publish_libraries` is the membership and rollback owner, including the `libraries` command. The two renames are not one atomic write. A failed generation bump restores both prior files; failed restoration invalidates the generation rather than certifying an inconsistent publication. The generation lock does not prevent physical card removal. See section 11 for the consumers and durable identity.
 
 User media is not configuration. Music and podcasts stay `/storage/Music` and `/storage/Podcasts`. Installed cheats stay `/storage/Cheats`. ZcrapeGoat state stays `/storage/.config/ZcrapeGoat`.
