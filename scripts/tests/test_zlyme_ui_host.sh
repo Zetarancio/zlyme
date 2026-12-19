@@ -2365,6 +2365,90 @@ PY
 [ -s "$visual_dir/m3u-long.png" ] || fail "the long m3u details screenshot was not written"
 echo "zlyme-ui m3u long details: $visual_dir/m3u-long.png"
 
+# A later publication of the same root and UUID must not keep the old disc list.
+mkdir -p "$work/fresh-card/Roms/Sony PlayStation (PS)"
+printf 'disc1\n' > "$work/fresh-card/Roms/Sony PlayStation (PS)/Disc1.img"
+printf 'disc2\n' > "$work/fresh-card/Roms/Sony PlayStation (PS)/Disc2.img"
+printf 'Disc1.img\nDisc2.img\n' > "$work/fresh-card/Roms/Sony PlayStation (PS)/List.m3u"
+printf '%s\n' "$work/fresh-card" > "$work/fresh-libs"
+printf '%s\n' 1 > "$work/fresh-gen"
+printf '%s\t%s\n' "$work/fresh-card" uuid-fresh > "$work/fresh-vol"
+cat > "$work/fresh.txt" << EOF
+wait screen=library ready=1
+key confirm
+wait screen=games ready=1
+key confirm
+wait screen=details held=0 discs=Disc1.img|Disc2.img
+shot $visual_dir/m3u-fresh-before.png
+shell printf 'Disc2.img\nDisc1.img\n' > "\$CARD/Roms/Sony PlayStation (PS)/List.m3u" && printf '%s\n' 2 > "\$GEN"
+wait screen=details held=0 discs=Disc2.img|Disc1.img
+shot $visual_dir/m3u-fresh-after.png
+key back
+wait screen=games
+quit
+EOF
+run_script m3u-fresh "$work/fresh-card" "$work/fresh-libs" "$work/fresh-gen" "$work/fresh-vol" "$work/fresh.txt" key
+assert_no_launch "fresh m3u details"
+[ -s "$visual_dir/m3u-fresh-after.png" ] || fail "the refreshed m3u details screenshot was not written"
+echo "zlyme-ui m3u fresh details: $visual_dir/m3u-fresh-after.png"
+
+# A finished worker for the previous playlist must not replace the new selection.
+mkdir -p "$work/swap-card/Roms/Sony PlayStation (PS)"
+printf 'a1\n' > "$work/swap-card/Roms/Sony PlayStation (PS)/A1.img"
+printf 'a2\n' > "$work/swap-card/Roms/Sony PlayStation (PS)/A2.img"
+printf 'b1\n' > "$work/swap-card/Roms/Sony PlayStation (PS)/B1.img"
+printf 'A1.img\nA2.img\n' > "$work/swap-card/Roms/Sony PlayStation (PS)/Alpha.m3u"
+printf 'B1.img\n' > "$work/swap-card/Roms/Sony PlayStation (PS)/Beta.m3u"
+printf '%s\n' "$work/swap-card" > "$work/swap-libs"
+printf '%s\n' 1 > "$work/swap-gen"
+printf '%s\t%s\n' "$work/swap-card" uuid-swap > "$work/swap-vol"
+cat > "$work/swap.txt" << EOF
+wait screen=library ready=1
+key confirm
+wait screen=games ready=1
+key confirm
+wait screen=details held=0
+key back
+wait screen=games
+key down
+key confirm
+wait screen=details held=0 discs=B1.img
+shot $visual_dir/m3u-swap.png
+key back
+wait screen=games
+quit
+EOF
+run_script m3u-swap "$work/swap-card" "$work/swap-libs" "$work/swap-gen" "$work/swap-vol" "$work/swap.txt" key
+assert_no_launch "swapped m3u details"
+[ -s "$visual_dir/m3u-swap.png" ] || fail "the swapped m3u details screenshot was not written"
+echo "zlyme-ui m3u swap details: $visual_dir/m3u-swap.png"
+
+# A remounted card with a new UUID must not restore the previous disc list from the path.
+mkdir -p "$work/remount-card/Roms/Sony PlayStation (PS)"
+printf 'old\n' > "$work/remount-card/Roms/Sony PlayStation (PS)/Old.img"
+printf 'new\n' > "$work/remount-card/Roms/Sony PlayStation (PS)/New.img"
+printf 'Old.img\n' > "$work/remount-card/Roms/Sony PlayStation (PS)/List.m3u"
+printf '%s\n' "$work/remount-card" > "$work/remount-libs"
+printf '%s\n' 1 > "$work/remount-gen"
+printf '%s\t%s\n' "$work/remount-card" uuid-old > "$work/remount-vol"
+cat > "$work/remount.txt" << EOF
+wait screen=library ready=1
+key confirm
+wait screen=games ready=1
+key confirm
+wait screen=details held=0 discs=Old.img
+shell printf 'New.img\n' > "\$CARD/Roms/Sony PlayStation (PS)/List.m3u" && printf '%s\t%s\n' "\$CARD" uuid-new > "\$VOL" && printf '%s\n' 2 > "\$GEN"
+wait screen=details held=1 discs=-
+shot $visual_dir/m3u-remount.png
+key back
+wait screen=games held=1
+quit
+EOF
+run_script m3u-remount "$work/remount-card" "$work/remount-libs" "$work/remount-gen" "$work/remount-vol" "$work/remount.txt" key
+assert_no_launch "remounted m3u details"
+[ -s "$visual_dir/m3u-remount.png" ] || fail "the remounted m3u details screenshot was not written"
+echo "zlyme-ui m3u remount details: $visual_dir/m3u-remount.png"
+
 # Storage Settings reads the published library snapshot.
 mkdir -p "$work/store-card/Roms/Game Boy (GB)" "$work/store-other/Roms/Game Boy (GB)"
 printf 'rom\n' > "$work/store-card/Roms/Game Boy (GB)/a.gb"

@@ -99,6 +99,7 @@ void apply_return_record();
 void reapply_saved_game();
 bool sync_lists();
 std::string storage_rml();
+const GameRow* selected_game();
 std::string quick_lines[7] = {"unread", "unread", "unread", "unread", "unread", "unread", "unread"};
 std::string quick_saved[7] = {"unread", "unread", "unread", "unread", "unread", "unread", "unread"};
 std::string quick_effective[7] = {"unread", "unread", "unread", "unread", "unread", "unread", "unread"};
@@ -720,27 +721,48 @@ void apply_return_record() {
     selection_held = false;
 }
 
-std::string playlist_key(const GameRow& game) {
-    return game.path + "\n" + game.volume_id;
+std::string playlist_key(const GameRow& game, std::uint64_t serial, GenerationKind kind, int generation) {
+    return game.path + "\n" + game.volume_id + "\n" + std::to_string(serial) + "\n" +
+           std::to_string(static_cast<int>(kind)) + "\n" + std::to_string(generation);
+}
+
+std::string current_playlist_key_locked(const GameRow& game) {
+    return playlist_key(game, library_serial, library_view.generation_kind, library_view.generation);
 }
 
 void take_playlist() {
     if (playlist_state == nullptr || !playlist_state->done.load())
         return;
+    std::string finished_key;
+    PlaylistView finished;
     {
         std::lock_guard<std::mutex> lock(playlist_state->mu);
-        playlist_cache = playlist_state->view;
-        playlist_cache_key = playlist_state->key;
-        playlist_ready = true;
+        finished_key = playlist_state->key;
+        finished = playlist_state->view;
     }
     if (playlist_thread.joinable())
         playlist_thread.join();
     playlist_state.reset();
+    std::string want;
+    {
+        std::lock_guard<std::mutex> lock(library_mu);
+        if (model.screen == Screen::Details) {
+            if (const GameRow* game = selected_game())
+                want = current_playlist_key_locked(*game);
+        }
+    }
+    if (!want.empty() && finished_key == want) {
+        playlist_cache = std::move(finished);
+        playlist_cache_key = finished_key;
+        playlist_ready = true;
+    } else {
+        playlist_ready = false;
+        playlist_cache_key.clear();
+    }
     dirty = true;
 }
 
-void request_playlist(StatusWorker* worker, const GameRow& game) {
-    const std::string key = playlist_key(game);
+void request_playlist(StatusWorker* worker, const GameRow& game, const std::string& key) {
     if (playlist_ready && playlist_cache_key == key)
         return;
     if (playlist_state != nullptr && playlist_state->key == key)
@@ -768,7 +790,7 @@ void request_playlist(StatusWorker* worker, const GameRow& game) {
 }
 
 PlaylistView current_playlist(const GameRow& game) {
-    if (playlist_ready && playlist_cache_key == playlist_key(game))
+    if (playlist_ready && playlist_cache_key == current_playlist_key_locked(game))
         return playlist_cache;
     return {};
 }
@@ -799,6 +821,8 @@ void take_library() {
         apply_return_record();
     }
     library_serial += 1;
+    playlist_ready = false;
+    playlist_cache_key.clear();
     dirty = true;
 }
 
@@ -1456,7 +1480,7 @@ std::string detail_rml() {
     for (char& ch : game_ext)
         ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
     const bool playlist = game_ext == "m3u";
-    if (playlist && (!playlist_ready || playlist_cache_key != playlist_key(*game)))
+    if (playlist && (!playlist_ready || playlist_cache_key != current_playlist_key_locked(*game)))
         line("Discs checking");
     else if (playlist && listed.too_large)
         line("playlist too large");
@@ -3569,7 +3593,7 @@ bool script_matches(const std::string& cond) {
         if (game == nullptr)
             return value == "-";
         const PlaylistView listed = current_playlist(*game);
-        if (!playlist_ready || playlist_cache_key != playlist_key(*game))
+        if (!playlist_ready || playlist_cache_key != current_playlist_key_locked(*game))
             return value == "pending";
         if (listed.discs.empty())
             return value == "-";
@@ -3870,7 +3894,7 @@ std::string script_trace() {
             if (const GameRow* game = selected_game()) {
                 ident = game->relative + "@" + game->volume_id;
                 const PlaylistView listed = current_playlist(*game);
-                if (!playlist_ready || playlist_cache_key != playlist_key(*game))
+                if (!playlist_ready || playlist_cache_key != current_playlist_key_locked(*game))
                     discs = "pending";
                 else if (!listed.discs.empty()) {
                     discs.clear();
@@ -4104,16 +4128,18 @@ int shell_main(int argc, char** argv) {
             take_playlist();
             if (model.screen == Screen::Details) {
                 GameRow copy;
+                std::string key;
                 bool have = false;
                 {
                     std::lock_guard<std::mutex> lock(library_mu);
                     if (const GameRow* game = selected_game()) {
                         copy = *game;
+                        key = current_playlist_key_locked(*game);
                         have = true;
                     }
                 }
                 if (have)
-                    request_playlist(&worker, copy);
+                    request_playlist(&worker, copy, key);
             }
             if (quick_dirty.exchange(false)) {
                 dirty = true;
