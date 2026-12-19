@@ -152,8 +152,10 @@ export PIPEWIRE_RUNTIME_DIR="${PIPEWIRE_RUNTIME_DIR:-/run/zlyme/pipewire}"
 unset PULSE_RUNTIME_PATH || true
 export HOME=$USERDATA_PATH
 export XDG_CONFIG_HOME=/storage/.config
-# Card extras: lscpu stub, libaio, pcre2-16, cairo (live binds / OTA gap).
-mkdir -p /storage/.config/zlyme/bin /storage/.config/zlyme/lib
+# S15 creates these directories in a background seed. A pak that cds to
+# HOME must not race that seed. The paths stay the compatibility HOME.
+mkdir -p "$SHARED_USERDATA_PATH" "$USERDATA_PATH" \
+	/storage/.config/zlyme/bin /storage/.config/zlyme/lib
 export PATH=/storage/.config/zlyme/bin:/usr/bin:/usr/sbin:/bin:/sbin:/usr/share/nextui/bin
 export LD_LIBRARY_PATH=/storage/.config/zlyme/lib:/usr/lib
 export IS_NEXT=yes
@@ -184,7 +186,8 @@ mkdir -p /mnt
 [ -e /mnt/SDCARD ] || ln -sfn /storage /mnt/SDCARD
 
 # The native shell does not use the NextUI configuration tree.
-# Emulator HOME stays the exported path; this startup does not create it.
+# Emulator HOME stays the exported compatibility path. Session start
+# creates that directory so a pak cd does not race the S15 seed.
 card_root=${ZLYME_CARD_ROOT:-/storage}
 _stock_sh=${ZLYME_STOCK_PAKS_SH:-}
 if [ -z "$_stock_sh" ]; then

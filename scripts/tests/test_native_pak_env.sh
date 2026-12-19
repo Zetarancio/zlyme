@@ -10,7 +10,7 @@ trap 'rm -rf "$work"' EXIT
 command -v timeout >/dev/null 2>&1 || fail "timeout is required"
 
 card=$work/card
-mkdir -p "$card/Emus/my355" "$card/.config/zlyme/bin" "$card/.config/nextui/my355" \
+mkdir -p "$card/Emus/my355" "$card/.config/zlyme/bin" \
 	"$card/Roms/GB" "$work/GB.pak" "$work/systems" "$work/cores" "$work/run"
 session=$work/zlyme-session
 sed \
@@ -56,8 +56,9 @@ printf '#!/bin/sh\nexit 0\n' > "$card/.config/zlyme/bin/killall"
 printf '#!/bin/sh\nprintf "%%s\\n" "/dev/card: UUID=\\"uuid-a\\""\n' > "$card/.config/zlyme/bin/blkid"
 cat > "$card/.config/zlyme/bin/ra-run" << EOF
 #!/bin/sh
-printf 'library=%s\nBIOS_PATH=%s\nSAVES_PATH=%s\nROM=%s\n' \
-	"\${library:-}" "\${BIOS_PATH:-}" "\${SAVES_PATH:-}" "\$3" > "$work/pak-env"
+printf 'library=%s\nBIOS_PATH=%s\nSAVES_PATH=%s\nROM=%s\nHOME=%s\nUSERDATA_PATH=%s\nPWD=%s\n' \
+	"\${library:-}" "\${BIOS_PATH:-}" "\${SAVES_PATH:-}" "\$3" \
+	"\${HOME:-}" "\${USERDATA_PATH:-}" "\$PWD" > "$work/pak-env"
 exit 0
 EOF
 chmod 0755 "$card/.config/zlyme/bin/"*
@@ -107,6 +108,11 @@ grep -qx "ROM=$card/Roms/GB/game.gb" "$work/pak-env" || fail "the pak ROM was no
 bios=$(sed -n 's/^BIOS_PATH=//p' "$work/pak-env")
 [ -d "$bios/GB" ] || fail "the GB BIOS directory was not created"
 [ -d "$card/Saves/GB" ] || fail "the GB save directory was not created"
+grep -qx "HOME=$card/.config/nextui/my355" "$work/pak-env" || fail "HOME was not the compatibility userdata path ($(cat "$work/pak-env"))"
+grep -qx "USERDATA_PATH=$card/.config/nextui/my355" "$work/pak-env" || fail "USERDATA_PATH was not the compatibility userdata path ($(cat "$work/pak-env"))"
+grep -qx "PWD=$card/.config/nextui/my355" "$work/pak-env" || fail "the GB pak did not enter HOME ($(cat "$work/pak-env"))"
+[ -d "$card/.config/nextui/my355" ] || fail "the session did not create the compatibility HOME"
+[ -d "$card/.config/nextui/shared" ] || fail "the session did not create the shared userdata directory"
 grep -qx "library=$card" "$work/ui-return" || fail "the return record did not keep the library"
 grep -qx 'relative=Roms/GB/game.gb' "$work/ui-return" || fail "the return record did not keep the ROM"
 grep -qx 'volume=uuid-a' "$work/ui-return" || fail "the return record did not keep the volume"
