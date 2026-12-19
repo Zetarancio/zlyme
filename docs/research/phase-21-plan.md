@@ -544,6 +544,8 @@ Playlist cache and Controllers, 2026-12-19. This does not close 21E or 21F. The 
 
 Controllers parse and playlist overlap, 2026-12-19. This does not close 21C, 21E, or 21F. Controllers rejects a multiline or otherwise unclean `zlyme-input status` line. A current Details selection can finish its playlist read while one obsolete read remains stalled. Remaining NextUI consumers of `show.elf`, `zlyme-bcsh`, `libmsettings`, `zlyme-game-cleanup`, Tools, and the `pak-log.sh` compatibility path are unchanged. These host results are not Flip acceptance, a native-only GitHub candidate, or 21J1.
 
+HUD and Controllers Values, 2026-12-19. This does not close 21F. Quick Menu volume and brightness adjustments show the transient HUD. Controllers opens a read-only Values screen that distinguishes persisted-file presence, checked validity, and active driver state. Test Sticks, calibration, deadzone, rumble, and hardware volume-key HUD remain open. These host results are not Flip acceptance or visual acceptance.
+
 ## Work and review
 
 ChatGPT specifies and reviews bounded diffs; Cursor or OpenCode implements locally, runs relevant checks and records evidence. Follow AGENTS and AUDITING: fresh post-change reviewer for nontrivial changes, original baseline and actual diff, one comprehensive review plus focused follow-up where required. No competing remote/local writers or force pushes. Report exact commits, changed files, executed tests, reviewer invocation and limitations. Firmware build, OTA, device mutation and release are distinct authorizations. The conditional baseline build above is inspection only. Keep the existing documentation owners; record future implementation changes as they are accepted, not as shipped features in advance.
