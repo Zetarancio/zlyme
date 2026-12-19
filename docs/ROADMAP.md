@@ -12,9 +12,9 @@ Phase 18 is closed, 2026-11-21, after `zlyme44.5` was published and this documen
 
 ## Next action
 
-The `zlyme-library-populate` neutral-manifest correction is host-complete. Remaining 21C gates are a separately authorized native-only GitHub candidate, packed-rootfs inspection, and Flip acceptance. Host-safe 21E and 21F work continues. Bounded M3U Details and read-only Storage Settings are host-complete. None of that closes 21C, 21E, or 21F. The [Phase 21 plan](research/phase-21-plan.md#consolidation-before-further-screen-expansion) owns the detailed sequence.
+The next action is a recoverable Flip boot of the local native-only candidate, then bounded bug fixing. After that boot evidence, finish remaining 21C–21G work and only later the 21J1 retirement. The [Phase 21 plan](research/phase-21-plan.md#consolidation-before-further-screen-expansion) owns the detailed sequence.
 
-Local clean OS rebuilds stay deferred. Use focused host tests and existing-output incremental builds. The GitHub Build workflow still validates the NextUI product defconfig. A native-only GitHub candidate and packed-rootfs inspection remain mandatory before the 21J1 development cutover. Physical Flip acceptance is separate. No such build is dispatched by this sequencing decision. Until that gate NextUI remains the boot frontend. Released main and zlyme44.6 stay unchanged.
+A local clean native-only image from `7bdf73c09ecc54e42a05752030f2836e6cdb191b` is built and packed-rootfs inspected. That image is not Flip acceptance. The GitHub Build workflow still validates the NextUI product defconfig. The final clean GitHub build belongs to the later zlyme45 release gate. Until the development cutover, NextUI remains the product boot frontend. Released main and zlyme44.6 stay unchanged.
 
 21A is accepted for planning. 21B is implemented, but the complete SDL3 snapshot and native product root have not been accepted on the Flip. 21C–21F remain open. After development cutover, consolidate shared native components and complete 21D–21G, data migration (21H), integrated hardware acceptance including HDMI (21I), final legacy-absence audit (21J1), and final contract reconciliation (21J2). No intermediate merge or public Phase 21 release. 21J3, device installation and zlyme45 publication retain their separate authorizations.
 

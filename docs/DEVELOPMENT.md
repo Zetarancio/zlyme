@@ -71,7 +71,14 @@ To change configuration, edit `configs/*_defconfig` directly, then run `build.sh
 
 `./build.sh --config zlyme_my355_defconfig` is the product image: frontend, emulators, PortMaster, Wine/Box64, and the other services.
 
-`./build.sh --config zlyme_my355_native_defconfig` is the native-only development image. It is not the product image and not a GitHub Build default. A configure-only check is `./build.sh --config zlyme_my355_native_defconfig zlyme_my355_native_defconfig` with a separate `ZLYME_OUTPUT`. A clean native-only candidate, packed-rootfs inspection, and Flip acceptance remain separate authorizations. Do not treat a retained incremental target as that candidate. The existing GitHub Build workflow is manual, but it hardcodes `zlyme_my355_defconfig`. A native-only candidate needs a separate manual workflow that selects the native defconfig, does not publish a release, and inspects the packed squashfs.
+`./build.sh --config zlyme_my355_native_defconfig` is the native-only development image. It is not the product image and not a GitHub Build default. A configure-only check is `./build.sh --config zlyme_my355_native_defconfig zlyme_my355_native_defconfig` with a separate `ZLYME_OUTPUT`. A clean native-only candidate uses a dedicated output tree:
+
+```bash
+ZLYME_OUTPUT=/home/ale/zlyme-native-clean-output \
+./build.sh --config zlyme_my355_native_defconfig
+```
+
+That image stamps `ZLYME_DEV_VERSION` (`zlyme21-dev`) in `/usr/share/zlyme/version`. `ZLYME_VERSION` stays the product name. The archived OTA packs `post-update-dev.sh`, which does not arm the zlyme44.6 bootloader write and does not repeat the product persistent-state cleanup. Release tooling rejects `zlyme21-dev`. A disagreeing configured tree and defconfig name fails the pack. Do not treat a retained incremental target as that candidate. The existing GitHub Build workflow is manual, but it hardcodes `zlyme_my355_defconfig` and does not inspect this native squashfs. Flip acceptance remains a separate authorization.
 
 Keep shared configuration decisions synchronized deliberately. Do not blindly copy the entire full defconfig over the minimal one.
 
@@ -250,7 +257,7 @@ Hardware facts do not come from KNULLI merely because it has a similar SoC. For 
 
 ## Image date
 
-`build.sh` sets `ZLYME_IMAGE_DATE` once, at the start of a real build, to UTC `YYYY-MM-DD` when the variable is unset. The displayed OS string and the OTA stamp both come from that value. The NextUI package date in `/usr/share/nextui/build-date.txt` is package metadata and is not the OS date. An explicit override must round-trip through `board/my355/image-date.sh` as a real calendar date. `ZLYME_VERSION` stays the product name, such as `zlyme44`, with no date attached.
+`build.sh` sets `ZLYME_IMAGE_DATE` once, at the start of a real build, to UTC `YYYY-MM-DD` when the variable is unset. The displayed OS string and the OTA stamp both come from that value. The NextUI package date in `/usr/share/nextui/build-date.txt` is package metadata and is not the OS date. An explicit override must round-trip through `board/my355/image-date.sh` as a real calendar date. `ZLYME_VERSION` stays the product name, such as `zlyme44`, with no date attached. A native-only development image stamps `ZLYME_DEV_VERSION` instead.
 
 ## Release artifacts
 
