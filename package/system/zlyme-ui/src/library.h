@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -118,11 +119,25 @@ int find_game_row(const LibraryView& view, const std::string& tag, const std::st
 // A unique filesystem UUID. Empty, "-", and "ambiguous" are not one.
 bool durable_volume(const std::string& id);
 
+// Bounded M3U read. The playlist path stays the game identity.
+constexpr std::size_t kPlaylistMaxBytes = 64 * 1024;
+constexpr std::size_t kPlaylistMaxLine = 1024;
+constexpr int kPlaylistMaxExamine = 256;
+constexpr int kPlaylistMaxShow = 4;
+
+struct PlaylistView {
+    std::vector<std::string> discs;
+    bool truncated = false;
+    bool unreadable = false;
+    bool too_large = false;
+    bool malformed = false;
+};
+
 // Validated M3U members for one playlist on its own library. A cue is
 // not a playlist. Absolute paths, traversal, symlinks, missing targets,
-// and a non-durable volume produce no entry. The playlist path stays
-// the game identity.
-std::vector<std::string> playlist_discs(const GameRow& game);
+// and a non-durable volume produce no entry. An oversized, unreadable,
+// or malformed playlist yields no members and the matching flag.
+PlaylistView playlist_view(const GameRow& game);
 
 // Index within one collection, or -1. key distinguishes a resolved game
 // from a missing line and includes that game's volume when it is durable.

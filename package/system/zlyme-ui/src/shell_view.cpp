@@ -30,6 +30,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <deque>
 #include <chrono>
 #include <condition_variable>
@@ -535,6 +536,19 @@ void wake_shell(std::uint32_t event_type) {
 std::thread library_thread;
 std::shared_ptr<ScanState> scan_state;
 std::atomic<bool> library_scanning{false};
+
+struct PlaylistState {
+    std::mutex mu;
+    std::condition_variable cv;
+    std::atomic<bool> done{false};
+    std::string key;
+    PlaylistView view;
+};
+std::thread playlist_thread;
+std::shared_ptr<PlaylistState> playlist_state;
+PlaylistView playlist_cache;
+std::string playlist_cache_key;
+bool playlist_ready = false;
 std::atomic<bool> library_refresh{false};
 bool library_retry = false;
 std::uint64_t request_id = 0;
@@ -705,6 +719,59 @@ void apply_return_record() {
     selection_held = false;
 }
 
+std::string playlist_key(const GameRow& game) {
+    return game.path + "\n" + game.volume_id;
+}
+
+void take_playlist() {
+    if (playlist_state == nullptr || !playlist_state->done.load())
+        return;
+    {
+        std::lock_guard<std::mutex> lock(playlist_state->mu);
+        playlist_cache = playlist_state->view;
+        playlist_cache_key = playlist_state->key;
+        playlist_ready = true;
+    }
+    if (playlist_thread.joinable())
+        playlist_thread.join();
+    playlist_state.reset();
+    dirty = true;
+}
+
+void request_playlist(StatusWorker* worker, const GameRow& game) {
+    const std::string key = playlist_key(game);
+    if (playlist_ready && playlist_cache_key == key)
+        return;
+    if (playlist_state != nullptr && playlist_state->key == key)
+        return;
+    if (playlist_state != nullptr && !playlist_state->done.load())
+        return;
+    if (playlist_thread.joinable())
+        playlist_thread.join();
+    auto state = std::make_shared<PlaylistState>();
+    state->key = key;
+    playlist_state = state;
+    playlist_ready = false;
+    const Uint32 event_type = worker != nullptr ? worker->event_type() : 0;
+    GameRow copy = game;
+    playlist_thread = std::thread([state, copy, event_type] {
+        PlaylistView view = playlist_view(copy);
+        {
+            std::lock_guard<std::mutex> lock(state->mu);
+            state->view = std::move(view);
+        }
+        state->done.store(true);
+        state->cv.notify_all();
+        wake_shell(event_type);
+    });
+}
+
+PlaylistView current_playlist(const GameRow& game) {
+    if (playlist_ready && playlist_cache_key == playlist_key(game))
+        return playlist_cache;
+    return {};
+}
+
 void take_library() {
     if (scan_state == nullptr || !scan_state->done.load())
         return;
@@ -756,6 +823,19 @@ void stop_library() {
     }
     scan_state.reset();
     library_scanning.store(false);
+    if (playlist_state != nullptr) {
+        std::unique_lock<std::mutex> lock(playlist_state->mu);
+        playlist_state->cv.wait_for(lock, std::chrono::milliseconds(400),
+                                    [&] { return playlist_state->done.load(); });
+    }
+    if (playlist_thread.joinable()) {
+        if (playlist_state != nullptr && playlist_state->done.load())
+            playlist_thread.join();
+        else
+            playlist_thread.detach();
+    }
+    playlist_state.reset();
+    playlist_ready = false;
 }
 
 void start_watch(StatusWorker* worker) {
@@ -1369,11 +1449,27 @@ std::string detail_rml() {
         else
             line("emulator " + selected + " · " + suffix);
     }
-    const std::vector<std::string> discs = playlist_discs(*game);
-    if (!discs.empty()) {
+    const PlaylistView listed = current_playlist(*game);
+    const auto game_dot = game->path.find_last_of('.');
+    std::string game_ext = game_dot == std::string::npos ? std::string() : game->path.substr(game_dot + 1);
+    for (char& ch : game_ext)
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    const bool playlist = game_ext == "m3u";
+    if (playlist && (!playlist_ready || playlist_cache_key != playlist_key(*game)))
+        line("Discs checking");
+    else if (playlist && listed.too_large)
+        line("playlist too large");
+    else if (playlist && listed.unreadable)
+        line("playlist unreadable");
+    else if (playlist && listed.malformed)
+        line("playlist unreadable");
+    else if (playlist && (!listed.discs.empty() || listed.truncated)) {
         line("Discs");
-        for (const std::string& disc : discs)
-            line(disc);
+        const int shown = std::min(static_cast<int>(listed.discs.size()), kPlaylistMaxShow);
+        for (int i = 0; i < shown; ++i)
+            line(listed.discs[static_cast<size_t>(i)]);
+        if (listed.truncated || static_cast<int>(listed.discs.size()) > kPlaylistMaxShow)
+            line("more discs not shown");
     }
     const std::string pak = pak_root() + "/" + game->tag + ".pak/launch.sh";
     struct stat st;
@@ -3408,14 +3504,16 @@ bool script_matches(const std::string& cond) {
         const GameRow* game = selected_game();
         if (game == nullptr)
             return value == "-";
-        const std::vector<std::string> listed = playlist_discs(*game);
-        if (listed.empty())
+        const PlaylistView listed = current_playlist(*game);
+        if (!playlist_ready || playlist_cache_key != playlist_key(*game))
+            return value == "pending";
+        if (listed.discs.empty())
             return value == "-";
         std::string joined;
-        for (size_t i = 0; i < listed.size(); ++i) {
+        for (size_t i = 0; i < listed.discs.size(); ++i) {
             if (i != 0)
                 joined += "|";
-            joined += listed[i];
+            joined += listed.discs[i];
         }
         return joined == value;
     }
@@ -3514,7 +3612,8 @@ bool write_boxes(Rml::ElementDocument* document, const std::string& path) {
                          "bt-icon", "battery-icon"};
     for (const char* id : ids)
         write_box(out, id, document->GetElementById(id));
-    const char* classes[] = {"q-slider", "q-track", "q-thumb-lane", "q-thumb", "q-row", "q-tile", "row"};
+    const char* classes[] = {"q-slider", "q-track", "q-thumb-lane", "q-thumb", "q-row", "q-tile", "row",
+                             "detail-action", "detail-hints"};
     for (const char* cls : classes) {
         std::vector<Rml::Element*> found;
         collect_class(document, cls, found);
@@ -3706,13 +3805,15 @@ std::string script_trace() {
         if (!selection_held && model.row >= 0) {
             if (const GameRow* game = selected_game()) {
                 ident = game->relative + "@" + game->volume_id;
-                const std::vector<std::string> listed = playlist_discs(*game);
-                if (!listed.empty()) {
+                const PlaylistView listed = current_playlist(*game);
+                if (!playlist_ready || playlist_cache_key != playlist_key(*game))
+                    discs = "pending";
+                else if (!listed.discs.empty()) {
                     discs.clear();
-                    for (size_t i = 0; i < listed.size(); ++i) {
+                    for (size_t i = 0; i < listed.discs.size(); ++i) {
                         if (i != 0)
                             discs += "|";
-                        discs += listed[i];
+                        discs += listed.discs[i];
                     }
                 }
             }
@@ -3936,6 +4037,20 @@ int shell_main(int argc, char** argv) {
         while (!model.quit) {
             frame_painted = false;
             take_library();
+            take_playlist();
+            if (model.screen == Screen::Details) {
+                GameRow copy;
+                bool have = false;
+                {
+                    std::lock_guard<std::mutex> lock(library_mu);
+                    if (const GameRow* game = selected_game()) {
+                        copy = *game;
+                        have = true;
+                    }
+                }
+                if (have)
+                    request_playlist(&worker, copy);
+            }
             if (quick_dirty.exchange(false)) {
                 dirty = true;
                 if (!quick_running.load() && !quick_reading.load() && !quick_press_pending.load())
@@ -4155,8 +4270,10 @@ int shell_main(int argc, char** argv) {
             const bool scan_ready = scan_state != nullptr && scan_state->done.load();
             // Event type 0 cannot wake the wait. A minute deadline must not
             // hide that poll, or a scan that finished without an event.
+            const bool playlist_ready_wait = playlist_state != nullptr;
             const bool poll = worker.event_type() == 0 || worker.busy() || library_scanning.load() ||
-                              library_refresh.load() || scan_ready || quick_expect.load() || pico_expect.load();
+                              library_refresh.load() || scan_ready || playlist_ready_wait ||
+                              quick_expect.load() || pico_expect.load();
             if (poll && (wait < 0 || wait > 50))
                 wait = 50;
             if (demo && !shot && !screenshot.empty() && (wait < 0 || wait > 50))

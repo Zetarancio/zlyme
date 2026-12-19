@@ -877,41 +877,95 @@ bool no_symlink_under(const std::string& root, const std::string& path) {
 
 }  // namespace
 
-std::vector<std::string> playlist_discs(const GameRow& game) {
-    std::vector<std::string> discs;
+PlaylistView playlist_view(const GameRow& game) {
+    PlaylistView view;
     if (!durable_volume(game.volume_id))
-        return discs;
+        return view;
     const std::string name = base_name(game.path);
     if (extension_of(name) != "m3u")
-        return discs;
+        return view;
     struct stat playlist_st;
-    if (!regular_file(game.path, &playlist_st))
-        return discs;
-    if (!path_inside(game.library, game.path) || !no_symlink_under(game.library, game.path))
-        return discs;
+    if (!regular_file(game.path, &playlist_st)) {
+        view.unreadable = true;
+        return view;
+    }
+    if (!path_inside(game.library, game.path) || !no_symlink_under(game.library, game.path)) {
+        view.unreadable = true;
+        return view;
+    }
+    if (playlist_st.st_size < 0 || static_cast<std::size_t>(playlist_st.st_size) > kPlaylistMaxBytes) {
+        view.too_large = true;
+        return view;
+    }
     const auto slash = game.path.find_last_of('/');
-    if (slash == std::string::npos)
-        return discs;
+    if (slash == std::string::npos) {
+        view.unreadable = true;
+        return view;
+    }
     const std::string dir = game.path.substr(0, slash);
-    std::ifstream in(game.path);
+    std::ifstream in(game.path, std::ios::binary);
+    if (!in) {
+        view.unreadable = true;
+        return view;
+    }
+    std::string body(static_cast<std::size_t>(playlist_st.st_size), '\0');
+    if (playlist_st.st_size > 0 &&
+        !in.read(&body[0], static_cast<std::streamsize>(playlist_st.st_size))) {
+        view.unreadable = true;
+        return view;
+    }
     std::string line;
-    while (std::getline(in, line)) {
+    int examined = 0;
+    auto take_line = [&](bool last) {
         if (!line.empty() && line.back() == '\r')
             line.pop_back();
-        if (line.empty() || line[0] == '#')
-            continue;
+        if (line.size() > kPlaylistMaxLine) {
+            view.malformed = true;
+            line.clear();
+            return false;
+        }
+        if (line.empty() || line[0] == '#') {
+            line.clear();
+            return true;
+        }
+        examined += 1;
+        if (examined > kPlaylistMaxExamine) {
+            view.truncated = true;
+            line.clear();
+            return false;
+        }
         std::map<std::string, bool> owned;
-        if (!add_owned_path(&owned, dir, line) || owned.empty())
-            continue;
-        const std::string target = owned.begin()->first;
-        struct stat st;
-        if (!regular_file(target, &st))
-            continue;
-        if (!path_inside(game.library, target) || !no_symlink_under(game.library, target))
-            continue;
-        discs.push_back(line);
+        if (add_owned_path(&owned, dir, line) && !owned.empty()) {
+            const std::string target = owned.begin()->first;
+            struct stat st;
+            if (regular_file(target, &st) && path_inside(game.library, target) &&
+                no_symlink_under(game.library, target))
+                view.discs.push_back(line);
+        }
+        line.clear();
+        (void)last;
+        return true;
+    };
+    for (char ch : body) {
+        if (ch == '\n') {
+            if (!take_line(false))
+                break;
+        } else if (ch != '\0') {
+            line.push_back(ch);
+            if (line.size() > kPlaylistMaxLine && !(line.size() == kPlaylistMaxLine + 1 && line.back() == '\r')) {
+                view.malformed = true;
+                break;
+            }
+        } else {
+            view.malformed = true;
+            break;
+        }
     }
-    return discs;
+    if (!view.malformed && !view.truncated && !line.empty())
+        take_line(true);
+    if (view.malformed || view.too_large || view.unreadable)
+        view.discs.clear();
+    return view;
 }
 
 std::string collection_entry_key(const CollectionEntry& entry) {

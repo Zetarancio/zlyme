@@ -570,6 +570,7 @@ body {
 	z-index: 1;
 	box-sizing: border-box;
 	width: 480px;
+	max-height: 440px;
 	padding: 19px;
 	background-color: #191b20;
 	border: 1px solid #36383e;

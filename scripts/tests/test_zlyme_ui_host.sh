@@ -2311,6 +2311,7 @@ key down
 key confirm
 wait screen=details held=0 discs=Disc1.img|Disc2.img
 shot $visual_dir/m3u-details.png
+boxes $visual_dir/m3u-details.boxes
 wait pstate=default pemu=pcsx_rearmed
 key confirm
 EOF
@@ -2320,5 +2321,48 @@ grep -F 'rom='"$work/m3u-card/Roms/Sony PlayStation (PS)/List.m3u" "$work/next.m
 	|| fail "the m3u launch metadata named another disc ($(cat "$work/next.meta"))"
 [ -s "$visual_dir/m3u-details.png" ] || fail "the m3u details screenshot was not written"
 echo "zlyme-ui m3u details: $visual_dir/m3u-details.png"
+
+# A long playlist keeps Launch and Back inside the 640×480 panel.
+mkdir -p "$work/long-card/Roms/Sony PlayStation (PS)"
+i=1
+: > "$work/long-card/Roms/Sony PlayStation (PS)/Long.m3u"
+while [ "$i" -le 8 ]; do
+	printf 'disc\n' > "$work/long-card/Roms/Sony PlayStation (PS)/D$i.img"
+	printf 'D%s.img\n' "$i" >> "$work/long-card/Roms/Sony PlayStation (PS)/Long.m3u"
+	i=$((i + 1))
+done
+printf '%s\n' "$work/long-card" > "$work/long-libs"
+printf '%s\n' 1 > "$work/long-gen"
+printf '%s\t%s\n' "$work/long-card" uuid-long > "$work/long-vol"
+cat > "$work/long.txt" << EOF
+wait screen=library ready=1
+key confirm
+wait screen=games ready=1
+key confirm
+wait screen=details held=0 discs=D1.img|D2.img|D3.img|D4.img|D5.img|D6.img|D7.img|D8.img
+boxes $visual_dir/m3u-long.boxes
+shot $visual_dir/m3u-long.png
+key back
+wait screen=games
+quit
+EOF
+run_script m3u-long "$work/long-card" "$work/long-libs" "$work/long-gen" "$work/long-vol" "$work/long.txt" key
+assert_no_launch "long m3u details"
+python3 - "$visual_dir/m3u-long.boxes" << 'PY' || fail "Launch or Back left the 640×480 display"
+import sys
+boxes = {}
+for line in open(sys.argv[1]):
+    parts = line.split()
+    if len(parts) == 5:
+        boxes[parts[0]] = tuple(int(part) for part in parts[1:])
+for name in ("detail-action-0", "detail-hints-0", "detail-panel"):
+    if name not in boxes:
+        raise SystemExit(name + " missing")
+    x, y, w, h = boxes[name]
+    if y < 0 or y + h > 480 or x < 0 or x + w > 640:
+        raise SystemExit(name + " left the display")
+PY
+[ -s "$visual_dir/m3u-long.png" ] || fail "the long m3u details screenshot was not written"
+echo "zlyme-ui m3u long details: $visual_dir/m3u-long.png"
 
 echo "zlyme-ui host ok"

@@ -171,16 +171,30 @@ int main() {
     expect(playlist != nullptr, "the playlist row was missing");
     expect(cue != nullptr, "the cue row was missing");
     if (playlist != nullptr) {
-        const std::vector<std::string> discs = zlyme::playlist_discs(*playlist);
-        expect(discs.size() == 2, "the playlist disc list was not the validated members");
-        expect(discs.size() == 2 && discs[0] == "Weird Name.img" && discs[1] == "./Game.img",
+        const zlyme::PlaylistView listed = zlyme::playlist_view(*playlist);
+        expect(listed.discs.size() == 2, "the playlist disc list was not the validated members");
+        expect(listed.discs.size() == 2 && listed.discs[0] == "Weird Name.img" && listed.discs[1] == "./Game.img",
                "the playlist disc list changed member order or kept a rejected path");
         zlyme::GameRow ambiguous = *playlist;
         ambiguous.volume_id = "ambiguous";
-        expect(zlyme::playlist_discs(ambiguous).empty(), "an ambiguous card still listed discs");
+        expect(zlyme::playlist_view(ambiguous).discs.empty(), "an ambiguous card still listed discs");
+        zlyme::GameRow missing = *playlist;
+        missing.volume_id.clear();
+        expect(zlyme::playlist_view(missing).discs.empty(), "a missing volume still listed discs");
     }
     if (cue != nullptr)
-        expect(zlyme::playlist_discs(*cue).empty(), "a cue listed its tracks as discs");
+        expect(zlyme::playlist_view(*cue).discs.empty(), "a cue listed its tracks as discs");
+    const zlyme::GameRow* nested = nullptr;
+    for (const zlyme::GameRow& game : view.games) {
+        if (game.name == "Nest.m3u")
+            nested = &game;
+    }
+    expect(nested != nullptr, "the nested playlist row was missing");
+    if (nested != nullptr) {
+        const zlyme::PlaylistView listed = zlyme::playlist_view(*nested);
+        expect(listed.discs.size() == 1 && listed.discs[0] == "sub/Nested.img",
+               "a nested directory member was dropped");
+    }
     write_file(a + "/Roms/Sony PlayStation (PS)/Gone.m3u", "Missing.img\n");
     write_file(a + "/Roms/Sony PlayStation (PS)/Link.img", "disc");
     if (symlink((a + "/Roms/Sony PlayStation (PS)/Link.img").c_str(),
@@ -197,10 +211,53 @@ int main() {
     }
     expect(unsafe != nullptr, "the unsafe playlist row was missing");
     if (unsafe != nullptr) {
-        const std::vector<std::string> discs = zlyme::playlist_discs(*unsafe);
-        expect(discs.size() == 1 && discs[0] == "Link.img",
+        const zlyme::PlaylistView listed = zlyme::playlist_view(*unsafe);
+        expect(listed.discs.size() == 1 && listed.discs[0] == "Link.img",
                "a missing, symlink, absolute, or traversal entry was listed");
     }
+    std::string long_line(zlyme::kPlaylistMaxLine + 1, 'a');
+    write_file(a + "/Roms/Sony PlayStation (PS)/LongLine.m3u", long_line + "\nLink.img\n");
+    std::string huge(zlyme::kPlaylistMaxBytes + 1, 'x');
+    write_file(a + "/Roms/Sony PlayStation (PS)/Huge.m3u", huge);
+    std::string many;
+    for (int i = 0; i < zlyme::kPlaylistMaxExamine + 2; ++i)
+        many += "Link.img\n";
+    write_file(a + "/Roms/Sony PlayStation (PS)/Many.m3u", many);
+    const zlyme::LibraryView bounded =
+        zlyme::scan_libraries(root + "/libraries", root + "/bios-generation", systems);
+    const zlyme::GameRow* long_row = nullptr;
+    const zlyme::GameRow* huge_row = nullptr;
+    const zlyme::GameRow* many_row = nullptr;
+    for (const zlyme::GameRow& game : bounded.games) {
+        if (game.name == "LongLine.m3u")
+            long_row = &game;
+        if (game.name == "Huge.m3u")
+            huge_row = &game;
+        if (game.name == "Many.m3u")
+            many_row = &game;
+    }
+    expect(long_row != nullptr && zlyme::playlist_view(*long_row).malformed &&
+               zlyme::playlist_view(*long_row).discs.empty(),
+           "an overlong playlist line was accepted");
+    std::string crlf_line(zlyme::kPlaylistMaxLine, 'b');
+    write_file(a + "/Roms/Sony PlayStation (PS)/Crlf.m3u", crlf_line + "\r\nLink.img\n");
+    const zlyme::LibraryView crlf =
+        zlyme::scan_libraries(root + "/libraries", root + "/bios-generation", systems);
+    const zlyme::GameRow* crlf_row = nullptr;
+    for (const zlyme::GameRow& game : crlf.games) {
+        if (game.name == "Crlf.m3u")
+            crlf_row = &game;
+    }
+    expect(crlf_row != nullptr && !zlyme::playlist_view(*crlf_row).malformed,
+           "a 1024-byte CRLF playlist line was treated as malformed");
+    expect(huge_row != nullptr && zlyme::playlist_view(*huge_row).too_large &&
+               zlyme::playlist_view(*huge_row).discs.empty(),
+           "an oversized playlist was read");
+    expect(many_row != nullptr && zlyme::playlist_view(*many_row).truncated,
+           "an overlong playlist was not marked truncated");
+    if (many_row != nullptr)
+        expect(static_cast<int>(zlyme::playlist_view(*many_row).discs.size()) == zlyme::kPlaylistMaxExamine,
+               "the examined-entry bound dropped or kept the wrong members");
     int distinguished = 0;
     for (const zlyme::GameRow& game : view.games) {
         if (game.name == "same.gb" && !game.distinction.empty())
