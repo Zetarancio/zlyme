@@ -12,6 +12,10 @@
 #include <fstream>
 #include <map>
 #include <utility>
+#ifdef ZLYME_UI_HOST_TEST
+#include <chrono>
+#include <thread>
+#endif
 
 namespace zlyme {
 namespace {
@@ -877,8 +881,31 @@ bool no_symlink_under(const std::string& root, const std::string& path) {
 
 }  // namespace
 
+#ifdef ZLYME_UI_HOST_TEST
+void playlist_host_hold(const std::string& path) {
+    const char* hold = std::getenv("ZLYME_UI_PLAYLIST_HOLD");
+    if (hold == nullptr || hold[0] == '\0')
+        return;
+    std::ifstream in(hold);
+    std::string wanted;
+    if (!std::getline(in, wanted) || wanted != path)
+        return;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    while (std::chrono::steady_clock::now() < deadline) {
+        std::ifstream again(hold);
+        std::string current;
+        if (!std::getline(again, current) || current != path)
+            return;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+}
+#endif
+
 PlaylistView playlist_view(const GameRow& game) {
     PlaylistView view;
+#ifdef ZLYME_UI_HOST_TEST
+    playlist_host_hold(game.path);
+#endif
     if (!durable_volume(game.volume_id))
         return view;
     const std::string name = base_name(game.path);

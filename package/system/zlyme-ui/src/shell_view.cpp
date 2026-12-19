@@ -549,6 +549,8 @@ struct PlaylistState {
 };
 std::thread playlist_thread;
 std::shared_ptr<PlaylistState> playlist_state;
+std::thread playlist_obsolete_thread;
+std::shared_ptr<PlaylistState> playlist_obsolete_state;
 PlaylistView playlist_cache;
 std::string playlist_cache_key;
 bool playlist_ready = false;
@@ -756,7 +758,16 @@ std::string current_playlist_key_locked(const GameRow& game) {
     return playlist_key(game, library_serial, library_view.generation_kind, library_view.generation);
 }
 
+void reap_obsolete_playlist() {
+    if (playlist_obsolete_state == nullptr || !playlist_obsolete_state->done.load())
+        return;
+    if (playlist_obsolete_thread.joinable())
+        playlist_obsolete_thread.join();
+    playlist_obsolete_state.reset();
+}
+
 void take_playlist() {
+    reap_obsolete_playlist();
     if (playlist_state == nullptr || !playlist_state->done.load())
         return;
     std::string finished_key;
@@ -789,14 +800,22 @@ void take_playlist() {
 }
 
 void request_playlist(StatusWorker* worker, const GameRow& game, const std::string& key) {
+    reap_obsolete_playlist();
     if (playlist_ready && playlist_cache_key == key)
         return;
     if (playlist_state != nullptr && playlist_state->key == key)
         return;
-    if (playlist_state != nullptr && !playlist_state->done.load())
-        return;
-    if (playlist_thread.joinable())
+    if (playlist_state != nullptr && !playlist_state->done.load()) {
+        if (playlist_obsolete_state != nullptr && !playlist_obsolete_state->done.load())
+            return;
+        if (playlist_obsolete_thread.joinable())
+            playlist_obsolete_thread.join();
+        playlist_obsolete_thread = std::move(playlist_thread);
+        playlist_obsolete_state = playlist_state;
+        playlist_state.reset();
+    } else if (playlist_thread.joinable()) {
         playlist_thread.join();
+    }
     auto state = std::make_shared<PlaylistState>();
     state->key = key;
     playlist_state = state;
@@ -874,18 +893,21 @@ void stop_library() {
     }
     scan_state.reset();
     library_scanning.store(false);
-    if (playlist_state != nullptr) {
-        std::unique_lock<std::mutex> lock(playlist_state->mu);
-        playlist_state->cv.wait_for(lock, std::chrono::milliseconds(400),
-                                    [&] { return playlist_state->done.load(); });
-    }
-    if (playlist_thread.joinable()) {
-        if (playlist_state != nullptr && playlist_state->done.load())
-            playlist_thread.join();
-        else
-            playlist_thread.detach();
-    }
-    playlist_state.reset();
+    auto stop_playlist_worker = [](std::thread& thread, std::shared_ptr<PlaylistState>& state) {
+        if (state != nullptr) {
+            std::unique_lock<std::mutex> lock(state->mu);
+            state->cv.wait_for(lock, std::chrono::milliseconds(400), [&] { return state->done.load(); });
+        }
+        if (thread.joinable()) {
+            if (state != nullptr && state->done.load())
+                thread.join();
+            else
+                thread.detach();
+        }
+        state.reset();
+    };
+    stop_playlist_worker(playlist_thread, playlist_state);
+    stop_playlist_worker(playlist_obsolete_thread, playlist_obsolete_state);
     playlist_ready = false;
     controllers_cancel.store(true);
     if (controllers_thread.joinable())
@@ -4603,7 +4625,7 @@ int shell_main(int argc, char** argv) {
             const bool scan_ready = scan_state != nullptr && scan_state->done.load();
             // Event type 0 cannot wake the wait. A minute deadline must not
             // hide that poll, or a scan that finished without an event.
-            const bool playlist_ready_wait = playlist_state != nullptr;
+            const bool playlist_ready_wait = playlist_state != nullptr || playlist_obsolete_state != nullptr;
             const bool controllers_wait = controllers_state != nullptr;
             const bool poll = worker.event_type() == 0 || worker.busy() || library_scanning.load() ||
                               library_refresh.load() || scan_ready || playlist_ready_wait || controllers_wait ||

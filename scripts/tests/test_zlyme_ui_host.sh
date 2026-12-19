@@ -196,6 +196,7 @@ run_script() {
 		ZLYME_UI_RENDER_DRIVER="${ZLYME_UI_RENDER_DRIVER:-software}" \
 		ZLYME_UI_INPUT="$input" \
 		ZLYME_UI_SCRIPT="$script" \
+		ZLYME_UI_PLAYLIST_HOLD="${ZLYME_UI_PLAYLIST_HOLD:-}" \
 		ZLYME_LIBRARIES_FILE="$libs" \
 		ZLYME_BIOS_GENERATION="$gen" \
 		ZLYME_LIBRARY_VOLUMES="$vol" \
@@ -2470,6 +2471,42 @@ run_script m3u-remount "$work/remount-card" "$work/remount-libs" "$work/remount-
 assert_no_launch "remounted m3u details"
 [ -s "$visual_dir/m3u-remount.png" ] || fail "the remounted m3u details screenshot was not written"
 echo "zlyme-ui m3u remount details: $visual_dir/m3u-remount.png"
+
+# A stalled Alpha read must not keep Beta from showing its own members.
+mkdir -p "$work/hold-card/Roms/Sony PlayStation (PS)"
+printf 'a1\n' > "$work/hold-card/Roms/Sony PlayStation (PS)/A1.img"
+printf 'b1\n' > "$work/hold-card/Roms/Sony PlayStation (PS)/B1.img"
+printf 'A1.img\n' > "$work/hold-card/Roms/Sony PlayStation (PS)/Alpha.m3u"
+printf 'B1.img\n' > "$work/hold-card/Roms/Sony PlayStation (PS)/Beta.m3u"
+printf '%s\n' "$work/hold-card" > "$work/hold-libs"
+printf '%s\n' 1 > "$work/hold-gen"
+printf '%s\t%s\n' "$work/hold-card" uuid-hold > "$work/hold-vol"
+printf '%s\n' "$work/hold-card/Roms/Sony PlayStation (PS)/Alpha.m3u" > "$work/hold-alpha"
+cat > "$work/hold.txt" << EOF
+wait screen=library ready=1
+key confirm
+wait screen=games ready=1
+key confirm
+wait screen=details held=0 discs=pending
+key back
+wait screen=games
+key down
+key confirm
+wait screen=details held=0 discs=B1.img
+shot $visual_dir/m3u-overlap.png
+shell rm -f "\$HOLD"
+wait screen=details held=0 discs=B1.img
+shot $visual_dir/m3u-overlap-after.png
+key back
+wait screen=games
+quit
+EOF
+HOLD="$work/hold-alpha" ZLYME_UI_PLAYLIST_HOLD="$work/hold-alpha" \
+	run_script m3u-overlap "$work/hold-card" "$work/hold-libs" "$work/hold-gen" "$work/hold-vol" "$work/hold.txt" key
+assert_no_launch "overlap m3u details"
+[ -s "$visual_dir/m3u-overlap.png" ] || fail "the overlap m3u details screenshot was not written"
+[ -s "$visual_dir/m3u-overlap-after.png" ] || fail "the released overlap screenshot was not written"
+echo "zlyme-ui m3u overlap details: $visual_dir/m3u-overlap.png"
 
 # Storage Settings reads the published library snapshot.
 mkdir -p "$work/store-card/Roms/Game Boy (GB)" "$work/store-other/Roms/Game Boy (GB)"
