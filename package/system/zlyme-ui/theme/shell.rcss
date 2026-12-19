@@ -489,7 +489,7 @@ body {
 	z-index: 2;
 }
 
-#quick-body, #settings-body, #appearance-body, #about-body, #storage-body {
+#quick-body, #settings-body, #appearance-body, #about-body, #storage-body, #controllers-body {
 	display: block;
 	width: 100%;
 }
@@ -630,7 +630,7 @@ body {
 }
 
 #home.hidden, #library.hidden, #games.hidden, #collections.hidden, #collection.hidden,
-#session-error.hidden, #details.hidden, #quick.hidden, #settings.hidden, #appearance.hidden, #about.hidden, #storage.hidden,
+#session-error.hidden, #details.hidden, #quick.hidden, #settings.hidden, #appearance.hidden, #about.hidden, #storage.hidden, #controllers.hidden,
 #status.hidden, #heading-row.hidden, #system-art.hidden, #game-art.hidden, .hidden {
 	display: none;
 }

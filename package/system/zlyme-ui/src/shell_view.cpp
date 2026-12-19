@@ -99,6 +99,7 @@ void apply_return_record();
 void reapply_saved_game();
 bool sync_lists();
 std::string storage_rml();
+std::string controllers_rml();
 const GameRow* selected_game();
 std::string quick_lines[7] = {"unread", "unread", "unread", "unread", "unread", "unread", "unread"};
 std::string quick_saved[7] = {"unread", "unread", "unread", "unread", "unread", "unread", "unread"};
@@ -551,6 +552,31 @@ std::shared_ptr<PlaylistState> playlist_state;
 PlaylistView playlist_cache;
 std::string playlist_cache_key;
 bool playlist_ready = false;
+
+struct ControllersView {
+    bool pending = true;
+    bool input_ok = false;
+    bool input_unavailable = false;
+    int manage = -1;
+    std::string builtin;
+    std::string devices;
+    bool cal_ok = false;
+    std::string deadzone_left;
+    std::string deadzone_right;
+    bool cal_saved = false;
+};
+struct ControllersState {
+    std::mutex mu;
+    std::condition_variable cv;
+    std::atomic<bool> done{false};
+    ControllersView view;
+};
+std::thread controllers_thread;
+std::shared_ptr<ControllersState> controllers_state;
+ControllersView controllers_cache;
+bool controllers_ready = false;
+bool controllers_visit = false;
+std::atomic<bool> controllers_cancel{false};
 std::atomic<bool> library_refresh{false};
 bool library_retry = false;
 std::uint64_t request_id = 0;
@@ -861,6 +887,146 @@ void stop_library() {
     }
     playlist_state.reset();
     playlist_ready = false;
+    controllers_cancel.store(true);
+    if (controllers_thread.joinable())
+        controllers_thread.join();
+    controllers_state.reset();
+    controllers_ready = false;
+}
+
+bool command_complete(const CommandResult& result) {
+    return result.started && result.finished && !result.killed && !result.truncated && !result.io_error &&
+           !result.wait_failed && !result.kill_failed;
+}
+
+bool parse_deadzone_value(const std::string& text, std::string* out) {
+    if (text.empty() || text.size() > 2)
+        return false;
+    int value = 0;
+    for (char ch : text) {
+        if (ch < '0' || ch > '9')
+            return false;
+        value = value * 10 + (ch - '0');
+    }
+    if (value > 30)
+        return false;
+    *out = std::to_string(value);
+    return true;
+}
+
+ControllersView read_controllers() {
+    ControllersView view;
+    view.pending = false;
+    const std::string input_bin = status_tool("zlyme-input");
+    const char* input_args[] = {input_bin.c_str(), "status", nullptr};
+    const CommandResult input = run_bounded(input_args, 1500, 256, &controllers_cancel);
+    if (command_complete(input) && input.status == 0) {
+        std::string text = input.output;
+        while (!text.empty() && (text.back() == '\n' || text.back() == '\r'))
+            text.pop_back();
+        if (text == "unavailable") {
+            view.input_unavailable = true;
+        } else if (text.compare(0, 7, "manage=") == 0) {
+            const auto builtin_at = text.find(" builtin=");
+            if (builtin_at != std::string::npos && builtin_at == 8 && (text[7] == '0' || text[7] == '1')) {
+                view.manage = text[7] - '0';
+                std::string rest = text.substr(builtin_at + 9);
+                const auto devices_at = rest.find(" devices=");
+                const std::string builtin = devices_at == std::string::npos ? rest : rest.substr(0, devices_at);
+                if (builtin == "virtual" || builtin == "released") {
+                    view.builtin = builtin;
+                    view.input_ok = true;
+                    if (devices_at != std::string::npos) {
+                        const std::string devices = rest.substr(devices_at + 9);
+                        if (devices.size() <= 128)
+                            view.devices = devices;
+                        else
+                            view.devices = "composite devices";
+                    }
+                }
+            }
+        }
+    }
+    const std::string cal_bin = status_tool("zlyme-gamepad-cal");
+    const char* cal_args[] = {cal_bin.c_str(), "show", nullptr};
+    const CommandResult cal = run_bounded(cal_args, 1500, 1024, &controllers_cancel);
+    if (command_complete(cal) && cal.status == 0) {
+        std::string line;
+        std::string pending_key;
+        bool left_ok = false;
+        bool right_ok = false;
+        auto take = [&](const std::string& row) {
+            if (pending_key == "active-deadzone-left")
+                left_ok = parse_deadzone_value(row, &view.deadzone_left);
+            else if (pending_key == "active-deadzone-right")
+                right_ok = parse_deadzone_value(row, &view.deadzone_right);
+            else if (pending_key == "persistent-left" || pending_key == "persistent-right") {
+                if (row != "(none)" && !row.empty())
+                    view.cal_saved = true;
+            }
+            pending_key.clear();
+            if (row == "active-deadzone-left" || row == "active-deadzone-right" ||
+                row.compare(0, 15, "persistent-left") == 0 || row.compare(0, 16, "persistent-right") == 0)
+                pending_key = row.compare(0, 15, "persistent-left") == 0 ? "persistent-left"
+                              : row.compare(0, 16, "persistent-right") == 0 ? "persistent-right"
+                                                                        : row;
+        };
+        for (char ch : cal.output) {
+            if (ch == '\n') {
+                if (!line.empty() && line.back() == '\r')
+                    line.pop_back();
+                take(line);
+                line.clear();
+            } else if (line.size() < 160) {
+                line.push_back(ch);
+            } else {
+                left_ok = false;
+                right_ok = false;
+                break;
+            }
+        }
+        if (!line.empty())
+            take(line);
+        view.cal_ok = left_ok && right_ok;
+    }
+    return view;
+}
+
+void take_controllers() {
+    if (controllers_state == nullptr || !controllers_state->done.load())
+        return;
+    {
+        std::lock_guard<std::mutex> lock(controllers_state->mu);
+        controllers_cache = controllers_state->view;
+        controllers_ready = true;
+    }
+    if (controllers_thread.joinable())
+        controllers_thread.join();
+    controllers_state.reset();
+    dirty = true;
+}
+
+void request_controllers(StatusWorker* worker) {
+    if (controllers_ready)
+        return;
+    if (controllers_state != nullptr)
+        return;
+    if (controllers_thread.joinable())
+        controllers_thread.join();
+    controllers_cancel.store(false);
+    auto state = std::make_shared<ControllersState>();
+    controllers_state = state;
+    const Uint32 event_type = worker != nullptr ? worker->event_type() : 0;
+    controllers_thread = std::thread([state, event_type] {
+        ControllersView view = read_controllers();
+        {
+            std::lock_guard<std::mutex> lock(state->mu);
+            state->view = std::move(view);
+        }
+        state->done.store(true);
+        state->cv.notify_all();
+        wake_shell(event_type);
+    });
 }
 
 void start_watch(StatusWorker* worker) {
@@ -3161,6 +3327,7 @@ void show_screen(Rml::ElementDocument* document) {
     page("appearance", model.screen == Screen::Appearance);
     page("about", model.screen == Screen::About);
     page("storage", model.screen == Screen::Storage);
+    page("controllers", model.screen == Screen::Controllers);
     if (Rml::Element* error = document->GetElementById("session-error")) {
         error->SetClass("hidden", session_error_text.empty());
         if (!session_error_text.empty()) {
@@ -3174,7 +3341,8 @@ void show_screen(Rml::ElementDocument* document) {
                                model.screen == Screen::Collection || model.screen == Screen::Recents ||
                                model.screen == Screen::Details;
     const bool settings_section = model.screen == Screen::Settings || model.screen == Screen::Appearance ||
-                                  model.screen == Screen::About || model.screen == Screen::Storage;
+                                  model.screen == Screen::About || model.screen == Screen::Storage ||
+                                  model.screen == Screen::Controllers;
     const bool rail = model.focus == Focus::Rail;
     if (Rml::Element* stage = document->GetElementById("stage"))
         stage->SetClass("rail-focus", rail);
@@ -3228,6 +3396,8 @@ void show_screen(Rml::ElementDocument* document) {
         heading = "About";
     else if (model.screen == Screen::Storage)
         heading = "Storage";
+    else if (model.screen == Screen::Controllers)
+        heading = "Controllers";
     else if (model.screen == Screen::Status)
         heading = "Status";
     else if (model.screen == Screen::Home)
@@ -3290,7 +3460,7 @@ void show_screen(Rml::ElementDocument* document) {
         body->SetInnerRML(quick_panel());
     if (Rml::Element* body = document->GetElementById("settings-body")) {
         body->SetInnerRML(list_row("Appearance", model.row == 0) + list_row("About", model.row == 1) +
-                          list_row("Storage", model.row == 2));
+                          list_row("Storage", model.row == 2) + list_row("Controllers", model.row == 3));
     }
     if (Rml::Element* body = document->GetElementById("appearance-body"))
         body->SetInnerRML("<div class=\"line\">Animations on</div><div class=\"line\">Theme default</div>");
@@ -3298,6 +3468,8 @@ void show_screen(Rml::ElementDocument* document) {
         body->SetInnerRML(about_rml());
     if (Rml::Element* body = document->GetElementById("storage-body"))
         body->SetInnerRML(storage_rml());
+    if (Rml::Element* body = document->GetElementById("controllers-body"))
+        body->SetInnerRML(controllers_rml());
     if (model.screen == Screen::Library) {
         if (Rml::Element* list = document->GetElementById("system-list"))
             list->SetInnerRML(list_rml(Screen::Library));
@@ -3431,7 +3603,37 @@ const char* screen_name() {
         return "about";
     if (model.screen == Screen::Storage)
         return "storage";
+    if (model.screen == Screen::Controllers)
+        return "controllers";
     return "home";
+}
+
+std::string controllers_rml() {
+    auto line = [](const std::string& text) {
+        return "<div class=\"line\">" + rml_text(text) + "</div>";
+    };
+    if (!controllers_ready)
+        return line("controllers pending");
+    std::string body;
+    if (controllers_cache.input_unavailable)
+        body += line("input unavailable");
+    else if (!controllers_cache.input_ok)
+        body += line("input unreadable");
+    else {
+        body += line(controllers_cache.manage == 1 ? "management on" : "management off");
+        body += line(controllers_cache.builtin == "virtual" ? "built-in virtual" : "built-in released");
+        if (controllers_cache.devices.empty())
+            body += line("no composite devices");
+        else
+            body += line(controllers_cache.devices);
+    }
+    if (!controllers_cache.cal_ok)
+        body += line("calibration unavailable");
+    else {
+        body += line("deadzone " + controllers_cache.deadzone_left + " · " + controllers_cache.deadzone_right);
+        body += line(controllers_cache.cal_saved ? "calibration saved" : "calibration default");
+    }
+    return body;
 }
 
 std::string storage_rml() {
@@ -3524,6 +3726,20 @@ bool script_matches(const std::string& cond) {
     if (key == "ready") {
         const bool ready = library_ready && !library_scanning.load();
         return (ready ? "1" : "0") == value;
+    }
+    if (key == "controllers") {
+        if (!controllers_ready)
+            return value == "pending";
+        std::string text;
+        if (controllers_cache.input_unavailable)
+            text = "unavailable";
+        else if (!controllers_cache.input_ok)
+            text = "unreadable";
+        else
+            text = std::string(controllers_cache.manage == 1 ? "on" : "off") + ":" + controllers_cache.builtin +
+                   ":" + (controllers_cache.devices.empty() ? "-" : controllers_cache.devices);
+        text += controllers_cache.cal_ok ? ":cal" : ":nocal";
+        return text == value;
     }
     if (key == "storage") {
         std::lock_guard<std::mutex> lock(library_mu);
@@ -3694,7 +3910,7 @@ bool write_boxes(Rml::ElementDocument* document, const std::string& path) {
         return false;
     const char* ids[] = {"shell", "rail", "stage", "canvas", "footer", "heading-row", "library", "games",
                          "collections", "collection", "system-list", "game-list", "quick", "settings",
-                         "appearance", "about", "storage", "status", "home", "details", "detail-shade", "detail-panel",
+                         "appearance", "about", "storage", "controllers", "status", "home", "details", "detail-shade", "detail-panel",
                          "session-error", "session-error-panel",
                          "system-art", "game-art", "rail-clock", "rail-games", "rail-status", "wifi-icon",
                          "bt-icon", "battery-icon"};
@@ -4126,6 +4342,13 @@ int shell_main(int argc, char** argv) {
             frame_painted = false;
             take_library();
             take_playlist();
+            take_controllers();
+            if (model.screen == Screen::Controllers) {
+                if (!controllers_visit)
+                    controllers_ready = false;
+                request_controllers(&worker);
+            }
+            controllers_visit = model.screen == Screen::Controllers;
             if (model.screen == Screen::Details) {
                 GameRow copy;
                 std::string key;
@@ -4362,8 +4585,9 @@ int shell_main(int argc, char** argv) {
             // Event type 0 cannot wake the wait. A minute deadline must not
             // hide that poll, or a scan that finished without an event.
             const bool playlist_ready_wait = playlist_state != nullptr;
+            const bool controllers_wait = controllers_state != nullptr;
             const bool poll = worker.event_type() == 0 || worker.busy() || library_scanning.load() ||
-                              library_refresh.load() || scan_ready || playlist_ready_wait ||
+                              library_refresh.load() || scan_ready || playlist_ready_wait || controllers_wait ||
                               quick_expect.load() || pico_expect.load();
             if (poll && (wait < 0 || wait > 50))
                 wait = 50;

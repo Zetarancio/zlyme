@@ -33,7 +33,7 @@ void note_navigation(bool* held, Screen screen, Action action) {
 
 bool settings_family(Screen screen) {
     return screen == Screen::Settings || screen == Screen::Appearance || screen == Screen::About ||
-           screen == Screen::Storage;
+           screen == Screen::Storage || screen == Screen::Controllers;
 }
 
 void remember_games(Model* model) {
@@ -83,7 +83,7 @@ void show_games(Model* model) {
 void show_settings(Model* model) {
     model->screen = Screen::Settings;
     model->row = model->settings_row;
-    model->list_count = 3;
+    model->list_count = 4;
 }
 
 // Implemented rail stops. Tools is drawn and skipped.
@@ -271,7 +271,7 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
     if (model->screen == Screen::Settings) {
         if (action == Action::Up && model->row > 0)
             model->row -= 1;
-        else if (action == Action::Down && model->row < 2)
+        else if (action == Action::Down && model->row < 3)
             model->row += 1;
         else if (action == Action::Back || action == Action::Left) {
             remember_settings(model);
@@ -288,16 +288,23 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
             model->screen = Screen::Storage;
             model->row = 0;
             model->list_count = 0;
+        } else if (action == Action::Confirm && model->row == 3) {
+            model->screen = Screen::Controllers;
+            model->row = 0;
+            model->list_count = 0;
         }
         return;
     }
     if (model->screen == Screen::Appearance || model->screen == Screen::About ||
-        model->screen == Screen::Storage) {
+        model->screen == Screen::Storage || model->screen == Screen::Controllers) {
         if (action == Action::Back) {
-            const int row = model->screen == Screen::Storage ? 2 : model->screen == Screen::About ? 1 : 0;
+            const int row = model->screen == Screen::Controllers ? 3
+                            : model->screen == Screen::Storage   ? 2
+                            : model->screen == Screen::About     ? 1
+                                                                 : 0;
             model->screen = Screen::Settings;
             model->row = row;
-            model->list_count = 3;
+            model->list_count = 4;
         }
         return;
     }

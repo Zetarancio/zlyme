@@ -56,7 +56,29 @@ cat > "$work/zlyme-brightness" << 'EOF'
 #!/bin/sh
 printf '%s\n' 5
 EOF
-chmod +x "$work/zlyme-audio" "$work/zlyme-brightness"
+cat > "$work/zlyme-input" << 'EOF'
+#!/bin/sh
+printf '%s\n' 'manage=1 builtin=virtual devices=composite0'
+EOF
+cat > "$work/zlyme-gamepad-cal" << 'EOF'
+#!/bin/sh
+printf '%s\n' 'driver /sys/bus/serial/drivers/miyoo-flip-gamepad/0'
+printf '%s\n' 'persistent-left /tmp/joypad.config'
+printf '%s\n' 'x_min=1'
+printf '%s\n' 'active-left'
+printf '%s\n' '1 2 3 4 5 6'
+printf '%s\n' 'persistent-right /tmp/joypad_right.config'
+printf '%s\n' '(none)'
+printf '%s\n' 'active-right'
+printf '%s\n' '1 2 3 4 5 6'
+printf '%s\n' 'persistent-deadzone /tmp/deadzone.config'
+printf '%s\n' '(none)'
+printf '%s\n' 'active-deadzone-left'
+printf '%s\n' '8'
+printf '%s\n' 'active-deadzone-right'
+printf '%s\n' '8'
+EOF
+chmod +x "$work/zlyme-audio" "$work/zlyme-brightness" "$work/zlyme-input" "$work/zlyme-gamepad-cal"
 PATH="$work:$PATH" \
 	ZLYME_UI_TOOL_ROOT="$work" \
 	ZLYME_SYSTEMS_DIR="$ROOT/package/system/zlyme-systems" \
@@ -2561,5 +2583,125 @@ ZLYME_UI_SYSTEMS="$work/store-empty-sys" \
 	run_script storage-catalog "$work/store-card" "$work/store-libs" "$work/store-gen" "$work/store-vol" "$work/store-catalog.txt" key
 [ -s "$visual_dir/storage-catalog.png" ] || fail "the catalog-failure storage screenshot was not written"
 echo "zlyme-ui storage: $visual_dir/storage-present.png"
+
+# Controllers Settings reads the existing status commands off the frame thread.
+mkdir -p "$work/ctrl-card/Roms/Game Boy (GB)"
+printf 'rom\n' > "$work/ctrl-card/Roms/Game Boy (GB)/a.gb"
+printf '%s\n' "$work/ctrl-card" > "$work/ctrl-libs"
+printf '%s\n' 1 > "$work/ctrl-gen"
+printf '%s\t%s\n' "$work/ctrl-card" uuid-ctrl > "$work/ctrl-vol"
+cat > "$work/ctrl.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key right
+wait screen=settings focus=content
+key down
+key down
+key down
+wait screen=settings row=3
+key confirm
+wait screen=controllers controllers=on:virtual:composite0:cal
+shot $visual_dir/controllers-present.png
+boxes $visual_dir/controllers-present.boxes
+key menu
+wait screen=quick
+key back
+wait screen=controllers
+key back
+wait screen=settings row=3
+quit
+EOF
+run_script controllers-present "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/ctrl.txt" key
+[ -s "$visual_dir/controllers-present.png" ] || fail "the present controllers screenshot was not written"
+
+cat > "$work/zlyme-input" << 'EOF'
+#!/bin/sh
+printf '%s\n' unavailable
+EOF
+cat > "$work/ctrl-unavail.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key right
+key down
+key down
+key down
+key confirm
+wait screen=controllers controllers=unavailable:cal
+shot $visual_dir/controllers-unavailable.png
+key back
+wait screen=settings row=3
+quit
+EOF
+run_script controllers-unavailable "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/ctrl-unavail.txt" key
+[ -s "$visual_dir/controllers-unavailable.png" ] || fail "the unavailable controllers screenshot was not written"
+
+cat > "$work/zlyme-input" << 'EOF'
+#!/bin/sh
+printf '%s\n' 'manage=0 builtin=released'
+EOF
+cat > "$work/ctrl-released.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key right
+key down
+key down
+key down
+key confirm
+wait screen=controllers controllers=off:released:-:cal
+shot $visual_dir/controllers-released.png
+key back
+wait screen=settings row=3
+quit
+EOF
+run_script controllers-released "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/ctrl-released.txt" key
+[ -s "$visual_dir/controllers-released.png" ] || fail "the released controllers screenshot was not written"
+
+cat > "$work/zlyme-input" << 'EOF'
+#!/bin/sh
+printf '%s\n' 'not a status line'
+EOF
+cat > "$work/ctrl-bad.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key right
+key down
+key down
+key down
+key confirm
+wait screen=controllers controllers=unreadable:cal
+shot $visual_dir/controllers-malformed.png
+key back
+wait screen=settings row=3
+quit
+EOF
+run_script controllers-malformed "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/ctrl-bad.txt" key
+[ -s "$visual_dir/controllers-malformed.png" ] || fail "the malformed controllers screenshot was not written"
+
+cat > "$work/zlyme-input" << 'EOF'
+#!/bin/sh
+exit 1
+EOF
+cat > "$work/ctrl-fail.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key right
+key down
+key down
+key down
+key confirm
+wait screen=controllers controllers=unreadable:cal
+shot $visual_dir/controllers-failed.png
+key back
+wait screen=settings row=3
+quit
+EOF
+run_script controllers-failed "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/ctrl-fail.txt" key
+[ -s "$visual_dir/controllers-failed.png" ] || fail "the failed controllers screenshot was not written"
+echo "zlyme-ui controllers: $visual_dir/controllers-present.png"
 
 echo "zlyme-ui host ok"

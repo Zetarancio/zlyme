@@ -20,7 +20,8 @@ enum class Screen {
     Settings,
     Appearance,
     About,
-    Storage
+    Storage,
+    Controllers
 };
 
 constexpr int kHomeCount = 4;
