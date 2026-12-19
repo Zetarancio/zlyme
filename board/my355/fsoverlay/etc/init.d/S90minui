@@ -31,6 +31,16 @@ stop_frontend() {
 	return 0
 }
 
+# Shutdown only. Restart leaves the native shell to the running session.
+# The native session does not relaunch zlyme-ui after that process exits.
+stop_native_frontend() {
+	if halt_in_progress; then
+		return 0
+	fi
+	killall -9 zlyme-ui 2>/dev/null || true
+	return 0
+}
+
 case "$1" in
 	start)
 		start
@@ -41,6 +51,7 @@ case "$1" in
 		fi
 		rm -f "$EXEC"
 		stop_frontend
+		stop_native_frontend
 		;;
 	restart|reload)
 		stop_frontend
