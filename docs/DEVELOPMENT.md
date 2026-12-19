@@ -71,7 +71,7 @@ To change configuration, edit `configs/*_defconfig` directly, then run `build.sh
 
 `./build.sh --config zlyme_my355_defconfig` is the product image: frontend, emulators, PortMaster, Wine/Box64, and the other services.
 
-`./build.sh --config zlyme_my355_native_defconfig` is the native-only development image. It is not the product image and not a GitHub Build default. A clean native-only candidate, packed-rootfs inspection, and Flip acceptance remain separate authorizations. Do not treat a retained incremental target as that candidate.
+`./build.sh --config zlyme_my355_native_defconfig` is the native-only development image. It is not the product image and not a GitHub Build default. A configure-only check is `./build.sh --config zlyme_my355_native_defconfig zlyme_my355_native_defconfig` with a separate `ZLYME_OUTPUT`. A clean native-only candidate, packed-rootfs inspection, and Flip acceptance remain separate authorizations. Do not treat a retained incremental target as that candidate. The existing GitHub Build workflow is manual, but it hardcodes `zlyme_my355_defconfig`. A native-only candidate needs a separate manual workflow that selects the native defconfig, does not publish a release, and inspects the packed squashfs.
 
 Keep shared configuration decisions synchronized deliberately. Do not blindly copy the entire full defconfig over the minimal one.
 
