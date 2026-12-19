@@ -53,6 +53,8 @@ def main():
         return fail("nextui.mk does not install /usr/share/nextui/zone.tab")
     if SHARED not in recipe:
         return fail("nextui.mk does not install /usr/share/zoneinfo/zone.tab")
+    if "tzdata" not in recipe.split("NEXTUI_DEPENDENCIES", 1)[-1].splitlines()[0]:
+        return fail("nextui.mk does not install zone.tab after tzdata")
 
     native_tracked = subprocess.check_output(
         ["git", "-C", str(ROOT), "ls-files", "--", "configs/zlyme_my355_native_defconfig"],

@@ -9,6 +9,7 @@ America/Caracas
 America/Chicago
 America/Coyhaique
 America/Denver
+America/Edmonton
 America/Halifax
 America/Havana
 America/Los_Angeles
@@ -22,6 +23,7 @@ America/Santiago
 America/Sao_Paulo
 America/St_Johns
 America/Vancouver
+America/Winnipeg
 Antarctica/Troll
 Asia/Bangkok
 Asia/Beirut

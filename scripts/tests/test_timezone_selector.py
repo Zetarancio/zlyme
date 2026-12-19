@@ -81,13 +81,23 @@ def shown(reps, zones, saved):
 
 
 def zone_root():
+    explicit = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else None
+    if explicit is not None:
+        return explicit
     target = ROOT / "output/target/usr/share/zoneinfo"
-    host = pathlib.Path("/usr/share/zoneinfo")
     if (target / "Europe/Berlin").is_file():
         return target
+    host = pathlib.Path("/usr/share/zoneinfo")
     if (host / "Europe/Berlin").is_file():
         return host
     return None
+
+
+def tzdata_version():
+    host_version = ROOT / "output/build/host-tzdata-2026e/version"
+    if host_version.is_file():
+        return host_version.read_text().strip()
+    return "unknown"
 
 
 def main():
@@ -109,6 +119,7 @@ def main():
         if name not in zones:
             return fail("representative %s is not canonical" % name)
     for name in ("UTC", "Europe/Berlin", "America/Phoenix", "America/Denver",
+                 "America/Edmonton", "America/Winnipeg",
                  "Asia/Kathmandu", "Pacific/Chatham", "Australia/Lord_Howe"):
         if name not in reps:
             return fail("%s is missing from the representative list" % name)
@@ -127,13 +138,17 @@ def main():
     if choose(zones, "Europe/Rome", "Europe/Rome") != "Europe/Rome":
         return fail("reopening the list changed the saved zone")
     root = zone_root()
-    if root is None:
+    if root is None or not (root / "Europe/Berlin").is_file():
         return fail("no zoneinfo tree is available")
-    target = ROOT / "output/target/usr/share/zoneinfo/Europe/Berlin"
-    if target.is_file():
-        generated, _groups = representatives(root, zones)
-        if generated != reps:
-            return fail("the representative file does not match tzdata 2026b")
+    generated, _groups = representatives(root, zones)
+    if generated != reps:
+        missing = [name for name in generated if name not in reps]
+        extra = [name for name in reps if name not in generated]
+        version = tzdata_version() if root == ROOT / "output/target/usr/share/zoneinfo" else "host"
+        return fail(
+            "the representative file does not match %s tzdata %s; only generated %s; only fixture %s"
+            % (root, version, missing, extra)
+        )
     marks = {}
     for name in ("Europe/Berlin", "Europe/Rome", "Europe/Paris", "Europe/Amsterdam",
                  "America/Phoenix", "America/Denver", "Asia/Kathmandu",
