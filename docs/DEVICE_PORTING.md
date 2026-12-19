@@ -226,7 +226,7 @@ as a universal package constant.
 
 A future device can then add its own NextUI platform directory without forking the package recipe.
 
-Runtime code does not read the platform from `device.conf`. `nextui-session` sets `PLATFORM=my355` and `DEVICE=my355` and uses `/storage/Emus/my355` and `/storage/Tools/my355`. `rc.late` copies the NextUI log to `/storage/.config/nextui/my355/logs`. A second device must derive those from `device.conf`.
+Runtime code does not read the platform from `device.conf`. `nextui-session` sets `PLATFORM=my355` and `DEVICE=my355` and uses `/storage/Emus/my355` and `/storage/Tools/my355`. `rc.late` copies the NextUI log to `/storage/.config/nextui/my355/logs` only when NextUI is selected; a native boot does not overwrite that log. A second device must derive those from `device.conf`.
 
 ## Board overlay vs common overlay
 
