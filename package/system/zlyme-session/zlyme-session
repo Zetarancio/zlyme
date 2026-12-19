@@ -545,6 +545,21 @@ write_ui_return() {
 	fi
 }
 
+# One unexpected native failure may restart the shell once. A second
+# stops this session. A removed relaunch permit never restarts it.
+native_crash_restart() {
+	[ -f "$EXEC_PATH" ] || return 1
+	if [ "$native_crash_restarts" -eq 0 ]; then
+		native_crash_restarts=1
+		echo "$(/usr/bin/zlyme-logstamp) native frontend exited $front_st; restarting once" >> "$SESSION_LOG"
+		echo "zlyme-session: native frontend exited $front_st; restarting once" >&2
+		return 0
+	fi
+	echo "$(/usr/bin/zlyme-logstamp) native frontend failed again ($front_st); automatic restart stopped" >> "$SESSION_LOG"
+	echo "zlyme-session: native frontend failed again ($front_st); automatic restart stopped" >&2
+	return 1
+}
+
 boot_loop=1
 native_crash_restarts=0
 while [ -f "$EXEC_PATH" ]; do
@@ -609,11 +624,14 @@ while [ -f "$EXEC_PATH" ]; do
 		if ! read_launch "$NEXT_PATH" 2>>"$SESSION_LOG"; then
 			native_clear_request "$NEXT_PATH"
 			command -v show.elf >/dev/null 2>&1 && show.elf "Launch rejected" 3
+			native_launch_rejected=1
 		elif [ "$(basename "$frontend")" = zlyme-ui ] && ! native_launch_ok "$ui_token" "$NEXT_PATH.meta" "$LAUNCH_EXE" "$LAUNCH_ROM"; then
 			echo "$(/usr/bin/zlyme-logstamp) native launch rejected" >> "$SESSION_LOG"
 			native_clear_request "$NEXT_PATH"
 			command -v show.elf >/dev/null 2>&1 && show.elf "Launch rejected" 3
+			native_launch_rejected=1
 		else
+			native_launch_rejected=0
 			exe="$LAUNCH_EXE"
 			rom="$LAUNCH_ROM"
 			if [ "$(basename "$frontend")" = zlyme-ui ]; then
@@ -685,6 +703,17 @@ while [ -f "$EXEC_PATH" ]; do
 				break
 			fi
 		fi
+		# A rejected record never starts a pak. A nonzero native exit on
+		# that attempt uses the same one-restart limit as a crash.
+		if [ "$native_launch_rejected" = 1 ] &&
+			[ "$(basename "$frontend")" = zlyme-ui ] &&
+			[ "$front_st" -ne 0 ]; then
+			if native_crash_restart; then
+				continue
+			fi
+			rm -f "$EXEC_PATH"
+			exit 0
+		fi
 		continue
 	fi
 	if [ -f /tmp/poweroff ]; then
@@ -711,15 +740,10 @@ while [ -f "$EXEC_PATH" ]; do
 			exit 1
 		fi
 		# A removed permit is shutdown. Do not treat that exit as a crash.
-		if [ "$front_st" -ne 0 ] && [ -f "$EXEC_PATH" ]; then
-			if [ "$native_crash_restarts" -eq 0 ]; then
-				native_crash_restarts=1
-				echo "$(/usr/bin/zlyme-logstamp) native frontend exited $front_st; restarting once" >> "$SESSION_LOG"
-				echo "zlyme-session: native frontend exited $front_st; restarting once" >&2
+		if [ "$front_st" -ne 0 ]; then
+			if native_crash_restart; then
 				continue
 			fi
-			echo "$(/usr/bin/zlyme-logstamp) native frontend failed again ($front_st); automatic restart stopped" >> "$SESSION_LOG"
-			echo "zlyme-session: native frontend failed again ($front_st); automatic restart stopped" >&2
 			rm -f "$EXEC_PATH"
 			exit 0
 		fi

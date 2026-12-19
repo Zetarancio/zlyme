@@ -21,10 +21,11 @@ sed \
 	-e "s|/tmp/next|$work/next|g" \
 	-e "s|/tmp/poweroff|$work/poweroff|g" \
 	-e "s|/tmp/reboot|$work/reboot|g" \
-	-e "s|/tmp/boot-timing|$work/boot-timing|g" \
+	-e "s|/tmp/boot-timing|$work/timing|g" \
 	-e "s|/tmp/last.txt|$work/last.txt|g" \
 	-e "s|/run/zlyme|$work/run|g" \
 	-e "s|/roms|$work/roms|g" \
+	-e "s|/boot|$work/boot|g" \
 	-e "s|/tmp/zlyme-splash.pid|$work/zlyme-splash.pid|g" \
 	-e "s|/tmp/zlyme-splash.progress|$work/zlyme-splash.progress|g" \
 	-e "s|/storage|$card|g" \
@@ -126,9 +127,9 @@ write_front 'exit 0'
 run_session || fail "a zero exit did not end the session"
 [ "$(launch_count)" = 1 ] || fail "a zero exit restarted the shell"
 
-# Shutdown removes the permit while the shell is running. No retry.
-write_front 'printf "%s\n" "$$" > "'"$work"'/front.pid"
-sleep 2
+# Shutdown removes the permit. The stub watches that scratch permit and
+# exits itself. This test does not signal a process.
+write_front 'while [ -f "'"$work"'/nextui_exec" ]; do sleep 0.05; done
 exit 9'
 rm -f "$runs" "$work/run-log" "$work/nextui_exec"
 : > "$work/session-log"
@@ -145,12 +146,49 @@ while [ "$n" -lt 50 ]; do
 done
 [ -f "$work/run-log" ] || fail "the shutdown case did not start the shell"
 rm -f "$work/nextui_exec"
-# Stop only the stub this test started.
-[ -f "$work/front.pid" ] || fail "the stub shell pid was not recorded"
-front_pid=$(cat "$work/front.pid")
-kill -9 "$front_pid"
 wait "$session_pid" || fail "shutdown exit did not end the session cleanly"
 [ "$(launch_count)" = 1 ] || fail "shutdown restarted the shell"
+
+# Nonzero exit plus a malformed record uses the same one-retry limit.
+write_front 'printf "not-a-launch\n" > "'"$work"'/next"
+exit 9'
+rc=0
+run_session || rc=$?
+[ "$rc" -eq 0 ] || fail "repeated malformed launches left status $rc"
+[ "$(launch_count)" = 2 ] || fail "malformed launches started the shell $(launch_count) times"
+grep -q 'automatic restart stopped' "$work/err" || fail "the second malformed launch was not diagnosed"
+[ ! -e "$work/pak-log" ] || fail "a malformed record started a pak"
+
+# Nonzero exit plus unauthorized metadata uses the same limit.
+write_front 'token=${ZLYME_UI_LAUNCH_TOKEN:?}
+printf "ZLYME1\n2\n%s\n%s\n" "'"$work"'/GB.pak/launch.sh" "'"$card"'/Roms/GB/game.gb" > "'"$work"'/next"
+printf "token=wrong\nexe=%s\nrom=%s\nvolume=uuid-a\ngeneration=3\nlibrary=%s\nrelative=Roms/GB/game.gb\nemulator=-\n" \
+	"'"$work"'/GB.pak/launch.sh" "'"$card"'/Roms/GB/game.gb" "'"$card"'" > "'"$work"'/next.meta"
+exit 9'
+rc=0
+run_session || rc=$?
+[ "$rc" -eq 0 ] || fail "repeated unauthorized launches left status $rc"
+[ "$(launch_count)" = 2 ] || fail "unauthorized launches started the shell $(launch_count) times"
+grep -q 'automatic restart stopped' "$work/err" || fail "the second unauthorized launch was not diagnosed"
+[ ! -e "$work/pak-log" ] || fail "an unauthorized record started a pak"
+
+# A zero exit after a rejected record still starts the shell again.
+write_front 'if [ "$n" -eq 1 ]; then
+	printf "not-a-launch\n" > "'"$work"'/next"
+fi
+exit 0'
+run_session || fail "a zero exit after a rejected record did not end the session"
+[ "$(launch_count)" = 2 ] || fail "a zero-exit rejection did not return to the shell ($(launch_count))"
+
+# A rejected record, then a clean retry.
+write_front 'if [ "$n" -eq 1 ]; then
+	printf "not-a-launch\n" > "'"$work"'/next"
+	exit 9
+fi
+exit 0'
+run_session || fail "a rejected record and a clean retry did not end the session"
+[ "$(launch_count)" = 2 ] || fail "the rejected record did not retry once ($(launch_count))"
+grep -q 'restarting once' "$work/err" || fail "the rejected nonzero exit was not diagnosed"
 
 # Cleanup latch, missing binary, and failed authorization stay closed.
 printf '125\n' > "$work/latch"
@@ -216,5 +254,6 @@ ZLYME_CORES_PATH=$work/cores \
 	run_session || fail "a normal launch and return failed ($(cat "$work/err"))"
 [ "$(launch_count)" = 2 ] || fail "launch and return did not start the shell twice ($(launch_count); $(cat "$work/err"))"
 grep -qx launched "$work/pak-log" || fail "the pak did not run ($(cat "$work/err"))"
+[ "$(grep -c '^launched$' "$work/pak-log")" = 1 ] || fail "the valid launch ran more than once"
 
 echo "native crash recovery ok"
