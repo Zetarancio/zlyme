@@ -94,6 +94,27 @@ run_check "$work/product-tree" "$work/product.squashfs" \
 run_check "$work/native-tree" "$work/native.squashfs" \
 	|| fail "the native fixture was rejected"
 
+printf '%s\n' 'name=zlyme-ui' '' > "$work/native-tree/usr/share/zlyme/frontend"
+pack "$work/native-tree" "$work/native-blank.squashfs"
+if TARGET_DIR=$work/native-tree HOST_DIR=$host "$check" "$work/native-blank.squashfs" \
+	>"$work/blank.out" 2>"$work/blank.err"
+then
+	fail "a native marker with an extra blank line was accepted"
+fi
+printf '%s\n' 'name=zlyme-ui' > "$work/native-tree/usr/share/zlyme/frontend"
+run_check "$work/native-tree" "$work/native.squashfs" \
+	|| fail "the restored native marker was rejected"
+
+printf '%s\n' 'settings' > "$work/native-tree/usr/bin/settings.elf"
+pack "$work/native-tree" "$work/native-settings.squashfs"
+if TARGET_DIR=$work/native-tree HOST_DIR=$host "$check" "$work/native-settings.squashfs" \
+	>"$work/settings.out" 2>"$work/settings.err"
+then
+	fail "a native image with settings.elf was accepted"
+fi
+grep -q 'settings.elf' "$work/settings.err" || fail "the forbidden NextUI executable was not named"
+rm -f "$work/native-tree/usr/bin/settings.elf"
+
 rm -f "$work/native-tree/usr/bin/zlyme-ui"
 pack "$work/native-tree" "$work/native-missing.squashfs"
 if TARGET_DIR=$work/native-tree HOST_DIR=$host "$check" "$work/native-missing.squashfs" \

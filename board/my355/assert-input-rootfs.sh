@@ -128,10 +128,23 @@ product=0
 if [ -f "$probe/usr/bin/nextui.elf" ]; then
 	product=1
 fi
-if [ -f "$probe/usr/share/zlyme/frontend" ] &&
-	[ ! -L "$probe/usr/share/zlyme/frontend" ] &&
-	[ "$(cat "$probe/usr/share/zlyme/frontend")" = "name=zlyme-ui" ]
-then
+# Same body rule as zlyme_frontend_marker: one line, name=zlyme-ui.
+# Command substitution would drop a trailing blank line that boot rejects.
+marker_ok() {
+	_m=$1
+	[ -L "$_m" ] && return 1
+	[ -f "$_m" ] || return 1
+	_i=0
+	_line=
+	while IFS= read -r _line || [ -n "$_line" ]; do
+		[ "${#_line}" -le 64 ] || return 1
+		_i=$((_i + 1))
+		[ "$_i" -eq 1 ] || return 1
+		[ "$_line" = "name=zlyme-ui" ] || return 1
+	done < "$_m" || return 1
+	[ "$_i" -eq 1 ]
+}
+if marker_ok "$probe/usr/share/zlyme/frontend"; then
 	native=1
 fi
 if [ "$native" -eq 1 ] && [ "$product" -eq 1 ]; then
