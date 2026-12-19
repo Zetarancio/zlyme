@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
-"""Product zone.tab install ownership from tracked recipes and fixtures.
+"""zone.tab install ownership for the product and native-only configs.
 
-The product image still lets NextUI overwrite the shared zone.tab. A
-configuration that does not select NextUI has no other tracked Zlyme
-writer of that path. This check does not read a local output tree, a
-Buildroot checkout, or a content hash.
+The product image still lets NextUI overwrite the shared zone.tab with
+the tracked fixture. A native-only configuration does not select NextUI,
+so Buildroot timezone data remains the shared owner. This check does not
+read a local output tree, a packed rootfs, or a content hash of an
+installed image.
 """
 import pathlib
 import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-DEFCONFIG = ROOT / "configs" / "zlyme_my355_defconfig"
+PRODUCT = ROOT / "configs" / "zlyme_my355_defconfig"
+NATIVE = ROOT / "configs" / "zlyme_my355_native_defconfig"
 NEXTUI_MK = ROOT / "package" / "system" / "nextui" / "nextui.mk"
 ZONE_TAB = ROOT / "package" / "system" / "nextui" / "zlyme" / "zone.tab"
 SHARED = "usr/share/zoneinfo/zone.tab"
@@ -31,11 +33,15 @@ def tracked_files():
     return [ROOT / path.decode() for path in listed.split(b"\0") if path]
 
 
+def selected(text, symbol):
+    return any(line.strip() == symbol for line in text.splitlines())
+
+
 def main():
-    defconfig = DEFCONFIG.read_text()
-    if "BR2_TARGET_TZ_INFO=y" not in defconfig:
+    product = PRODUCT.read_text()
+    if not selected(product, "BR2_TARGET_TZ_INFO=y"):
         return fail("the product defconfig does not select timezone data")
-    if "BR2_PACKAGE_NEXTUI=y" not in defconfig:
+    if not selected(product, "BR2_PACKAGE_NEXTUI=y"):
         return fail("the product defconfig does not select NextUI")
     if not ZONE_TAB.is_file():
         return fail("the NextUI zone.tab fixture is missing")
@@ -47,6 +53,18 @@ def main():
         return fail("nextui.mk does not install /usr/share/nextui/zone.tab")
     if SHARED not in recipe:
         return fail("nextui.mk does not install /usr/share/zoneinfo/zone.tab")
+
+    native_tracked = subprocess.check_output(
+        ["git", "-C", str(ROOT), "ls-files", "--", "configs/zlyme_my355_native_defconfig"],
+        text=True,
+    ).strip()
+    if native_tracked != "configs/zlyme_my355_native_defconfig":
+        return fail("the native-only development defconfig is not tracked")
+    native = NATIVE.read_text()
+    if not selected(native, "BR2_TARGET_TZ_INFO=y"):
+        return fail("the native-only defconfig does not select timezone data")
+    if selected(native, "BR2_PACKAGE_NEXTUI=y"):
+        return fail("the native-only defconfig still selects NextUI")
 
     writers = []
     for path in tracked_files():
