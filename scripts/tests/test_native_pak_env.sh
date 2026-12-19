@@ -119,4 +119,98 @@ grep -qx 'volume=uuid-a' "$work/ui-return" || fail "the return record did not ke
 [ ! -e "$work/ui-error" ] || fail "a successful GB launch published a shell error"
 [ ! -e "$work/latch" ] || fail "a successful GB launch set the cleanup latch"
 
+# A regular file at the compatibility HOME must not let the pak run.
+blocked=$work/blocked
+mkdir -p "$blocked/card/Emus/my355" "$blocked/card/.config/zlyme/bin" \
+	"$blocked/card/.config/nextui" "$blocked/card/Roms/GB" \
+	"$blocked/GB.pak" "$blocked/systems" "$blocked/cores" "$blocked/run"
+sed \
+	-e "s|/tmp/nextui_exec|$blocked/nextui_exec|g" \
+	-e "s|/tmp/nextui.txt|$blocked/nextui.txt|g" \
+	-e "s|/tmp/nextui-session.txt|$blocked/session-log|g" \
+	-e "s|/tmp/next|$blocked/next|g" \
+	-e "s|/tmp/poweroff|$blocked/poweroff|g" \
+	-e "s|/tmp/reboot|$blocked/reboot|g" \
+	-e "s|/tmp/boot-timing|$blocked/timing|g" \
+	-e "s|/tmp/last.txt|$blocked/last.txt|g" \
+	-e "s|/run/zlyme|$blocked/run|g" \
+	-e "s|/roms|$blocked/roms|g" \
+	-e "s|/boot|$blocked/boot|g" \
+	-e "s|/tmp/zlyme-splash.pid|$blocked/zlyme-splash.pid|g" \
+	-e "s|/tmp/zlyme-splash.progress|$blocked/zlyme-splash.progress|g" \
+	-e "s|/storage|$blocked/card|g" \
+	-e "s|/mnt/SDCARD|$blocked/SDCARD|g" \
+	-e "s|/mnt|$blocked/mnt|g" \
+	-e "s|/usr/share/zlyme/pak-launch.sh|$blocked/pak-launch.sh|g" \
+	-e "s|/usr/share/nextui/bin/pak-launch.sh|$blocked/pak-launch.sh|g" \
+	-e "s|/usr/share/zlyme/native-launch.sh|$ROOT/package/system/zlyme-session/native-launch.sh|g" \
+	"$ROOT/package/system/zlyme-session/zlyme-session" > "$blocked/zlyme-session"
+cat > "$blocked/pak-launch.sh" << EOF
+. "$ROOT/package/system/zlyme-session/pak-launch.sh"
+launch_with_reload() {
+	zlyme_before_pak "\$1" "\$2" || {
+		st=1
+		return
+	}
+	"\$1" "\$2"
+	st=\$?
+}
+pak_cleanup_failed() { [ "\${st:-0}" -eq 125 ]; }
+pak_exit_ok() { [ "\${st:-0}" -eq 0 ]; }
+EOF
+cp "$ROOT/package/system/zlyme-session/stock-paks.sh" "$blocked/stock-paks.sh"
+cp "$ROOT/package/system/zlyme-emu-paks/paks/Emus/GB.pak/launch.sh" "$blocked/GB.pak/launch.sh"
+chmod +x "$blocked/GB.pak/launch.sh"
+printf '#!/bin/sh\nexit 1\n' > "$blocked/card/.config/zlyme/bin/reboot"
+printf '#!/bin/sh\nexit 1\n' > "$blocked/card/.config/zlyme/bin/poweroff"
+printf '#!/bin/sh\nexit 0\n' > "$blocked/card/.config/zlyme/bin/killall"
+printf '#!/bin/sh\nprintf "%%s\\n" "/dev/card: UUID=\\"uuid-a\\""\n' > "$blocked/card/.config/zlyme/bin/blkid"
+cat > "$blocked/card/.config/zlyme/bin/ra-run" << EOF
+#!/bin/sh
+printf 'PWD=%s\n' "\$PWD" > "$blocked/pak-env"
+exit 0
+EOF
+chmod 0755 "$blocked/card/.config/zlyme/bin/"*
+printf 'blocked\n' > "$blocked/card/.config/nextui/my355"
+printf 'game\n' > "$blocked/card/Roms/GB/game.gb"
+printf 'GB gambatte\n' > "$blocked/systems/emu-defaults.txt"
+: > "$blocked/cores/gambatte_libretro.so"
+printf '/dev/card %s ext4 rw 0 0\n' "$blocked/card" > "$blocked/mounts"
+printf '%s\n' "$blocked/card" > "$blocked/libraries"
+printf '%s\tuuid-a\n' "$blocked/card" > "$blocked/volumes"
+printf '3\n' > "$blocked/generation"
+cat > "$blocked/zlyme-ui" << EOF
+#!/bin/sh
+if [ ! -f "$blocked/seen" ]; then
+	: > "$blocked/seen"
+	token=\${ZLYME_UI_LAUNCH_TOKEN:?}
+	printf 'ZLYME1\n2\n%s\n%s\n' "$blocked/GB.pak/launch.sh" "$blocked/card/Roms/GB/game.gb" > "$blocked/next"
+	printf 'token=%s\nexe=%s\nrom=%s\nvolume=uuid-a\ngeneration=3\nlibrary=%s\nrelative=Roms/GB/game.gb\nemulator=-\n' \
+		"\$token" "$blocked/GB.pak/launch.sh" "$blocked/card/Roms/GB/game.gb" "$blocked/card" > "$blocked/next.meta"
+fi
+exit 0
+EOF
+chmod +x "$blocked/zlyme-ui"
+
+ZLYME_UI_SESSION=1 ZLYME_FRONTEND=$blocked/zlyme-ui ZLYME_CARD_ROOT=$blocked/card \
+ZLYME_STOCK_SEED=$blocked/seed ZLYME_UI_LAUNCH_TOKEN_FILE=$blocked/token \
+ZLYME_PAK_CLEANUP_FAILED=$blocked/latch ZLYME_UI_ERROR=$blocked/ui-error \
+ZLYME_UI_RETURN=$blocked/ui-return \
+ZLYME_STORAGE_MOUNTS=$blocked/mounts \
+ZLYME_MOUNTS_LIB=$ROOT/board/my355/fsoverlay/usr/share/zlyme/mounts.sh \
+ZLYME_BIOS_GENERATION=$blocked/generation ZLYME_LIBRARIES_FILE=$blocked/libraries \
+ZLYME_LIBRARY_VOLUMES=$blocked/volumes ZLYME_SYSTEMS_DIR=$blocked/systems \
+ZLYME_CORES_PATH=$blocked/cores \
+ZLYME_LAUNCH_PREP_SH=$ROOT/package/system/zlyme-session/launch-prep.sh \
+ZLYME_LIBRARY_SH=$ROOT/package/system/zlyme-session/zlyme-library.sh \
+ZLYME_BIOS_PY=$ROOT/board/my355/fsoverlay/usr/share/zlyme/bios-union.py \
+ZLYME_RUN_DIR=$blocked/run \
+	timeout 20 sh "$blocked/zlyme-session" >"$blocked/out" 2>"$blocked/err" || fail "an unavailable HOME did not return to the shell ($(cat "$blocked/err"))"
+
+[ ! -e "$blocked/pak-env" ] || fail "the GB pak ran after HOME creation failed ($(cat "$blocked/pak-env"))"
+[ -f "$blocked/card/.config/nextui/my355" ] || fail "the HOME obstruction was replaced"
+grep -qx 'kind=pak-failed' "$blocked/ui-error" || fail "an unavailable HOME did not publish pak-failed ($(cat "$blocked/ui-error" 2>/dev/null); $(cat "$blocked/err"))"
+[ ! -e "$blocked/latch" ] || fail "an unavailable HOME set the cleanup latch"
+[ ! -e "$blocked/ui-return" ] || fail "an unavailable HOME wrote a return record"
+
 echo "native pak env ok"
