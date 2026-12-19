@@ -2981,56 +2981,181 @@ wait screen=settings row=3
 quit
 EOF
 run_script controllers-emptycal "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/ctrl-emptycal.txt" key
+
+# The restore helper rejects CR-contaminated values. Values must not call that file valid.
+printf 'x_min=2\r\nx_max=223\r\ny_min=25\r\ny_max=239\r\nx_zero=103\r\ny_zero=139\r\n' > "$work/joypad-crlf.config"
+awk 'BEGIN{p=1} /^show\(\)/{exit} {print}' "$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-gamepad-cal" > "$work/parse-cal.sh"
+printf '\nparse_cal "$1"\n' >> "$work/parse-cal.sh"
+if sh "$work/parse-cal.sh" "$work/joypad-crlf.config" >/dev/null 2>"$work/parse-cal.err"; then
+	fail "the restore helper accepted a CRLF calibration file"
+fi
+grep -F 'invalid value for x_min' "$work/parse-cal.err" >/dev/null || fail "the restore helper did not reject the CRLF value ($(cat "$work/parse-cal.err"))"
+cat > "$work/zlyme-gamepad-cal" << EOF
+#!/bin/sh
+printf '%s\n' 'driver /sys/bus/serial/drivers/miyoo-flip-gamepad/0'
+printf '%s\n' 'persistent-left $work/joypad-crlf.config'
+cat "$work/joypad-crlf.config"
+printf '%s\n' 'active-left'
+printf '%s\n' 'x_min=2'
+printf '%s\n' 'x_saved_zero=103'
+printf '%s\n' 'x_runtime_zero=103'
+printf '%s\n' 'x_max=223'
+printf '%s\n' 'x_source=saved'
+printf '%s\n' 'y_min=25'
+printf '%s\n' 'y_saved_zero=139'
+printf '%s\n' 'y_runtime_zero=139'
+printf '%s\n' 'y_max=239'
+printf '%s\n' 'y_source=saved'
+printf '%s\n' 'persistent-right /tmp/joypad_right.config'
+printf '%s\n' '(none)'
+printf '%s\n' 'active-right'
+printf '%s\n' 'x_min=17'
+printf '%s\n' 'x_saved_zero=112'
+printf '%s\n' 'x_runtime_zero=112'
+printf '%s\n' 'x_max=203'
+printf '%s\n' 'x_source=runtime'
+printf '%s\n' 'y_min=49'
+printf '%s\n' 'y_saved_zero=138'
+printf '%s\n' 'y_runtime_zero=138'
+printf '%s\n' 'y_max=226'
+printf '%s\n' 'y_source=runtime'
+printf '%s\n' 'persistent-deadzone /tmp/deadzone.config'
+printf '%s\n' '(none)'
+printf '%s\n' 'active-deadzone-left'
+printf '%s\n' '8'
+printf '%s\n' 'active-deadzone-right'
+printf '%s\n' '8'
+EOF
+chmod 0755 "$work/zlyme-gamepad-cal"
+cat > "$work/ctrl-crlf.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key right
+key down
+key down
+key down
+key confirm
+wait screen=controllers
+key confirm
+wait screen=values controllers=on:virtual:composite0:cal cal=left-invalid
+shot $visual_dir/controllers-crlf.png
+key back
+wait screen=controllers
+key back
+wait screen=settings row=3
+quit
+EOF
+run_script controllers-crlf "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/ctrl-crlf.txt" key
+[ -s "$visual_dir/controllers-crlf.png" ] || fail "the CRLF calibration screenshot was not written"
 echo "zlyme-ui controllers: $visual_dir/controllers-present.png"
 
 # Quick Menu volume and brightness adjustments are the native HUD trigger.
 # Hardware volume keys stay with zlyme-keylidmon and are not a frontend event.
+# The fake commands keep one stored value and change it only after a successful set.
 cat > "$work/zlyme-audio" << 'EOF'
 #!/bin/sh
+store=$0.vol
+[ -f "$store" ] || printf '%s\n' 40 > "$store"
 if [ "$1" = getSystemVolume ]; then
-	printf '%s\n' 40
+	if [ -f "$0.slow" ]; then
+		sleep 1
+	fi
+	if [ -f "$0.getfail" ]; then
+		exit 1
+	fi
+	cat "$store"
 	exit 0
 fi
 if [ "$1" = setSystemVolume ]; then
+	if [ -f "$0.fail" ]; then
+		exit 1
+	fi
+	cur=$(cat "$store")
+	case "$2" in
+	+5) cur=$((cur + 5)) ;;
+	-5) cur=$((cur - 5)) ;;
+	*) exit 1 ;;
+	esac
+	[ "$cur" -lt 0 ] && cur=0
+	[ "$cur" -gt 100 ] && cur=100
+	printf '%s\n' "$cur" > "$store"
 	exit 0
 fi
 exit 1
 EOF
 cat > "$work/zlyme-brightness" << 'EOF'
 #!/bin/sh
+store=$0.step
+[ -f "$store" ] || printf '%s\n' 5 > "$store"
 if [ "$1" = get ]; then
-	printf '%s\n' 5
+	if [ -f "$0.getfail" ]; then
+		exit 1
+	fi
+	cat "$store"
 	exit 0
 fi
 if [ "$1" = adjust ]; then
 	if [ -f "$0.fail" ]; then
 		exit 1
 	fi
+	cur=$(cat "$store")
+	case "$2" in
+	+1) cur=$((cur + 1)) ;;
+	-1) cur=$((cur - 1)) ;;
+	*) exit 1 ;;
+	esac
+	[ "$cur" -lt 0 ] && cur=0
+	[ "$cur" -gt 10 ] && cur=10
+	printf '%s\n' "$cur" > "$store"
 	exit 0
 fi
 exit 1
 EOF
 chmod 0755 "$work/zlyme-audio" "$work/zlyme-brightness"
+rm -f "$work/zlyme-audio.fail" "$work/zlyme-audio.getfail" "$work/zlyme-audio.slow" \
+	"$work/zlyme-brightness.fail" "$work/zlyme-brightness.getfail"
+printf '%s\n' 40 > "$work/zlyme-audio.vol"
+printf '%s\n' 5 > "$work/zlyme-brightness.step"
 cat > "$work/hud.txt" << EOF
 wait screen=library ready=1
+key confirm
+wait screen=games row=0 focus=content
 key menu
 wait screen=quick
 key right
-wait screen=quick hud=volume qsaved0=saved 40
+wait screen=quick hud=volume hudvalue=45% qsaved0=saved 45
 shot $visual_dir/hud-volume.png
 boxes $visual_dir/hud-volume.boxes
+key left
+wait screen=quick hud=volume hudvalue=40% qsaved0=saved 40
 key down
 wait row=1
 key right
-wait screen=quick hud=brightness
+wait screen=quick hud=brightness hudvalue=60% qsaved1=saved 6
 shot $visual_dir/hud-brightness.png
+key left
+wait screen=quick hud=brightness hudvalue=50% qsaved1=saved 5
 shell touch "$work/zlyme-brightness.fail"
 key right
-wait screen=quick hud=failed
+wait screen=quick hud=failed hudvalue=failed qsaved1=saved 5
 shot $visual_dir/hud-failed.png
 shell rm -f "$work/zlyme-brightness.fail"
+shell touch "$work/zlyme-brightness.getfail"
+key right
+wait screen=quick hud=failed hudvalue=failed
+shot $visual_dir/hud-readback-failed.png
+shell rm -f "$work/zlyme-brightness.getfail"
+key up
+wait row=0
+key right
+wait hudvalue=45%
+key right
+wait hudvalue=50%
+shell sleep 1
+wait hud=volume hudvalue=50%
 key back
-wait screen=library
+wait screen=games row=0 focus=content
 wait hud=none
 shot $visual_dir/hud-dismissed.png
 quit
@@ -3039,7 +3164,23 @@ run_script hud "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/
 [ -s "$visual_dir/hud-volume.png" ] || fail "the volume HUD screenshot was not written"
 [ -s "$visual_dir/hud-brightness.png" ] || fail "the brightness HUD screenshot was not written"
 [ -s "$visual_dir/hud-failed.png" ] || fail "the failed HUD screenshot was not written"
+[ -s "$visual_dir/hud-readback-failed.png" ] || fail "the readback-failed HUD screenshot was not written"
 [ -s "$visual_dir/hud-dismissed.png" ] || fail "the dismissed HUD screenshot was not written"
+grep -F 'hud 160 361 320 79' "$visual_dir/hud-volume.boxes" >/dev/null || fail "the volume HUD box left the approved 160,40,320 placement ($(grep '^hud ' "$visual_dir/hud-volume.boxes"))"
+
+printf '%s\n' 40 > "$work/zlyme-audio.vol"
+touch "$work/zlyme-audio.slow"
+cat > "$work/hud-deferred.txt" << EOF
+wait screen=library ready=1
+key menu
+wait screen=quick
+key right
+wait screen=quick hud=volume hudvalue=45% qsaved0=saved 45
+quit
+EOF
+run_script hud-deferred "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/hud-deferred.txt" key
+grep -F ' qd=1 ' "$work/hud-deferred.err" >/dev/null || fail "a deferred HUD press was not queued ($(tail -n 20 "$work/hud-deferred.err"))"
+rm -f "$work/zlyme-audio.slow"
 echo "zlyme-ui hud: $visual_dir/hud-volume.png"
 
 echo "zlyme-ui host ok"

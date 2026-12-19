@@ -973,7 +973,7 @@ bool calibration_file_valid(const std::string& body) {
             if (!take_line(line))
                 return false;
             line.clear();
-        } else if (ch != '\r') {
+        } else {
             line.push_back(ch);
         }
     }
@@ -1163,8 +1163,6 @@ ControllersView read_controllers() {
         };
         for (char ch : cal.output) {
             if (ch == '\n') {
-                if (!line.empty() && line.back() == '\r')
-                    line.pop_back();
                 take(line);
                 line.clear();
             } else if (line.size() < 160) {
@@ -3979,6 +3977,8 @@ bool script_matches(const std::string& cond) {
             return hud_value == "pending";
         return false;
     }
+    if (key == "hudvalue")
+        return !hud_kind.empty() && hud_until != 0 && hud_value == value;
     if (key == "controllers") {
         if (!controllers_ready)
             return value == "pending";
@@ -4002,6 +4002,8 @@ bool script_matches(const std::string& cond) {
             return controllers_cache.left_file == "present, invalid";
         if (value == "left-valid")
             return controllers_cache.left_file == "present, valid";
+        if (value == "left-absent")
+            return controllers_cache.left_file == "absent";
         return false;
     }
     if (key == "storage") {
