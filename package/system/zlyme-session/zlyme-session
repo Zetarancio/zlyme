@@ -661,7 +661,9 @@ while [ -f "$EXEC_PATH" ]; do
 		rm -f /tmp/poweroff /tmp/reboot
 		if ! read_launch "$NEXT_PATH" 2>>"$SESSION_LOG"; then
 			native_clear_request "$NEXT_PATH"
-			command -v show.elf >/dev/null 2>&1 && show.elf "Launch rejected" 3
+			if [ "$(basename "$frontend")" != zlyme-ui ]; then
+				command -v show.elf >/dev/null 2>&1 && show.elf "Launch rejected" 3
+			fi
 			if [ "$(basename "$frontend")" = zlyme-ui ]; then
 				write_ui_error launch-rejected || true
 			fi
@@ -669,7 +671,6 @@ while [ -f "$EXEC_PATH" ]; do
 		elif [ "$(basename "$frontend")" = zlyme-ui ] && ! native_launch_ok "$ui_token" "$NEXT_PATH.meta" "$LAUNCH_EXE" "$LAUNCH_ROM"; then
 			echo "$(/usr/bin/zlyme-logstamp) native launch rejected" >> "$SESSION_LOG"
 			native_clear_request "$NEXT_PATH"
-			command -v show.elf >/dev/null 2>&1 && show.elf "Launch rejected" 3
 			write_ui_error launch-rejected || true
 			native_launch_rejected=1
 		else
@@ -719,7 +720,9 @@ while [ -f "$EXEC_PATH" ]; do
 			# shellcheck disable=SC2154 # st is set by run_pak_cmd
 			if ! pak_exit_ok "$st"; then
 				echo "$(/usr/bin/zlyme-logstamp) pak exit $st" >> "$SESSION_LOG"
-				command -v show.elf >/dev/null 2>&1 && show.elf "Pak failed ($st)" 3
+				if [ "$(basename "$frontend")" != zlyme-ui ]; then
+					command -v show.elf >/dev/null 2>&1 && show.elf "Pak failed ($st)" 3
+				fi
 				if [ "$(basename "$frontend")" = zlyme-ui ]; then
 					write_ui_error pak-failed || true
 				fi

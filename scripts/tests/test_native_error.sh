@@ -55,6 +55,13 @@ printf '#!/bin/sh\nexit 0\n' > "$card/.config/zlyme/bin/killall"
 printf '#!/bin/sh\nprintf "%%s\\n" "/dev/card: UUID=\\"uuid-a\\""\n' > "$card/.config/zlyme/bin/blkid"
 chmod 0755 "$card/.config/zlyme/bin/"*
 
+cat > "$card/.config/zlyme/bin/show.elf" << EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> "$work/show-called"
+exit 0
+EOF
+chmod 0755 "$card/.config/zlyme/bin/show.elf"
+
 front=$work/zlyme-ui
 printf 'game\n' > "$card/Roms/GB/game.gb"
 printf 'GB gambatte\n' > "$work/systems/emu-defaults.txt"
@@ -92,6 +99,7 @@ chmod +x "$front"
 rm -f "$work/seen"
 run_session || fail "a rejected launch did not return to the shell ($(cat "$work/err"))"
 grep -qx 'kind=launch-rejected' "$work/ui-error" || fail "the rejected launch did not publish its kind"
+[ ! -e "$work/show-called" ] || fail "the native session invoked show.elf"
 
 # A successful pak clears a previous error and does not leave a new one.
 cat > "$front" << EOF
@@ -129,6 +137,7 @@ chmod +x "$work/GB.pak/launch.sh"
 rm -f "$work/seen"
 run_session || fail "a failed pak did not return to the shell ($(cat "$work/err"))"
 grep -qx 'kind=pak-failed' "$work/ui-error" || fail "the failed pak did not publish its kind"
+[ ! -e "$work/show-called" ] || fail "a failed native pak invoked show.elf"
 
 # Status 125 stops the session and does not publish a shell error.
 printf '#!/bin/sh\nexit 125\n' > "$work/GB.pak/launch.sh"
@@ -139,5 +148,24 @@ run_session || rc=$?
 [ "$rc" -eq 125 ] || fail "status 125 returned $rc"
 [ ! -e "$work/ui-error" ] || fail "status 125 published a shell error"
 [ -e "$work/latch" ] || fail "status 125 did not set the cleanup latch"
+
+# The NextUI frontend still uses show.elf for a rejected launch.
+legacy=$work/nextui.elf
+cat > "$legacy" << EOF
+#!/bin/sh
+if [ ! -f "$work/legacy-seen" ]; then
+	: > "$work/legacy-seen"
+	printf 'not-a-launch\n' > "$work/next"
+	exit 0
+fi
+rm -f "$work/nextui_exec"
+exit 0
+EOF
+chmod +x "$legacy"
+rm -f "$work/legacy-seen" "$work/show-called" "$work/next" "$work/next.meta" "$work/nextui_exec" "$work/ui-error" "$work/latch"
+ZLYME_FRONTEND=$legacy ZLYME_CARD_ROOT=$card \
+ZLYME_STOCK_SEED=$work/seed ZLYME_PAK_CLEANUP_FAILED=$work/latch \
+	timeout 20 sh "$session" >"$work/out" 2>"$work/err" || fail "a rejected NextUI launch did not return ($(cat "$work/err"))"
+grep -q 'Launch rejected' "$work/show-called" || fail "the NextUI session did not invoke show.elf"
 
 echo "native error handoff ok"
