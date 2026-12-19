@@ -286,5 +286,5 @@ These are recommendations. None is shipped, and none is implemented.
 | dec.writer | Frontend reset, import, and restore share one writer. | 21H |
 | dec.package | One package, `package/system/zlyme-ui/`, in this repository. No private build dependency. | 21A5 |
 | dec.import | Per-file license manifest before any private source or asset is copied. | 21A5 |
-| dec.tools | Native screens. Apostrophe, presenter, list, and `nextval.elf` retire with the NextUI frontend. `show.elf` is still called by `zlyme-session` for a rejected launch and by several Tools paks. It is not a permanent neutral package; it stays until those callers have a replacement. | 21G, 21J1 |
+| dec.tools | Native screens. Apostrophe, presenter, list, and `nextval.elf` retire with the NextUI frontend. `show.elf` stays with the NextUI package until its remaining callers have a replacement. A native `zlyme-session` no longer calls it: a rejected launch or failed pak uses `/run/zlyme/ui-error`. `FLASH.pak` still calls it while that pak is active. Files, PortMaster, Music Player, Moonlight, and ZcrapeGoat still call it; those Tools stay on 21G. Settings, USB Transfer, Overlays, and RetroArch Tools paks do not call it. It is not a permanent neutral package. | 21G, 21J1 |
 | dec.adapters | Fixed paths and argument vectors over the commands that exist. No shell-string adapter. | 21C1, 21F |
