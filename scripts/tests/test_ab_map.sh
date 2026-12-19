@@ -27,5 +27,5 @@ awk '
 grep -qx east-south /tmp/zlyme-ab-map.$$
 grep -qx south-east /tmp/zlyme-ab-map.$$
 rm -f /tmp/zlyme-ab-map.$$
-grep -q 'a:b0,b:b1' "$ROOT/package/system/nextui/zlyme/gamecontrollerdb.txt"
+grep -q 'a:b0,b:b1' "$ROOT/package/system/zlyme-input/gamecontrollerdb.txt"
 echo "ab feature removed"

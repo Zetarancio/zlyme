@@ -25,7 +25,7 @@ SOCK="${WPA_CLI_SOCK:-/var/run/wpa_supplicant}"
 WPA_CLI="wpa_cli -p ${SOCK} -i ${IFACE}"
 
 usage() {
-	echo "usage: $0 scanlist|list|enable|disable|connect|disconnect|forget|status|country [XX|00]" >&2
+	echo "usage: $0 scanlist|list|enable|disable|connect|disconnect|forget|status|link|country [XX|00]" >&2
 	exit 1
 }
 
@@ -214,6 +214,57 @@ do_status() {
 	cli status
 }
 
+# Known wpa_supplicant states. Anything else is not a disconnection.
+wifi_kind() {
+	case "$1" in
+		COMPLETED) printf 'connected\n' ;;
+		DISCONNECTED|INACTIVE|SCANNING|AUTHENTICATING|ASSOCIATING|ASSOCIATED|4WAY_HANDSHAKE|GROUP_HANDSHAKE)
+			printf 'disconnected\n'
+			;;
+		INTERFACE_DISABLED) printf 'off\n' ;;
+		*) printf 'unknown\n' ;;
+	esac
+}
+
+# One line for a reader. This does not enable the radio and does not
+# consult the saved wifi flag. A failed or timed-out status read is
+# unknown while the supplicant is alive, not a confirmed disconnection.
+do_link() {
+	root=${ZLYME_WIFI_SYS:-/sys/class/net}
+	present=0
+	out=
+	rc=0
+	[ -d "$root/$IFACE" ] && present=1
+	if command -v timeout >/dev/null 2>&1; then
+		# shellcheck disable=SC2086
+		out=$(timeout 1 $WPA_CLI status 2>/dev/null)
+		rc=$?
+	else
+		out=$(cli status)
+		rc=$?
+	fi
+	st=$(printf '%s\n' "$out" | sed -n 's/^wpa_state=//p')
+	n=$(printf '%s\n' "$st" | grep -c .)
+	if [ "$rc" -eq 0 ] && [ "$n" -gt 1 ]; then
+		printf 'wifi=unknown\n'
+		return 0
+	fi
+	if [ "$rc" -eq 0 ] && [ "$n" -eq 1 ]; then
+		kind=$(wifi_kind "$st")
+		printf 'wifi=%s\n' "$kind"
+		return 0
+	fi
+	if wifi_active; then
+		printf 'wifi=unknown\n'
+		return 0
+	fi
+	if [ "$present" -eq 1 ]; then
+		printf 'wifi=off\n'
+		return 0
+	fi
+	printf 'wifi=unavailable\n'
+}
+
 # Persistent country is the global country= line in wpa_supplicant.conf.
 # No line means World/default (00). Never write country=00.
 WPA_CONF="${ZLYME_WPA_CONF:-${ZLYME_CFG:-/storage/.config}/wpa_supplicant.conf}"
@@ -398,6 +449,7 @@ case "$ACTION" in
 		do_forget "$1"
 		;;
 	status) do_status ;;
+	link) do_link ;;
 	country) do_country "$@" ;;
 	*) usage ;;
 esac

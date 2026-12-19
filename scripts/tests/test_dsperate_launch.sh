@@ -5,7 +5,7 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 mk=$ROOT/package/emulators/dsperate/dsperate.mk
 start=$ROOT/package/emulators/dsperate/start_dsperate.sh
-launch=$ROOT/package/system/nextui/paks/Emus/NDS.pak/launch.sh
+launch=$ROOT/package/system/zlyme-emu-paks/paks/Emus/NDS.pak/launch.sh
 defconfig=$ROOT/configs/zlyme_my355_defconfig
 fail() {
 	echo "dsperate-launch: $*" >&2
@@ -42,9 +42,9 @@ grep -F -q '# pause = mod' "$menu" || fail "the example config still says pause 
 if grep -F -q 'kPadDefaults' "$menu"; then
 	fail "the pause patch changes A and B"
 fi
-grep -q 'BTN_MODE' "$ROOT/package/system/nextui/zlyme/hotkey_logic.h" \
+grep -q 'BTN_MODE' "$ROOT/package/system/zlyme-session/hotkey_logic.h" \
 	|| fail "MENU+START no longer watches the guide button"
-grep -q 'return \*menu && \*start' "$ROOT/package/system/nextui/zlyme/hotkey_logic.h" \
+grep -q 'return \*menu && \*start' "$ROOT/package/system/zlyme-session/hotkey_logic.h" \
 	|| fail "MENU+START no longer needs both buttons"
 grep -q 'sdl2 alsa-lib' "$mk" || fail "dependencies changed"
 grep -q -- '-DDSPERATE_JIT=ON' "$mk" || fail "JIT is off"
@@ -73,7 +73,7 @@ if grep -q 'NDS:.*7z' "$ROOT/package/system/nextui/rom-exts.txt"; then
 fi
 if grep -q 'start_drastic\|/usr/bin/drastic\|libdrastouch' \
 	"$ROOT/board/my355/assert-input-rootfs.sh" \
-	"$ROOT/package/system/nextui/zlyme/zlyme-stock-seed" \
+	"$ROOT/package/system/zlyme-session/zlyme-stock-seed" \
 	"$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-storage"; then
 	fail "an active product file still requires DraStic"
 fi

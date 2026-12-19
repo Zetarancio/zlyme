@@ -41,8 +41,8 @@ if grep -R -n 'pico8-splore-pad' \
 	fail=1
 fi
 
-session=$root/package/system/nextui/nextui-session
-launch=$root/package/system/nextui/zlyme/pak-launch.sh
+session=$root/package/system/zlyme-session/zlyme-session
+launch=$root/package/system/zlyme-session/pak-launch.sh
 if ! grep -q 'zlyme-pak-hotkey' "$launch"; then
 	say "pak launch does not arm zlyme-pak-hotkey"
 	fail=1

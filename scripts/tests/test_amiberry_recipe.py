@@ -6,7 +6,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 MK = (ROOT / "package/emulators/libretro-amiberry/libretro-amiberry.mk").read_text()
 HASH = (ROOT / "package/emulators/libretro-amiberry/libretro-amiberry.hash").read_text()
-LAUNCH = (ROOT / "package/system/nextui/paks/Emus/AMIGA.pak/launch.sh").read_text()
+LAUNCH = (ROOT / "package/system/zlyme-emu-paks/paks/Emus/AMIGA.pak/launch.sh").read_text()
 PAKS = (ROOT / "package/system/nextui/emu-paks.txt").read_text()
 
 required = [

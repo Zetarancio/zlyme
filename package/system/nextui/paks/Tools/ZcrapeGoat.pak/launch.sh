@@ -4,6 +4,12 @@ PAK_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 PAK_NAME=$(basename "$PAK_DIR")
 PAK_NAME=${PAK_NAME%.pak}
 # Pak logging is the shared Zlyme helper. Do not open another log from this script.
+# Library preparation is not logging. A missing log script must not skip it.
+if [ -n "${ROM:-}" ]; then
+	_prep=${ZLYME_LAUNCH_PREP_SH:-/usr/share/zlyme/launch-prep.sh}
+	# shellcheck disable=SC1090
+	. "$_prep" || exit 1
+fi
 [ -r /usr/share/nextui/bin/pak-log.sh ] && . /usr/share/nextui/bin/pak-log.sh
 
 cd "$PAK_DIR" || exit 1

@@ -4,7 +4,7 @@
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 fail() { echo "ra-udev: $*" >&2; exit 1; }
-RA=$ROOT/package/system/nextui/zlyme/ra-run.sh
+RA=$ROOT/package/system/zlyme-session/ra-run.sh
 STOCK=$ROOT/board/my355/fsoverlay/usr/share/zlyme/retroarch/retroarch.cfg
 UDEV=$ROOT/board/my355/fsoverlay/usr/share/retroarch/autoconfig/udev/Microsoft\ X-Box\ 360\ pad.cfg
 SDL=$ROOT/package/emulators/retroarch/zlyme/autoconfig/sdl2/Microsoft\ X-Box\ 360\ pad.cfg

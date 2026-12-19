@@ -41,7 +41,7 @@ zlyme_pico_consider_bios() {
 zlyme_pico_find() {
 	first=${1:-}
 	ZLYME_PICO_LAUNCH=
-	tried=$(mktemp) || return 1
+	tried=$(mktemp) || return 2
 	if [ -n "$first" ]; then
 		zlyme_pico_consider_bios "$first" "$tried" || true
 	fi
@@ -62,7 +62,7 @@ zlyme_pico_find() {
 # ROM-local BIOS; Splore visibility only cares that one exists.
 zlyme_pico_any() {
 	ZLYME_PICO_LAUNCH=
-	tried=$(mktemp) || return 1
+	tried=$(mktemp) || return 2
 	libs=${ZLYME_PICO_LIBRARIES:-/run/zlyme/libraries}
 	found=1
 	if [ -r "$libs" ]; then

@@ -22,13 +22,15 @@
 # That write is one-shot until Settings is opened again.
 # PAK launches are a ZLYME1 file: launch.sh and an optional ROM.
 # A rejected launch removes a leftover /tmp/next and stays in the menu.
-NEXTUI_VERSION = 3aff9c42777bf69ff476601b7011b05f753ba8cd
+# phase-21-volume, not NextUI zlyme. Firmware main must not pin this
+# until the commit is reachable from that branch.
+NEXTUI_VERSION = f0aef33555d64f9ddd3be0e00c1f64a55978d219
 NEXTUI_SITE = https://github.com/Zetarancio/NextUI.git
 NEXTUI_SITE_METHOD = git
 NEXTUI_LICENSE = LicenseRef-PolyForm-Noncommercial-1.0.0
 NEXTUI_LICENSE_FILES = LICENSE NOTICE
 NEXTUI_INSTALL_STAGING = YES
-NEXTUI_DEPENDENCIES = sdl2 sdl2_image sdl2_ttf libpng freetype zlib libsamplerate openssl libdrm libcurl libglib2 zlyme-artbook zlyme-hdmi
+NEXTUI_DEPENDENCIES = sdl2 sdl2_image sdl2_ttf libpng freetype zlib libsamplerate openssl libdrm libcurl libglib2 zlyme-artbook zlyme-emu-paks zlyme-hdmi zlyme-session zlyme-systems
 
 # Workspace directory from the selected device (Config.in). my355 today.
 NEXTUI_PLATFORM = $(call qstrip,$(BR2_PACKAGE_NEXTUI_PLATFORM))
@@ -37,12 +39,12 @@ $(error BR2_PACKAGE_NEXTUI_PLATFORM is empty; select a Zlyme target device)
 endif
 
 NEXTUI_CFLAGS = $(TARGET_CFLAGS) -std=gnu99 \
-	-DPLATFORM=\"$(NEXTUI_PLATFORM)\" -DUSE_SDL2 -DUSE_GLES \
+	-DPLATFORM=\"$(NEXTUI_PLATFORM)\" -DZLYME_VOLUME_OWNER=1 -DUSE_SDL2 -DUSE_GLES \
 	-DGL_GLEXT_PROTOTYPES -DEGL_NO_X11=1 \
 	-I$(STAGING_DIR)/usr/include/libdrm \
 	-I$(BR2_EXTERNAL_ZLYME_PATH)/package/system/zlyme-hdmi
 NEXTUI_CXXFLAGS = $(TARGET_CXXFLAGS) -std=c++17 \
-	-DPLATFORM=\"$(NEXTUI_PLATFORM)\" -DUSE_SDL2 -DUSE_GLES \
+	-DPLATFORM=\"$(NEXTUI_PLATFORM)\" -DZLYME_VOLUME_OWNER=1 -DUSE_SDL2 -DUSE_GLES \
 	-DGL_GLEXT_PROTOTYPES -DEGL_NO_X11=1 \
 	-I$(@D)/workspace/all/settings \
 	-I$(STAGING_DIR)/usr/include/libdrm
@@ -64,18 +66,6 @@ define NEXTUI_BUILD_CMDS
 		-o $(@D)/zlyme-bcsh \
 		$(NEXTUI_PKGDIR)/zlyme/zlyme-bcsh.c \
 		-L$(@D) -lmsettings $(TARGET_LDFLAGS) -lrt -ldrm
-	$(TARGET_CC) $(TARGET_CFLAGS) -Wall -Wextra -Werror -std=gnu99 \
-		-I$(BR2_EXTERNAL_ZLYME_PATH)/package/system/zlyme-input \
-		-o $(@D)/zlyme-pak-hotkey \
-		$(NEXTUI_PKGDIR)/zlyme/zlyme-pak-hotkey.c
-	$(TARGET_CC) $(TARGET_CFLAGS) -Wall -Wextra -Werror -std=gnu99 \
-		-o $(@D)/zlyme-pak-spawn \
-		$(NEXTUI_PKGDIR)/zlyme/zlyme-pak-spawn.c
-	$(TARGET_CC) $(TARGET_CFLAGS) -Wall -Wextra \
-		-I$(NEXTUI_PKGDIR)/zlyme/gamepad-ff \
-		-o $(@D)/zlyme-gamepad-ff \
-		$(NEXTUI_PKGDIR)/zlyme/gamepad-ff/zlyme-gamepad-ff.c \
-		$(NEXTUI_PKGDIR)/zlyme/gamepad-ff/ff_gain.c
 	$(foreach src,scaler utils config api palette,\
 		$(TARGET_CC) $(NEXTUI_CFLAGS) -c $(NEXTUI_INCLUDES) \
 			-o $(@D)/$(src).o $(@D)/workspace/all/common/$(src).c$(sep))
@@ -119,7 +109,7 @@ define NEXTUI_BUILD_CMDS
 		-I$(STAGING_DIR)/usr/include/glib-2.0 \
 		-I$(STAGING_DIR)/usr/lib/glib-2.0/include \
 		-I$(NEXTUI_PKGDIR)/zlyme/joystick-cal \
-		-I$(NEXTUI_PKGDIR)/zlyme/gamepad-ff \
+		-I$(BR2_EXTERNAL_ZLYME_PATH)/package/system/zlyme-input \
 		-o $(@D)/settings.elf \
 		$(@D)/workspace/all/settings/settings.cpp \
 		$(@D)/workspace/all/settings/menu.cpp \
@@ -136,7 +126,7 @@ define NEXTUI_BUILD_CMDS
 		$(@D)/workspace/all/settings/zlymeupdate.cpp \
 		$(@D)/workspace/all/settings/zlymejoystick.cpp \
 		$(NEXTUI_PKGDIR)/zlyme/joystick-cal/cal_logic.c \
-		$(NEXTUI_PKGDIR)/zlyme/gamepad-ff/ff_gain.c \
+		$(BR2_EXTERNAL_ZLYME_PATH)/package/system/zlyme-input/ff_gain.c \
 		$(@D)/utils.o $(@D)/api.o $(@D)/config.o $(@D)/scaler.o \
 		$(@D)/palette.o $(@D)/http.o $(@D)/ra_auth.o $(@D)/ra_offline.o \
 		$(@D)/ra_sync.o $(@D)/ra_event_queue.o $(@D)/platform.o $(@D)/hdmi_mode.o $(@D)/hdmi_apply.o \
@@ -159,58 +149,30 @@ define NEXTUI_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(@D)/nextval.elf $(TARGET_DIR)/usr/bin/nextval.elf
 	$(INSTALL) -D -m 0755 $(@D)/libmsettings.so $(TARGET_DIR)/usr/lib/libmsettings.so
 	$(INSTALL) -D -m 0755 $(@D)/zlyme-bcsh $(TARGET_DIR)/usr/sbin/zlyme-bcsh
-	$(INSTALL) -D -m 0755 $(@D)/zlyme-pak-hotkey $(TARGET_DIR)/usr/sbin/zlyme-pak-hotkey
-	$(INSTALL) -D -m 0755 $(@D)/zlyme-pak-spawn $(TARGET_DIR)/usr/sbin/zlyme-pak-spawn
-	$(INSTALL) -D -m 0755 $(@D)/zlyme-gamepad-ff $(TARGET_DIR)/usr/sbin/zlyme-gamepad-ff
 	rm -f $(TARGET_DIR)/usr/bin/keymon.elf \
 		$(TARGET_DIR)/usr/bin/minarch.elf \
 		$(TARGET_DIR)/usr/bin/gametimectl.elf
 	ln -sf nextui.elf $(TARGET_DIR)/usr/bin/minui.elf
-	$(INSTALL) -D -m 0755 $(NEXTUI_PKGDIR)/nextui-session \
-		$(TARGET_DIR)/usr/sbin/nextui-session
-	ln -sf nextui-session $(TARGET_DIR)/usr/sbin/minui-session
+	# zlyme-session owns the script and these compatibility names.
 	$(INSTALL) -d $(TARGET_DIR)/usr/share/nextui/res
 	cp -a $(NEXTUI_PKGDIR)/res/. $(TARGET_DIR)/usr/share/nextui/res/
 	# branding/ is splash and README source. The rasterizer reads the
 	# package tree. Nothing in the running frontend opens this directory.
 	rm -rf $(TARGET_DIR)/usr/share/nextui/res/branding
 	$(INSTALL) -d $(TARGET_DIR)/usr/share/nextui/paks
-	# These directories are image content. Recreate them so a pak removed
-	# from the package does not survive an incremental output tree.
-	rm -rf $(TARGET_DIR)/usr/share/nextui/paks/Emus \
-		$(TARGET_DIR)/usr/share/nextui/paks/Tools
-	cp -a $(NEXTUI_PKGDIR)/paks/Emus $(TARGET_DIR)/usr/share/nextui/paks/
+	# zlyme-emu-paks replaces the Emus directory. Recreate only Tools
+	# so a removed Tool does not survive an incremental tree.
+	rm -rf $(TARGET_DIR)/usr/share/nextui/paks/Tools
 	cp -a $(NEXTUI_PKGDIR)/paks/Tools $(TARGET_DIR)/usr/share/nextui/paks/
 	rm -rf $(TARGET_DIR)/usr/share/nextui/paks/Tools/Update.pak \
 		$(TARGET_DIR)/usr/share/nextui/paks/Tools/Autocal.pak \
-		"$(TARGET_DIR)/usr/share/nextui/paks/Tools/Joystick Calibration.pak" \
-		$(TARGET_DIR)/usr/share/nextui/paks/Emus/RUFFLE.pak
+		"$(TARGET_DIR)/usr/share/nextui/paks/Tools/Joystick Calibration.pak"
+	# Compatibility copies. The tables live in zlyme-systems. These
+	# paths follow the symlinks in this package directory.
 	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/rom-dirs.txt \
 		$(TARGET_DIR)/usr/share/nextui/rom-dirs.txt
 	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/rom-exts.txt \
 		$(TARGET_DIR)/usr/share/nextui/rom-exts.txt
-	$(INSTALL) -D -m 0755 $(NEXTUI_PKGDIR)/zlyme/ra-run.sh \
-		$(TARGET_DIR)/usr/bin/ra-run
-	$(INSTALL) -D -m 0755 $(NEXTUI_PKGDIR)/zlyme/zlyme-stock-seed \
-		$(TARGET_DIR)/usr/sbin/zlyme-stock-seed
-	$(INSTALL) -D -m 0755 $(NEXTUI_PKGDIR)/zlyme/zlyme-core-sync \
-		$(TARGET_DIR)/usr/sbin/zlyme-core-sync
-	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/zlyme/pak-input.sh \
-		$(TARGET_DIR)/usr/share/zlyme/pak-input.sh
-	$(INSTALL) -D -m 0755 $(NEXTUI_PKGDIR)/zlyme/drm-release.py \
-		$(TARGET_DIR)/usr/bin/zlyme-drm-release
-	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/zlyme/pak-log.sh \
-		$(TARGET_DIR)/usr/share/nextui/bin/pak-log.sh
-	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/zlyme/pak-launch.sh \
-		$(TARGET_DIR)/usr/share/nextui/bin/pak-launch.sh
-	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/zlyme/ppsspp-binds.sh \
-		$(TARGET_DIR)/usr/share/nextui/bin/ppsspp-binds.sh
-	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/zlyme/flycast-binds.sh \
-		$(TARGET_DIR)/usr/share/nextui/bin/flycast-binds.sh
-	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/zlyme/gamecontrollerdb.txt \
-		$(TARGET_DIR)/usr/lib/gamecontrollerdb.txt
-	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/zlyme/gamecontrollerdb.txt \
-		$(TARGET_DIR)/usr/share/zlyme/gamecontrollerdb.txt
 	$(INSTALL) -D -m 0644 $(@D)/UPSTREAM \
 		$(TARGET_DIR)/usr/share/nextui/UPSTREAM
 	$(INSTALL) -D -m 0644 $(@D)/LICENSE \
@@ -234,21 +196,15 @@ define NEXTUI_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/share/nextui/etc/wifi/wifi_init.sh
 	$(INSTALL) -D -m 0755 $(NEXTUI_PKGDIR)/zlyme/bt_init.sh \
 		$(TARGET_DIR)/usr/share/nextui/etc/bluetooth/bt_init.sh
-	$(INSTALL) -D -m 0755 $(NEXTUI_PKGDIR)/zlyme/governor.sh \
-		$(TARGET_DIR)/usr/share/nextui/bin/governor.sh
-	$(INSTALL) -D -m 0755 $(NEXTUI_PKGDIR)/zlyme/suspend \
-		$(TARGET_DIR)/usr/share/nextui/bin/suspend
-	$(INSTALL) -D -m 0755 $(NEXTUI_PKGDIR)/zlyme/governor.sh \
-		$(TARGET_DIR)/usr/sbin/zlyme-governor
+	# NextUI still looks up BIN_PATH/suspend before its own deep sleep.
+	# The link retires with that adapter. The governor command is
+	# /usr/sbin/zlyme-governor; this package does not install a second copy.
+	ln -sfn /usr/sbin/zlyme-suspend $(TARGET_DIR)/usr/share/nextui/bin/suspend
 	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/emu-alts.txt \
 		$(TARGET_DIR)/usr/share/nextui/emu-alts.txt
 	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/emu-defaults.txt \
 		$(TARGET_DIR)/usr/share/nextui/emu-defaults.txt
-	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/zlyme/zlyme-library.sh \
-		$(TARGET_DIR)/usr/share/nextui/bin/zlyme-library.sh
 	rm -f $(TARGET_DIR)/usr/share/nextui/bin/zlyme-migrate-tree.sh
-	$(INSTALL) -D -m 0755 $(NEXTUI_PKGDIR)/zlyme/zlyme-library.sh \
-		$(TARGET_DIR)/usr/sbin/zlyme-library
 	$(INSTALL) -D -m 0755 $(NEXTUI_PKGDIR)/zlyme/zlyme-game-cleanup.sh \
 		$(TARGET_DIR)/usr/sbin/zlyme-game-cleanup
 	$(INSTALL) -D -m 0755 $(@D)/show.elf \

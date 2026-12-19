@@ -17,7 +17,7 @@ GUIDE = ROOT / "docs/USER_GUIDE.md"
 DIRS = ROOT / "package/system/nextui/rom-dirs.txt"
 CATALOG = ROOT / "package/system/nextui/emu-paks.txt"
 DEFAULTS = ROOT / "package/system/nextui/emu-defaults.txt"
-PAKS = ROOT / "package/system/nextui/paks/Emus"
+PAKS = ROOT / "package/system/zlyme-emu-paks/paks/Emus"
 
 # The catalog uses the upstream core filename. The launcher uses the
 # short name, and the recipe installs both.

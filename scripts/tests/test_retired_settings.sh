@@ -5,7 +5,7 @@ ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 ctl=$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-ctl
 seed=$ROOT/board/my355/fsoverlay/etc/init.d/S15bootpart
 reset=$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-reset
-gov=$ROOT/package/system/nextui/zlyme/governor.sh
+gov=$ROOT/package/system/zlyme-session/governor.sh
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 

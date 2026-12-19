@@ -21,7 +21,7 @@ fi
 if grep -q 'splash-quiet' \
 	"$ROOT/board/my355/fsoverlay/etc/init.d/S12splash" \
 	"$ROOT/board/my355/fsoverlay/etc/init.d/S16display" \
-	"$ROOT/package/system/nextui/nextui-session" \
+	"$ROOT/package/system/zlyme-session/zlyme-session" \
 	"$init"; then
 	echo "quiet gate still referenced" >&2
 	exit 1

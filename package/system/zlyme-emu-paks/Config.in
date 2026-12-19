@@ -1,0 +1,9 @@
+config BR2_PACKAGE_ZLYME_EMU_PAKS
+	bool "zlyme-emu-paks"
+	help
+	  Stock emulator launchers. They install at
+	  /usr/share/nextui/paks/Emus so the current frontends keep
+	  their paths. Tools stay with NextUI. The tree is not MIT.
+	  Most launchers are PolyForm Noncommercial 1.0.0. PICO.pak
+	  and FLASH.pak are MIT. The Ruffle runtime is a separate
+	  package.

@@ -2,10 +2,10 @@
 # Host checks for the ZLYME1 launch file. No device and no /storage writes.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
-LAUNCH=$ROOT/package/system/nextui/zlyme/pak-launch.sh
-SESSION=$ROOT/package/system/nextui/nextui-session
+LAUNCH=$ROOT/package/system/zlyme-session/pak-launch.sh
+SESSION=$ROOT/package/system/zlyme-session/zlyme-session
 AUDIO=$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-audio
-RA=$ROOT/package/system/nextui/zlyme/ra-run.sh
+RA=$ROOT/package/system/zlyme-session/ra-run.sh
 if [ -n "${NEXTUI_ROOT:-}" ]; then
 	NROOT=$NEXTUI_ROOT
 else
@@ -123,7 +123,7 @@ export ZLYME_PROXY_GET=$work/proxy-get
 
 cc=${CC:-gcc}
 "$cc" -std=gnu99 -Wall -Wextra -Werror -o "$work/bin/zlyme-pak-spawn" \
-	"$ROOT/package/system/nextui/zlyme/zlyme-pak-spawn.c"
+	"$ROOT/package/system/zlyme-session/zlyme-pak-spawn.c"
 "$cc" -std=gnu99 -Wall -Wextra -Werror -o "$work/lq" "$LQT" "$LQ"
 "$work/lq" >/dev/null
 
@@ -495,27 +495,42 @@ run_pak_cmd "$emu" "/r/a"
 [ "$http_proxy" = from-parent ] || fail "hostile proxy changed the parent"
 printf '%s\n' 'enabled=0' 'protocol=http' 'host=' 'port=' 'valid=1' > "$ZLYME_PROXY_GET"
 
-# Audio export stays a single whitelisted sink assignment.
-mkdir -p "$work/acfg"
+# Audio export uses the live, whitelisted PipeWire route, not saved state.
+# Keep the fixture independent of any running host PipeWire service.
+mkdir -p "$work/acfg" "$work/art"
 cat > "$work/zlyme.conf" << EOF
 ZLYME_STORAGE=$work/astorage
 ZLYME_CFG=$work/acfg
 ZLYME_DEFAULTS=/usr/share/zlyme
 ZLYME_BOOT=/boot
 EOF
+audio_export() {
+	ZLYME_CONF=$work/zlyme.conf ZLYME_PW_RUNTIME=$work/art "$AUDIO" export
+}
+check_audio_export() {
+	out=$(audio_export) || fail "audio export failed"
+	expected=$(printf 'XDG_RUNTIME_DIR=%s; export XDG_RUNTIME_DIR\nPIPEWIRE_RUNTIME_DIR=%s; export PIPEWIRE_RUNTIME_DIR\nZLYME_SINK=%s; export ZLYME_SINK\n' \
+		"$work/art" "$work/art" "$1")
+	[ "$out" = "$expected" ] || fail "audio export: $out"
+	got=$(printf '%s\n' "$out" | (
+		eval "$(cat)"
+		printf '%s' "$ZLYME_SINK"
+	))
+	[ "$got" = "$1" ] || fail "eval of audio export produced $got"
+	[ ! -e "$work/pwned-audio" ] || fail "audio state was executed"
+}
 printf '%s\n' "ZLYME_SINK=codec; touch $work/pwned-audio" > "$work/acfg/audio.conf"
-out=$(ZLYME_CONF=$work/zlyme.conf "$AUDIO" export)
-printf '%s\n' "$out" | grep -qx 'ZLYME_SINK=codec; export ZLYME_SINK' || fail "audio export: $out"
-[ ! -e "$work/pwned-audio" ] || fail "audio state was executed"
-printf '%s\n' "touch $work/pwned-audio" 'ZLYME_SINK=hdmi' > "$work/acfg/audio.conf"
-out=$(ZLYME_CONF=$work/zlyme.conf "$AUDIO" export)
-printf '%s\n' "$out" | grep -qx 'ZLYME_SINK=hdmi; export ZLYME_SINK' || fail "audio hdmi export: $out"
-[ ! -e "$work/pwned-audio" ] || fail "audio command line was executed"
-got=$(ZLYME_CONF=$work/zlyme.conf "$AUDIO" export | (
-	eval "$(cat)"
-	printf '%s' "$ZLYME_SINK"
-))
-[ "$got" = hdmi ] || fail "eval of audio export produced $got"
+printf '%s\n' codec > "$work/art/active"
+check_audio_export codec
+printf '%s\n' "touch $work/pwned-audio" 'ZLYME_SINK=codec' > "$work/acfg/audio.conf"
+printf '%s\n' hdmi > "$work/art/active"
+check_audio_export hdmi
+printf '%s\n' bt > "$work/art/active"
+check_audio_export bt
+rm -f "$work/art/active"
+check_audio_export ""
+printf '%s\n' "codec; touch $work/pwned-audio" > "$work/art/active"
+check_audio_export ""
 
 # ra-run passes the ROM through without evaluating it.
 mkdir -p "$work/xdg/retroarch" "$work/bios" "$work/shared"
@@ -541,6 +556,7 @@ mkdir -p "$work/saves"
 XDG_CONFIG_HOME=$work/xdg BIOS_PATH=$work/bios SAVES_PATH=$work/saves \
 	SHARED_USERDATA_PATH=$work/shared \
 	HOME=$work/home EMU_TAG=GB ZLYME_RESOLVED_ROM="$ra_rom" \
+	ZLYME_RA_POLICY=$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-ra-policy \
 	"$RA" -L "/cores/gambatte_libretro.so" "$ra_rom" 2>/dev/null
 found=0
 i=1

@@ -6,7 +6,7 @@
 # shellcheck disable=SC1007
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
-SEED=$ROOT/package/system/nextui/zlyme/zlyme-stock-seed
+SEED=$ROOT/package/system/zlyme-session/zlyme-stock-seed
 SRC=$ROOT/package/system/zlyme-artbook/special/Recently\ Played/background.png
 SHARE=$ROOT/board/my355/fsoverlay/usr/share/zlyme
 fail() { echo "recent-art: $*" >&2; exit 1; }
@@ -20,8 +20,29 @@ if [ -e "$ROOT/package/system/nextui/paks/Tools/Recent.pak" ] \
 then
 	fail "Recent.pak was added"
 fi
-grep -q '3aff9c42777bf69ff476601b7011b05f753ba8cd' \
-	"$ROOT/package/system/nextui/nextui.mk" || fail "NextUI pin changed"
+# The picture contract is the seed behavior below and the resolver in
+# the selected frontend. The pin is not artwork metadata.
+pin=$(sed -n 's/^NEXTUI_VERSION = //p' "$ROOT/package/system/nextui/nextui.mk" | tr -d '[:space:]')
+printf '%s\n' "$pin" | grep -Eq '^[0-9a-f]{40}$' || fail "NextUI pin is not a commit"
+next=${ZLYME_NEXTUI_SRC:-$ROOT/../NextUI}
+if [ -f "$next/workspace/all/nextui/nextui.c" ]; then
+	# The Art Book job runs this repository as root inside the build
+	# image. Git refuses a checkout owned by the runner unless this
+	# command names that directory. A different path stays untrusted.
+	next=$(CDPATH= cd -- "$next" && pwd -P)
+	pin_err=$(mktemp)
+	if ! got=$(git -C "$next" -c "safe.directory=$next" rev-parse --verify HEAD 2>"$pin_err"); then
+		detail=$(tr '\n' ' ' < "$pin_err")
+		rm -f "$pin_err"
+		fail "could not read the NextUI checkout: $detail"
+	fi
+	rm -f "$pin_err"
+	[ "$got" = "$pin" ] || fail "NextUI checkout $got is not the selected pin"
+	grep -q 'zlyme_recent_bg_choice' "$next/workspace/all/nextui/nextui.c" \
+		|| fail "Recently Played no longer uses the firmware picture"
+	grep -q 'zlyme_recent_user_path' "$next/workspace/all/nextui/nextui.c" \
+		|| fail "Recently Played no longer keeps the card override"
+fi
 if grep -q 'recent-art-seeded' "$SEED"; then
 	fail "the seed still writes a marker"
 fi

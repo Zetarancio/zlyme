@@ -182,7 +182,7 @@ powersave    alias of idle
 
 Callers must not know RK3566 sysfs paths.
 
-The implementation is `package/system/nextui/zlyme/governor.sh`, installed by the nextui package as `/usr/sbin/zlyme-governor`. It is RK3566/my355-specific (OPP list, core hotplug, DMC rates) even though it does not live under `board/my355`. `gpudriver` (`package/system/gpudriver`) is in the same position. A second device must move or parameterize both.
+The implementation is `package/system/zlyme-session/governor.sh`, installed by `zlyme-session` as `/usr/sbin/zlyme-governor`. It is RK3566/my355-specific (OPP list, core hotplug, DMC rates) even though it does not live under `board/my355`. `gpudriver` (`package/system/gpudriver`) is in the same position. A second device must move or parameterize both.
 
 ### `zlyme-led`
 
@@ -226,7 +226,7 @@ as a universal package constant.
 
 A future device can then add its own NextUI platform directory without forking the package recipe.
 
-Runtime code does not read the platform from `device.conf`. `nextui-session` sets `PLATFORM=my355` and `DEVICE=my355` and uses `/storage/Emus/my355` and `/storage/Tools/my355`. `rc.late` copies the NextUI log to `/storage/.config/nextui/my355/logs`. A second device must derive those from `device.conf`.
+Runtime code does not read the platform from `device.conf`. `nextui-session` sets `PLATFORM=my355` and `DEVICE=my355` and uses `/storage/Emus/my355` and `/storage/Tools/my355`. `rc.late` copies the NextUI log to `/storage/.config/nextui/my355/logs` only when NextUI is selected; a native boot does not overwrite that log. A second device must derive those from `device.conf`.
 
 ## Board overlay vs common overlay
 

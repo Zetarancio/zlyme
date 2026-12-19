@@ -59,7 +59,7 @@ out=$(
 		ZLYME_RA_USER_CORES=$work/sys \
 		ZLYME_RA_MINUI=$work/minui.cfg \
 		ZLYME_RA_SAVES=$work/saves.cfg \
-		sh "$ROOT/package/system/nextui/zlyme/ra-run.sh" -L "$work/sys/mgba_libretro.so" "$work/game.gb"
+		sh "$ROOT/package/system/zlyme-session/ra-run.sh" -L "$work/sys/mgba_libretro.so" "$work/game.gb"
 )
 grep -q 'video_fullscreen_x = "1280"' "$work/hdmi.cfg" || fail "RetroArch session omitted 720p"
 grep -q 'video_refresh_rate = "59.940"' "$work/hdmi.cfg" || fail "RetroArch session omitted 59.94"
@@ -83,7 +83,7 @@ XDG_CONFIG_HOME=$work/cfg \
 	ZLYME_RA_USER_CORES=$work/sys \
 	ZLYME_RA_MINUI=$work/minui.cfg \
 	ZLYME_RA_SAVES=$work/saves.cfg \
-	sh "$ROOT/package/system/nextui/zlyme/ra-run.sh" -L "$work/sys/mgba_libretro.so" "$work/game.gb" >/dev/null
+	sh "$ROOT/package/system/zlyme-session/ra-run.sh" -L "$work/sys/mgba_libretro.so" "$work/game.gb" >/dev/null
 [ ! -s "$work/hdmi.cfg" ] || fail "user fullscreen size was replaced"
 after=$(cksum "$work/cfg/retroarch/retroarch.cfg")
 [ "$before" != "$after" ] || fail "test did not change the user file itself"
@@ -102,12 +102,12 @@ XDG_CONFIG_HOME=$work/cfg \
 	ZLYME_RA_MINUI=$work/minui.cfg \
 	ZLYME_RA_SAVES=$work/saves.cfg \
 	ZLYME_HDMI_RA_CFG=$work/hdmi.cfg \
-	sh "$ROOT/package/system/nextui/zlyme/ra-run.sh" -L "$work/sys/mgba_libretro.so" "$work/game.gb" >/dev/null
+	sh "$ROOT/package/system/zlyme-session/ra-run.sh" -L "$work/sys/mgba_libretro.so" "$work/game.gb" >/dev/null
 [ ! -s "$work/hdmi.cfg" ] || fail "gate off wrote a RetroArch mode"
 
-grep -q 'zlyme_hdmi_apply' "$ROOT/package/system/nextui/zlyme/pak-launch.sh" \
+grep -q 'zlyme_hdmi_apply' "$ROOT/package/system/zlyme-session/pak-launch.sh" \
 	|| fail "pak launch does not apply the policy"
-grep -q 'zlyme_hdmi_apply' "$ROOT/package/system/nextui/nextui-session" \
+grep -q 'zlyme_hdmi_apply' "$ROOT/package/system/zlyme-session/zlyme-session" \
 	|| fail "the frontend session does not apply the policy"
 grep -q 'WESTON_CFG' "$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-weston-run" \
 	|| fail "Weston has no gated mode file"

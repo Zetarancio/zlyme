@@ -37,6 +37,8 @@ static time_t prefs_mtime_sec;
 static long prefs_mtime_nsec;
 static off_t prefs_size = -1;
 static int prefs_lock_fd = -1;
+static char prefs_pinned[MAX_PATH];
+static int prefs_pin;
 
 static void trim_field(char *s)
 {
@@ -48,12 +50,38 @@ static void trim_field(char *s)
 		s[--n] = '\0';
 }
 
+/* ZLYME_PREFS_FILE, else the OS file when it exists, else an existing
+ * NextUI file, else the OS file for a new write. The legacy file is
+ * the transitional copy until 21H. One path is written. The lock is
+ * that directory's .zlyme-prefs.lock. zlyme-library.sh and
+ * zlyme-game-cleanup.sh use the same order. */
 static const char *prefs_path(void)
 {
 	const char *env = getenv("ZLYME_PREFS_FILE");
+	const char *cfg;
+	const char *shared;
+	static char canon[MAX_PATH];
+	static char legacy[MAX_PATH];
+	struct stat st;
+
+	if (prefs_pin && prefs_pinned[0])
+		return prefs_pinned;
 	if (env && env[0])
 		return env;
-	return PREFS_FILE;
+	cfg = getenv("ZLYME_CFG");
+	if (!cfg || !cfg[0])
+		cfg = "/storage/.config/zlyme";
+	if (snprintf(canon, sizeof(canon), "%s/zlyme-prefs.txt", cfg) >= (int)sizeof(canon))
+		return PREFS_FILE;
+	if (stat(canon, &st) == 0 && S_ISREG(st.st_mode))
+		return canon;
+	shared = getenv("SHARED_USERDATA_PATH");
+	if (!shared || !shared[0])
+		shared = "/storage/.config/nextui/shared";
+	if (snprintf(legacy, sizeof(legacy), "%s/zlyme-prefs.txt", shared) < (int)sizeof(legacy) &&
+	    stat(legacy, &st) == 0 && S_ISREG(st.st_mode))
+		return legacy;
+	return canon;
 }
 
 static int prefs_dir(char *buf, size_t n)
@@ -112,17 +140,34 @@ static int prefs_lock(void)
 
 	if (prefs_lock_fd >= 0)
 		return 0;
-	if (prefs_dir(dir, sizeof(dir)) != 0)
+	if (snprintf(prefs_pinned, sizeof(prefs_pinned), "%s", prefs_path()) >= (int)sizeof(prefs_pinned))
 		return -1;
-	if (mkdir(dir, 0755) != 0 && errno != EEXIST)
+	prefs_pin = 1;
+	if (prefs_dir(dir, sizeof(dir)) != 0) {
+		prefs_pin = 0;
+		prefs_pinned[0] = '\0';
 		return -1;
-	if (snprintf(path, sizeof(path), "%s/.zlyme-prefs.lock", dir) >= (int)sizeof(path))
+	}
+	if (mkdir(dir, 0755) != 0 && errno != EEXIST) {
+		prefs_pin = 0;
+		prefs_pinned[0] = '\0';
 		return -1;
+	}
+	if (snprintf(path, sizeof(path), "%s/.zlyme-prefs.lock", dir) >= (int)sizeof(path)) {
+		prefs_pin = 0;
+		prefs_pinned[0] = '\0';
+		return -1;
+	}
 	fd = open(path, O_CREAT | O_RDWR, 0644);
-	if (fd < 0)
+	if (fd < 0) {
+		prefs_pin = 0;
+		prefs_pinned[0] = '\0';
 		return -1;
+	}
 	if (flock(fd, LOCK_EX) != 0) {
 		close(fd);
+		prefs_pin = 0;
+		prefs_pinned[0] = '\0';
 		return -1;
 	}
 	prefs_lock_fd = fd;
@@ -136,6 +181,8 @@ static void prefs_unlock(void)
 	flock(prefs_lock_fd, LOCK_UN);
 	close(prefs_lock_fd);
 	prefs_lock_fd = -1;
+	prefs_pin = 0;
+	prefs_pinned[0] = '\0';
 }
 
 void prefsReload(void)

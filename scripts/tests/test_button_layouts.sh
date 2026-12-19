@@ -12,7 +12,7 @@ PP=$ROOT/board/my355/fsoverlay/usr/share/zlyme/emu-defaults/ppsspp.ini
 CTRL=$ROOT/board/my355/fsoverlay/usr/share/zlyme/emu-defaults/controls.ini
 DOL=$ROOT/package/emulators/libretro-dolphin/start_dolphin.sh
 AE=$ROOT/package/emulators/libretro-armsx2/start_armsx2.sh
-SEED=$ROOT/package/system/nextui/zlyme/zlyme-stock-seed
+SEED=$ROOT/package/system/zlyme-session/zlyme-stock-seed
 CLEAN=$ROOT/package/system/nextui/zlyme/zlyme-game-cleanup.sh
 
 awk '
@@ -29,7 +29,7 @@ fi
 grep -q 'menu_swap_ok_cancel_buttons = "false"' "$RA" \
 	|| fail "stock menu_swap_ok_cancel_buttons is not false"
 if grep -q 'menu_swap_ok_cancel_buttons' \
-	"$ROOT/package/system/nextui/zlyme/ra-run.sh"; then
+	"$ROOT/package/system/zlyme-session/ra-run.sh"; then
 	fail "ra-run forces the menu swap from the session file"
 fi
 python3 "$ROOT/scripts/tests/test_retroarch_menu_key.py" || fail "upstream menu key check failed"

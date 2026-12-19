@@ -384,8 +384,23 @@ rom_library() {
 # Delete Game builds its own file list from the selected ROM.
 # It does not read a plan another process could replace.
 
+# Same order as zlyme_prefs.c and zlyme-library.sh.
 prefs_path() {
-	printf '%s\n' "${ZLYME_PREFS_FILE:-$STORAGE/.config/nextui/shared/zlyme-prefs.txt}"
+	_pp_canon=${ZLYME_CFG:-/storage/.config/zlyme}/zlyme-prefs.txt
+	_pp_legacy=${SHARED_USERDATA_PATH:-/storage/.config/nextui/shared}/zlyme-prefs.txt
+	if [ -n "${ZLYME_PREFS_FILE:-}" ]; then
+		printf '%s\n' "$ZLYME_PREFS_FILE"
+		return 0
+	fi
+	if [ -f "$_pp_canon" ]; then
+		printf '%s\n' "$_pp_canon"
+		return 0
+	fi
+	if [ -f "$_pp_legacy" ]; then
+		printf '%s\n' "$_pp_legacy"
+		return 0
+	fi
+	printf '%s\n' "$_pp_canon"
 }
 
 lib_is_present() {

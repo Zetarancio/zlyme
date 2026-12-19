@@ -93,20 +93,20 @@ int zlyme_library_roots(zlyme_strlist *out)
 	if (!file || !file[0])
 		file = "/run/zlyme/libraries";
 	fp = fopen(file, "r");
-	if (fp) {
-		while (fgets(line, sizeof(line), fp)) {
-			trim_inplace(line);
-			strip_trailing_slashes(line);
-			if (!line[0])
-				continue;
-			if (strlist_add(out, line) != 0) {
-				fclose(fp);
-				return -1;
-			}
+	if (!fp)
+		return -1;
+	while (fgets(line, sizeof(line), fp)) {
+		trim_inplace(line);
+		strip_trailing_slashes(line);
+		if (!line[0])
+			continue;
+		if (strlist_add(out, line) != 0) {
+			fclose(fp);
+			return -1;
 		}
-		fclose(fp);
 	}
-	if (out->count == 0 && strlist_add(out, "/storage") != 0)
+	fclose(fp);
+	if (out->count == 0)
 		return -1;
 	return 0;
 }

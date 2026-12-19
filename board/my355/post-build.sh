@@ -59,7 +59,8 @@ fi
 
 if [ -e "${TARGET_DIR}/usr/bin/nextui.elf" ]; then
 	for b in usr/bin/minui.elf usr/lib/libmsettings.so \
-		usr/sbin/nextui-session usr/share/nextui/res/assets@2x.png \
+		usr/sbin/zlyme-session usr/sbin/nextui-session \
+		usr/share/nextui/res/assets@2x.png \
 		usr/share/nextui/res/font1.ttf; do
 		[ -e "${TARGET_DIR}/${b}" ] || note "${b} is missing"
 	done
@@ -403,12 +404,27 @@ rm -f "${TARGET_DIR}/usr/share/zlyme/retroarch/rgui-theme.cfg"
 # nextui.mk hashes the PAK tree when calibrate.elf is installed.
 # Target finalize strips that ELF afterward, so recompute the stamp
 # from the binaries that actually ship.
+# Native-only development images name the shell here. The product
+# image selects NextUI and must not keep a stale marker.
+_frontend_marker="${TARGET_DIR}/usr/share/zlyme/frontend"
+if br2_selected BR2_PACKAGE_NEXTUI || ! br2_selected BR2_PACKAGE_ZLYME_UI; then
+	rm -f "${_frontend_marker}"
+else
+	mkdir -p "${TARGET_DIR}/usr/share/zlyme"
+	printf '%s\n' 'name=zlyme-ui' > "${_frontend_marker}"
+fi
+
 if br2_selected BR2_PACKAGE_NEXTUI; then
 	paks_ver="$(cd "$(dirname "$0")/../../package/system/nextui" && pwd)/paks-version.sh"
 	sh "$paks_ver" \
 		"${TARGET_DIR}/usr/share/nextui/paks" \
 		"${TARGET_DIR}/usr/share/nextui/paks-version.txt"
-	core_sync="$(cd "$(dirname "$0")/../../package/system/nextui/zlyme" && pwd)/zlyme-core-sync"
+fi
+# zlyme-core-sync belongs to zlyme-session. The stamp is the shipped
+# core set, not a NextUI pak version. The minimal image selects neither
+# this package nor the libretro cores.
+if br2_selected BR2_PACKAGE_ZLYME_SESSION; then
+	core_sync="$(cd "$(dirname "$0")/../../package/system/zlyme-session" && pwd)/zlyme-core-sync"
 	if [ -d "${TARGET_DIR}/usr/lib/libretro" ]; then
 		sh "$core_sync" stamp \
 			"${TARGET_DIR}/usr/lib/libretro" \

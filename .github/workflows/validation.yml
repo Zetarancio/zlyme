@@ -41,6 +41,8 @@ jobs:
             sudo apt-get install -y tzdata
           fi
           python3 scripts/tests/test_timezone_selector.py
+          python3 scripts/tests/test_zone_tab_ownership.py
+          python3 scripts/tests/test_native_defconfig.py
           python3 scripts/tests/test_zlyme_release.py
           sh scripts/tests/test_build_publish_gate.sh
           sh scripts/tests/test_build_job_permissions.sh
@@ -62,6 +64,24 @@ jobs:
           python3 scripts/tests/test_rootfs_reconciliation.py
           python3 scripts/tests/test_squashfs_path_list.py
           sh scripts/tests/test_dependabot_config.sh
+          sh scripts/tests/test_frontend_ready.sh
+          sh scripts/tests/test_session_latch.sh
+          sh scripts/tests/test_library_generation.sh
+          sh scripts/tests/test_brightness.sh
+          sh scripts/tests/test_ra_policy.sh
+          sh scripts/tests/test_zlyme_ui_shell.sh
+          sh scripts/tests/test_zlyme_led_battery.sh
+          sh scripts/tests/test_zlyme_radio_status.sh
+          # The audio regression executes the actual WirePlumber Lua hook.
+          if ! command -v lua >/dev/null 2>&1 && ! command -v lua5.4 >/dev/null 2>&1 && ! command -v luajit >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends lua5.4
+          fi
+          sh scripts/tests/test_audio_levels.sh
+          # Synthetic udev events need an isolated user/mount namespace.
+          # Ubuntu hosted runners deny uid_map; keep that check local.
+          ZLYME_UDEV_NAMESPACE=0 sh scripts/tests/test_pipewire_service.sh
+          sh scripts/tests/test_launch_prep.sh
 
   artbook-changes:
     runs-on: ubuntu-24.04
@@ -129,7 +149,8 @@ jobs:
               scripts/tests/test_artbook.sh|\
               scripts/tests/test_artbook_rootfs.sh|\
               scripts/tests/test_recent_art.sh|\
-              package/system/nextui/zlyme/zlyme-stock-seed|\
+              package/system/nextui/nextui.mk|\
+              package/system/zlyme-session/zlyme-stock-seed|\
               board/my355/assert-input-rootfs.sh|\
               .github/workflows/artbook.yml|\
               .github/workflows/validation.yml)

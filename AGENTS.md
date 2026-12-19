@@ -145,7 +145,7 @@ For a nontrivial bug fix or design choice, follow the upstream-first procedure i
 5. Validate with the narrowest useful test.
 6. Inspect the final diff for unrelated modifications.
 
-After a nontrivial implementation change, and after the relevant tests, perform an independent post-change review against the recorded baseline before finalizing or committing. A high-risk change, as named in `docs/AUDITING.md`, requires this review. A typo, a comment, a documentation-only edit, or a behavior-neutral metadata change may skip it. Say why it was skipped.
+After a nontrivial implementation change, and after the relevant tests, perform an independent post-change review against the recorded baseline before finalizing or committing. A high-risk change, as named in `docs/AUDITING.md`, requires this review. A typo, a comment, a documentation-only edit, or a behavior-neutral metadata change may skip it. Say why it was skipped. A change to a requirement in `AGENTS.md`, `docs/ENGINEERING_PRINCIPLES.md`, `docs/ARCHITECTURE.md`, `docs/architecture/audio.md`, `docs/WRITING.md`, `docs/AUDITING.md`, `docs/DEVELOPMENT.md`, `docs/DEVICE_PORTING.md`, `docs/UPSTREAMS.md`, `docs/OPERATIONS.md`, or `docs/MAINTENANCE.md` does not use that skip. Wording that leaves the requirement the same may skip the reviewer, and the commit says why.
 
 That review is not a dedicated audit. `docs/AUDITING.md` applies only when its own trigger conditions are met.
 
@@ -253,6 +253,24 @@ Keep ownership and cleanup obvious.
 
 Project-owned C/C++ should compile cleanly with at least `-Wall -Wextra` where practical.
 
+## Native UI
+
+The native shell is C++17, RmlUi, and SDL3. These rules apply to the screens that exist and to a later native screen:
+
+- C++ owns application state, focus, navigation, actions, and values.
+- RML owns the element hierarchy.
+- RCSS owns presentation and layout.
+- RmlUi calculates element positions and dimensions.
+- SDL3 owns display presentation and input integration.
+- A parent container places its children. Prefer normal flow, flexible layout, and parent-relative sizing.
+- A fixed length is an intentional design constraint, such as the 64 px rail, the 320 px list column, a 54 px row, or an 18 px thumb.
+- Do not copy the same length into both application code and a stylesheet.
+- Absolute positioning is for an overlay, background artwork, or an element anchored to its containing box.
+- Do not add a C++ layout engine, and do not add a second frontend for another resolution.
+- The production logical composition stays 640×480 until a later display gate. A future scale is one renderer logical presentation. Do not also scale the RmlUi context.
+- Reuse a function, caller, or component that already owns the behavior. `docs/ENGINEERING_PRINCIPLES.md` section 11 is the rule: extract shared code when the duplicated behavior has the same reason to change, and do not merge unrelated subsystems.
+- Standard interface glyphs come from one pinned open-source family. This shell uses Tabler Icons. Do not draw a new glyph for a symbol that family already provides. Keep the upstream license, the selected revision, and the recorded raster command.
+
 ## Runtime
 
 Distinguish mandatory hardware from optional features.
@@ -315,6 +333,8 @@ Do not assume source availability means redistribution permission.
 
 Do not remove copyright or license notices.
 
+Attribute original maintainer work to Zetarancio or Zlyme contributors. Do not introduce the maintainer's personal identity into repository content, commit metadata or generated artifacts. Preserve third-party attribution and license notices.
+
 A third-party or vendor binary with no usable license text may be redistributed only when every one of these is true:
 
 - the maintainer explicitly chose to redistribute that specific artifact;
@@ -333,7 +353,7 @@ Two artifacts are the current exceptions. `package/system/zlyme-preloader/preloa
 
 ## Validation
 
-Run the narrowest applicable checks first.
+Run the narrowest applicable checks first. The approved behavior and the architecture decide the implementation. A test guards that behavior. It does not define it, and a host test is not hardware acceptance. The detail is in `docs/ENGINEERING_PRINCIPLES.md`.
 
 Examples:
 - Buildroot external-tree checks for package metadata/style.

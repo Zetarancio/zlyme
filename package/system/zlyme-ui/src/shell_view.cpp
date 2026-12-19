@@ -1,0 +1,4937 @@
+// Opt-in native shell. Original work, MIT.
+// Native presentation follows the approved prototype; visual acceptance remains open.
+// No private prototype source or PolyForm palette is included.
+// The default face is Atkinson Hyperlegible. DejaVu Sans loads only if that
+// face is missing. ZLYME_UI_FONT overrides both.
+
+#include "shell_view.h"
+
+#include "launch_record.h"
+#include "library.h"
+#include "prefs.h"
+#include "recents.h"
+#include "shell_model.h"
+
+#include "deadline.h"
+#include "frontend_ready.h"
+#include "os_status.h"
+#include "probe_result.h"
+#include "screenshot_path.h"
+#include "session_error.h"
+
+#include "RmlUi_Backend.h"
+
+#include <RmlUi/Core/Context.h>
+#include <RmlUi/Core/Core.h>
+#include <RmlUi/Core/Element.h>
+#include <RmlUi/Core/ElementDocument.h>
+
+#include <SDL3/SDL.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cctype>
+#include <deque>
+#include <chrono>
+#include <condition_variable>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/stat.h>
+#include <sys/inotify.h>
+#include <time.h>
+#include <unistd.h>
+
+namespace zlyme {
+namespace {
+
+Model model;
+bool dirty = true;
+
+struct RailView {
+    LinkState wifi = LinkState::Unknown;
+    LinkState bluetooth = LinkState::Unknown;
+    bool battery_known = false;
+    int battery = -1;
+    int charging = -1;
+    bool seen = false;
+};
+RailView rail_view;
+std::string clock_shown;
+bool rail_dirty = false;
+#ifdef ZLYME_UI_HOST_TEST
+int list_builds = 0;
+int rail_applies = 0;
+int rail_builds_prev = -1;
+int rail_builds_now = -1;
+#endif
+bool try_launch();
+bool open_collection_entry();
+bool open_recent_entry();
+void start_quick(int row, int direction);
+void start_quick_read();
+void stop_quick();
+void stop_prefs();
+void note_prefs_choice(const GameRow& game, const Publication& seen, const std::string& emulator, bool available);
+void stop_pico();
+void abandon_launch();
+std::string about_rml();
+void cycle_emulator(int direction);
+std::vector<std::string> emulator_choices(const std::string& tag, bool fresh = false, bool* blocked = nullptr,
+                                          const std::string& identity = {}, std::uint64_t serial = 0,
+                                          PicoAnswer* native_state = nullptr, bool* native_seen = nullptr,
+                                          const std::string& launch_backend = {});
+void apply_return_record();
+void reapply_saved_game();
+bool sync_lists();
+std::string storage_rml();
+std::string controllers_rml();
+void paint_hud(Rml::ElementDocument* document);
+const GameRow* selected_game();
+std::string quick_lines[7] = {"unread", "unread", "unread", "unread", "unread", "unread", "unread"};
+std::string quick_saved[7] = {"unread", "unread", "unread", "unread", "unread", "unread", "unread"};
+std::string quick_effective[7] = {"unread", "unread", "unread", "unread", "unread", "unread", "unread"};
+std::mutex quick_mu;
+std::thread quick_thread;
+std::thread quick_read_thread;
+std::atomic<bool> quick_running{false};
+std::atomic<bool> quick_reading{false};
+std::atomic<bool> quick_press_pending{false};
+#ifdef ZLYME_UI_HOST_TEST
+std::atomic<int> quick_deferred{0};
+std::atomic<int> host_overlap{0};
+std::string host_shot_path;
+std::string host_box_path;
+Rml::ElementDocument* host_document = nullptr;
+#endif
+std::atomic<int> quick_press_row{-1};
+std::atomic<int> quick_press_direction{0};
+std::atomic<bool> quick_dirty{false};
+std::atomic<bool> prefs_dirty{false};
+std::atomic<bool> quick_cancel{false};
+std::atomic<bool> quick_expect{false};
+bool selection_held = false;
+bool frame_painted = false;
+int frame_nodes = 0;
+std::atomic<bool> accept_pad{false};
+StatusWorker* active_worker = nullptr;
+
+enum class PadNote { Up, Down, Left, Right, Confirm, Back, Menu, Added, Removed };
+
+struct Note {
+    PadNote kind;
+    SDL_JoystickID id;
+};
+
+std::mutex pad_mu;
+std::vector<Note> pad_notes;
+
+struct OpenPad {
+    SDL_JoystickID id;
+    SDL_Gamepad* pad;
+};
+
+std::string ttf_family(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in)
+        return {};
+    auto u16 = [&](uint16_t* out) {
+        unsigned char b[2];
+        if (!in.read(reinterpret_cast<char*>(b), 2))
+            return false;
+        *out = static_cast<uint16_t>((b[0] << 8) | b[1]);
+        return true;
+    };
+    auto u32 = [&](uint32_t* out) {
+        unsigned char b[4];
+        if (!in.read(reinterpret_cast<char*>(b), 4))
+            return false;
+        *out = (uint32_t(b[0]) << 24) | (uint32_t(b[1]) << 16) | (uint32_t(b[2]) << 8) | b[3];
+        return true;
+    };
+    uint32_t scaler = 0;
+    uint16_t tables = 0;
+    if (!u32(&scaler) || !u16(&tables))
+        return {};
+    in.seekg(6, std::ios::cur);
+    uint32_t name_at = 0;
+    for (uint16_t i = 0; i < tables; ++i) {
+        char tag[4];
+        uint32_t offset = 0;
+        if (!in.read(tag, 4))
+            return {};
+        in.seekg(4, std::ios::cur);
+        if (!u32(&offset))
+            return {};
+        in.seekg(4, std::ios::cur);
+        if (std::string(tag, 4) == "name")
+            name_at = offset;
+    }
+    if (name_at == 0 || !in.seekg(name_at))
+        return {};
+    uint16_t count = 0;
+    uint16_t string_offset = 0;
+    if (!u16(&count) || !u16(&count) || !u16(&string_offset))
+        return {};
+    for (uint16_t i = 0; i < count; ++i) {
+        uint16_t platform = 0;
+        uint16_t encoding = 0;
+        uint16_t language = 0;
+        uint16_t name_id = 0;
+        uint16_t length = 0;
+        uint16_t offset = 0;
+        if (!u16(&platform) || !u16(&encoding) || !u16(&language) || !u16(&name_id) || !u16(&length) ||
+            !u16(&offset))
+            return {};
+        if (name_id != 1 || platform != 3 || encoding != 1 || (length % 2) != 0)
+            continue;
+        const auto mark = in.tellg();
+        in.seekg(name_at + string_offset + offset);
+        std::string family;
+        for (uint16_t n = 0; n < length; n += 2) {
+            uint16_t unit = 0;
+            if (!u16(&unit))
+                return {};
+            if (unit < 128)
+                family.push_back(static_cast<char>(unit));
+        }
+        in.seekg(mark);
+        if (!family.empty())
+            return family;
+    }
+    return {};
+}
+
+std::string theme_dir() {
+    if (const char* env = std::getenv("ZLYME_UI_THEME"))
+        if (env[0] != '\0')
+            return env;
+    return "/usr/share/zlyme/ui";
+}
+
+void push_note(PadNote kind, SDL_JoystickID id) {
+    std::lock_guard<std::mutex> lock(pad_mu);
+    pad_notes.push_back(Note{kind, id});
+}
+
+bool watch_pad(void* /*userdata*/, SDL_Event* event) {
+    if (event == nullptr)
+        return false;
+    if (event->type == SDL_EVENT_GAMEPAD_ADDED) {
+        push_note(PadNote::Added, event->gdevice.which);
+        return false;
+    }
+    if (event->type == SDL_EVENT_GAMEPAD_REMOVED) {
+        push_note(PadNote::Removed, event->gdevice.which);
+        return false;
+    }
+    if (!accept_pad.load() || event->type != SDL_EVENT_GAMEPAD_BUTTON_DOWN)
+        return false;
+    PadNote kind = PadNote::Up;
+    switch (event->gbutton.button) {
+    case SDL_GAMEPAD_BUTTON_DPAD_UP:
+        kind = PadNote::Up;
+        break;
+    case SDL_GAMEPAD_BUTTON_DPAD_DOWN:
+        kind = PadNote::Down;
+        break;
+    case SDL_GAMEPAD_BUTTON_DPAD_LEFT:
+        kind = PadNote::Left;
+        break;
+    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT:
+        kind = PadNote::Right;
+        break;
+    case SDL_GAMEPAD_BUTTON_SOUTH:
+        kind = PadNote::Confirm;
+        break;
+    case SDL_GAMEPAD_BUTTON_EAST:
+        kind = PadNote::Back;
+        break;
+    case SDL_GAMEPAD_BUTTON_GUIDE:
+        kind = PadNote::Menu;
+        break;
+    default:
+        return false;
+    }
+    push_note(kind, event->gbutton.which);
+    return false;
+}
+
+void open_current_pads(std::vector<OpenPad>* pads) {
+    int count = 0;
+    SDL_JoystickID* ids = SDL_GetGamepads(&count);
+    if (ids == nullptr)
+        return;
+    for (int n = 0; n < count; ++n) {
+        bool seen = false;
+        for (const OpenPad& have : *pads) {
+            if (have.id == ids[n]) {
+                seen = true;
+                break;
+            }
+        }
+        if (!seen) {
+            if (SDL_Gamepad* pad = SDL_OpenGamepad(ids[n]))
+                pads->push_back(OpenPad{ids[n], pad});
+        }
+    }
+    SDL_free(ids);
+}
+
+Status begin_pending(void* /*ctx*/) {
+    if (active_worker != nullptr)
+        active_worker->request();
+    Status status;
+    status.volume_state = Reading::Pending;
+    status.brightness_state = Reading::Pending;
+    return status;
+}
+
+std::string session_error_text;
+
+bool on_key(Rml::Context* /*context*/, Rml::Input::KeyIdentifier key, int /*modifier*/,
+            float /*scale*/, bool priority) {
+    // High priority runs first. Returning false consumes the key so the
+    // low-priority call does not perform the action again.
+    if (!priority)
+        return true;
+    Action action = Action::Tick;
+    switch (key) {
+    case Rml::Input::KI_UP:
+        action = Action::Up;
+        break;
+    case Rml::Input::KI_DOWN:
+        action = Action::Down;
+        break;
+    case Rml::Input::KI_LEFT:
+        action = Action::Left;
+        break;
+    case Rml::Input::KI_RIGHT:
+        action = Action::Right;
+        break;
+    case Rml::Input::KI_F1:
+        action = Action::Menu;
+        break;
+    case Rml::Input::KI_RETURN:
+        action = Action::Confirm;
+        break;
+    case Rml::Input::KI_BACK:
+    case Rml::Input::KI_ESCAPE:
+        action = Action::Back;
+        break;
+    default:
+        return true;
+    }
+    const bool content = model.focus == Focus::Content;
+    if (!session_error_text.empty()) {
+        if (action == Action::Confirm || action == Action::Back)
+            session_error_text.clear();
+        dirty = true;
+        return false;
+    }
+    if (content && model.screen == Screen::Details && action == Action::Confirm) {
+        if (!selection_held && try_launch())
+            model.quit = true;
+        dirty = true;
+        return false;
+    }
+    if (content && model.screen == Screen::Collection && action == Action::Confirm) {
+        if (!selection_held)
+            open_collection_entry();
+        dirty = true;
+        return false;
+    }
+    if (content && model.screen == Screen::Recents && action == Action::Confirm) {
+        if (!selection_held)
+            open_recent_entry();
+        dirty = true;
+        return false;
+    }
+    if (content && model.screen == Screen::Quick) {
+        const bool slider = model.row == 0 || model.row == 1;
+        const bool tile = model.row >= 2 && model.row <= 6;
+        if (slider && (action == Action::Left || action == Action::Right)) {
+            start_quick(model.row, action == Action::Left ? -1 : 1);
+            dirty = true;
+            return false;
+        }
+        if (tile && action == Action::Confirm) {
+            start_quick(model.row, 1);
+            dirty = true;
+            return false;
+        }
+    }
+    if (content && model.screen == Screen::Details && (action == Action::Left || action == Action::Right)) {
+        cycle_emulator(action == Action::Right ? 1 : -1);
+        dirty = true;
+        return false;
+    }
+    if (!(model.focus == Focus::Rail && (action == Action::Up || action == Action::Down)))
+        note_navigation(&selection_held, model.screen, action);
+    const Screen was = model.screen;
+    const Focus was_focus = model.focus;
+    apply_action(&model, action, begin_pending, nullptr);
+    if (was_focus == Focus::Rail && model.focus == Focus::Content && model.screen == Screen::Games)
+        reapply_saved_game();
+    if (was == Screen::Quick && model.screen != Screen::Quick)
+        sync_lists();
+    if (was == Screen::Details && model.screen != Screen::Details && model.screen != Screen::Quick)
+        abandon_launch();
+    if (was != Screen::Quick && model.screen == Screen::Quick)
+        start_quick_read();
+    dirty = true;
+    return false;
+}
+
+void apply_note(const Note& note, std::vector<OpenPad>* pads, StatusWorker* worker) {
+    if (note.kind == PadNote::Added) {
+        bool seen = false;
+        for (const OpenPad& have : *pads) {
+            if (have.id == note.id)
+                seen = true;
+        }
+        if (!seen) {
+            if (SDL_Gamepad* pad = SDL_OpenGamepad(note.id))
+                pads->push_back(OpenPad{note.id, pad});
+        }
+        return;
+    }
+    if (note.kind == PadNote::Removed) {
+        for (size_t i = 0; i < pads->size(); ++i) {
+            if ((*pads)[i].id != note.id)
+                continue;
+            SDL_CloseGamepad((*pads)[i].pad);
+            pads->erase(pads->begin() + static_cast<std::ptrdiff_t>(i));
+            break;
+        }
+        return;
+    }
+    Action action = Action::Up;
+    if (note.kind == PadNote::Down)
+        action = Action::Down;
+    else if (note.kind == PadNote::Left)
+        action = Action::Left;
+    else if (note.kind == PadNote::Right)
+        action = Action::Right;
+    else if (note.kind == PadNote::Confirm)
+        action = Action::Confirm;
+    else if (note.kind == PadNote::Back)
+        action = Action::Back;
+    else if (note.kind == PadNote::Menu)
+        action = Action::Menu;
+    const bool content = model.focus == Focus::Content;
+    if (!session_error_text.empty()) {
+        if (action == Action::Confirm || action == Action::Back)
+            session_error_text.clear();
+        dirty = true;
+        return;
+    }
+    if (content && model.screen == Screen::Details && action == Action::Confirm) {
+        if (!selection_held && try_launch())
+            model.quit = true;
+        dirty = true;
+        return;
+    }
+    if (content && model.screen == Screen::Collection && action == Action::Confirm) {
+        if (!selection_held)
+            open_collection_entry();
+        dirty = true;
+        return;
+    }
+    if (content && model.screen == Screen::Recents && action == Action::Confirm) {
+        if (!selection_held)
+            open_recent_entry();
+        dirty = true;
+        return;
+    }
+    if (content && model.screen == Screen::Quick) {
+        const bool slider = model.row == 0 || model.row == 1;
+        const bool tile = model.row >= 2 && model.row <= 6;
+        if (slider && (action == Action::Left || action == Action::Right)) {
+            start_quick(model.row, action == Action::Left ? -1 : 1);
+            dirty = true;
+            return;
+        }
+        if (tile && action == Action::Confirm) {
+            start_quick(model.row, 1);
+            dirty = true;
+            return;
+        }
+    }
+    if (content && model.screen == Screen::Details && (action == Action::Left || action == Action::Right)) {
+        cycle_emulator(action == Action::Right ? 1 : -1);
+        dirty = true;
+        return;
+    }
+    if (!(model.focus == Focus::Rail && (action == Action::Up || action == Action::Down)))
+        note_navigation(&selection_held, model.screen, action);
+    const Screen was = model.screen;
+    const Focus was_focus = model.focus;
+    apply_action(&model, action, begin_pending, worker);
+    if (was_focus == Focus::Rail && model.focus == Focus::Content && model.screen == Screen::Games)
+        reapply_saved_game();
+    if (was == Screen::Quick && model.screen != Screen::Quick)
+        sync_lists();
+    if (was == Screen::Details && model.screen != Screen::Details && model.screen != Screen::Quick)
+        abandon_launch();
+    if (was != Screen::Quick && model.screen == Screen::Quick)
+        start_quick_read();
+    dirty = true;
+}
+
+void drain_pads(std::vector<OpenPad>* pads, StatusWorker* worker) {
+    std::vector<Note> notes;
+    {
+        std::lock_guard<std::mutex> lock(pad_mu);
+        notes.swap(pad_notes);
+    }
+    for (const Note& note : notes)
+        apply_note(note, pads, worker);
+}
+
+std::string reading_text(const char* label, Reading state, int value) {
+    if (state == Reading::Ready)
+        return std::string(label) + " " + std::to_string(value);
+    if (state == Reading::Missing)
+        return std::string(label) + " unavailable";
+    return std::string(label) + " pending";
+}
+
+struct ScanState {
+    std::mutex mu;
+    std::condition_variable cv;
+    std::atomic<bool> cancel{false};
+    std::atomic<bool> done{false};
+    bool drop = false;
+    std::uint64_t id = 0;
+    LibraryView view;
+};
+
+LibraryView library_view;
+bool library_ready = false;
+std::mutex library_mu;
+std::mutex sdl_wake_mu;
+std::atomic<bool> wake_live{true};
+
+void wake_shell(std::uint32_t event_type) {
+    if (!wake_live.load() || event_type == 0)
+        return;
+    std::lock_guard<std::mutex> wake(sdl_wake_mu);
+    if (!wake_live.load())
+        return;
+    SDL_Event event{};
+    event.type = event_type;
+    SDL_PushEvent(&event);
+}
+std::thread library_thread;
+std::shared_ptr<ScanState> scan_state;
+std::atomic<bool> library_scanning{false};
+
+struct PlaylistState {
+    std::mutex mu;
+    std::condition_variable cv;
+    std::atomic<bool> done{false};
+    std::string key;
+    PlaylistView view;
+};
+std::thread playlist_thread;
+std::shared_ptr<PlaylistState> playlist_state;
+std::thread playlist_obsolete_thread;
+std::shared_ptr<PlaylistState> playlist_obsolete_state;
+PlaylistView playlist_cache;
+std::string playlist_cache_key;
+bool playlist_ready = false;
+
+struct ControllersView {
+    bool pending = true;
+    bool input_ok = false;
+    bool input_unavailable = false;
+    int manage = -1;
+    std::string builtin;
+    std::string devices;
+    bool cal_ok = false;
+    std::string deadzone_left;
+    std::string deadzone_right;
+    std::string left_file = "absent";
+    std::string right_file = "absent";
+    std::string left_active;
+    std::string right_active;
+};
+struct ControllersState {
+    std::mutex mu;
+    std::condition_variable cv;
+    std::atomic<bool> done{false};
+    ControllersView view;
+};
+std::thread controllers_thread;
+std::shared_ptr<ControllersState> controllers_state;
+ControllersView controllers_cache;
+bool controllers_ready = false;
+bool controllers_visit = false;
+std::string hud_kind;
+std::string hud_value;
+int hud_percent = -1;
+std::uint64_t hud_until = 0;
+std::atomic<bool> controllers_cancel{false};
+std::atomic<bool> library_refresh{false};
+bool library_retry = false;
+std::uint64_t request_id = 0;
+std::uint64_t library_serial = 0;
+std::uint64_t applied_serial = 0;
+std::string selected_tag;
+std::string selected_library;
+std::string selected_relative;
+std::string selected_volume;
+std::string selected_collection_owner;
+std::string selected_collection_name;
+std::string selected_collection_volume;
+std::string selected_entry_key;
+int selected_entry_seen = -1;
+bool return_pending = false;
+GenerationKind selected_kind = GenerationKind::Absent;
+int selected_generation = 0;
+std::thread watch_thread;
+int watch_wake = -1;
+
+std::string registry_path() {
+    if (const char* env = std::getenv("ZLYME_LIBRARIES_FILE"))
+        return env;
+    return "/run/zlyme/libraries";
+}
+
+std::string generation_path() {
+    if (const char* env = std::getenv("ZLYME_BIOS_GENERATION"))
+        return env;
+    return "/run/zlyme/bios-generation";
+}
+
+std::string systems_dir() {
+    if (const char* env = std::getenv("ZLYME_SYSTEMS_DIR"))
+        return env;
+    return "/usr/share/zlyme/systems";
+}
+
+const GameRow* game_at(const std::string& tag, int index) {
+    int seen = 0;
+    for (const GameRow& game : library_view.games) {
+        if (game.tag != tag)
+            continue;
+        if (seen == index)
+            return &game;
+        seen += 1;
+    }
+    return nullptr;
+}
+
+int games_for(const std::string& tag) {
+    int count = 0;
+    for (const GameRow& game : library_view.games) {
+        if (game.tag == tag)
+            count += 1;
+    }
+    return count;
+}
+
+void request_library(StatusWorker* worker, bool force) {
+    if (library_scanning.load())
+        return;
+    if (library_ready && !force && !library_retry)
+        return;
+    library_retry = false;
+    if (library_thread.joinable())
+        library_thread.join();
+    auto state = std::make_shared<ScanState>();
+    state->id = ++request_id;
+    scan_state = state;
+    library_scanning.store(true);
+    {
+        std::lock_guard<std::mutex> lock(library_mu);
+        library_ready = false;
+    }
+    dirty = true;
+    const Uint32 event_type = worker != nullptr ? worker->event_type() : 0;
+    library_thread = std::thread([state, event_type] {
+        LibraryView view = scan_libraries(registry_path(), generation_path(), systems_dir(), &state->cancel);
+        const bool drop = state->cancel.load() || view.cancelled || view.stale ||
+                          !same_publication(view.seen, read_publication(registry_path(), generation_path()));
+        {
+            std::lock_guard<std::mutex> lock(state->mu);
+            state->drop = drop;
+            if (!drop)
+                state->view = std::move(view);
+        }
+        state->done.store(true);
+        state->cv.notify_all();
+        wake_shell(event_type);
+    });
+}
+
+void reapply_saved_game() {
+    if (selection_held || selected_tag.empty() || model.screen != Screen::Games)
+        return;
+    std::lock_guard<std::mutex> lock(library_mu);
+    const bool generation_changed = library_view.generation_kind != selected_kind ||
+                                    library_view.generation != selected_generation;
+    const int restored = find_game_row(library_view, selected_tag, selected_library, selected_relative,
+                                       selected_volume, generation_changed);
+    if (restored < 0)
+        return;
+    const int system = find_system(library_view, selected_tag);
+    if (system >= 0)
+        model.system_index = system;
+    model.row = restored;
+    model.games_row = restored;
+    model.games_place = Screen::Games;
+    if (system >= 0 && system < static_cast<int>(library_view.systems.size()))
+        model.list_count = games_for(library_view.systems[static_cast<size_t>(system)].tag);
+    model.games_count = model.list_count;
+    reveal_selection(&model);
+}
+
+void apply_return_record() {
+    static bool consumed = false;
+    if (consumed)
+        return;
+    const char* session = std::getenv("ZLYME_UI_SESSION");
+    if (session == nullptr || std::strcmp(session, "1") != 0)
+        return;
+    const char* env = std::getenv("ZLYME_UI_RETURN");
+    const std::string path = (env != nullptr && env[0] != '\0') ? env : "/run/zlyme/ui-return";
+    std::ifstream in(path);
+    if (!in)
+        return;
+    consumed = true;
+    std::string library;
+    std::string relative;
+    std::string volume;
+    std::string tag;
+    std::string line;
+    while (std::getline(in, line)) {
+        auto take = [&](const char* key, std::string* out) {
+            const std::string prefix = std::string(key) + "=";
+            if (line.compare(0, prefix.size(), prefix) == 0)
+                *out = line.substr(prefix.size());
+        };
+        take("library", &library);
+        take("relative", &relative);
+        take("volume", &volume);
+        take("tag", &tag);
+    }
+    in.close();
+    unlink(path.c_str());
+    return_pending = false;
+    if (library.empty() || relative.empty() || volume.empty() || tag.empty())
+        return;
+    const int system = find_system(library_view, tag);
+    const int row = system < 0 ? -1 : find_game_row(library_view, tag, library, relative, volume, true);
+    selected_tag = tag;
+    selected_library = library;
+    selected_relative = relative;
+    selected_volume = volume;
+    selected_kind = library_view.generation_kind;
+    selected_generation = library_view.generation;
+    if (system < 0 || row < 0) {
+        selection_held = true;
+        model.screen = Screen::Details;
+        model.back_screen = Screen::Games;
+        return;
+    }
+    model.system_index = system;
+    model.row = row;
+    model.screen = Screen::Details;
+    model.back_screen = Screen::Games;
+    selection_held = false;
+}
+
+std::string playlist_key(const GameRow& game, std::uint64_t serial, GenerationKind kind, int generation) {
+    return game.path + "\n" + game.volume_id + "\n" + std::to_string(serial) + "\n" +
+           std::to_string(static_cast<int>(kind)) + "\n" + std::to_string(generation);
+}
+
+std::string current_playlist_key_locked(const GameRow& game) {
+    return playlist_key(game, library_serial, library_view.generation_kind, library_view.generation);
+}
+
+void reap_obsolete_playlist() {
+    if (playlist_obsolete_state == nullptr || !playlist_obsolete_state->done.load())
+        return;
+    if (playlist_obsolete_thread.joinable())
+        playlist_obsolete_thread.join();
+    playlist_obsolete_state.reset();
+}
+
+void take_playlist() {
+    reap_obsolete_playlist();
+    if (playlist_state == nullptr || !playlist_state->done.load())
+        return;
+    std::string finished_key;
+    PlaylistView finished;
+    {
+        std::lock_guard<std::mutex> lock(playlist_state->mu);
+        finished_key = playlist_state->key;
+        finished = playlist_state->view;
+    }
+    if (playlist_thread.joinable())
+        playlist_thread.join();
+    playlist_state.reset();
+    std::string want;
+    {
+        std::lock_guard<std::mutex> lock(library_mu);
+        if (model.screen == Screen::Details) {
+            if (const GameRow* game = selected_game())
+                want = current_playlist_key_locked(*game);
+        }
+    }
+    if (!want.empty() && finished_key == want) {
+        playlist_cache = std::move(finished);
+        playlist_cache_key = finished_key;
+        playlist_ready = true;
+    } else {
+        playlist_ready = false;
+        playlist_cache_key.clear();
+    }
+    dirty = true;
+}
+
+void request_playlist(StatusWorker* worker, const GameRow& game, const std::string& key) {
+    reap_obsolete_playlist();
+    if (playlist_ready && playlist_cache_key == key)
+        return;
+    if (playlist_state != nullptr && playlist_state->key == key)
+        return;
+    if (playlist_state != nullptr && !playlist_state->done.load()) {
+        if (playlist_obsolete_state != nullptr && !playlist_obsolete_state->done.load())
+            return;
+        if (playlist_obsolete_thread.joinable())
+            playlist_obsolete_thread.join();
+        playlist_obsolete_thread = std::move(playlist_thread);
+        playlist_obsolete_state = playlist_state;
+        playlist_state.reset();
+    } else if (playlist_thread.joinable()) {
+        playlist_thread.join();
+    }
+    auto state = std::make_shared<PlaylistState>();
+    state->key = key;
+    playlist_state = state;
+    playlist_ready = false;
+    const Uint32 event_type = worker != nullptr ? worker->event_type() : 0;
+    GameRow copy = game;
+    playlist_thread = std::thread([state, copy, event_type] {
+        PlaylistView view = playlist_view(copy);
+        {
+            std::lock_guard<std::mutex> lock(state->mu);
+            state->view = std::move(view);
+        }
+        state->done.store(true);
+        state->cv.notify_all();
+        wake_shell(event_type);
+    });
+}
+
+PlaylistView current_playlist(const GameRow& game) {
+    if (playlist_ready && playlist_cache_key == current_playlist_key_locked(game))
+        return playlist_cache;
+    return {};
+}
+
+void take_library() {
+    if (scan_state == nullptr || !scan_state->done.load())
+        return;
+    LibraryView view;
+    bool drop = false;
+    const std::uint64_t id = scan_state->id;
+    {
+        std::lock_guard<std::mutex> lock(scan_state->mu);
+        drop = scan_state->drop;
+        view = std::move(scan_state->view);
+    }
+    if (library_thread.joinable())
+        library_thread.join();
+    scan_state.reset();
+    library_scanning.store(false);
+    if (drop || id != request_id) {
+        library_retry = true;
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lock(library_mu);
+        library_view = std::move(view);
+        library_ready = true;
+        apply_return_record();
+    }
+    library_serial += 1;
+    playlist_ready = false;
+    playlist_cache_key.clear();
+    dirty = true;
+}
+
+void stop_library() {
+    wake_live.store(false);
+    {
+        std::lock_guard<std::mutex> wake(sdl_wake_mu);
+    }
+    if (scan_state != nullptr)
+        scan_state->cancel.store(true);
+    if (scan_state != nullptr) {
+        std::unique_lock<std::mutex> lock(scan_state->mu);
+        scan_state->cv.wait_for(lock, std::chrono::milliseconds(400), [&] { return scan_state->done.load(); });
+    }
+    if (library_thread.joinable()) {
+        if (scan_state != nullptr && scan_state->done.load())
+            library_thread.join();
+        else {
+            // A blocked directory read cannot be killed. The thread
+            // keeps only this ScanState. It does not touch the shell.
+            library_thread.detach();
+        }
+    }
+    scan_state.reset();
+    library_scanning.store(false);
+    auto stop_playlist_worker = [](std::thread& thread, std::shared_ptr<PlaylistState>& state) {
+        if (state != nullptr) {
+            std::unique_lock<std::mutex> lock(state->mu);
+            state->cv.wait_for(lock, std::chrono::milliseconds(400), [&] { return state->done.load(); });
+        }
+        if (thread.joinable()) {
+            if (state != nullptr && state->done.load())
+                thread.join();
+            else
+                thread.detach();
+        }
+        state.reset();
+    };
+    stop_playlist_worker(playlist_thread, playlist_state);
+    stop_playlist_worker(playlist_obsolete_thread, playlist_obsolete_state);
+    playlist_ready = false;
+    controllers_cancel.store(true);
+    if (controllers_thread.joinable())
+        controllers_thread.join();
+    controllers_state.reset();
+    controllers_ready = false;
+}
+
+bool command_complete(const CommandResult& result) {
+    return result.started && result.finished && !result.killed && !result.truncated && !result.io_error &&
+           !result.wait_failed && !result.kill_failed;
+}
+
+bool parse_u8(const std::string& text, int* value) {
+    if (text.empty() || text.size() > 3)
+        return false;
+    int parsed = 0;
+    for (char ch : text) {
+        if (ch < '0' || ch > '9')
+            return false;
+        parsed = parsed * 10 + (ch - '0');
+    }
+    if (parsed > 255)
+        return false;
+    *value = parsed;
+    return true;
+}
+
+bool calibration_file_valid(const std::string& body) {
+    int seen[6] = {};
+    int values[6] = {};
+    const char* keys[] = {"x_min", "x_max", "y_min", "y_max", "x_zero", "y_zero"};
+    std::string line;
+    auto take_line = [&](const std::string& row) {
+        if (row.empty() || row[0] == '#')
+            return true;
+        const auto eq = row.find('=');
+        if (eq == std::string::npos || eq == 0)
+            return false;
+        const std::string key = row.substr(0, eq);
+        int slot = -1;
+        for (int i = 0; i < 6; ++i) {
+            if (key == keys[i])
+                slot = i;
+        }
+        int number = 0;
+        if (slot < 0 || seen[slot] || !parse_u8(row.substr(eq + 1), &number))
+            return false;
+        seen[slot] = 1;
+        values[slot] = number;
+        return true;
+    };
+    for (char ch : body) {
+        if (ch == '\n') {
+            if (!take_line(line))
+                return false;
+            line.clear();
+        } else {
+            line.push_back(ch);
+        }
+    }
+    if (!line.empty() && !take_line(line))
+        return false;
+    for (int flag : seen) {
+        if (!flag)
+            return false;
+    }
+    return values[0] < values[4] && values[4] < values[1] && values[2] < values[5] && values[5] < values[3] &&
+           values[4] - values[0] > 2 && values[1] - values[4] > 2 && values[5] - values[2] > 2 &&
+           values[3] - values[5] > 2;
+}
+
+std::string active_calibration_text(const std::string& body) {
+    const char* keys[] = {"x_min", "x_saved_zero", "x_runtime_zero", "x_max", "x_source",
+                          "y_min", "y_saved_zero", "y_runtime_zero", "y_max", "y_source"};
+    int seen[10] = {};
+    int values[8] = {};
+    std::string line;
+    auto take_line = [&](const std::string& row) {
+        if (row.empty())
+            return true;
+        const auto eq = row.find('=');
+        if (eq == std::string::npos || eq == 0)
+            return false;
+        const std::string key = row.substr(0, eq);
+        int slot = -1;
+        for (int i = 0; i < 10; ++i) {
+            if (key == keys[i])
+                slot = i;
+        }
+        if (slot < 0 || seen[slot])
+            return false;
+        seen[slot] = 1;
+        if (slot == 4 || slot == 9)
+            return !row.substr(eq + 1).empty();
+        int number = 0;
+        const int value_slot = slot < 4 ? slot : slot - 1;
+        if (!parse_u8(row.substr(eq + 1), &number))
+            return false;
+        values[value_slot] = number;
+        return true;
+    };
+    for (char ch : body) {
+        if (ch == '\n') {
+            if (!take_line(line))
+                return {};
+            line.clear();
+        } else if (ch != '\r') {
+            line.push_back(ch);
+        }
+    }
+    if (!line.empty() && !take_line(line))
+        return {};
+    for (int flag : seen) {
+        if (!flag)
+            return {};
+    }
+    return std::to_string(values[0]) + "/" + std::to_string(values[1]) + "/" + std::to_string(values[2]) + "/" +
+           std::to_string(values[3]) + " " + std::to_string(values[4]) + "/" + std::to_string(values[5]) + "/" +
+           std::to_string(values[6]) + "/" + std::to_string(values[7]);
+}
+
+bool parse_deadzone_value(const std::string& text, std::string* out) {
+    if (text.empty() || text.size() > 2)
+        return false;
+    int value = 0;
+    for (char ch : text) {
+        if (ch < '0' || ch > '9')
+            return false;
+        value = value * 10 + (ch - '0');
+    }
+    if (value > 30)
+        return false;
+    *out = std::to_string(value);
+    return true;
+}
+
+ControllersView read_controllers() {
+    ControllersView view;
+    view.pending = false;
+    const std::string input_bin = status_tool("zlyme-input");
+    const char* input_args[] = {input_bin.c_str(), "status", nullptr};
+    const CommandResult input = run_bounded(input_args, 1500, 256, &controllers_cancel);
+    if (command_complete(input) && input.status == 0) {
+        std::string text = input.output;
+        if (!text.empty() && text.back() == '\n')
+            text.pop_back();
+        bool clean = !text.empty();
+        for (unsigned char ch : text) {
+            if (ch < 0x20 || ch == 0x7f)
+                clean = false;
+        }
+        if (clean && text == "unavailable") {
+            view.input_unavailable = true;
+        } else if (clean && text.compare(0, 7, "manage=") == 0) {
+            const auto builtin_at = text.find(" builtin=");
+            if (builtin_at != std::string::npos && builtin_at == 8 && (text[7] == '0' || text[7] == '1') &&
+                text.find("manage=", 1) == std::string::npos) {
+                view.manage = text[7] - '0';
+                std::string rest = text.substr(builtin_at + 9);
+                const auto devices_at = rest.find(" devices=");
+                const std::string builtin = devices_at == std::string::npos ? rest : rest.substr(0, devices_at);
+                if ((builtin == "virtual" || builtin == "released") &&
+                    rest.find(" builtin=") == std::string::npos) {
+                    bool devices_ok = true;
+                    std::string devices;
+                    if (devices_at != std::string::npos) {
+                        devices = rest.substr(devices_at + 9);
+                        if (devices.empty() || devices.find(" devices=") != std::string::npos)
+                            devices_ok = false;
+                        size_t start = 0;
+                        while (devices_ok && start <= devices.size()) {
+                            const auto comma = devices.find(',', start);
+                            const size_t end = comma == std::string::npos ? devices.size() : comma;
+                            if (end == start)
+                                devices_ok = false;
+                            start = comma == std::string::npos ? devices.size() + 1 : comma + 1;
+                        }
+                    }
+                    if (devices_ok) {
+                        view.builtin = builtin;
+                        view.input_ok = true;
+                        if (!devices.empty())
+                            view.devices = devices.size() <= 128 ? devices : "composite devices";
+                    }
+                }
+            }
+        }
+    }
+    const std::string cal_bin = status_tool("zlyme-gamepad-cal");
+    const char* cal_args[] = {cal_bin.c_str(), "show", nullptr};
+    const CommandResult cal = run_bounded(cal_args, 1500, 1024, &controllers_cancel);
+    if (command_complete(cal) && cal.status == 0) {
+        std::string line;
+        std::string pending_key;
+        bool left_ok = false;
+        bool right_ok = false;
+        std::string file_body;
+        auto file_header = [](const std::string& row) {
+            return row == "active-left" || row == "active-right" || row == "active-deadzone-left" ||
+                   row == "active-deadzone-right" || row.compare(0, 7, "driver ") == 0 ||
+                   row.compare(0, 15, "persistent-left") == 0 || row.compare(0, 16, "persistent-right") == 0 ||
+                   row.compare(0, 19, "persistent-deadzone") == 0;
+        };
+        auto finish_file = [&] {
+            if (pending_key == "active-left" || pending_key == "active-right") {
+                std::string* slot = pending_key == "active-left" ? &view.left_active : &view.right_active;
+                *slot = active_calibration_text(file_body);
+                file_body.clear();
+                return;
+            }
+            if (pending_key != "persistent-left" && pending_key != "persistent-right")
+                return;
+            std::string* slot = pending_key == "persistent-left" ? &view.left_file : &view.right_file;
+            if (file_body == "(none)")
+                *slot = "absent";
+            else if (calibration_file_valid(file_body))
+                *slot = "present, valid";
+            else
+                *slot = "present, invalid";
+            file_body.clear();
+        };
+        auto take = [&](const std::string& row) {
+            if (file_header(row))
+                finish_file();
+            if (pending_key == "active-deadzone-left")
+                left_ok = parse_deadzone_value(row, &view.deadzone_left);
+            else if (pending_key == "active-deadzone-right")
+                right_ok = parse_deadzone_value(row, &view.deadzone_right);
+            else if ((pending_key == "persistent-left" || pending_key == "persistent-right" ||
+                      pending_key == "active-left" || pending_key == "active-right") &&
+                     !file_header(row)) {
+                if (!file_body.empty())
+                    file_body += "\n";
+                file_body += row;
+                return;
+            }
+            pending_key.clear();
+            if (row == "active-deadzone-left" || row == "active-deadzone-right" || row == "active-left" ||
+                row == "active-right" || row.compare(0, 15, "persistent-left") == 0 ||
+                row.compare(0, 16, "persistent-right") == 0)
+                pending_key = row.compare(0, 15, "persistent-left") == 0   ? "persistent-left"
+                              : row.compare(0, 16, "persistent-right") == 0 ? "persistent-right"
+                              : row;
+        };
+        for (char ch : cal.output) {
+            if (ch == '\n') {
+                take(line);
+                line.clear();
+            } else if (line.size() < 160) {
+                line.push_back(ch);
+            } else {
+                left_ok = false;
+                right_ok = false;
+                break;
+            }
+        }
+        if (!line.empty())
+            take(line);
+        finish_file();
+        view.cal_ok = left_ok && right_ok;
+    }
+    return view;
+}
+
+void take_controllers() {
+    if (controllers_state == nullptr || !controllers_state->done.load())
+        return;
+    {
+        std::lock_guard<std::mutex> lock(controllers_state->mu);
+        controllers_cache = controllers_state->view;
+        controllers_ready = true;
+    }
+    if (controllers_thread.joinable())
+        controllers_thread.join();
+    controllers_state.reset();
+    dirty = true;
+}
+
+void request_controllers(StatusWorker* worker) {
+    if (controllers_ready)
+        return;
+    if (controllers_state != nullptr)
+        return;
+    if (controllers_thread.joinable())
+        controllers_thread.join();
+    controllers_cancel.store(false);
+    auto state = std::make_shared<ControllersState>();
+    controllers_state = state;
+    const Uint32 event_type = worker != nullptr ? worker->event_type() : 0;
+    controllers_thread = std::thread([state, event_type] {
+        ControllersView view = read_controllers();
+        {
+            std::lock_guard<std::mutex> lock(state->mu);
+            state->view = std::move(view);
+        }
+        state->done.store(true);
+        state->cv.notify_all();
+        wake_shell(event_type);
+    });
+}
+
+void start_watch(StatusWorker* worker) {
+    int pipe_fd[2];
+    if (pipe(pipe_fd) != 0)
+        return;
+    const int inotify_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    if (inotify_fd < 0) {
+        close(pipe_fd[0]);
+        close(pipe_fd[1]);
+        return;
+    }
+    const auto watch_dir = [&](const std::string& path) {
+        const auto slash = path.find_last_of('/');
+        const std::string dir = slash == std::string::npos ? std::string(".") : path.substr(0, slash);
+        inotify_add_watch(inotify_fd, dir.c_str(),
+                          IN_CLOSE_WRITE | IN_MOVED_TO | IN_DELETE | IN_CREATE | IN_ATTRIB);
+    };
+    watch_dir(registry_path());
+    watch_dir(generation_path());
+    watch_wake = pipe_fd[1];
+    const int read_fd = pipe_fd[0];
+    const auto leaf = [](const std::string& path) {
+        const auto slash = path.find_last_of('/');
+        return slash == std::string::npos ? path : path.substr(slash + 1);
+    };
+    const std::string registry_name = leaf(registry_path());
+    const std::string generation_name = leaf(generation_path());
+    watch_thread = std::thread([inotify_fd, read_fd, worker, registry_name, generation_name] {
+        for (;;) {
+            pollfd fds[2];
+            fds[0].fd = read_fd;
+            fds[0].events = POLLIN;
+            fds[0].revents = 0;
+            fds[1].fd = inotify_fd;
+            fds[1].events = POLLIN;
+            fds[1].revents = 0;
+            if (poll(fds, 2, -1) < 0) {
+                if (errno == EINTR)
+                    continue;
+                break;
+            }
+            if ((fds[0].revents & POLLIN) != 0)
+                break;
+            char buf[4096];
+            bool relevant = false;
+            ssize_t got = 0;
+            while ((got = read(inotify_fd, buf, sizeof buf)) > 0) {
+                for (ssize_t offset = 0; offset < got;) {
+                    const auto* event = reinterpret_cast<const inotify_event*>(buf + offset);
+                    if (event->len > 0) {
+                        const std::string name(event->name);
+                        if (name == registry_name || name == generation_name)
+                            relevant = true;
+                    }
+                    offset += static_cast<ssize_t>(sizeof(inotify_event) + event->len);
+                }
+            }
+            if (!relevant)
+                continue;
+            library_refresh.store(true);
+            if (worker != nullptr && worker->event_type() != 0) {
+                SDL_Event event{};
+                event.type = worker->event_type();
+                SDL_PushEvent(&event);
+            }
+        }
+        close(inotify_fd);
+        close(read_fd);
+    });
+}
+
+void stop_watch() {
+    if (watch_wake >= 0) {
+        const char wake = 1;
+        if (write(watch_wake, &wake, 1) < 0) {
+        }
+        close(watch_wake);
+        watch_wake = -1;
+    }
+    if (watch_thread.joinable())
+        watch_thread.join();
+}
+
+bool collection_changed(const CollectionEntry& entry, const std::string& owner, const std::string& name, bool any) {
+    return !any || entry.owner != owner || entry.collection != name;
+}
+
+int find_collection_index(const std::string& owner, const std::string& name, const std::string& volume,
+                          bool generation_changed) {
+    if (generation_changed && !durable_volume(volume))
+        return -1;
+    int index = 0;
+    std::string prev_owner;
+    std::string prev_name;
+    bool any = false;
+    for (const CollectionEntry& entry : library_view.collections) {
+        if (!collection_changed(entry, prev_owner, prev_name, any))
+            continue;
+        const bool same_volume = entry.owner_volume == volume;
+        const bool browse = !generation_changed && !durable_volume(volume);
+        if (entry.owner == owner && entry.collection == name && (browse || same_volume))
+            return index;
+        index += 1;
+        any = true;
+        prev_owner = entry.owner;
+        prev_name = entry.collection;
+    }
+    return -1;
+}
+
+bool collection_identity(int index, std::string* owner, std::string* name) {
+    int seen = 0;
+    std::string prev_owner;
+    std::string prev_name;
+    bool any = false;
+    for (const CollectionEntry& entry : library_view.collections) {
+        if (!collection_changed(entry, prev_owner, prev_name, any))
+            continue;
+        if (seen == index) {
+            *owner = entry.owner;
+            *name = entry.collection;
+            return true;
+        }
+        seen += 1;
+        any = true;
+        prev_owner = entry.owner;
+        prev_name = entry.collection;
+    }
+    return false;
+}
+
+void remember_selection() {
+    std::lock_guard<std::mutex> lock(library_mu);
+    if (!library_ready)
+        return;
+    // A scan that arrived while Quick Menu was open is not applied yet.
+    // Saving the row now would adopt whatever the new card put there.
+    if (library_serial != applied_serial)
+        return;
+    if (model.screen == Screen::Library) {
+        int index = model.row;
+        if (model.collections_first) {
+            if (model.row == 0)
+                return;
+            index = model.row - 1;
+        }
+        if (index >= 0 && index < static_cast<int>(library_view.systems.size()))
+            selected_tag = library_view.systems[static_cast<size_t>(index)].tag;
+        return;
+    }
+    if (model.screen == Screen::Collections || model.screen == Screen::Collection) {
+        if (selection_held || model.row < 0)
+            return;
+        std::string owner;
+        std::string name;
+        const int index = model.screen == Screen::Collections ? model.row : model.collection_index;
+        if (collection_identity(index, &owner, &name)) {
+            selected_collection_owner = owner;
+            selected_collection_name = name;
+            selected_collection_volume.clear();
+            for (const CollectionEntry& entry : library_view.collections) {
+                if (entry.owner == owner && entry.collection == name) {
+                    selected_collection_volume = entry.owner_volume;
+                    break;
+                }
+            }
+        }
+        if (model.screen == Screen::Collection && model.row >= 0) {
+            int at = 0;
+            for (const CollectionEntry& entry : library_view.collections) {
+                if (entry.owner != owner || entry.collection != name)
+                    continue;
+                if (at == model.row) {
+                    selected_entry_key = collection_entry_key(entry);
+                    int prior = 0;
+                    int walk = 0;
+                    for (const CollectionEntry& earlier : library_view.collections) {
+                        if (earlier.owner != owner || earlier.collection != name)
+                            continue;
+                        if (walk == at)
+                            break;
+                        if (collection_entry_key(earlier) == selected_entry_key)
+                            prior += 1;
+                        walk += 1;
+                    }
+                    selected_entry_seen = prior;
+                    break;
+                }
+                at += 1;
+            }
+        }
+        return;
+    }
+    if (model.screen != Screen::Games && model.screen != Screen::Details)
+        return;
+    if (selection_held || model.row < 0)
+        return;
+    if (model.system_index < 0 || model.system_index >= static_cast<int>(library_view.systems.size()))
+        return;
+    selected_tag = library_view.systems[static_cast<size_t>(model.system_index)].tag;
+    if (const GameRow* game = game_at(selected_tag, model.row)) {
+        selected_library = game->library;
+        selected_relative = game->relative;
+        selected_volume = game->volume_id;
+        selected_kind = library_view.generation_kind;
+        selected_generation = library_view.generation;
+    }
+}
+
+bool sync_lists() {
+    std::lock_guard<std::mutex> lock(library_mu);
+    const bool current = library_ready && !library_scanning.load();
+    const bool listing = model.screen == Screen::Library || model.screen == Screen::Games ||
+                         model.screen == Screen::Details || model.screen == Screen::Collections ||
+                         model.screen == Screen::Collection || model.screen == Screen::Recents;
+    if (!listing) {
+        // Settings and Quick do not own the game row. A catalog published
+        // while they are open still moves the saved game, so the number
+        // restored on the way back has to follow that identity.
+        if (current && library_view.registry_ok && library_view.catalog_ok && library_serial != applied_serial &&
+            !selection_held && !selected_tag.empty() && model.games_place == Screen::Games) {
+            const bool generation_changed = library_view.generation_kind != selected_kind ||
+                                            library_view.generation != selected_generation;
+            const int restored = find_game_row(library_view, selected_tag, selected_library, selected_relative,
+                                               selected_volume, generation_changed);
+            if (restored >= 0) {
+                model.games_row = restored;
+                model.games_count = games_for(selected_tag);
+            }
+        }
+        return current;
+    }
+    int count = 0;
+    if (current && library_view.registry_ok && library_view.catalog_ok) {
+        model.collections_first = !library_view.collections.empty();
+        const bool had_recents = model.recents_first;
+        model.recents_first = recents_count() > 0;
+        if (library_serial != applied_serial) {
+            selection_held = false;
+            const bool generation_changed = library_view.generation_kind != selected_kind ||
+                                            library_view.generation != selected_generation;
+            if (!selected_tag.empty()) {
+                const int system = find_system(library_view, selected_tag);
+            if (model.screen == Screen::Library)
+                model.row = system >= 0 ? system + ((model.recents_first ? 1 : 0) + (model.collections_first ? 1 : 0)) : 0;
+            if (model.screen == Screen::Games || model.screen == Screen::Details) {
+                if (system < 0) {
+                    model.system_index = -1;
+                    selection_held = true;
+                } else {
+                    model.system_index = system;
+                    const int restored =
+                        find_game_row(library_view, selected_tag, selected_library, selected_relative,
+                                      selected_volume, generation_changed);
+                    if (restored < 0)
+                        selection_held = true;
+                    else {
+                        model.row = restored;
+                        model.games_row = restored;
+                    }
+                }
+            } else if (model.games_place == Screen::Games && system >= 0) {
+                const int restored =
+                    find_game_row(library_view, selected_tag, selected_library, selected_relative,
+                                  selected_volume, generation_changed);
+                if (restored >= 0)
+                    model.games_row = restored;
+            }
+            }
+            if ((model.screen == Screen::Collections || model.screen == Screen::Collection) &&
+                !selected_collection_name.empty()) {
+                const int restored = find_collection_index(selected_collection_owner, selected_collection_name,
+                                                           selected_collection_volume, generation_changed);
+                if (restored < 0) {
+                    selection_held = true;
+                    model.collection_index = -1;
+                } else {
+                    model.collection_index = restored;
+                    if (model.screen == Screen::Collections)
+                        model.row = restored;
+                    if (model.screen == Screen::Collection) {
+                        if (selected_entry_key.empty()) {
+                            selection_held = true;
+                        } else {
+                            const int entry_row = find_collection_entry(
+                                library_view, selected_collection_owner, selected_collection_name, selected_entry_key,
+                                selected_entry_seen, selected_collection_volume, generation_changed);
+                            if (entry_row < 0)
+                                selection_held = true;
+                            else
+                                model.row = entry_row;
+                        }
+                    }
+                }
+            }
+            applied_serial = library_serial;
+        } else if (!had_recents && model.recents_first && model.screen == Screen::Library && model.row >= 0) {
+            model.row += 1;
+        }
+        if (model.screen == Screen::Library)
+            count = static_cast<int>(library_view.systems.size()) +
+                    ((model.recents_first ? 1 : 0) + (model.collections_first ? 1 : 0));
+        else if (model.screen == Screen::Recents)
+            count = recents_count();
+        else if (model.screen == Screen::Collections) {
+            std::string owner;
+            std::string name;
+            bool any = false;
+            for (const CollectionEntry& entry : library_view.collections) {
+                if (!collection_changed(entry, owner, name, any))
+                    continue;
+                count += 1;
+                any = true;
+                owner = entry.owner;
+                name = entry.collection;
+            }
+        } else if (model.screen == Screen::Collection) {
+            std::string owner;
+            std::string name;
+            if (collection_identity(model.collection_index, &owner, &name)) {
+                for (const CollectionEntry& entry : library_view.collections) {
+                    if (entry.owner == owner && entry.collection == name)
+                        count += 1;
+                }
+            }
+        } else if (model.system_index >= 0 &&
+                   model.system_index < static_cast<int>(library_view.systems.size()))
+            count = games_for(library_view.systems[static_cast<size_t>(model.system_index)].tag);
+    }
+    model.list_count = count;
+    if (selection_held) {
+        model.row = -1;
+        return current;
+    }
+    // A scan has not published a list yet. The previous row stays.
+    // An empty count here is not the first game.
+    if (!current)
+        return current;
+    if (count <= 0)
+        model.row = 0;
+    else if (model.row >= count)
+        model.row = count - 1;
+    else if (model.row < 0)
+        model.row = 0;
+    reveal_selection(&model);
+    return current;
+}
+
+std::string list_row(const std::string& label, bool selected) {
+    std::string body = "<div class=\"row";
+    if (selected)
+        body += " selected";
+    body += "\">";
+    body += rml_text(label);
+    body += "</div>";
+    return body;
+}
+
+const GameRow* catalog_game(const std::string& volume, const std::string& relative) {
+    for (const GameRow& game : library_view.games) {
+        if (game.volume_id == volume && game.relative == relative)
+            return &game;
+    }
+    return nullptr;
+}
+
+std::string list_rml(Screen screen) {
+    std::lock_guard<std::mutex> lock(library_mu);
+    if (!library_ready || library_scanning.load())
+        return "<div class=\"line\">Library pending</div>";
+    if (!library_view.registry_ok || !library_view.catalog_ok)
+        return "<div class=\"line\">Libraries unavailable</div>";
+    if (library_view.systems.empty())
+        return library_view.partial ? "<div class=\"line\">Libraries unavailable</div>"
+                                     : "<div class=\"line\">No systems</div>";
+    auto row_text = [screen](int index, const std::string& text) {
+        if (index < model.window || index >= model.window + visible_rows(screen))
+            return std::string();
+        return list_row(text, index == model.row);
+    };
+    if (screen == Screen::Library) {
+        std::string body;
+        int index = 0;
+        if (model.recents_first)
+            body += row_text(index++, "Recently Played");
+        if (model.collections_first)
+            body += row_text(index++, "Collections");
+        for (const SystemRow& system : library_view.systems)
+            body += row_text(index++, display_system_name(system.title, system.tag));
+        return body.empty() ? "<div class=\"line\">No systems</div>" : body;
+    }
+    if (screen == Screen::Collections || screen == Screen::Collection) {
+        std::string body;
+        std::string wanted_owner;
+        std::string wanted;
+        if (screen == Screen::Collection)
+            collection_identity(model.collection_index, &wanted_owner, &wanted);
+        int index = 0;
+        std::string previous_owner;
+        std::string previous;
+        bool any = false;
+        for (const CollectionEntry& entry : library_view.collections) {
+            if (screen == Screen::Collections) {
+                if (!collection_changed(entry, previous_owner, previous, any))
+                    continue;
+                std::string label = entry.collection;
+                int same = 0;
+                for (const CollectionEntry& other : library_view.collections) {
+                    if (other.collection == entry.collection && other.owner != entry.owner)
+                        same += 1;
+                }
+                if (same > 0) {
+                    const auto slash = entry.owner.find_last_of('/');
+                    label += "  " + (slash == std::string::npos ? entry.owner : entry.owner.substr(slash + 1));
+                }
+                body += row_text(index, label);
+                previous_owner = entry.owner;
+                previous = entry.collection;
+                any = true;
+                index += 1;
+                continue;
+            }
+            if (entry.owner != wanted_owner || entry.collection != wanted)
+                continue;
+            std::string label = entry.missing || entry.ambiguous ? entry.name :
+                                display_game_name(entry.name, entry.relative);
+            if (entry.missing)
+                label += "  missing";
+            else if (entry.ambiguous)
+                label += "  ambiguous";
+            body += row_text(index, label);
+            index += 1;
+        }
+        return body.empty() ? "<div class=\"line\">No games</div>" : body;
+    }
+    if (screen == Screen::Recents) {
+        const RecentsFile file = recents_snapshot();
+        std::string body;
+        int index = 0;
+        for (const RecentRow& recent : file.rows) {
+            const GameRow* game = catalog_game(recent.volume, recent.relative);
+            std::string label;
+            if (game != nullptr)
+                label = display_game_name(game->name, game->relative);
+            else {
+                const auto slash = recent.relative.find_last_of('/');
+                label = slash == std::string::npos ? recent.relative : recent.relative.substr(slash + 1);
+                label += "  unavailable";
+            }
+            body += row_text(index, label);
+            index += 1;
+        }
+        return body.empty() ? "<div class=\"line\">No games</div>" : body;
+    }
+    if (model.system_index < 0 || model.system_index >= static_cast<int>(library_view.systems.size()))
+        return "<div class=\"line\">No games</div>";
+    const std::string tag = library_view.systems[static_cast<size_t>(model.system_index)].tag;
+    // Do not collapse distinct filename suffixes into the same visible label.
+    // The existing per-library distinction still applies to identical names.
+    std::map<std::string, std::string> raw_names;
+    for (const GameRow& game : library_view.games) {
+        if (game.tag != tag)
+            continue;
+        const std::string title = display_game_name(game.name, game.relative);
+        const auto inserted = raw_names.emplace(title, game.name);
+        if (!inserted.second && inserted.first->second != game.name)
+            inserted.first->second.clear();
+    }
+    std::string body;
+    int shown = 0;
+    for (const GameRow& game : library_view.games) {
+        if (game.tag != tag)
+            continue;
+        std::string label = display_game_name(game.name, game.relative);
+        if (raw_names.at(label).empty())
+            label = game.name;
+        if (!game.distinction.empty())
+            label += "  " + game.distinction;
+        body += row_text(shown, label);
+        shown += 1;
+    }
+    if (shown == 0)
+        return "<div class=\"line\">No games</div>";
+    return body.empty() ? "<div class=\"line\">No games</div>" : body;
+}
+
+std::string artbook_dir() {
+    if (const char* env = std::getenv("ZLYME_ARTBOOK_DIR"))
+        return env;
+    return "/usr/share/nextui/artbook/system";
+}
+
+std::string pak_root() {
+    if (const char* env = std::getenv("ZLYME_EMU_PAK_ROOT"))
+        return env;
+    return "/usr/share/nextui/paks/Emus";
+}
+
+bool regular_under(const std::string& path, std::uint64_t max_bytes) {
+    struct stat st;
+    if (lstat(path.c_str(), &st) != 0 || S_ISLNK(st.st_mode) || !S_ISREG(st.st_mode))
+        return false;
+    return st.st_size > 0 && static_cast<std::uint64_t>(st.st_size) <= max_bytes;
+}
+
+std::string system_art_unlocked() {
+    if (selection_held)
+        return {};
+    const int index = model.screen == Screen::Library
+                          ? model.row - ((model.recents_first ? 1 : 0) + (model.collections_first ? 1 : 0))
+                          : model.system_index;
+    if (index < 0 || index >= static_cast<int>(library_view.systems.size()))
+        return {};
+    const std::string path = artbook_dir() + "/(" + library_view.systems[static_cast<size_t>(index)].tag + ").png";
+    return regular_under(path, 2 * 1024 * 1024) ? path : std::string();
+}
+
+std::string system_art_path() {
+    std::lock_guard<std::mutex> lock(library_mu);
+    return system_art_unlocked();
+}
+
+const GameRow* selected_game() {
+    if (model.system_index < 0 || model.system_index >= static_cast<int>(library_view.systems.size()))
+        return nullptr;
+    const std::string tag = library_view.systems[static_cast<size_t>(model.system_index)].tag;
+    return game_at(tag, model.row);
+}
+
+std::string game_art_path() {
+    std::lock_guard<std::mutex> lock(library_mu);
+    if (selection_held || (model.screen != Screen::Games && model.screen != Screen::Details &&
+                           model.screen != Screen::Recents))
+        return {};
+    const GameRow* game = nullptr;
+    if (model.screen == Screen::Recents) {
+        const RecentsFile file = recents_snapshot();
+        if (model.row >= 0 && static_cast<std::size_t>(model.row) < file.rows.size())
+            game = catalog_game(file.rows[static_cast<std::size_t>(model.row)].volume,
+                                file.rows[static_cast<std::size_t>(model.row)].relative);
+    } else {
+        game = selected_game();
+    }
+    if (game == nullptr)
+        return {};
+    const auto slash = game->path.find_last_of('/');
+    if (slash == std::string::npos)
+        return {};
+    const std::string dir = game->path.substr(0, slash);
+    std::string stem = game->path.substr(slash + 1);
+    const auto dot = stem.find_last_of('.');
+    if (dot != std::string::npos)
+        stem = stem.substr(0, dot);
+    const std::string media = dir + "/.media/" + stem + ".png";
+    if (regular_under(media, 2 * 1024 * 1024))
+        return media;
+    return system_art_unlocked();
+}
+
+enum class BackendState { Ready, Missing, Unchecked, Failed };
+BackendState backend_state(const std::string& tag, const std::string& id, const std::string& identity,
+                           std::uint64_t serial, bool fresh, const std::string& backend);
+std::mutex prefs_mu;
+PrefsFile prefs_cache;
+bool prefs_loaded = false;
+struct PrefView {
+    bool loaded = false;
+    std::string selected;
+    std::string disk;
+    std::string suffix;
+    bool explicit_choice = false;
+};
+PrefView preference_view(const GameRow& game, const Publication& current, const std::vector<std::string>& choices);
+
+std::string detail_rml() {
+    std::lock_guard<std::mutex> lock(library_mu);
+    const GameRow* game = selected_game();
+    if (selection_held || game == nullptr)
+        return "<div class=\"dialog-title\">Game unavailable</div>"
+               "<div class=\"detail-line\">Return to the list to select a game.</div>"
+               "<div class=\"detail-hints\">B Back</div>";
+    std::string body = "<div class=\"dialog-title\">Launch · " +
+                       rml_text(display_game_name(game->name, game->relative)) + "</div>";
+    auto line = [&](const std::string& text) {
+        body += "<div class=\"detail-line\">";
+        body += rml_text(text);
+        body += "</div>";
+    };
+    const auto slash = game->library.find_last_of('/');
+    const std::string source = slash == std::string::npos ? game->library : game->library.substr(slash + 1);
+    line(game->tag + " · " + source);
+    {
+        const std::string key = game->library + "\n" + game->relative + "\n" + game->volume_id;
+        bool blocked = false;
+        bool native_seen = false;
+        PicoAnswer native_state = PicoAnswer::Unchecked;
+        const std::vector<std::string> choices =
+            emulator_choices(game->tag, false, &blocked, key, library_serial, &native_state, &native_seen);
+        const PrefView view = preference_view(*game, library_view.seen, choices);
+        const std::string selected = view.selected;
+        const std::string suffix = view.suffix;
+        if (suffix == "unreadable")
+            line("preferences unreadable");
+        if (native_seen && native_state == PicoAnswer::Failed)
+            line("emulator check failed");
+        else if (native_seen && native_state == PicoAnswer::Unchecked)
+            line("emulator checking");
+        else if (selected.empty())
+            line("no installed emulator");
+        else
+            line("emulator " + selected + " · " + suffix);
+    }
+    const PlaylistView listed = current_playlist(*game);
+    const auto game_dot = game->path.find_last_of('.');
+    std::string game_ext = game_dot == std::string::npos ? std::string() : game->path.substr(game_dot + 1);
+    for (char& ch : game_ext)
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    const bool playlist = game_ext == "m3u";
+    if (playlist && (!playlist_ready || playlist_cache_key != current_playlist_key_locked(*game)))
+        line("Discs checking");
+    else if (playlist && listed.too_large)
+        line("playlist too large");
+    else if (playlist && listed.unreadable)
+        line("playlist unreadable");
+    else if (playlist && listed.malformed)
+        line("playlist unreadable");
+    else if (playlist && (!listed.discs.empty() || listed.truncated)) {
+        line("Discs");
+        const int shown = std::min(static_cast<int>(listed.discs.size()), kPlaylistMaxShow);
+        for (int i = 0; i < shown; ++i)
+            line(listed.discs[static_cast<size_t>(i)]);
+        if (listed.truncated || static_cast<int>(listed.discs.size()) > kPlaylistMaxShow)
+            line("more discs not shown");
+    }
+    const std::string pak = pak_root() + "/" + game->tag + ".pak/launch.sh";
+    struct stat st;
+    const bool installed = lstat(pak.c_str(), &st) == 0 && S_ISREG(st.st_mode) && !S_ISLNK(st.st_mode);
+    if (installed)
+        body += "<div class=\"detail-action\">Launch</div>"
+                "<div class=\"detail-hints\">A Launch · B Back · Left/Right Emulator</div>";
+    else {
+        line("Launcher not installed");
+        body += "<div class=\"detail-hints\">B Back</div>";
+    }
+    return body;
+}
+
+bool directory_game(const GameRow& game) {
+    if (game.tag != "EASYRPG")
+        return false;
+    const std::string lower = [&] {
+        std::string text = game.path;
+        for (char& ch : text)
+            ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        return text;
+    }();
+    if (lower.size() >= 8 && lower.compare(lower.size() - 8, 8, ".easyrpg") == 0)
+        return true;
+    struct stat st;
+    const std::string ldb = game.path + "/RPG_RT.ldb";
+    const std::string Ldb = game.path + "/RPG_RT.LDB";
+    return (lstat(ldb.c_str(), &st) == 0 && S_ISREG(st.st_mode) && !S_ISLNK(st.st_mode)) ||
+           (lstat(Ldb.c_str(), &st) == 0 && S_ISREG(st.st_mode) && !S_ISLNK(st.st_mode));
+}
+
+// Main thread only. The preference worker does not read the live selection.
+bool preference_selection_current() {
+    if (selection_held || library_scanning.load() || library_serial != applied_serial)
+        return false;
+    if (scan_state != nullptr && scan_state->done.load())
+        return false;
+    return true;
+}
+
+bool rom_file_ok(const GameRow& game) {
+    struct stat st;
+    if (lstat(game.path.c_str(), &st) != 0 || S_ISLNK(st.st_mode))
+        return false;
+    if (S_ISDIR(st.st_mode))
+        return directory_game(game);
+    return S_ISREG(st.st_mode);
+}
+
+bool publication_live(const Publication& seen, const Publication& now) {
+    if (now.kind == GenerationKind::Busy || now.sidecar != SidecarKind::Present)
+        return false;
+    return same_publication(seen, now);
+}
+
+bool durable_volume_matches(const GameRow& game, const Publication& now) {
+    const std::string id = volume_id_from(now, game.library);
+    return !id.empty() && id != "-" && id != "ambiguous" && id == game.volume_id;
+}
+
+bool publication_snapshot_ok(const GameRow& game, const Publication& seen, const Publication& now) {
+    return publication_live(seen, now) && rom_file_ok(game) && durable_volume_matches(game, now);
+}
+
+bool launch_still_valid(const GameRow& game) {
+    if (!preference_selection_current())
+        return false;
+    const Publication now = read_publication(registry_path(), generation_path());
+    return publication_snapshot_ok(game, library_view.seen, now);
+}
+
+std::string prefs_live_path() {
+#ifdef ZLYME_UI_HOST_TEST
+    if (const char* env = std::getenv("ZLYME_UI_PREFS")) {
+        if (env[0] != '\0')
+            return env;
+    }
+#endif
+    return "/storage/.config/zlyme-ui/prefs.tsv";
+}
+
+enum class PrefsPaint { Loading, Default, Saved, Unavailable, Saving, NotSaved, Unreadable, ReadOnly, Uncertain };
+
+struct PrefsChoice {
+    GameRow game;
+    Publication seen;
+    std::string emulator;
+    std::uint64_t id = 0;
+    std::string key() const { return game.volume_id + "\n" + game.relative; }
+};
+
+struct KeyState {
+    std::string emulator;
+    std::uint64_t id = 0;
+    PrefsPaint paint = PrefsPaint::Saving;
+};
+
+constexpr std::size_t kPrefsQueueMax = 8;
+
+std::mutex prefs_req_mu;
+std::condition_variable prefs_cv;
+bool prefs_stop = false;
+std::deque<PrefsChoice> prefs_queue;
+bool prefs_inflight = false;
+PrefsChoice prefs_inflight_choice;
+std::map<std::string, KeyState> prefs_keys;
+struct SessionPick {
+    std::string library;
+    std::string relative;
+    Publication seen;
+    std::string emulator;
+    bool active = false;
+};
+SessionPick prefs_session;
+std::uint64_t prefs_generation = 0;
+std::thread prefs_thread;
+bool prefs_started = false;
+
+std::string pref_key(const GameRow& game) { return game.volume_id + "\n" + game.relative; }
+
+void remember_key(const std::string& key, const std::string& emulator, std::uint64_t id, PrefsPaint paint) {
+    prefs_keys[key] = KeyState{emulator, id, paint};
+    if (prefs_keys.size() <= 16)
+        return;
+    for (auto it = prefs_keys.begin(); it != prefs_keys.end() && prefs_keys.size() > 16;) {
+        if (it->second.paint == PrefsPaint::Saving)
+            ++it;
+        else
+            it = prefs_keys.erase(it);
+    }
+}
+
+std::size_t prefs_accepted_locked() { return prefs_queue.size() + (prefs_inflight ? 1 : 0); }
+
+#ifdef ZLYME_UI_HOST_TEST
+bool prefs_stopping() {
+    std::lock_guard<std::mutex> lock(prefs_req_mu);
+    return prefs_stop;
+}
+#endif
+
+void prefs_notify() {
+    prefs_dirty.store(true);
+    const std::uint32_t event_type = active_worker != nullptr ? active_worker->event_type() : 0;
+    wake_shell(event_type);
+}
+
+void prefs_gate() {
+#ifdef ZLYME_UI_HOST_TEST
+    const char* path = std::getenv("ZLYME_UI_PREFS_GATE");
+    if (path == nullptr || path[0] == '\0')
+        return;
+    static std::atomic<int> used{0};
+    if (used.fetch_add(1) != 0)
+        return;
+    const char* held = std::getenv("ZLYME_UI_PREFS_HELD");
+    if (held != nullptr && held[0] != '\0') {
+        const int mark = open(held, O_CREAT | O_WRONLY | O_TRUNC | O_CLOEXEC, 0644);
+        if (mark >= 0)
+            close(mark);
+    }
+    const int fd = open(path, O_RDWR | O_CLOEXEC);
+    if (fd < 0)
+        return;
+    while (!prefs_stopping()) {
+        pollfd slot{};
+        slot.fd = fd;
+        slot.events = POLLIN;
+        const int got = poll(&slot, 1, 50);
+        if (got > 0) {
+            char byte = 0;
+            if (read(fd, &byte, 1) > 0)
+                break;
+        }
+    }
+    close(fd);
+#else
+    return;
+#endif
+}
+
+void prefs_host_wait(const char* stage) {
+#ifdef ZLYME_UI_HOST_TEST
+    const char* root = std::getenv("ZLYME_UI_PREFS_SYNC");
+    if (root == nullptr || root[0] == '\0' || stage == nullptr || stage[0] == '\0')
+        return;
+    const std::string at = std::string(root) + "/at";
+    const std::string tmp = at + ".tmp";
+    const int fd = open(tmp.c_str(), O_CREAT | O_WRONLY | O_TRUNC | O_CLOEXEC, 0644);
+    if (fd >= 0) {
+        const std::string body = std::string(stage) + "\n";
+        const ssize_t wrote = write(fd, body.data(), body.size());
+        close(fd);
+        if (wrote == static_cast<ssize_t>(body.size()))
+            rename(tmp.c_str(), at.c_str());
+        else
+            unlink(tmp.c_str());
+    }
+    const std::string go = std::string(root) + "/go-" + stage;
+    while (!prefs_stopping()) {
+        if (access(go.c_str(), F_OK) == 0) {
+            unlink(go.c_str());
+            unlink(at.c_str());
+            return;
+        }
+        const timespec delay{0, 20000000};
+        nanosleep(&delay, nullptr);
+    }
+#else
+    (void)stage;
+#endif
+}
+
+bool publication_matches(const GameRow& game, const Publication& seen) {
+    const Publication now = read_publication(registry_path(), generation_path());
+    return publication_snapshot_ok(game, seen, now);
+}
+
+void prefs_worker() {
+    if (!prefs_loaded) {
+        const PrefsFile loaded = load_prefs(prefs_live_path());
+        std::lock_guard<std::mutex> lock(prefs_mu);
+        if (!prefs_loaded) {
+            prefs_cache = loaded;
+            prefs_loaded = true;
+        }
+        prefs_notify();
+    }
+#ifdef ZLYME_UI_HOST_TEST
+    {
+        const char* path = std::getenv("ZLYME_UI_RECENTS_GATE");
+        const char* held = std::getenv("ZLYME_UI_RECENTS_HELD");
+        if (path != nullptr && path[0] != '\0') {
+            if (held != nullptr && held[0] != '\0') {
+                const int mark = open(held, O_CREAT | O_WRONLY | O_TRUNC | O_CLOEXEC, 0644);
+                if (mark >= 0)
+                    close(mark);
+            }
+            const int gate = open(path, O_RDWR | O_CLOEXEC);
+            if (gate >= 0) {
+                while (!prefs_stopping()) {
+                    pollfd slot{};
+                    slot.fd = gate;
+                    slot.events = POLLIN;
+                    if (poll(&slot, 1, 50) > 0) {
+                        char byte = 0;
+                        if (read(gate, &byte, 1) > 0)
+                            break;
+                    }
+                }
+                close(gate);
+            }
+        }
+    }
+#endif
+    load_recents_cache();
+    prefs_notify();
+    while (true) {
+        PrefsChoice request;
+        {
+            std::unique_lock<std::mutex> lock(prefs_req_mu);
+            prefs_cv.wait(lock, [] { return prefs_stop || !prefs_queue.empty(); });
+            if (prefs_queue.empty())
+                break;
+            request = prefs_queue.front();
+            prefs_queue.pop_front();
+            prefs_inflight = true;
+            prefs_inflight_choice = request;
+        }
+        prefs_host_wait("captured");
+        prefs_gate();
+        auto fresh = [&] { return publication_matches(request.game, request.seen); };
+        PublishResult published = PublishResult::Rejected;
+        std::string error;
+        PrefsFile written;
+        if (fresh() && preference_key_ok(request.game.volume_id, request.game.relative)) {
+            const PrefsFile live = load_prefs(prefs_live_path());
+            if (!fresh()) {
+                published = PublishResult::Rejected;
+            } else if (live.status == PrefsStatus::Ready || live.status == PrefsStatus::Absent) {
+                prefs_host_wait("prepared");
+                if (!fresh()) {
+                    published = PublishResult::Rejected;
+                } else {
+                    std::vector<PrefsRow> rows = live.rows;
+                    bool found = false;
+                    for (PrefsRow& row : rows) {
+                        if (row.volume == request.game.volume_id && row.relative == request.game.relative) {
+                            row.emulator = request.emulator;
+                            found = true;
+                        }
+                    }
+                    if (!found)
+                        rows.push_back(PrefsRow{request.game.volume_id, request.game.relative, request.emulator, {}});
+                    published = publish_prefs(prefs_live_path(), rows, &error);
+                    if (published == PublishResult::Published || published == PublishResult::Uncertain)
+                        written = load_prefs(prefs_live_path());
+                }
+            } else {
+                published = live.status == PrefsStatus::Unreadable ? PublishResult::IoError : PublishResult::Rejected;
+            }
+        }
+        prefs_host_wait("published");
+        {
+            std::lock_guard<std::mutex> lock(prefs_mu);
+            if ((published == PublishResult::Published || published == PublishResult::Uncertain) &&
+                written.status == PrefsStatus::Ready)
+                prefs_cache = written;
+            std::lock_guard<std::mutex> req(prefs_req_mu);
+            prefs_inflight = false;
+            bool newer = false;
+            for (const PrefsChoice& waiting : prefs_queue) {
+                if (waiting.key() == request.key() && waiting.id > request.id)
+                    newer = true;
+            }
+            const auto key_state = prefs_keys.find(request.key());
+            if (key_state != prefs_keys.end() && key_state->second.id > request.id)
+                newer = true;
+            if (!newer) {
+                PrefsPaint paint = PrefsPaint::NotSaved;
+                if (published == PublishResult::Published)
+                    paint = PrefsPaint::Saved;
+                else if (published == PublishResult::Uncertain)
+                    paint = PrefsPaint::Uncertain;
+                remember_key(request.key(), request.emulator, request.id, paint);
+            }
+        }
+        prefs_notify();
+    }
+}
+
+void start_prefs() {
+    if (prefs_started)
+        return;
+    prefs_started = true;
+    struct stat st;
+    if (lstat(prefs_live_path().c_str(), &st) != 0 && errno == ENOENT) {
+        std::lock_guard<std::mutex> lock(prefs_mu);
+        prefs_loaded = true;
+        prefs_cache = PrefsFile{};
+    }
+    prefs_thread = std::thread(prefs_worker);
+}
+
+void stop_prefs() {
+    if (!prefs_started)
+        return;
+    {
+        std::lock_guard<std::mutex> lock(prefs_req_mu);
+        prefs_stop = true;
+    }
+    prefs_cv.notify_all();
+    if (prefs_thread.joinable())
+        prefs_thread.join();
+    prefs_started = false;
+}
+
+void note_prefs_choice(const GameRow& game, const Publication& seen, const std::string& emulator, bool available) {
+    start_prefs();
+    const Publication now = read_publication(registry_path(), generation_path());
+    const bool named = preference_key_ok(game.volume_id, game.relative);
+    if (!named) {
+        if (!publication_live(seen, now) || !rom_file_ok(game))
+            return;
+        std::lock_guard<std::mutex> lock(prefs_mu);
+        prefs_session.active = true;
+        prefs_session.library = game.library;
+        prefs_session.relative = game.relative;
+        prefs_session.seen = seen;
+        prefs_session.emulator = emulator;
+        return;
+    }
+    const std::string key = pref_key(game);
+    auto reject = [&] {
+        std::lock_guard<std::mutex> lock(prefs_mu);
+        std::lock_guard<std::mutex> req(prefs_req_mu);
+        prefs_generation += 1;
+        remember_key(key, emulator, prefs_generation, PrefsPaint::NotSaved);
+    };
+    if (!available || !publication_snapshot_ok(game, seen, now)) {
+        reject();
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lock(prefs_mu);
+        if (prefs_loaded && (prefs_cache.status == PrefsStatus::Invalid || prefs_cache.status == PrefsStatus::Newer ||
+                             prefs_cache.status == PrefsStatus::Unreadable)) {
+            std::lock_guard<std::mutex> req(prefs_req_mu);
+            prefs_generation += 1;
+            remember_key(key, emulator, prefs_generation, PrefsPaint::NotSaved);
+            return;
+        }
+        bool pending = false;
+        {
+            std::lock_guard<std::mutex> req(prefs_req_mu);
+            for (const PrefsChoice& waiting : prefs_queue) {
+                if (waiting.key() == key)
+                    pending = true;
+            }
+            if (prefs_inflight && prefs_inflight_choice.key() == key)
+                pending = true;
+        }
+        if (!pending) {
+            if (const PrefsRow* row = find_pref(prefs_cache, game.volume_id, game.relative)) {
+                if (row->emulator == emulator) {
+                    remember_key(key, emulator, 0, PrefsPaint::Saved);
+                    return;
+                }
+            }
+        }
+        {
+            std::lock_guard<std::mutex> req(prefs_req_mu);
+            prefs_generation += 1;
+            const std::uint64_t id = prefs_generation;
+            const PrefsChoice choice{game, seen, emulator, id};
+            for (PrefsChoice& waiting : prefs_queue) {
+                if (waiting.key() == key) {
+                    waiting = choice;
+                    remember_key(key, emulator, id, PrefsPaint::Saving);
+                    prefs_cv.notify_all();
+                    return;
+                }
+            }
+            if (prefs_accepted_locked() >= kPrefsQueueMax) {
+                remember_key(key, emulator, id, PrefsPaint::NotSaved);
+                return;
+            }
+            prefs_queue.push_back(choice);
+            remember_key(key, emulator, id, PrefsPaint::Saving);
+        }
+    }
+    prefs_cv.notify_all();
+}
+
+std::string paint_suffix(const KeyState& state, PrefsStatus status) {
+    if (status == PrefsStatus::Newer && state.paint != PrefsPaint::Saving && state.paint != PrefsPaint::NotSaved)
+        return "read only";
+    if (state.paint == PrefsPaint::Saving)
+        return "saving";
+    if (state.paint == PrefsPaint::NotSaved)
+        return "not saved";
+    if (state.paint == PrefsPaint::Uncertain)
+        return "uncertain";
+    if (state.paint == PrefsPaint::Saved)
+        return "saved";
+    return "not saved";
+}
+
+PrefView preference_view(const GameRow& game, const Publication& current, const std::vector<std::string>& choices) {
+    PrefView view;
+    {
+        std::lock_guard<std::mutex> lock(prefs_mu);
+        view.loaded = prefs_loaded;
+        if (!prefs_loaded) {
+            view.suffix = "loading";
+            return view;
+        }
+        const bool broken = prefs_cache.status == PrefsStatus::Invalid || prefs_cache.status == PrefsStatus::Unreadable;
+        const bool named = preference_key_ok(game.volume_id, game.relative);
+        const bool session = prefs_session.active && prefs_session.library == game.library &&
+                             prefs_session.relative == game.relative && same_publication(prefs_session.seen, current);
+        if (named) {
+            if (const PrefsRow* row = find_pref(prefs_cache, game.volume_id, game.relative))
+                view.disk = row->emulator;
+            const auto found = prefs_keys.find(pref_key(game));
+            if (found != prefs_keys.end() && !found->second.emulator.empty()) {
+                view.selected = found->second.emulator;
+                view.explicit_choice = true;
+                view.suffix = paint_suffix(found->second, prefs_cache.status);
+            } else if (!view.disk.empty()) {
+                view.selected = view.disk;
+                view.explicit_choice = true;
+                view.suffix = prefs_cache.status == PrefsStatus::Newer ? "read only" : "saved";
+            } else {
+                view.suffix = "default";
+            }
+        } else if (session) {
+            view.selected = prefs_session.emulator;
+            view.explicit_choice = true;
+            view.suffix = "not saved";
+        } else {
+            view.suffix = "default";
+        }
+        if (broken)
+            view.suffix = "unreadable";
+        if (view.selected.empty() && !choices.empty() && !view.explicit_choice)
+            view.selected = choices.front();
+    }
+    const std::string identity = game.library + "\n" + game.relative + "\n" + game.volume_id;
+    if (view.explicit_choice && !view.selected.empty() && view.suffix != "unreadable" && view.suffix != "loading" &&
+        view.suffix != "saving" && view.suffix != "uncertain" &&
+        backend_state(game.tag, view.selected, identity, library_serial, false, view.selected) != BackendState::Ready)
+        view.suffix = "unavailable";
+    return view;
+}
+
+bool open_collection_entry() {
+    std::string library;
+    std::string relative;
+    bool blocked = false;
+    {
+        std::lock_guard<std::mutex> lock(library_mu);
+        std::string wanted;
+        std::string owner;
+        if (library_serial != applied_serial)
+            blocked = true;
+        if (!collection_identity(model.collection_index, &owner, &wanted))
+            blocked = true;
+        int which = model.row;
+        if (!selected_entry_key.empty()) {
+            const int found = find_collection_entry(library_view, owner, wanted, selected_entry_key,
+                                                    selected_entry_seen, selected_collection_volume, false);
+            if (found < 0 || (which >= 0 && found != which))
+                blocked = true;
+            else if (which < 0)
+                which = found;
+        }
+        int index = 0;
+        const CollectionEntry* chosen = nullptr;
+        for (const CollectionEntry& entry : library_view.collections) {
+            if (entry.owner != owner || entry.collection != wanted)
+                continue;
+            if (index == which)
+                chosen = &entry;
+            index += 1;
+        }
+        if (chosen == nullptr || chosen->missing || chosen->ambiguous)
+            blocked = true;
+        else {
+            library = chosen->library;
+            relative = chosen->relative;
+        }
+    }
+    if (blocked)
+        return false;
+    std::lock_guard<std::mutex> lock(library_mu);
+    for (int system = 0; system < static_cast<int>(library_view.systems.size()); ++system) {
+        const std::string tag = library_view.systems[static_cast<size_t>(system)].tag;
+        const int row = find_game_row(library_view, tag, library, relative, "", false);
+        if (row < 0)
+            continue;
+        model.collection_row = model.row;
+        model.system_index = system;
+        model.row = row;
+        model.back_screen = Screen::Collection;
+        model.screen = Screen::Details;
+        return true;
+    }
+    return false;
+}
+
+bool open_recent_entry() {
+    RecentRow recent;
+    {
+        const RecentsFile file = recents_snapshot();
+        if (model.row < 0 || static_cast<std::size_t>(model.row) >= file.rows.size())
+            return false;
+        recent = file.rows[static_cast<std::size_t>(model.row)];
+    }
+    std::lock_guard<std::mutex> lock(library_mu);
+    if (library_serial != applied_serial)
+        return false;
+    const GameRow* game = catalog_game(recent.volume, recent.relative);
+    if (game == nullptr)
+        return false;
+    const int system = find_system(library_view, game->tag);
+    const int row = find_game_row(library_view, game->tag, game->library, game->relative, game->volume_id, true);
+    if (system < 0 || row < 0)
+        return false;
+    {
+        const std::string tag = game->tag;
+        model.recents_row = model.row;
+        model.system_index = system;
+        model.row = row;
+        selected_tag = tag;
+        selected_library = game->library;
+        selected_relative = game->relative;
+        selected_volume = game->volume_id;
+        model.back_screen = Screen::Recents;
+        model.screen = Screen::Details;
+        return true;
+    }
+}
+
+void stop_quick() {
+    quick_cancel.store(true);
+    quick_press_pending.store(false);
+    if (quick_thread.joinable())
+        quick_thread.join();
+    if (quick_read_thread.joinable())
+        quick_read_thread.join();
+}
+
+bool flag_known(const std::string& text, bool* enabled) {
+    if (text == "on" || text == "1" || text == "yes") {
+        *enabled = true;
+        return true;
+    }
+    if (text == "off" || text == "0" || text == "no") {
+        *enabled = false;
+        return true;
+    }
+    return false;
+}
+
+const char* flag_label(const std::string& text) {
+    bool enabled = false;
+    if (!flag_known(text, &enabled))
+        return "saved unread";
+    return enabled ? "saved on" : "saved off";
+}
+
+bool command_ok(const CommandResult& result) {
+    return result.started && result.finished && result.status == 0 && !result.killed && !result.truncated &&
+           !result.io_error && !result.wait_failed && !result.kill_failed;
+}
+
+std::string command_text(const CommandResult& result) {
+    std::string text = result.output;
+    while (!text.empty() && (text.back() == '\n' || text.back() == '\r' || text.back() == ' '))
+        text.pop_back();
+    return text;
+}
+
+void store_quick(int row, const std::string& text, std::uint32_t event_type, const std::string* saved = nullptr,
+                 const std::string* effective = nullptr) {
+    {
+        std::lock_guard<std::mutex> lock(quick_mu);
+        if (row >= 0 && row < 7) {
+            quick_lines[row] = text;
+            if (saved != nullptr)
+                quick_saved[row] = *saved;
+            if (effective != nullptr)
+                quick_effective[row] = *effective;
+        }
+    }
+    quick_running.store(false);
+    quick_dirty.store(true);
+    wake_shell(event_type);
+}
+
+CommandResult run_tool(const std::string& bin, const std::string& verb, const std::string& value, int cap,
+                       int timeout_ms) {
+    if (value.empty()) {
+        const char* args[] = {bin.c_str(), verb.c_str(), nullptr};
+        return run_bounded(args, timeout_ms, cap, &quick_cancel);
+    }
+    const char* args[] = {bin.c_str(), verb.c_str(), value.c_str(), nullptr};
+    return run_bounded(args, timeout_ms, cap, &quick_cancel);
+}
+
+std::string radio_effective(bool wifi, const CommandResult& status) {
+    if (!command_ok(status))
+        return "unknown";
+    switch (parse_link_line(status.output, wifi ? "wifi" : "bluetooth")) {
+    case LinkState::Connected:
+        return "connected";
+    case LinkState::Disconnected:
+        return "disconnected";
+    case LinkState::Off:
+        return "off";
+    case LinkState::Unavailable:
+        return "unavailable";
+    case LinkState::Unknown:
+        return "unknown";
+    }
+    return "unknown";
+}
+
+int hud_adjust_row = -1;
+
+void show_hud(const std::string& kind, const std::string& value, int percent) {
+    hud_kind = kind;
+    hud_value = value;
+    hud_percent = percent;
+    hud_until = static_cast<std::uint64_t>(SDL_GetTicks()) + 1400;
+    dirty = true;
+}
+
+void paint_hud(Rml::ElementDocument* document) {
+    if (document == nullptr)
+        return;
+    Rml::Element* hud = document->GetElementById("hud");
+    if (hud == nullptr)
+        return;
+    const bool on = !hud_kind.empty() && hud_until != 0;
+    hud->SetClass("hidden", !on);
+    if (!on)
+        return;
+    if (Rml::Element* icon = document->GetElementById("hud-icon"))
+        icon->SetAttribute("src", hud_kind == "Brightness" ? "q-bright.png" : "q-volume.png");
+    if (Rml::Element* title = document->GetElementById("hud-title"))
+        title->SetInnerRML(rml_text(hud_kind));
+    if (Rml::Element* value = document->GetElementById("hud-value"))
+        value->SetInnerRML(rml_text(hud_value));
+    if (Rml::Element* fill = document->GetElementById("hud-fill")) {
+        const int width = hud_percent < 0 ? 0 : hud_percent;
+        fill->SetProperty("width", std::to_string(width) + "%");
+    }
+}
+
+void start_quick(int row, int direction) {
+    if (quick_running.load() || row < 0 || row > 6)
+        return;
+    if (row <= 1 && direction == 0)
+        return;
+    if (row >= 2 && direction < 0)
+        return;
+    if (quick_reading.load()) {
+        quick_press_row.store(row);
+        quick_press_direction.store(direction);
+        quick_press_pending.store(true);
+#ifdef ZLYME_UI_HOST_TEST
+        quick_deferred.fetch_add(1);
+#endif
+        quick_expect.store(true);
+        return;
+    }
+    if (row <= 1)
+        hud_adjust_row = row;
+    if (quick_read_thread.joinable())
+        quick_read_thread.join();
+    if (quick_thread.joinable())
+        quick_thread.join();
+    quick_cancel.store(false);
+    quick_running.store(true);
+    quick_expect.store(true);
+    {
+        std::lock_guard<std::mutex> lock(quick_mu);
+        if (row >= 0 && row < 7)
+            quick_lines[row] = "pending";
+    }
+    const std::uint32_t event_type = active_worker != nullptr ? active_worker->event_type() : 0;
+    quick_thread = std::thread([row, direction, event_type] {
+        if (quick_cancel.load()) {
+            store_quick(row, "cancelled", event_type);
+            return;
+        }
+        std::string text = "unavailable";
+        std::string saved_line;
+        std::string effective_line;
+        const std::string* saved_ptr = nullptr;
+        const std::string* effective_ptr = nullptr;
+        if (row == 0 || row == 1) {
+            const std::string bin = status_tool(row == 0 ? "zlyme-audio" : "zlyme-brightness");
+            const std::string verb = row == 0 ? "setSystemVolume" : "adjust";
+            const std::string value = row == 0 ? (direction < 0 ? "-5" : "+5") : (direction < 0 ? "-1" : "+1");
+            const CommandResult set = run_tool(bin, verb, value, 64, 1500);
+            if (quick_cancel.load()) {
+                store_quick(row, "cancelled", event_type);
+                return;
+            }
+            const CommandResult got = run_tool(bin, row == 0 ? "getSystemVolume" : "get", "", 32, 1500);
+            int number = -1;
+            const int limit = row == 0 ? 100 : 10;
+            const bool read = parse_tool_number(got, limit, &number);
+            const char* name = row == 0 ? "volume" : "brightness";
+            if (!set.started && !got.started) {
+                text = "unavailable";
+                saved_line = "unavailable";
+                effective_line = "unread";
+                saved_ptr = &saved_line;
+                effective_ptr = &effective_line;
+            } else if (!command_ok(set))
+                text = read ? std::string("command failed; readback ") + std::to_string(number)
+                            : "command failed";
+            else if (!read)
+                text = "readback failed";
+            else
+                text = std::string(name) + " " + std::to_string(number) + " readback";
+            if (set.started || got.started) {
+                if (row == 0) {
+                    const VolumeReadback lines = volume_readback(got);
+                    saved_line = lines.saved;
+                    effective_line = lines.effective;
+                } else {
+                    saved_line = read ? "saved " + std::to_string(number) : "readback failed";
+                    effective_line = "panel unread";
+                }
+                saved_ptr = &saved_line;
+                effective_ptr = &effective_line;
+            }
+        } else if (row == 2 || row == 3) {
+            const bool wifi = row == 2;
+            const std::string ctl = status_tool("zlyme-ctl");
+            const std::string name = wifi ? "wifi" : "bluetooth";
+            const CommandResult saved = run_tool(ctl, "get", name, 32, 1500);
+            bool enabled = false;
+            if (!command_ok(saved) || !flag_known(command_text(saved), &enabled)) {
+                const std::string failed = "readback failed";
+                store_quick(row, failed, event_type, &failed, &failed);
+                return;
+            }
+            const bool turn_on = !enabled;
+            const std::string apply = status_tool(wifi ? "zlyme-wifi" : "zlyme-bluetooth");
+            const std::string verb = wifi ? (turn_on ? "enable" : "disable") : (turn_on ? "adapter-on" : "adapter-off");
+            bool command_failed = false;
+            if (!wifi) {
+                const char* set_args[] = {ctl.c_str(), "set", name.c_str(), turn_on ? "on" : "off", nullptr};
+                const CommandResult set = run_bounded(set_args, 1500, 32, &quick_cancel);
+                command_failed = !command_ok(set);
+            }
+            // zlyme-wifi enable waits up to 5s for the interface. adapter-on
+            // waits up to 5s for hci0 and then up to 4s for BlueZ. A 1.5s
+            // kill stops those loops and can leave the saved flag ahead of
+            // the adapter. The init script itself has no fixed bound.
+            const int radio_ms = wifi ? 20000 : 12000;
+            if (!command_failed) {
+                const CommandResult ran =
+                    wifi ? run_tool(apply, verb, "", 256, radio_ms) : run_tool(apply, verb, "", 64, radio_ms);
+                command_failed = !command_ok(ran);
+            }
+            const CommandResult again = run_tool(ctl, "get", name, 32, 1500);
+            const std::string now = command_ok(again) ? command_text(again) : std::string();
+            bool again_enabled = false;
+            const bool again_ok = command_ok(again) && flag_known(now, &again_enabled);
+            const char* saved_text = again_ok ? (again_enabled ? "saved on" : "saved off") : "readback failed";
+            const CommandResult live = run_tool(apply, wifi ? "link" : "status", "", 64, 1500);
+            const std::string live_state = radio_effective(wifi, live);
+            text = std::string(saved_text) + (command_failed ? "; command failed; " : "; ") + live_state;
+            saved_line = saved_text;
+            effective_line = live_state;
+            saved_ptr = &saved_line;
+            effective_ptr = &effective_line;
+        } else {
+            const char* names[] = {"ssh", "samba", "syncthing"};
+            const char* name = names[row - 4];
+            const std::string ctl = status_tool("zlyme-ctl");
+            const CommandResult saved = run_tool(ctl, "get", name, 32, 1500);
+            bool enabled = false;
+            if (!command_ok(saved) || !flag_known(command_text(saved), &enabled)) {
+                const std::string failed = "readback failed";
+                store_quick(row, failed, event_type, &failed, &failed);
+                return;
+            }
+            const bool turn_on = !enabled;
+            const char* set_args[] = {ctl.c_str(), "set", name, turn_on ? "on" : "off", nullptr};
+            const CommandResult set = run_bounded(set_args, 1500, 32, &quick_cancel);
+            const std::string services = status_tool("zlyme-net-services");
+            const CommandResult applied = command_ok(set) ? run_tool(services, "apply", name, 64, 1500) : CommandResult{};
+            const CommandResult again = run_tool(ctl, "get", name, 32, 1500);
+            const std::string now = command_ok(again) ? command_text(again) : std::string();
+            const char* saved_text = flag_label(now);
+            const char* apply_text = command_ok(applied) ? "apply finished" : "apply failed";
+            text = std::string(saved_text) + "; " + apply_text;
+            saved_line = saved_text;
+            effective_line = "service unread";
+            saved_ptr = &saved_line;
+            effective_ptr = &effective_line;
+        }
+        store_quick(row, text, event_type, saved_ptr, effective_ptr);
+    });
+}
+
+void dispatch_quick_press() {
+    // A press accepted during the opening read keeps the row and direction
+    // captured then. Leaving the page does not turn it into a later control,
+    // and it is not dropped. stop_quick() is process exit, not page exit.
+    if (!quick_press_pending.load() || quick_reading.load() || quick_running.load())
+        return;
+    const int row = quick_press_row.load();
+    const int direction = quick_press_direction.load();
+    quick_press_pending.store(false);
+    start_quick(row, direction);
+}
+
+void start_quick_read() {
+    if (quick_running.load() || quick_reading.load())
+        return;
+    if (quick_read_thread.joinable())
+        quick_read_thread.join();
+    quick_reading.store(true);
+    quick_expect.store(true);
+    const std::uint32_t event_type = active_worker != nullptr ? active_worker->event_type() : 0;
+    quick_read_thread = std::thread([event_type] {
+        auto finish = [&] {
+            quick_reading.store(false);
+            quick_dirty.store(true);
+            wake_shell(event_type);
+        };
+        if (quick_cancel.load()) {
+            finish();
+            return;
+        }
+        std::string saved[7];
+        std::string effective[7];
+        bool filled[7] = {};
+        auto put = [&](int row, const std::string& saved_text, const std::string& effective_text) {
+            saved[row] = saved_text;
+            effective[row] = effective_text;
+            filled[row] = true;
+        };
+        auto yield = [] { return quick_press_pending.load() || quick_cancel.load(); };
+        if (!yield()) {
+            const CommandResult volume = run_tool(status_tool("zlyme-audio"), "getSystemVolume", "", 32, 1500);
+            const VolumeReadback lines = volume_readback(volume);
+            put(0, lines.saved, lines.effective);
+        }
+        if (!yield()) {
+            const CommandResult bright = run_tool(status_tool("zlyme-brightness"), "get", "", 32, 1500);
+            int number = -1;
+            if (parse_tool_number(bright, 10, &number))
+                put(1, "saved " + std::to_string(number), "panel unread");
+            else
+                put(1, "readback failed", "panel unread");
+        }
+        const std::string ctl = status_tool("zlyme-ctl");
+        auto flag = [&](const std::string& name, std::string* text) {
+            const CommandResult got = run_tool(ctl, "get", name, 32, 1500);
+            bool enabled = false;
+            if (!command_ok(got) || !flag_known(command_text(got), &enabled)) {
+                *text = "readback failed";
+                return;
+            }
+            *text = std::string("saved ") + (enabled ? "on" : "off");
+        };
+        std::string wifi_saved = "unread";
+        std::string bt_saved = "unread";
+        if (!yield())
+            flag("wifi", &wifi_saved);
+        std::string wifi_effective = "unknown";
+        if (!yield())
+            wifi_effective = radio_effective(true, run_tool(status_tool("zlyme-wifi"), "link", "", 64, 1500));
+        if (wifi_saved != "unread")
+            put(2, wifi_saved, wifi_effective);
+        if (!yield())
+            flag("bluetooth", &bt_saved);
+        std::string bt_effective = "unknown";
+        if (!yield())
+            bt_effective = radio_effective(false, run_tool(status_tool("zlyme-bluetooth"), "status", "", 64, 1500));
+        if (bt_saved != "unread")
+            put(3, bt_saved, bt_effective);
+        const char* names[] = {"ssh", "samba", "syncthing"};
+        for (int i = 0; i < 3; ++i) {
+            if (yield())
+                break;
+            std::string text;
+            flag(names[i], &text);
+            put(4 + i, text, "service unread");
+        }
+        {
+            std::lock_guard<std::mutex> lock(quick_mu);
+            for (int i = 0; i < 7; ++i) {
+                if (!filled[i])
+                    continue;
+                quick_saved[i] = saved[i];
+                quick_effective[i] = effective[i];
+                // A fresh read replaces an older command result. A row the
+                // read skipped, because a press was waiting, keeps its line.
+                quick_lines[i] = "current";
+            }
+        }
+        finish();
+    });
+}
+
+std::string cores_dir() {
+    const char* names[] = {"ZLYME_RA_SYSTEM_CORES", "ZLYME_UI_CORES", "ZLYME_CORES_PATH", "CORES_PATH"};
+    for (const char* name : names) {
+        if (const char* env = std::getenv(name)) {
+            if (env[0] != '\0')
+                return env;
+        }
+    }
+    return "/usr/lib/libretro";
+}
+
+bool so_present(const std::string& dir, const std::string& id) {
+    if (dir.empty() || id.empty())
+        return false;
+    auto present = [](const std::string& path) {
+        struct stat st;
+        return lstat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode) && !S_ISLNK(st.st_mode);
+    };
+    if (present(dir + "/" + id + "_libretro.so"))
+        return true;
+    // ra-run.sh aliases this pair only.
+    if (id == "mupen64plus_next")
+        return present(dir + "/mupen64plus-next_libretro.so");
+    if (id == "mupen64plus-next")
+        return present(dir + "/mupen64plus_next_libretro.so");
+    return false;
+}
+
+std::string user_cores_dir() {
+    if (const char* user = std::getenv("ZLYME_RA_USER_CORES")) {
+        if (user[0] != '\0')
+            return user;
+    }
+    const char* xdg = std::getenv("XDG_CONFIG_HOME");
+    const std::string root = (xdg != nullptr && xdg[0] != '\0') ? xdg : "/storage/.config";
+    return root + "/retroarch/cores";
+}
+
+struct PicoProbe {
+    std::mutex mu;
+    std::thread thread;
+    std::atomic<bool> running{false};
+    ProbeSlot display;
+    ProbeSlot launch;
+    bool inflight_launch = false;
+    std::uint64_t launch_epoch = 0;
+    std::uint64_t inflight_epoch = 0;
+    std::string inflight_key;
+    std::uint64_t inflight_serial = 0;
+    std::string inflight_backend;
+    bool relaunch = false;
+    std::string relaunch_key;
+    std::uint64_t relaunch_serial = 0;
+    std::string relaunch_backend;
+    std::uint64_t relaunch_epoch = 0;
+};
+
+PicoProbe pico_probe;
+std::atomic<bool> pico_dirty{false};
+std::atomic<bool> pico_expect{false};
+
+void abandon_launch() {
+    std::lock_guard<std::mutex> lock(pico_probe.mu);
+    pico_probe.launch_epoch += 1;
+    pico_probe.launch.have = false;
+    pico_probe.launch.consumed = true;
+    pico_probe.relaunch = false;
+}
+
+void pico_spawn(const std::string& key, std::uint64_t serial) {
+    if (pico_probe.thread.joinable())
+        pico_probe.thread.join();
+    const std::uint32_t event_type = active_worker != nullptr ? active_worker->event_type() : 0;
+    const std::uint64_t epoch = pico_probe.launch_epoch;
+    pico_expect.store(true);
+    pico_probe.thread = std::thread([key, serial, event_type, epoch] {
+        const char* args[] = {"/bin/sh", "-c", pico_probe_shell(), nullptr};
+        const CommandResult result = run_bounded(args, 1500, 256, nullptr);
+        const PicoAnswer answer = classify_pico(result);
+        {
+            std::lock_guard<std::mutex> lock(pico_probe.mu);
+            pico_probe.display.have = true;
+            pico_probe.display.answer = answer;
+            pico_probe.display.key = key;
+            pico_probe.display.serial = serial;
+            if (pico_probe.inflight_launch && epoch == pico_probe.launch_epoch) {
+                pico_probe.launch.have = true;
+                pico_probe.launch.consumed = false;
+                pico_probe.launch.answer = answer;
+                pico_probe.launch.key = pico_probe.inflight_key;
+                pico_probe.launch.serial = pico_probe.inflight_serial;
+                pico_probe.launch.backend = pico_probe.inflight_backend;
+            }
+            pico_probe.running.store(false);
+        }
+        if (!wake_live.load()) {
+            pico_dirty.store(true);
+            pico_expect.store(true);
+            return;
+        }
+        std::lock_guard<std::mutex> wake(sdl_wake_mu);
+        if (!wake_live.load()) {
+            pico_dirty.store(true);
+            pico_expect.store(true);
+            return;
+        }
+        signal_completion(event_type, &pico_expect, &pico_dirty);
+    });
+}
+
+void arm_relaunch(const std::string& key, std::uint64_t serial, const std::string& backend) {
+    pico_probe.relaunch = true;
+    pico_probe.relaunch_key = key;
+    pico_probe.relaunch_serial = serial;
+    pico_probe.relaunch_backend = backend;
+    pico_probe.relaunch_epoch = pico_probe.launch_epoch;
+    pico_expect.store(true);
+}
+
+PicoAnswer pico_answer(const std::string& key, std::uint64_t serial, bool fresh, const std::string& backend) {
+    ProbeStart start = ProbeStart::None;
+    PicoAnswer answer = PicoAnswer::Unchecked;
+    bool defer = false;
+    {
+        std::lock_guard<std::mutex> lock(pico_probe.mu);
+        const bool running = pico_probe.running.load();
+        // An abandoned check still occupies the thread. Joining it here would
+        // stall the frame until that process exits. Treat it as idle for the
+        // decision, and start the replacement after it has returned.
+        const bool abandoned = fresh && running && pico_probe.inflight_epoch != pico_probe.launch_epoch;
+        const ProbeDecision decision =
+            decide_probe(pico_probe.display, pico_probe.launch, abandoned ? false : running, pico_probe.inflight_launch,
+                         pico_probe.inflight_key, pico_probe.inflight_serial, pico_probe.inflight_backend, fresh, key,
+                         serial, backend);
+        if (decision.consume_launch)
+            pico_probe.launch.consumed = true;
+        if (decision.promote) {
+            pico_probe.inflight_launch = true;
+            pico_probe.inflight_backend = backend;
+            pico_probe.inflight_epoch = pico_probe.launch_epoch;
+        }
+        answer = decision.answer;
+        start = decision.start;
+        if (start != ProbeStart::None && running) {
+            arm_relaunch(key, serial, backend);
+#ifdef ZLYME_UI_HOST_TEST
+            host_overlap.fetch_add(1);
+#endif
+            start = ProbeStart::None;
+            defer = true;
+        } else if (start != ProbeStart::None) {
+            pico_probe.relaunch = false;
+            pico_probe.running.store(true);
+            pico_probe.inflight_launch = start == ProbeStart::Launch;
+            pico_probe.inflight_epoch = pico_probe.launch_epoch;
+            pico_probe.inflight_key = key;
+            pico_probe.inflight_serial = serial;
+            pico_probe.inflight_backend = backend;
+        }
+    }
+    if (defer)
+        return answer;
+    if (start != ProbeStart::None)
+        pico_spawn(key, serial);
+    return answer;
+}
+
+void start_deferred_pico() {
+    std::string key;
+    std::string backend;
+    std::uint64_t serial = 0;
+    {
+        std::lock_guard<std::mutex> lock(pico_probe.mu);
+        if (!pico_probe.relaunch)
+            return;
+        if (pico_probe.relaunch_epoch != pico_probe.launch_epoch) {
+            pico_probe.relaunch = false;
+            return;
+        }
+        if (pico_probe.running.load())
+            return;
+        key = pico_probe.relaunch_key;
+        serial = pico_probe.relaunch_serial;
+        backend = pico_probe.relaunch_backend;
+        pico_probe.relaunch = false;
+    }
+    pico_answer(key, serial, true, backend);
+}
+
+void stop_pico() {
+    std::thread done;
+    {
+        std::lock_guard<std::mutex> lock(pico_probe.mu);
+        done = std::move(pico_probe.thread);
+    }
+    if (done.joinable())
+        done.join();
+}
+
+bool pak_invokes_ra_run(const std::string& path) {
+    std::ifstream in(path);
+    if (!in)
+        return false;
+    std::string line;
+    while (std::getline(in, line)) {
+        std::size_t i = 0;
+        while (i < line.size() && (line[i] == ' ' || line[i] == '\t'))
+            i += 1;
+        if (i >= line.size() || line[i] == '#')
+            continue;
+        std::string word;
+        for (; i <= line.size(); ++i) {
+            const bool boundary = i == line.size() || line[i] == ' ' || line[i] == '\t';
+            if (!boundary) {
+                word.push_back(line[i]);
+                continue;
+            }
+            if (word == "ra-run")
+                return true;
+            word.clear();
+        }
+    }
+    return false;
+}
+
+bool standalone_pak(const std::string& tag) {
+    const std::string pak = pak_root() + "/" + tag + ".pak/launch.sh";
+    struct stat st;
+    if (lstat(pak.c_str(), &st) != 0 || !S_ISREG(st.st_mode) || S_ISLNK(st.st_mode))
+        return false;
+    return !pak_invokes_ra_run(pak);
+}
+
+BackendState backend_state(const std::string& tag, const std::string& id, const std::string& identity,
+                           std::uint64_t serial, bool fresh, const std::string& backend) {
+    if (id == "native") {
+        const PicoAnswer answer = pico_answer(identity, serial, fresh, backend);
+        if (answer == PicoAnswer::Present)
+            return BackendState::Ready;
+        if (answer == PicoAnswer::Absent)
+            return BackendState::Missing;
+        if (answer == PicoAnswer::Failed)
+            return BackendState::Failed;
+        return BackendState::Unchecked;
+    }
+    if (so_present(user_cores_dir(), id) || so_present(cores_dir(), id))
+        return BackendState::Ready;
+    if (standalone_pak(tag))
+        return BackendState::Ready;
+    return BackendState::Missing;
+}
+
+std::vector<std::string> emulator_choices(const std::string& tag, bool fresh, bool* blocked,
+                                          const std::string& identity, std::uint64_t serial, PicoAnswer* native_state,
+                                          bool* native_seen, const std::string& launch_backend) {
+    std::vector<std::string> choices;
+    PicoAnswer native_answer = PicoAnswer::Unchecked;
+    bool native_asked = false;
+    auto state_of = [&](const std::string& id) {
+        if (id != "native")
+            return backend_state(tag, id, identity, serial, false, launch_backend);
+        if (!native_asked) {
+            native_answer = pico_answer(identity, serial, fresh, fresh ? launch_backend : std::string());
+            native_asked = true;
+            if (native_state != nullptr)
+                *native_state = native_answer;
+            if (native_seen != nullptr)
+                *native_seen = true;
+        }
+        if (native_answer == PicoAnswer::Present)
+            return BackendState::Ready;
+        if (native_answer == PicoAnswer::Absent)
+            return BackendState::Missing;
+        if (native_answer == PicoAnswer::Failed)
+            return BackendState::Failed;
+        return BackendState::Unchecked;
+    };
+    auto take = [&](const std::string& path, bool first_only) {
+        std::ifstream in(path);
+        std::string row;
+        while (std::getline(in, row)) {
+            if (row.empty() || row[0] == '#')
+                continue;
+            if (row.compare(0, tag.size() + 1, tag + " ") != 0)
+                continue;
+            std::string rest = row.substr(tag.size() + 1);
+            std::string word;
+            auto consider = [&](const std::string& id) {
+                const BackendState state = state_of(id);
+                if (state == BackendState::Unchecked || state == BackendState::Failed) {
+                    if (blocked != nullptr)
+                        *blocked = true;
+                    return;
+                }
+                if (state == BackendState::Ready)
+                    choices.push_back(id);
+            };
+            for (char ch : rest) {
+                if (ch == ' ' || ch == '\t') {
+                    if (!word.empty()) {
+                        consider(word);
+                        word.clear();
+                        if (first_only)
+                            return;
+                    }
+                } else {
+                    word.push_back(ch);
+                }
+            }
+            if (!word.empty())
+                consider(word);
+            return;
+        }
+    };
+    take(systems_dir() + "/emu-defaults.txt", true);
+    if (blocked != nullptr && *blocked && choices.empty())
+        return choices;
+    const std::size_t defaults = choices.size();
+    take(systems_dir() + "/emu-alts.txt", false);
+    if (defaults == 1 && choices.size() > 1 && choices[0] == choices[1])
+        choices.erase(choices.begin() + 1);
+    return choices;
+}
+
+void cycle_emulator(int direction) {
+    GameRow chosen_game;
+    Publication seen;
+    std::string chosen_id;
+    bool accept = false;
+    bool available = false;
+    {
+    std::lock_guard<std::mutex> lock(library_mu);
+    const GameRow* game = selected_game();
+    if (game == nullptr || !preference_selection_current())
+        return;
+    const std::string key = game->library + "\n" + game->relative + "\n" + game->volume_id;
+    std::vector<std::string> choices = emulator_choices(game->tag, false, nullptr, key, library_serial, nullptr);
+    const PrefView pref = preference_view(*game, library_view.seen, choices);
+    const std::string saved = pref.disk;
+    const bool saved_listed = !saved.empty() &&
+                              std::find(choices.begin(), choices.end(), saved) != choices.end();
+    if (!saved.empty() && !saved_listed)
+        choices.insert(choices.begin(), saved);
+    if (choices.size() < 2)
+        return;
+    std::string current = !pref.selected.empty() ? pref.selected : choices[0];
+    int index = 0;
+    for (int i = 0; i < static_cast<int>(choices.size()); ++i) {
+        if (choices[static_cast<size_t>(i)] == current)
+            index = i;
+    }
+    index = (index + direction + static_cast<int>(choices.size())) % static_cast<int>(choices.size());
+    chosen_id = choices[static_cast<size_t>(index)];
+    available = saved.empty() || saved_listed || chosen_id != saved;
+    chosen_game = *game;
+    seen = library_view.seen;
+    accept = true;
+    }
+    if (accept)
+        note_prefs_choice(chosen_game, seen, chosen_id, available);
+}
+
+bool try_launch() {
+    std::lock_guard<std::mutex> lock(library_mu);
+    const GameRow* game = selected_game();
+    if (game == nullptr)
+        return false;
+    if (!launch_still_valid(*game))
+        return false;
+    const std::string pak = pak_root() + "/" + game->tag + ".pak/launch.sh";
+    struct stat st;
+    if (lstat(pak.c_str(), &st) != 0 || !S_ISREG(st.st_mode) || S_ISLNK(st.st_mode))
+        return false;
+    const char* token = std::getenv("ZLYME_UI_LAUNCH_TOKEN");
+    const char* token_file = std::getenv("ZLYME_UI_LAUNCH_TOKEN_FILE");
+    if (token == nullptr || token[0] == '\0' || token_file == nullptr || token_file[0] == '\0')
+        return false;
+    std::ifstream token_in(token_file);
+    std::string token_line;
+    if (!std::getline(token_in, token_line) || token_line != token)
+        return false;
+    const char* dest_env = std::getenv("ZLYME_LAUNCH_FILE");
+    const std::string dest = (dest_env != nullptr && dest_env[0] != '\0') ? dest_env : "/tmp/next";
+    const std::string key = game->library + "\n" + game->relative + "\n" + game->volume_id;
+    const PrefView pref = preference_view(*game, library_view.seen, {});
+    if (!pref.loaded)
+        return false;
+    const std::string explicit_id = pref.explicit_choice ? pref.selected : std::string();
+    const std::string launch_backend = explicit_id.empty() ? std::string("auto") : explicit_id;
+    bool blocked = false;
+    bool native_seen = false;
+    PicoAnswer native_state = PicoAnswer::Unchecked;
+    const std::vector<std::string> choices = emulator_choices(game->tag, true, &blocked, key, library_serial,
+                                                              &native_state, &native_seen, launch_backend);
+    std::string shown;
+    if (!choices.empty())
+        shown = choices[0];
+    const bool explicit_pick = !explicit_id.empty();
+    if (explicit_pick)
+        shown = explicit_id;
+    if (native_seen && !pico_probe_settled(native_state))
+        return false;
+    if (native_seen && native_state == PicoAnswer::Absent && shown.empty())
+        return false;
+    if (explicit_pick && shown == "native") {
+        if (native_state != PicoAnswer::Present)
+            return false;
+    } else if (explicit_pick) {
+        if (backend_state(game->tag, shown, key, library_serial, false, launch_backend) != BackendState::Ready)
+            return false;
+    } else if (blocked) {
+        return false;
+    }
+    std::string table_default;
+    {
+        std::ifstream defaults(systems_dir() + "/emu-defaults.txt");
+        std::string row;
+        while (std::getline(defaults, row)) {
+            if (row.empty() || row[0] == '#')
+                continue;
+            if (row.compare(0, game->tag.size() + 1, game->tag + " ") != 0)
+                continue;
+            const auto end = row.find_first_of(" \t", game->tag.size() + 1);
+            table_default = row.substr(game->tag.size() + 1,
+                                       end == std::string::npos ? std::string::npos : end - (game->tag.size() + 1));
+            break;
+        }
+    }
+    std::string emulator = "-";
+    if (explicit_pick)
+        emulator = shown;
+    else if (!shown.empty() && shown != table_default)
+        emulator = shown;
+    std::string error;
+    if (!write_launch_record(dest, pak, game->path, &error))
+        return false;
+    const std::string meta_path = dest + ".meta";
+    std::string meta_tmp = meta_path + ".XXXXXX";
+    const int meta_fd = mkstemp(meta_tmp.data());
+    if (meta_fd < 0) {
+        unlink(dest.c_str());
+        return false;
+    }
+    const std::string meta = std::string("token=") + token + "\nexe=" + pak + "\nrom=" + game->path +
+                             "\nvolume=" + game->volume_id + "\ngeneration=" +
+                             std::to_string(library_view.generation) + "\nlibrary=" + game->library +
+                             "\nrelative=" + game->relative + "\nemulator=" + emulator + "\n";
+    if (write(meta_fd, meta.data(), meta.size()) != static_cast<ssize_t>(meta.size())) {
+        close(meta_fd);
+        unlink(meta_tmp.c_str());
+        unlink(dest.c_str());
+        return false;
+    }
+    close(meta_fd);
+    if (rename(meta_tmp.c_str(), meta_path.c_str()) != 0) {
+        unlink(meta_tmp.c_str());
+        unlink(dest.c_str());
+        return false;
+    }
+    return true;
+}
+
+void set_rml(Rml::ElementDocument* document, const char* id, const std::string& text);
+
+#ifdef ZLYME_UI_HOST_TEST
+const char* link_name(LinkState state) {
+    switch (state) {
+    case LinkState::Connected:
+        return "connected";
+    case LinkState::Disconnected:
+        return "disconnected";
+    case LinkState::Off:
+        return "off";
+    case LinkState::Unavailable:
+        return "unavailable";
+    case LinkState::Unknown:
+        return "unknown";
+    }
+    return "unknown";
+}
+#endif
+
+std::string current_clock() {
+#ifdef ZLYME_UI_HOST_TEST
+    const char* fixed = std::getenv("ZLYME_UI_CLOCK");
+    if (fixed != nullptr && fixed[0] != '\0')
+        return clock_text_ok(fixed) ? std::string(fixed) : std::string();
+#endif
+    const std::time_t now = std::time(nullptr);
+    if (now == static_cast<std::time_t>(-1))
+        return {};
+    std::tm local{};
+    if (localtime_r(&now, &local) == nullptr)
+        return {};
+    char buf[6];
+    std::snprintf(buf, sizeof buf, "%02d:%02d", local.tm_hour, local.tm_min);
+    return buf;
+}
+
+// 0 means the host clock fixture is fixed and must not wake the loop.
+std::uint64_t minute_wake(std::uint64_t now) {
+#ifdef ZLYME_UI_HOST_TEST
+    const char* fixed = std::getenv("ZLYME_UI_CLOCK");
+    if (fixed != nullptr && fixed[0] != '\0')
+        return 0;
+#endif
+    struct timespec ts{};
+    if (clock_gettime(CLOCK_REALTIME, &ts) != 0)
+        return now + 60000;
+    const int into = static_cast<int>(ts.tv_sec % 60) * 1000 + static_cast<int>(ts.tv_nsec / 1000000);
+    return now + static_cast<std::uint64_t>(clock_wait_ms(into));
+}
+
+void paint_icon(Rml::ElementDocument* document, const char* id, LinkState state, const char* connected,
+                 const char* idle, const char* off) {
+    Rml::Element* element = document->GetElementById(id);
+    if (element == nullptr)
+        return;
+    const char* src = nullptr;
+    const char* tone = nullptr;
+    if (state == LinkState::Connected) {
+        src = connected;
+        tone = "status-on";
+    } else if (state == LinkState::Disconnected) {
+        src = idle;
+        tone = "status-idle";
+    } else if (state == LinkState::Off) {
+        src = off;
+        tone = "status-off";
+    }
+    element->SetClass("hidden", false);
+    element->SetClass("status-blank", src == nullptr);
+    element->SetClass("status-on", tone != nullptr && std::strcmp(tone, "status-on") == 0);
+    element->SetClass("status-idle", tone != nullptr && std::strcmp(tone, "status-idle") == 0);
+    element->SetClass("status-off", tone != nullptr && std::strcmp(tone, "status-off") == 0);
+    if (src != nullptr)
+        element->SetAttribute("src", src);
+}
+
+void paint_rail(Rml::ElementDocument* document) {
+    set_rml(document, "rail-clock", clock_shown);
+    paint_icon(document, "wifi-icon", rail_view.wifi, "status-wifi.png", "status-wifi-idle.png", "status-wifi-off.png");
+    paint_icon(document, "bt-icon", rail_view.bluetooth, "status-bt.png", "status-bt-idle.png", "status-bt-off.png");
+    Rml::Element* battery = document->GetElementById("battery-icon");
+    const bool show_battery = rail_view.battery_known || rail_view.charging == 1;
+    if (battery != nullptr) {
+        battery->SetClass("hidden", !show_battery);
+        battery->SetClass("status-on", show_battery);
+        if (show_battery)
+            battery->SetAttribute("src", rail_view.charging == 1 ? "status-charging.png" : "status-battery.png");
+    }
+    set_rml(document, "battery-text",
+            rail_view.battery_known ? std::to_string(rail_view.battery) + "%" : std::string());
+}
+
+void set_rml(Rml::ElementDocument* document, const char* id, const std::string& text) {
+    if (Rml::Element* element = document->GetElementById(id))
+        element->SetInnerRML(rml_text(text));
+}
+
+int saved_number(const std::string& text) {
+    const std::string prefix = "saved ";
+    if (text.compare(0, prefix.size(), prefix) != 0)
+        return -1;
+    int value = 0;
+    for (size_t i = prefix.size(); i < text.size(); ++i) {
+        if (text[i] < '0' || text[i] > '9')
+            return -1;
+        value = value * 10 + (text[i] - '0');
+        if (value > 100)
+            return -1;
+    }
+    return text.size() == prefix.size() ? -1 : value;
+}
+
+bool command_pending(const std::string& line) {
+    return line == "pending";
+}
+
+bool command_failed_line(const std::string& line) {
+    return line.find("command failed") != std::string::npos || line.find("readback failed") != std::string::npos ||
+           line.find("apply failed") != std::string::npos;
+}
+
+std::string radio_words(const std::string& saved, const std::string& live) {
+    const bool on = saved == "saved on";
+    const bool off = saved == "saved off";
+    if (live == "connected")
+        return off ? "Off · connected" : "Connected";
+    if (live == "disconnected") {
+        if (on)
+            return "On · disconnected";
+        if (off)
+            return "Off · disconnected";
+        return "Disconnected";
+    }
+    if (live == "off")
+        return on ? "On · off" : "Off";
+    if (live == "unavailable") {
+        if (on)
+            return "On · unavailable";
+        if (off)
+            return "Off · unavailable";
+        return "Unavailable";
+    }
+    if (on)
+        return "On · unknown";
+    if (off)
+        return "Off · unknown";
+    return "Unknown";
+}
+
+// The word drawn for a control. Tests read this same decision.
+std::string control_state(int index, const std::string& saved, const std::string& effective, const std::string& line,
+                          const std::string& wifi_effective) {
+    if (command_pending(line))
+        return "Pending";
+    if (line == "unavailable" || saved == "unavailable")
+        return "Unavailable";
+    if (command_failed_line(line) || saved == "readback failed" || saved == "command failed")
+        return "Failed";
+    if (index <= 1) {
+        int number = saved_number(saved);
+        if (index == 1 && number >= 0)
+            number *= 10;
+        if (number < 0)
+            return "—";
+        return std::to_string(number) + "%";
+    }
+    if (index == 2 || index == 3)
+        return radio_words(saved, effective);
+    if (saved == "saved on" && wifi_effective == "off")
+        return "On · Wi-Fi off";
+    if (saved == "saved on")
+        return "On";
+    if (saved == "saved off")
+        return "Off";
+    return "Unknown";
+}
+
+std::string quick_panel() {
+    std::string saved[7];
+    std::string effective[7];
+    std::string lines[7];
+    for (int i = 0; i < 7; ++i) {
+        saved[i] = "unread";
+        effective[i] = "unread";
+        lines[i] = "unread";
+    }
+    {
+        std::lock_guard<std::mutex> lock(quick_mu);
+        for (int i = 0; i < 7; ++i) {
+            saved[i] = quick_saved[i];
+            effective[i] = quick_effective[i];
+            lines[i] = quick_lines[i];
+        }
+    }
+    const bool content = model.focus == Focus::Content;
+    const int volume = saved_number(saved[0]);
+    const int bright_step = saved_number(saved[1]);
+    const int bright = bright_step < 0 ? -1 : bright_step * 10;
+    auto slider = [&](int index, const char* icon, const char* label, int percent) {
+        const bool focused = content && index == model.row;
+        const std::string state = control_state(index, saved[index], effective[index], lines[index], effective[2]);
+        const bool show_meter = state.find('%') != std::string::npos;
+        std::string body = std::string("<div class=\"q-slider q-gap") + (focused ? " focused" : "") + "\">";
+        body += "<img class=\"q-icon\" src=\"" + std::string(icon) + "\"/>";
+        body += "<div class=\"q-name\">" + rml_text(label) + "</div><div class=\"q-track\">";
+        if (show_meter) {
+            body += "<div class=\"q-fill\" style=\"width: " + std::to_string(percent) + "%;\"></div>";
+            body += "<div class=\"q-thumb-lane\"><div class=\"q-thumb\" style=\"left: " + std::to_string(percent) +
+                    "%;\"></div></div>";
+        }
+        const bool word = !show_meter;
+        body += "</div><div class=\"q-value" + std::string(word ? " word" : "") + "\">";
+        body += rml_text(state);
+        body += "</div></div>";
+        return body;
+    };
+    auto tile = [&](int index, const char* icon, const char* label) {
+        const bool focused = content && index == model.row;
+        const std::string state = control_state(index, saved[index], effective[index], lines[index], effective[2]);
+        std::string kind;
+        if (state == "Pending")
+            kind = "pending";
+        else if (state == "Failed")
+            kind = "failed";
+        else if (state == "On · Wi-Fi off")
+            kind = "blocked";
+        else if (state == "Connected" || state == "On · disconnected" || state == "Off · connected" || state == "On")
+            kind = "on";
+        std::string body = "<div class=\"q-tile";
+        if (!kind.empty())
+            body += " " + kind;
+        if (focused)
+            body += " focused";
+        body += "\"><img class=\"q-icon\" src=\"" + std::string(icon) + "\"/>";
+        body += "<div class=\"q-label\">" + rml_text(label) + "</div>";
+        body += "<div class=\"q-state\">" + rml_text(state) + "</div></div>";
+        return body;
+    };
+    std::string body = slider(0, "q-volume.png", "Volume", volume) + slider(1, "q-bright.png", "Brightness", bright);
+    body += "<div class=\"q-row pair q-gap\">" + tile(2, "q-wifi.png", "Wi-Fi") + tile(3, "q-bt.png", "Bluetooth") +
+            "</div>";
+    body += "<div class=\"q-row q-gap\">" + tile(4, "q-ssh.png", "SSH") + tile(5, "q-samba.png", "Samba") +
+            tile(6, "q-sync.png", "Syncthing") + "</div>";
+    body += "<div class=\"q-row\">";
+    const char* power[] = {"Sleep", "Shutdown", "Reboot"};
+    const char* icons[] = {"q-sleep.png", "q-power.png", "q-reboot.png"};
+    for (int i = 0; i < 3; ++i) {
+        const bool focused = content && model.row == 7 + i;
+        body += std::string("<div class=\"q-tile power");
+        if (focused)
+            body += " focused";
+        body += "\"><img class=\"q-icon\" src=\"" + std::string(icons[i]) + "\"/><div class=\"q-label\">" +
+                rml_text(power[i]) + "</div></div>";
+    }
+    body += "</div>";
+    return body;
+}
+
+void show_screen(Rml::ElementDocument* document) {
+#ifdef ZLYME_UI_HOST_TEST
+    list_builds += 1;
+#endif
+    paint_rail(document);
+    auto page = [&](const char* id, bool on) {
+        if (Rml::Element* element = document->GetElementById(id))
+            element->SetClass("hidden", !on);
+    };
+    page("home", model.screen == Screen::Home);
+    page("library", model.screen == Screen::Library);
+    const bool games_backdrop = model.screen == Screen::Details && model.back_screen == Screen::Games;
+    page("games", model.screen == Screen::Games || games_backdrop);
+    page("collections", model.screen == Screen::Collections);
+    page("collection", model.screen == Screen::Collection || model.screen == Screen::Recents);
+    page("details", model.screen == Screen::Details);
+    page("status", model.screen == Screen::Status);
+    page("quick", model.screen == Screen::Quick);
+    page("settings", model.screen == Screen::Settings);
+    page("appearance", model.screen == Screen::Appearance);
+    page("about", model.screen == Screen::About);
+    page("storage", model.screen == Screen::Storage);
+    page("controllers", model.screen == Screen::Controllers);
+    page("controller-values", model.screen == Screen::ControllerValues);
+    if (Rml::Element* error = document->GetElementById("session-error")) {
+        error->SetClass("hidden", session_error_text.empty());
+        if (!session_error_text.empty()) {
+            if (Rml::Element* body = document->GetElementById("session-error-body"))
+                body->SetInnerRML("<div class=\"dialog-title\">" + session_error_text +
+                                  "</div><div class=\"detail-hints\">A Close</div>");
+        }
+    }
+    const bool games_section = model.screen == Screen::Home || model.screen == Screen::Library ||
+                               model.screen == Screen::Games || model.screen == Screen::Collections ||
+                               model.screen == Screen::Collection || model.screen == Screen::Recents ||
+                               model.screen == Screen::Details;
+    const bool settings_section = model.screen == Screen::Settings || model.screen == Screen::Appearance ||
+                                  model.screen == Screen::About || model.screen == Screen::Storage ||
+                                  model.screen == Screen::Controllers ||
+                                  model.screen == Screen::ControllerValues;
+    const bool rail = model.focus == Focus::Rail;
+    if (Rml::Element* stage = document->GetElementById("stage"))
+        stage->SetClass("rail-focus", rail);
+    if (Rml::Element* nav = document->GetElementById("rail-games")) {
+        nav->SetClass("active", games_section);
+        nav->SetClass("focused", rail && games_section);
+    }
+    if (Rml::Element* nav = document->GetElementById("rail-quick")) {
+        nav->SetClass("active", model.screen == Screen::Quick);
+        nav->SetClass("focused", rail && model.screen == Screen::Quick);
+    }
+    if (Rml::Element* nav = document->GetElementById("rail-settings")) {
+        nav->SetClass("active", settings_section);
+        nav->SetClass("focused", rail && settings_section);
+    }
+    std::string heading = "Zlyme";
+    std::string count;
+    bool show_heading = model.screen != Screen::Library && model.screen != Screen::Quick;
+    if (model.screen == Screen::Library)
+        count = std::to_string(model.list_count) + (model.list_count == 1 ? " system" : " systems");
+    else if (model.screen == Screen::Games || model.screen == Screen::Collection || games_backdrop) {
+        heading = model.screen == Screen::Collection ? "Collection" : "Games";
+        count = std::to_string(model.list_count) + (model.list_count == 1 ? " game" : " games");
+        if (model.screen == Screen::Games || games_backdrop) {
+            std::lock_guard<std::mutex> lock(library_mu);
+            if (model.system_index >= 0 && model.system_index < static_cast<int>(library_view.systems.size())) {
+                const SystemRow& system = library_view.systems[static_cast<size_t>(model.system_index)];
+                heading = display_system_name(system.title, system.tag);
+            }
+        }
+    } else if (model.screen == Screen::Recents) {
+        heading = "Recently Played";
+        count = std::to_string(model.list_count) + (model.list_count == 1 ? " game" : " games");
+    } else if (model.screen == Screen::Collections) {
+        heading = "Collections";
+        count = std::to_string(model.list_count) + (model.list_count == 1 ? " list" : " lists");
+    } else if (model.screen == Screen::Details) {
+        if (model.back_screen == Screen::Recents)
+            heading = "Recently Played";
+        else if (model.back_screen == Screen::Collection)
+            heading = "Collection";
+        else
+            heading = "Games";
+    } else if (model.screen == Screen::Quick)
+        heading = "Quick";
+    else if (model.screen == Screen::Settings)
+        heading = "Settings";
+    else if (model.screen == Screen::Appearance)
+        heading = "Appearance";
+    else if (model.screen == Screen::About)
+        heading = "About";
+    else if (model.screen == Screen::Storage)
+        heading = "Storage";
+    else if (model.screen == Screen::Controllers)
+        heading = "Controllers";
+    else if (model.screen == Screen::ControllerValues)
+        heading = "Values";
+    else if (model.screen == Screen::Status)
+        heading = "Status";
+    else if (model.screen == Screen::Home)
+        heading = "Zlyme";
+    if (Rml::Element* row = document->GetElementById("heading-row"))
+        row->SetClass("hidden", !show_heading);
+    set_rml(document, "heading", heading);
+    set_rml(document, "count", count);
+    const char* primary_key = "A";
+    const char* primary = "Select";
+    const char* back_key = "B";
+    const char* back = "Back";
+    const char* menu_key = "MENU";
+    const char* menu = "Quick";
+    if (model.screen == Screen::Home)
+        primary = "Open";
+    else if (model.screen == Screen::Details)
+        primary = "Launch";
+    else if (model.screen == Screen::Quick) {
+        if (model.focus == Focus::Rail) {
+            primary_key = "A";
+            primary = "Select";
+        } else if (model.row <= 1) {
+            primary_key = "Left/Right";
+            primary = "Adjust";
+        } else if (model.row <= 6) {
+            primary_key = "A";
+            primary = "Toggle";
+        } else {
+            primary_key = "";
+            primary = "";
+        }
+    }
+    else if (model.screen == Screen::Status) {
+        primary_key = "";
+        primary = "";
+        menu_key = "";
+        menu = "";
+    }
+    auto hint = [&](const char* id, const char* key, const char* label) {
+        if (Rml::Element* element = document->GetElementById(id)) {
+            if (key[0] == '\0')
+                element->SetInnerRML("");
+            else
+                element->SetInnerRML("<span class=\"key\">" + rml_text(key) + "</span> " + rml_text(label));
+        }
+    };
+    hint("hint-primary", primary_key, primary);
+    hint("hint-back", back_key, back);
+    hint("hint-menu", menu_key, menu);
+    if (Rml::Element* row = document->GetElementById("row-library"))
+        row->SetClass("selected", model.screen == Screen::Home && model.row == 0);
+    if (Rml::Element* row = document->GetElementById("row-status"))
+        row->SetClass("selected", model.screen == Screen::Home && model.row == 1);
+    if (Rml::Element* row = document->GetElementById("row-quick"))
+        row->SetClass("selected", model.screen == Screen::Home && model.row == 2);
+    if (Rml::Element* row = document->GetElementById("row-settings"))
+        row->SetClass("selected", model.screen == Screen::Home && model.row == 3);
+    if (Rml::Element* body = document->GetElementById("quick-body"))
+        body->SetInnerRML(quick_panel());
+    if (Rml::Element* body = document->GetElementById("settings-body")) {
+        body->SetInnerRML(list_row("Appearance", model.row == 0) + list_row("About", model.row == 1) +
+                          list_row("Storage", model.row == 2) + list_row("Controllers", model.row == 3));
+    }
+    if (Rml::Element* body = document->GetElementById("appearance-body"))
+        body->SetInnerRML("<div class=\"line\">Animations on</div><div class=\"line\">Theme default</div>");
+    if (Rml::Element* body = document->GetElementById("about-body"))
+        body->SetInnerRML(about_rml());
+    if (Rml::Element* body = document->GetElementById("storage-body"))
+        body->SetInnerRML(storage_rml());
+    if (Rml::Element* body = document->GetElementById("controllers-body"))
+        body->SetInnerRML(list_row("Values", model.row == 0));
+    if (Rml::Element* body = document->GetElementById("controller-values-body"))
+        body->SetInnerRML(controllers_rml());
+    paint_hud(document);
+    if (model.screen == Screen::Library) {
+        if (Rml::Element* list = document->GetElementById("system-list"))
+            list->SetInnerRML(list_rml(Screen::Library));
+    } else if (model.screen == Screen::Games ||
+               (model.screen == Screen::Details && model.back_screen == Screen::Games)) {
+        if (Rml::Element* list = document->GetElementById("game-list"))
+            list->SetInnerRML(list_rml(Screen::Games));
+    } else if (model.screen == Screen::Collections) {
+        if (Rml::Element* list = document->GetElementById("collection-list"))
+            list->SetInnerRML(list_rml(Screen::Collections));
+    } else if (model.screen == Screen::Collection || model.screen == Screen::Recents ||
+               (model.screen == Screen::Details &&
+                (model.back_screen == Screen::Collection || model.back_screen == Screen::Recents))) {
+        if (Rml::Element* list = document->GetElementById("collection-games"))
+            list->SetInnerRML(list_rml(model.back_screen == Screen::Recents || model.screen == Screen::Recents
+                                           ? Screen::Recents
+                                           : Screen::Collection));
+    }
+    if (Rml::Element* body = document->GetElementById("detail-body"))
+        body->SetInnerRML(detail_rml());
+    {
+        const std::string system_path = system_art_path();
+        const std::string game_path = game_art_path();
+        const bool rom = !game_path.empty() && game_path != system_path;
+        const bool system_show = !system_path.empty() && !rom &&
+                                 (model.screen == Screen::Library || model.screen == Screen::Games || games_backdrop);
+        const bool game_show = rom && (model.screen == Screen::Games || games_backdrop);
+        if (Rml::Element* art = document->GetElementById("system-art")) {
+            art->SetAttribute("src", system_show ? system_path : "");
+            art->SetClass("hidden", !system_show);
+        }
+        if (Rml::Element* art = document->GetElementById("game-art")) {
+            art->SetAttribute("src", game_show ? game_path : "");
+            art->SetClass("hidden", !game_show);
+        }
+    }
+    frame_painted = false;
+    frame_nodes = 0;
+    const char* list_id = nullptr;
+    if (model.screen == Screen::Library)
+        list_id = "system-list";
+    else if (model.screen == Screen::Games)
+        list_id = "game-list";
+    if (list_id != nullptr) {
+        frame_painted = true;
+        if (Rml::Element* list = document->GetElementById(list_id)) {
+            const int count = list->GetNumChildren();
+            for (int i = 0; i < count; ++i) {
+                Rml::Element* child = list->GetChild(i);
+                if (child != nullptr && child->IsClassSet("row"))
+                    frame_nodes += 1;
+            }
+        }
+    }
+    if (Rml::Element* line = document->GetElementById("volume"))
+        line->SetInnerRML(reading_text("Volume", model.status.volume_state, model.status.volume));
+    if (Rml::Element* line = document->GetElementById("brightness"))
+        line->SetInnerRML(reading_text("Brightness", model.status.brightness_state, model.status.brightness));
+}
+
+bool present(bool capture_frame, const std::string& path, bool* captured, std::string* err) {
+    int count = 0;
+    SDL_Window** windows = SDL_GetWindows(&count);
+    if (windows == nullptr || count != 1 || windows[0] == nullptr) {
+        SDL_free(windows);
+        *err = "renderer identity is ambiguous";
+        return false;
+    }
+    SDL_Renderer* renderer = SDL_GetRenderer(windows[0]);
+    SDL_free(windows);
+    if (renderer == nullptr) {
+        *err = "the window has no renderer";
+        return false;
+    }
+    if (capture_frame && captured != nullptr && !*captured) {
+        SDL_Surface* surface = SDL_RenderReadPixels(renderer, nullptr);
+        if (surface == nullptr) {
+            *err = SDL_GetError();
+            return false;
+        }
+        const bool saved = save_png_exclusive(surface, path, err);
+        SDL_DestroySurface(surface);
+        if (!saved)
+            return false;
+        *captured = true;
+    }
+    if (!SDL_RenderPresent(renderer)) {
+        *err = SDL_GetError();
+        return false;
+    }
+    return true;
+}
+
+void push_key(SDL_Keycode key) {
+    SDL_Event event{};
+    event.type = SDL_EVENT_KEY_DOWN;
+    event.key.key = key;
+    event.key.down = true;
+    SDL_PushEvent(&event);
+}
+
+void push_pad(SDL_GamepadButton button) {
+    SDL_Event event{};
+    event.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+    event.gbutton.button = button;
+    SDL_PushEvent(&event);
+}
+
+const char* screen_name() {
+    if (model.screen == Screen::Library)
+        return "library";
+    if (model.screen == Screen::Games)
+        return "games";
+    if (model.screen == Screen::Collections)
+        return "collections";
+    if (model.screen == Screen::Collection)
+        return "collection";
+    if (model.screen == Screen::Recents)
+        return "recents";
+    if (model.screen == Screen::Details)
+        return "details";
+    if (model.screen == Screen::Status)
+        return "status";
+    if (model.screen == Screen::Quick)
+        return "quick";
+    if (model.screen == Screen::Settings)
+        return "settings";
+    if (model.screen == Screen::Appearance)
+        return "appearance";
+    if (model.screen == Screen::About)
+        return "about";
+    if (model.screen == Screen::Storage)
+        return "storage";
+    if (model.screen == Screen::Controllers)
+        return "controllers";
+    if (model.screen == Screen::ControllerValues)
+        return "values";
+    return "home";
+}
+
+std::string controllers_rml() {
+    auto line = [](const std::string& text) {
+        return "<div class=\"line\">" + rml_text(text) + "</div>";
+    };
+    if (!controllers_ready)
+        return line("controllers pending");
+    std::string body;
+    if (controllers_cache.input_unavailable)
+        body += line("input unavailable");
+    else if (!controllers_cache.input_ok)
+        body += line("input unreadable");
+    else {
+        body += line(controllers_cache.manage == 1 ? "management on" : "management off");
+        body += line(controllers_cache.builtin == "virtual" ? "built-in virtual" : "built-in released");
+        if (controllers_cache.devices.empty())
+            body += line("no composite devices");
+        else
+            body += line(controllers_cache.devices);
+    }
+    if (!controllers_cache.cal_ok)
+        body += line("calibration unavailable");
+    else {
+        body += line("left file " + controllers_cache.left_file);
+        body += line("right file " + controllers_cache.right_file);
+        body += line("left active");
+        body += line(controllers_cache.left_active.empty() ? "unreadable" : controllers_cache.left_active);
+        body += line("right active");
+        body += line(controllers_cache.right_active.empty() ? "unreadable" : controllers_cache.right_active);
+        body += line("deadzone " + controllers_cache.deadzone_left + " · " + controllers_cache.deadzone_right);
+    }
+    return body;
+}
+
+std::string storage_rml() {
+    auto line = [](const std::string& text) {
+        return "<div class=\"line\">" + rml_text(text) + "</div>";
+    };
+    std::lock_guard<std::mutex> lock(library_mu);
+    if (!library_ready || library_scanning.load())
+        return line("libraries pending");
+    if (!library_view.registry_ok)
+        return line("library list unreadable");
+    if (!library_view.catalog_ok)
+        return line("libraries unavailable");
+    if (library_view.roots.empty())
+        return line("no libraries");
+    std::string body;
+    const int total = static_cast<int>(library_view.roots.size());
+    const int shown = total < 5 ? total : 5;
+    for (int i = 0; i < shown; ++i) {
+        const RootReport& root = library_view.roots[static_cast<size_t>(i)];
+        std::string state = "unreadable";
+        if (root.state == "ok" || root.state == "empty")
+            state = "available";
+        else if (root.state == "missing")
+            state = "missing";
+        const std::string id = volume_id_from(library_view.seen, root.path);
+        std::string identity = "identity missing";
+        if (id == "-")
+            identity = "identity unreadable";
+        else if (id == "ambiguous")
+            identity = "identity ambiguous";
+        else if (durable_volume(id))
+            identity = "identity " + id;
+        body += line(root.path);
+        body += line(state + " · " + identity);
+    }
+    if (total > shown)
+        body += line("+" + std::to_string(total - shown) + " more");
+    return body;
+}
+
+std::string about_rml() {
+    auto line = [](const std::string& text) {
+        return "<div class=\"line\">" + rml_text(text) + "</div>";
+    };
+    std::string device = "device unread";
+    std::string name = "name unread";
+    const char* conf_env = std::getenv("ZLYME_DEVICE_CONF");
+    const std::string conf = (conf_env != nullptr && conf_env[0] != '\0') ? conf_env
+                                                                          : "/usr/share/zlyme/device.conf";
+    std::ifstream in(conf);
+    std::string row;
+    while (std::getline(in, row)) {
+        if (row.compare(0, 16, "ZLYME_DEVICE_ID=") == 0)
+            device = row.substr(16);
+        else if (row.compare(0, 18, "ZLYME_DEVICE_NAME=") == 0) {
+            name = row.substr(18);
+            if (name.size() >= 2 && name.front() == '\'' && name.back() == '\'')
+                name = name.substr(1, name.size() - 2);
+        }
+    }
+    std::string version = "version unread";
+    const char* ver_env = std::getenv("ZLYME_VERSION_FILE");
+    const std::string ver_path = (ver_env != nullptr && ver_env[0] != '\0') ? ver_env : "/ZLYME_VERSION";
+    std::ifstream ver(ver_path);
+    std::string ver_line;
+    if (std::getline(ver, ver_line) && !ver_line.empty())
+        version = ver_line;
+    return line(name) + line(device) + line(version);
+}
+
+// Host interaction driver. The product recipe does not define ZLYME_UI_HOST_TEST.
+#ifdef ZLYME_UI_HOST_TEST
+bool script_matches(const std::string& cond) {
+    if (cond.compare(0, 8, "serial>=") == 0)
+        return library_serial >= static_cast<std::uint64_t>(std::strtoull(cond.c_str() + 8, nullptr, 10));
+    if (cond.compare(0, 9, "overlap>=") == 0)
+        return host_overlap.load() >= static_cast<int>(std::strtol(cond.c_str() + 9, nullptr, 10));
+    const auto eq = cond.find('=');
+    if (eq == std::string::npos)
+        return false;
+    const std::string key = cond.substr(0, eq);
+    const std::string value = cond.substr(eq + 1);
+    if (key == "screen")
+        return value == screen_name();
+    if (key == "recents")
+        return (model.recents_first ? "1" : "0") == value;
+    if (key == "held")
+        return (selection_held ? "1" : "0") == value;
+    if (key == "ready") {
+        const bool ready = library_ready && !library_scanning.load();
+        return (ready ? "1" : "0") == value;
+    }
+    if (key == "hud") {
+        if (hud_kind.empty() || hud_until == 0)
+            return value == "none";
+        if (value == "volume")
+            return hud_kind == "Volume" && hud_value != "failed" && hud_value != "pending";
+        if (value == "brightness")
+            return hud_kind == "Brightness" && hud_value != "failed" && hud_value != "pending";
+        if (value == "failed")
+            return hud_value == "failed";
+        if (value == "pending")
+            return hud_value == "pending";
+        return false;
+    }
+    if (key == "hudvalue")
+        return !hud_kind.empty() && hud_until != 0 && hud_value == value;
+    if (key == "controllers") {
+        if (!controllers_ready)
+            return value == "pending";
+        std::string text;
+        if (controllers_cache.input_unavailable)
+            text = "unavailable";
+        else if (!controllers_cache.input_ok)
+            text = "unreadable";
+        else
+            text = std::string(controllers_cache.manage == 1 ? "on" : "off") + ":" + controllers_cache.builtin +
+                   ":" + (controllers_cache.devices.empty() ? "-" : controllers_cache.devices);
+        text += controllers_cache.cal_ok ? ":cal" : ":nocal";
+        return text == value;
+    }
+    if (key == "cal") {
+        if (!controllers_ready)
+            return value == "pending";
+        if (!controllers_cache.cal_ok)
+            return value == "unavailable";
+        if (value == "left-invalid")
+            return controllers_cache.left_file == "present, invalid";
+        if (value == "left-valid")
+            return controllers_cache.left_file == "present, valid";
+        if (value == "left-absent")
+            return controllers_cache.left_file == "absent";
+        return false;
+    }
+    if (key == "storage") {
+        std::lock_guard<std::mutex> lock(library_mu);
+        if (!library_ready || library_scanning.load())
+            return value == "pending";
+        if (!library_view.registry_ok)
+            return value == "unreadable";
+        std::string joined;
+        for (const RootReport& root : library_view.roots) {
+            if (!joined.empty())
+                joined += "|";
+            joined += root.path + ":" + root.state + ":" + volume_id_from(library_view.seen, root.path);
+        }
+        if (joined.empty())
+            joined = "-";
+        return joined == value;
+    }
+    if (key == "row")
+        return std::to_string(model.row) == value;
+    if (key == "serial>=")
+        return library_serial >= static_cast<std::uint64_t>(std::strtoull(value.c_str(), nullptr, 10));
+    if (key == "qresult" || key == "qsaved" || key == "qeffective") {
+        std::lock_guard<std::mutex> lock(quick_mu);
+        if (model.row < 0 || model.row >= 7)
+            return false;
+        const std::string& line = key == "qresult" ? quick_lines[model.row]
+                                  : key == "qsaved" ? quick_saved[model.row]
+                                                    : quick_effective[model.row];
+        return line == value;
+    }
+    if ((key.size() == 7 && key.compare(0, 6, "qsaved") == 0) ||
+        (key.size() == 5 && key.compare(0, 4, "qeff") == 0)) {
+        const char digit = key.back();
+        if (digit < '0' || digit > '6')
+            return false;
+        const int row = digit - '0';
+        std::lock_guard<std::mutex> lock(quick_mu);
+        const std::string& line = key.size() == 7 ? quick_saved[row] : quick_effective[row];
+        return line == value;
+    }
+    if (key == "qwifi") {
+        std::lock_guard<std::mutex> lock(quick_mu);
+        return quick_effective[2] == value;
+    }
+    if (key == "qshow") {
+        std::lock_guard<std::mutex> lock(quick_mu);
+        if (model.row < 0 || model.row >= 7)
+            return false;
+        return control_state(model.row, quick_saved[model.row], quick_effective[model.row], quick_lines[model.row],
+                             quick_effective[2]) == value;
+    }
+    if (key == "hint") {
+        if (model.screen == Screen::Quick) {
+            if (model.focus == Focus::Rail)
+                return value == "Select";
+            if (model.row <= 1)
+                return value == "Adjust";
+            if (model.row <= 6)
+                return value == "Toggle";
+            return value == "none";
+        }
+        return false;
+    }
+    if (key == "discs") {
+        std::lock_guard<std::mutex> lock(library_mu);
+        const GameRow* game = selected_game();
+        if (game == nullptr)
+            return value == "-";
+        const PlaylistView listed = current_playlist(*game);
+        if (!playlist_ready || playlist_cache_key != current_playlist_key_locked(*game))
+            return value == "pending";
+        if (listed.discs.empty())
+            return value == "-";
+        std::string joined;
+        for (size_t i = 0; i < listed.discs.size(); ++i) {
+            if (i != 0)
+                joined += "|";
+            joined += listed.discs[i];
+        }
+        return joined == value;
+    }
+    if (key == "err")
+        return (session_error_text.empty() ? "0" : "1") == value;
+    if (key == "errmsg")
+        return session_error_text == value;
+    if (key == "focus")
+        return (model.focus == Focus::Rail ? "rail" : "content") == value;
+    if (key == "pstate" || key == "pemu") {
+        std::lock_guard<std::mutex> lock(library_mu);
+        const GameRow* game = selected_game();
+        if (game == nullptr)
+            return false;
+        const std::string identity = game->library + "\n" + game->relative + "\n" + game->volume_id;
+        const std::vector<std::string> choices =
+            emulator_choices(game->tag, false, nullptr, identity, library_serial, nullptr);
+        const PrefView view = preference_view(*game, library_view.seen, choices);
+        std::string suffix = view.suffix;
+        if (suffix == "not saved")
+            suffix = "notsaved";
+        else if (suffix == "read only")
+            suffix = "readonly";
+        const std::string& selected = view.selected;
+        if (key == "pemu")
+            return selected == value;
+        return suffix == value;
+    }
+    if (key == "builds")
+        return std::to_string(list_builds) == value;
+    if (key == "stable") {
+        const bool stable = rail_applies >= 2 && rail_builds_prev >= 0 && rail_builds_prev == rail_builds_now;
+        return (stable ? "1" : "0") == value;
+    }
+    if (key == "wifi" || key == "bt" || key == "bat" || key == "charge") {
+        if (!rail_view.seen)
+            return false;
+        if (key == "wifi")
+            return std::string(link_name(rail_view.wifi)) == value;
+        if (key == "bt")
+            return std::string(link_name(rail_view.bluetooth)) == value;
+        if (key == "bat") {
+            if (!rail_view.battery_known)
+                return value == "unknown";
+            return std::to_string(rail_view.battery) == value;
+        }
+        if (rail_view.charging < 0)
+            return value == "unknown";
+        return std::to_string(rail_view.charging) == value;
+    }
+    if (key == "probe") {
+        std::lock_guard<std::mutex> lock(pico_probe.mu);
+        const bool ready = pico_probe.launch.have && !pico_probe.launch.consumed && !pico_probe.running.load();
+        if (value == "ready")
+            return ready;
+        if (value == "running")
+            return pico_probe.running.load();
+        if (value == "idle")
+            return !pico_probe.running.load();
+    }
+    return false;
+}
+
+void collect_class(Rml::Element* node, const char* cls, std::vector<Rml::Element*>& out) {
+    if (node == nullptr || node->IsClassSet("hidden"))
+        return;
+    if (node->IsClassSet(cls))
+        out.push_back(node);
+    const int count = node->GetNumChildren();
+    for (int i = 0; i < count; ++i)
+        collect_class(node->GetChild(i), cls, out);
+}
+
+void write_box(std::ostream& out, const std::string& name, Rml::Element* element) {
+    if (element == nullptr) {
+        out << name << " missing\n";
+        return;
+    }
+    const Rml::Vector2f origin = element->GetAbsoluteOffset(Rml::BoxArea::Border);
+    const Rml::Vector2f size = element->GetBox().GetSize(Rml::BoxArea::Border);
+    out << name << ' ' << static_cast<int>(origin.x + 0.5f) << ' ' << static_cast<int>(origin.y + 0.5f) << ' '
+        << static_cast<int>(size.x + 0.5f) << ' ' << static_cast<int>(size.y + 0.5f) << '\n';
+}
+
+bool write_boxes(Rml::ElementDocument* document, const std::string& path) {
+    if (document == nullptr)
+        return false;
+    std::ofstream out(path);
+    if (!out)
+        return false;
+    const char* ids[] = {"shell", "rail", "stage", "canvas", "footer", "heading-row", "library", "games",
+                         "collections", "collection", "system-list", "game-list", "quick", "settings",
+                         "appearance", "about", "storage", "controllers", "controller-values", "hud", "status", "home", "details", "detail-shade", "detail-panel",
+                         "session-error", "session-error-panel",
+                         "system-art", "game-art", "rail-clock", "rail-games", "rail-status", "wifi-icon",
+                         "bt-icon", "battery-icon"};
+    for (const char* id : ids)
+        write_box(out, id, document->GetElementById(id));
+    const char* classes[] = {"q-slider", "q-track", "q-thumb-lane", "q-thumb", "q-row", "q-tile", "row",
+                             "detail-action", "detail-hints"};
+    for (const char* cls : classes) {
+        std::vector<Rml::Element*> found;
+        collect_class(document, cls, found);
+        for (size_t i = 0; i < found.size(); ++i)
+            write_box(out, std::string(cls) + "-" + std::to_string(i), found[i]);
+    }
+    return static_cast<bool>(out);
+}
+
+bool drive_script() {
+    const char* path = std::getenv("ZLYME_UI_SCRIPT");
+    if (path == nullptr || path[0] == '\0')
+        return true;
+    if (!host_shot_path.empty())
+        return true;
+    static std::ifstream in(path);
+    static std::string pending;
+    static int spins = 0;
+    static bool batch = false;
+    static bool opened = in.is_open();
+    if (!opened) {
+        std::cerr << "zlyme-ui: script did not open\n";
+        return false;
+    }
+    auto push_named = [](const std::string& kind, const std::string& name) {
+        if (kind == "key") {
+            if (name == "up")
+                push_key(SDLK_UP);
+            else if (name == "down")
+                push_key(SDLK_DOWN);
+            else if (name == "left")
+                push_key(SDLK_LEFT);
+            else if (name == "right")
+                push_key(SDLK_RIGHT);
+            else if (name == "confirm")
+                push_key(SDLK_RETURN);
+            else if (name == "back")
+                push_key(SDLK_ESCAPE);
+            else if (name == "menu")
+                push_key(SDLK_F1);
+            else
+                return false;
+            return true;
+        }
+        if (kind == "pad") {
+            if (name == "up")
+                push_pad(SDL_GAMEPAD_BUTTON_DPAD_UP);
+            else if (name == "down")
+                push_pad(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+            else if (name == "left")
+                push_pad(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+            else if (name == "right")
+                push_pad(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+            else if (name == "confirm")
+                push_pad(SDL_GAMEPAD_BUTTON_SOUTH);
+            else if (name == "back")
+                push_pad(SDL_GAMEPAD_BUTTON_EAST);
+            else if (name == "menu")
+                push_pad(SDL_GAMEPAD_BUTTON_GUIDE);
+            else
+                return false;
+            return true;
+        }
+        return false;
+    };
+    for (int steps = 0; steps < 8; ++steps) {
+        if (pending.empty()) {
+            if (!std::getline(in, pending)) {
+                model.quit = true;
+                return true;
+            }
+            if (!pending.empty() && pending.back() == '\r')
+                pending.pop_back();
+            spins = 0;
+        }
+        if (pending.empty() || pending[0] == '#') {
+            pending.clear();
+            continue;
+        }
+        if (pending == "batch") {
+            batch = true;
+            pending.clear();
+            continue;
+        }
+        if (pending == "end") {
+            batch = false;
+            pending.clear();
+            return true;
+        }
+        if (pending == "quit") {
+            model.quit = true;
+            pending.clear();
+            return true;
+        }
+        if (pending.compare(0, 5, "wait ") == 0) {
+            bool ok = true;
+            std::string rest = pending.substr(5);
+            std::vector<std::string> parts;
+            std::string token;
+            auto take = [&] {
+                if (token.empty())
+                    return;
+                if (!parts.empty() && token.find('=') == std::string::npos)
+                    parts.back() += " " + token;
+                else
+                    parts.push_back(token);
+                token.clear();
+            };
+            for (char ch : rest) {
+                if (ch == ' ')
+                    take();
+                else
+                    token.push_back(ch);
+            }
+            take();
+            for (const std::string& cond : parts) {
+                if (!script_matches(cond))
+                    ok = false;
+            }
+            if (!ok) {
+                spins += 1;
+                if (spins > 400) {
+                    std::cerr << "zlyme-ui: script timed out: " << pending << '\n';
+                    return false;
+                }
+                return true;
+            }
+            pending.clear();
+            continue;
+        }
+        if (pending.compare(0, 5, "shot ") == 0) {
+            host_shot_path = pending.substr(5);
+            if (host_shot_path.empty())
+                return false;
+            pending.clear();
+            return true;
+        }
+        if (pending.compare(0, 6, "boxes ") == 0) {
+            host_box_path = pending.substr(6);
+            if (host_box_path.empty())
+                return false;
+            pending.clear();
+            return true;
+        }
+        if (pending.compare(0, 13, "check-absent ") == 0) {
+            const std::string file = pending.substr(13);
+            std::string meta;
+            if (file.size() < 5 || file.compare(file.size() - 5, 5, ".meta") != 0)
+                meta = file + ".meta";
+            if (access(file.c_str(), F_OK) == 0 || (!meta.empty() && access(meta.c_str(), F_OK) == 0)) {
+                std::cerr << "zlyme-ui: launch record appeared: " << file << '\n';
+                return false;
+            }
+            pending.clear();
+            continue;
+        }
+        if (pending.compare(0, 6, "shell ") == 0) {
+            const int rc = std::system(pending.substr(6).c_str());
+            if (rc != 0) {
+                std::cerr << "zlyme-ui: script shell failed\n";
+                return false;
+            }
+            pending.clear();
+            continue;
+        }
+        const auto space = pending.find(' ');
+        if (space == std::string::npos)
+            return false;
+        const std::string kind = pending.substr(0, space);
+        const std::string name = pending.substr(space + 1);
+        if (!push_named(kind, name)) {
+            std::cerr << "zlyme-ui: script command rejected: " << pending << '\n';
+            return false;
+        }
+        pending.clear();
+        if (!batch)
+            return true;
+    }
+    return true;
+}
+
+std::string script_trace() {
+    if (std::getenv("ZLYME_UI_SCRIPT") == nullptr)
+        return {};
+    std::string ident = "held";
+    std::string discs = "-";
+    {
+        std::lock_guard<std::mutex> lock(library_mu);
+        if (!selection_held && model.row >= 0) {
+            if (const GameRow* game = selected_game()) {
+                ident = game->relative + "@" + game->volume_id;
+                const PlaylistView listed = current_playlist(*game);
+                if (!playlist_ready || playlist_cache_key != current_playlist_key_locked(*game))
+                    discs = "pending";
+                else if (!listed.discs.empty()) {
+                    discs.clear();
+                    for (size_t i = 0; i < listed.discs.size(); ++i) {
+                        if (i != 0)
+                            discs += "|";
+                        discs += listed.discs[i];
+                    }
+                }
+            }
+        }
+    }
+    std::string probe;
+    {
+        std::lock_guard<std::mutex> lock(pico_probe.mu);
+        probe = std::string(" lh=") + (pico_probe.launch.have ? "1" : "0") +
+                " lc=" + (pico_probe.launch.consumed ? "1" : "0") +
+                " run=" + (pico_probe.running.load() ? "1" : "0") +
+                " il=" + (pico_probe.inflight_launch ? "1" : "0");
+    }
+    std::string qline = "unread";
+    std::string qwifi = "unread";
+    {
+        std::lock_guard<std::mutex> lock(quick_mu);
+        qwifi = quick_effective[2];
+        if (model.row >= 0 && model.row < 7)
+            qline = quick_lines[model.row];
+    }
+    for (char& ch : qline) {
+        if (ch == '\n' || ch == '\r')
+            ch = ' ';
+    }
+    std::string hint = "Select";
+    if (model.screen == Screen::Quick) {
+        if (model.focus == Focus::Rail)
+            hint = "Select";
+        else if (model.row <= 1)
+            hint = "Adjust";
+        else if (model.row <= 6)
+            hint = "Toggle";
+        else
+            hint = "none";
+    } else if (model.screen == Screen::Details)
+        hint = "Launch";
+    return " held=" + std::string(selection_held ? "1" : "0") + " serial=" + std::to_string(library_serial) +
+           " ident=" + ident + probe + " qd=" + std::to_string(quick_deferred.load()) +
+           " ov=" + std::to_string(host_overlap.load()) + " builds=" + std::to_string(list_builds) +
+           " qline=" + qline + " qwifi=" + qwifi + " hint=" + hint +
+           " err=" + std::string(session_error_text.empty() ? "0" : "1") +
+           " discs=" + discs;
+}
+#endif
+
+}  // namespace
+
+// RmlUi treats a leading slash as a web root and removes it. Artwork and
+// other files on this system are absolute paths, so that slash has to stay.
+class FilesystemInterface : public Rml::SystemInterface {
+public:
+    explicit FilesystemInterface(Rml::SystemInterface* next) : next(next) {}
+    double GetElapsedTime() override { return next->GetElapsedTime(); }
+    int TranslateString(Rml::String& translated, const Rml::String& input) override {
+        return next->TranslateString(translated, input);
+    }
+    void JoinPath(Rml::String& translated_path, const Rml::String& document_path, const Rml::String& path) override {
+        if (!path.empty() && path.front() == '/') {
+            translated_path = path;
+            return;
+        }
+        next->JoinPath(translated_path, document_path, path);
+    }
+    bool LogMessage(Rml::Log::Type type, const Rml::String& message) override {
+        return next->LogMessage(type, message);
+    }
+    void SetMouseCursor(const Rml::String& cursor_name) override { next->SetMouseCursor(cursor_name); }
+    void SetClipboardText(const Rml::String& text) override { next->SetClipboardText(text); }
+    void GetClipboardText(Rml::String& text) override { next->GetClipboardText(text); }
+    void ActivateKeyboard(Rml::Vector2f caret_position, float line_height) override {
+        next->ActivateKeyboard(caret_position, line_height);
+    }
+    void DeactivateKeyboard() override { next->DeactivateKeyboard(); }
+
+private:
+    Rml::SystemInterface* next;
+};
+
+int shell_main(int argc, char** argv) {
+    bool demo = false;
+    std::string screenshot;
+    for (int i = 1; i < argc; ++i) {
+        const std::string arg = argv[i];
+        if (arg == "--shell")
+            continue;
+        if (arg == "--demo") {
+            demo = true;
+            continue;
+        }
+        if (arg == "--screenshot") {
+            if (i + 1 >= argc)
+                return 2;
+            screenshot = argv[++i];
+            continue;
+        }
+        std::cerr << "usage: zlyme-ui --shell [--demo] [--screenshot PATH]\n";
+        return 2;
+    }
+    if (const char* driver = std::getenv("ZLYME_UI_RENDER_DRIVER"))
+        SDL_SetHint(SDL_HINT_RENDER_DRIVER, driver);
+    else
+        SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengles2");
+    int view_w = 640;
+    int view_h = 480;
+#ifdef ZLYME_UI_HOST_TEST
+    if (const char* w = std::getenv("ZLYME_UI_ROOT_WIDTH"))
+        view_w = std::atoi(w) > 0 ? std::atoi(w) : view_w;
+    if (const char* h = std::getenv("ZLYME_UI_ROOT_HEIGHT"))
+        view_h = std::atoi(h) > 0 ? std::atoi(h) : view_h;
+#endif
+    if (!Backend::Initialize("Zlyme", view_w, view_h, false)) {
+        std::cerr << "zlyme-ui: display init failed: " << SDL_GetError() << '\n';
+        return 1;
+    }
+    if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD))
+        std::cerr << "zlyme-ui: gamepad subsystem unavailable: " << SDL_GetError() << '\n';
+    const bool watch = SDL_AddEventWatch(watch_pad, nullptr);
+    std::vector<OpenPad> pads;
+    open_current_pads(&pads);
+    StatusWorker worker;
+    active_worker = &worker;
+    start_watch(&worker);
+    int status = 0;
+    bool rml = false;
+    FilesystemInterface filesystem(Backend::GetSystemInterface());
+    Rml::SetSystemInterface(&filesystem);
+    Rml::SetRenderInterface(Backend::GetRenderInterface());
+    if (!Rml::Initialise()) {
+        std::cerr << "zlyme-ui: RmlUi init failed\n";
+        status = 1;
+    } else {
+        rml = true;
+    }
+    bool dejavu_family = false;
+    std::string override_family;
+    if (rml) {
+        const char* font_env = std::getenv("ZLYME_UI_FONT");
+        if (font_env != nullptr && font_env[0] != '\0') {
+            if (!Rml::LoadFontFace(font_env))
+                std::cerr << "zlyme-ui: font was not loaded\n";
+            else
+                override_family = ttf_family(font_env);
+        } else {
+            const bool regular = Rml::LoadFontFace(theme_dir() + "/AtkinsonHyperlegible-Regular.ttf");
+            const bool bold = Rml::LoadFontFace(theme_dir() + "/AtkinsonHyperlegible-Bold.ttf");
+            if (!regular || !bold)
+                std::cerr << "zlyme-ui: Atkinson Hyperlegible was not loaded\n";
+            if (!regular) {
+                dejavu_family = Rml::LoadFontFace(theme_dir() + "/DejaVuSans.ttf");
+                if (!dejavu_family)
+                    std::cerr << "zlyme-ui: font was not loaded\n";
+            }
+        }
+    }
+    Rml::Context* context = nullptr;
+    if (status == 0) {
+        context = Rml::CreateContext("shell", Rml::Vector2i(view_w, view_h));
+        if (context == nullptr) {
+            std::cerr << "zlyme-ui: context failed\n";
+            status = 1;
+        }
+    }
+    Rml::ElementDocument* document = nullptr;
+    if (status == 0) {
+        const std::string path = theme_dir() + "/shell.rml";
+        document = context->LoadDocument(path);
+#ifdef ZLYME_UI_HOST_TEST
+        host_document = document;
+#endif
+        if (document == nullptr) {
+            std::cerr << "zlyme-ui: document failed: " << path << '\n';
+            status = 1;
+        } else {
+            if (dejavu_family)
+                document->SetProperty("font-family", "DejaVu Sans");
+            else if (!override_family.empty())
+                document->SetProperty("font-family", override_family);
+            document->Show();
+#ifdef ZLYME_UI_HOST_TEST
+            if (view_w != 640 || view_h != 480) {
+                document->SetProperty("width", std::to_string(view_w) + "px");
+                document->SetProperty("height", std::to_string(view_h) + "px");
+                if (Rml::Element* shell = document->GetElementById("shell")) {
+                    shell->SetProperty("width", std::to_string(view_w) + "px");
+                    shell->SetProperty("height", std::to_string(view_h) + "px");
+                }
+            }
+#endif
+        }
+    }
+    bool presented = false;
+    bool demo_sent = false;
+    bool games_sent = false;
+    bool library_visit = false;
+    bool library_painted = false;
+    bool shot = screenshot.empty();
+    const char* input_mode = std::getenv("ZLYME_UI_INPUT");
+    const bool pad_input = input_mode != nullptr && std::strcmp(input_mode, "pad") == 0;
+            const bool library_input = input_mode != nullptr && std::strcmp(input_mode, "library") == 0;
+            const bool scroll_input = input_mode != nullptr && std::strcmp(input_mode, "scroll") == 0;
+            const bool browse_input = library_input || scroll_input;
+            int scroll_sent = 0;
+    if (const char* session = std::getenv("ZLYME_UI_SESSION")) {
+        if (std::strcmp(session, "1") == 0) {
+            const char* env = std::getenv("ZLYME_UI_RETURN");
+            const std::string path = (env != nullptr && env[0] != '\0') ? env : "/run/zlyme/ui-return";
+            std::ifstream pending(path);
+            if (pending)
+                return_pending = true;
+            const char* error_env = std::getenv("ZLYME_UI_ERROR");
+            const std::string error_path =
+                (error_env != nullptr && error_env[0] != '\0') ? error_env : "/run/zlyme/ui-error";
+            session_error_text = zlyme::take_session_error(error_path);
+        }
+    }
+    std::uint64_t last_visual_change = 0;
+    bool software_ready_published = false;
+    start_prefs();
+    if (status == 0) {
+        while (!model.quit) {
+            frame_painted = false;
+            take_library();
+            take_playlist();
+            take_controllers();
+            if (model.screen == Screen::ControllerValues) {
+                if (!controllers_visit)
+                    controllers_ready = false;
+                request_controllers(&worker);
+            }
+            controllers_visit = model.screen == Screen::ControllerValues;
+            if (hud_until != 0 && SDL_GetTicks() >= hud_until) {
+                hud_until = 0;
+                hud_kind.clear();
+                dirty = true;
+            }
+            if (model.screen == Screen::Details) {
+                GameRow copy;
+                std::string key;
+                bool have = false;
+                {
+                    std::lock_guard<std::mutex> lock(library_mu);
+                    if (const GameRow* game = selected_game()) {
+                        copy = *game;
+                        key = current_playlist_key_locked(*game);
+                        have = true;
+                    }
+                }
+                if (have)
+                    request_playlist(&worker, copy, key);
+            }
+            if (quick_dirty.exchange(false)) {
+                dirty = true;
+                if (!quick_running.load() && !quick_reading.load() && !quick_press_pending.load())
+                    quick_expect.store(false);
+                if (hud_adjust_row >= 0 && !quick_running.load() && !quick_reading.load()) {
+                    std::string saved;
+                    std::string result;
+                    {
+                        std::lock_guard<std::mutex> lock(quick_mu);
+                        saved = quick_saved[hud_adjust_row];
+                        result = quick_lines[hud_adjust_row];
+                    }
+                    const int number = saved_number(saved);
+                    const std::string kind = hud_adjust_row == 0 ? "Volume" : "Brightness";
+                    if (number >= 0 && result.find("failed") == std::string::npos &&
+                        result.find("unavailable") == std::string::npos) {
+                        const int percent = hud_adjust_row == 0 ? number : number * 10;
+                        show_hud(kind, std::to_string(percent) + "%", percent);
+                    } else if (result == "pending") {
+                        show_hud(kind, "pending", -1);
+                    } else if (result != "current" && result != "unread") {
+                        show_hud(kind, "failed", -1);
+                    }
+                    if (result != "pending" && result != "current" && result != "unread")
+                        hud_adjust_row = -1;
+                }
+            }
+            if (prefs_dirty.exchange(false))
+                dirty = true;
+            dispatch_quick_press();
+            start_deferred_pico();
+            if (pico_dirty.exchange(false)) {
+                dirty = true;
+                if (!pico_probe.running.load())
+                    pico_expect.store(false);
+            }
+            if (library_refresh.exchange(false))
+                library_retry = true;
+            sync_lists();
+            drain_pads(&pads, &worker);
+            if (!Backend::ProcessEvents(context, on_key, false))
+                break;
+            drain_pads(&pads, &worker);
+            remember_selection();
+            const bool in_lists = model.screen == Screen::Library || model.screen == Screen::Games ||
+                                  model.screen == Screen::Details || model.screen == Screen::Collections ||
+                                  model.screen == Screen::Collection;
+            if (return_pending)
+                request_library(&worker, true);
+            else if (in_lists)
+                request_library(&worker, !library_visit || library_retry);
+            else if ((model.screen == Screen::Quick || model.screen == Screen::Settings ||
+                       model.screen == Screen::Appearance || model.screen == Screen::About ||
+                       model.screen == Screen::Storage) &&
+                      (library_retry || (model.screen == Screen::Storage && !library_ready)))
+                request_library(&worker, true);
+            library_visit = in_lists;
+            const bool library_current = sync_lists();
+            if (in_lists && library_current != library_painted) {
+                dirty = true;
+                library_painted = library_current;
+            } else if (!in_lists) {
+                library_painted = false;
+            }
+            const std::string face = current_clock();
+            if (face != clock_shown) {
+                clock_shown = face;
+                rail_dirty = true;
+            }
+            StatusQuery query;
+            if (worker.take(&query)) {
+                if (query.gauges) {
+                    note_status(&model, query.volume, query.volume_ok, query.brightness, query.brightness_ok);
+                    dirty = true;
+                }
+                const bool same = rail_view.seen && rail_view.wifi == query.wifi &&
+                                  rail_view.bluetooth == query.bluetooth &&
+                                  rail_view.battery_known == query.battery_known &&
+                                  rail_view.battery == query.battery && rail_view.charging == query.charging;
+                rail_view.wifi = query.wifi;
+                rail_view.bluetooth = query.bluetooth;
+                rail_view.battery_known = query.battery_known;
+                rail_view.battery = query.battery;
+                rail_view.charging = query.charging;
+                rail_view.seen = true;
+                if (!same)
+                    rail_dirty = true;
+#ifdef ZLYME_UI_HOST_TEST
+                rail_builds_prev = rail_builds_now;
+                rail_builds_now = list_builds;
+                rail_applies += 1;
+#endif
+            }
+            if (model.quit)
+                break;
+            if (dirty && document != nullptr) {
+                show_screen(document);
+                last_visual_change = SDL_GetTicks();
+                dirty = false;
+                rail_dirty = false;
+            } else if (rail_dirty && document != nullptr) {
+                paint_rail(document);
+                rail_dirty = false;
+            }
+            context->Update();
+            Backend::BeginFrame();
+            context->Render();
+            std::string err;
+            const bool settled = model.screen == Screen::Status &&
+                                 model.status.volume_state != Reading::Pending &&
+                                 model.status.brightness_state != Reading::Pending;
+            const bool library_done = sync_lists();
+            const bool library_finished =
+                library_input && !scroll_input && library_done && library_painted &&
+                (model.screen == Screen::Games ||
+                 (model.screen == Screen::Library && model.list_count == 0));
+            const bool list_shot = demo && browse_input && library_painted &&
+                                   model.screen == Screen::Games && !screenshot.empty() && !shot;
+            const bool capture_stable = SDL_GetTicks() - last_visual_change >= 150;
+            const bool pad_library = demo && pad_input && !browse_input;
+            const bool want_shot = capture_stable && ((demo && settled) || list_shot || pad_library) &&
+                                   !screenshot.empty() && !shot;
+            bool frame_ok;
+#ifdef ZLYME_UI_HOST_TEST
+            if (!host_box_path.empty()) {
+                if (!write_boxes(document, host_box_path)) {
+                    std::cerr << "zlyme-ui: boxes were not written\n";
+                    status = 1;
+                    break;
+                }
+                host_box_path.clear();
+            }
+            if (capture_stable && !host_shot_path.empty()) {
+                bool captured = false;
+                frame_ok = present(true, host_shot_path, &captured, &err) && captured;
+                if (frame_ok)
+                    host_shot_path.clear();
+            } else
+#endif
+                frame_ok = present(want_shot, screenshot, &shot, &err);
+            if (!frame_ok) {
+                std::cerr << "zlyme-ui: " << err << '\n';
+                status = 1;
+                break;
+            }
+            if (!software_ready_published) {
+#ifdef ZLYME_UI_HOST_TEST
+                const char* ready_path = std::getenv("ZLYME_FRONTEND_READY");
+                if (ready_path != nullptr && ready_path[0] != '\0' &&
+                    zlyme_publish_software_ready(ready_path, "/usr/bin/zlyme-ui"))
+                    software_ready_published = true;
+#else
+                const char* ready_path = std::getenv("ZLYME_FRONTEND_READY");
+                if (ready_path == nullptr || ready_path[0] == '\0')
+                    ready_path = "/run/zlyme/frontend-ready";
+                if (zlyme_publish_software_ready(ready_path, "/usr/bin/zlyme-ui"))
+                    software_ready_published = true;
+#endif
+            }
+            if (demo && (settled || library_finished || (pad_input && !browse_input && shot)) &&
+                (screenshot.empty() || shot))
+                model.quit = true;
+            std::cerr << "zlyme-ui: screen " << screen_name();
+            if (model.screen == Screen::Library || model.screen == Screen::Games) {
+                std::cerr << " rows=" << model.list_count << " row=" << model.row << " window=" << model.window;
+                if (frame_painted)
+                    std::cerr << " painted=" << frame_nodes;
+                else
+                    std::cerr << " painted=stale";
+            }
+            if (model.screen == Screen::Status) {
+                std::cerr << " volume=" << (model.status.volume_state == Reading::Ready
+                                                 ? std::to_string(model.status.volume)
+                                                 : (model.status.volume_state == Reading::Missing ? "unavailable" : "pending"));
+                std::cerr << " brightness=" << (model.status.brightness_state == Reading::Ready
+                                                     ? std::to_string(model.status.brightness)
+                                                     : (model.status.brightness_state == Reading::Missing ? "unavailable" : "pending"));
+            }
+#ifdef ZLYME_UI_HOST_TEST
+            std::cerr << script_trace() << '\n';
+#else
+            std::cerr << '\n';
+#endif
+            if (!presented) {
+                presented = true;
+                accept_pad.store(true);
+            }
+#ifdef ZLYME_UI_HOST_TEST
+            if (!drive_script()) {
+                status = 1;
+                model.quit = true;
+            }
+#endif
+            if (demo && presented && !demo_sent) {
+                demo_sent = true;
+                if (!library_input && !scroll_input && !browse_input) {
+                    model.screen = Screen::Status;
+                    model.focus = Focus::Content;
+                    model.status = begin_pending(nullptr);
+                    model.status_reads += 1;
+                    dirty = true;
+                    if (pad_input)
+                        push_pad(SDL_GAMEPAD_BUTTON_SOUTH);
+                } else if (browse_input) {
+                    if (model.screen != Screen::Library)
+                        push_key(SDLK_RETURN);
+                } else {
+                    push_key(SDLK_DOWN);
+                    push_key(SDLK_RETURN);
+                }
+                continue;
+            }
+            if (demo && browse_input && library_painted && model.screen == Screen::Library &&
+                model.list_count > 0 && !games_sent) {
+                games_sent = true;
+                push_key(SDLK_RETURN);
+                continue;
+            }
+            if (demo && scroll_input && library_painted && model.screen == Screen::Games && scroll_sent < 30 &&
+                model.list_count > 30) {
+                scroll_sent += 1;
+                push_key(SDLK_DOWN);
+                continue;
+            }
+            if (demo && scroll_input && library_painted && model.screen == Screen::Games && scroll_sent >= 30)
+                model.quit = true;
+            if (model.quit)
+                continue;
+            if (dirty)
+                continue;
+            SDL_Event pending{};
+            if (SDL_PeepEvents(&pending, 1, SDL_PEEKEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST) > 0)
+                continue;
+            const auto start = static_cast<std::uint64_t>(SDL_GetTicks());
+            Deadline deadline = next_deadline(context->GetNextUpdateDelay(), start);
+            const std::uint64_t minute = minute_wake(start);
+            if (minute != 0 && (!deadline || minute < *deadline))
+                deadline = minute;
+            if (hud_until != 0 && (!deadline || hud_until < *deadline))
+                deadline = hud_until;
+            int wait = wait_ms(deadline, static_cast<std::uint64_t>(SDL_GetTicks()));
+            const bool scan_ready = scan_state != nullptr && scan_state->done.load();
+            // Event type 0 cannot wake the wait. A minute deadline must not
+            // hide that poll, or a scan that finished without an event.
+            const bool playlist_ready_wait = playlist_state != nullptr || playlist_obsolete_state != nullptr;
+            const bool controllers_wait = controllers_state != nullptr;
+            const bool poll = worker.event_type() == 0 || worker.busy() || library_scanning.load() ||
+                              library_refresh.load() || scan_ready || playlist_ready_wait || controllers_wait ||
+                              quick_expect.load() || pico_expect.load();
+            if (poll && (wait < 0 || wait > 50))
+                wait = 50;
+            if (demo && !shot && !screenshot.empty() && (wait < 0 || wait > 50))
+                wait = 50;
+            if (demo && pad_input && !browse_input && (wait < 0 || wait > 50))
+                wait = 50;
+#ifdef ZLYME_UI_HOST_TEST
+            if ((!host_shot_path.empty() || !host_box_path.empty()) && (wait < 0 || wait > 50))
+                wait = 50;
+#endif
+            if (wait == 0)
+                continue;
+            if (wait < 0) {
+                if (!SDL_WaitEvent(nullptr)) {
+                    status = 1;
+                    break;
+                }
+            } else {
+                SDL_WaitEventTimeout(nullptr, wait);
+            }
+        }
+    }
+#ifdef ZLYME_UI_HOST_TEST
+    // The host script exits here so a failed image load cannot wedge
+    // static teardown. This does not run worker.stop(), the library
+    // watch, or Rml::Shutdown. Production shutdown is the path below.
+    stop_prefs();
+    std::cerr << "zlyme-ui: shell exit status " << status << "\n";
+    std::cerr.flush();
+    _exit(status);
+#endif
+    stop_prefs();
+    stop_watch();
+    stop_library();
+    stop_pico();
+    stop_quick();
+    active_worker = nullptr;
+    worker.stop();
+    if (document != nullptr)
+        document->Close();
+    if (rml)
+        Rml::Shutdown();
+    if (watch)
+        SDL_RemoveEventWatch(watch_pad, nullptr);
+    for (const OpenPad& pad : pads)
+        SDL_CloseGamepad(pad.pad);
+    Backend::Shutdown();
+    std::cerr << "zlyme-ui: shell exit status " << status << "\n";
+    return status;
+}
+
+}  // namespace zlyme

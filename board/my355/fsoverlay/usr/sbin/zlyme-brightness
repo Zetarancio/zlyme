@@ -1,0 +1,222 @@
+#!/bin/sh
+# Panel steps for the Miyoo Flip. The saved step is the user preference.
+# The backlight file is the effective hardware value. HDMI and blanking
+# suppress the panel write and do not change the saved step.
+# The product default step is 5. get and apply do not create a
+# preference. set is the write. A missing file is not a search of
+# legacy settings. Import of an existing step belongs to the
+# transitional client and retires with zlyme-migrate-45.
+set -eu
+raw="8 16 32 48 64 96 128 160 192 224 255"
+backlight=${ZLYME_BACKLIGHT:-/sys/class/backlight/backlight/brightness}
+sysfs=${ZLYME_HDMI_SYSFS:-/sys/class/drm}
+pref=${ZLYME_BRIGHTNESS_FILE:-${ZLYME_CFG:-/storage/.config/zlyme}/brightness}
+blank=${ZLYME_BRIGHTNESS_BLANK:-/run/zlyme/brightness-blank}
+
+hdmi_connected() {
+	for status in "$sysfs"/card*-HDMI-A-*/status; do
+		[ -r "$status" ] || continue
+		state=$(tr -d ' \n' < "$status" || true)
+		[ "$state" = connected ] && return 0
+	done
+	return 1
+}
+
+step_raw() {
+	n=$1
+	case "$n" in
+		''|*[!0-9]*) return 1 ;;
+	esac
+	[ "$n" -le 10 ] || return 1
+	i=0
+	for v in $raw; do
+		if [ "$i" -eq "$n" ]; then
+			printf '%s\n' "$v"
+			return 0
+		fi
+		i=$((i + 1))
+	done
+	return 1
+}
+
+valid_step() {
+	case "$1" in
+		''|*[!0-9]*) return 1 ;;
+	esac
+	[ "$1" -le 10 ]
+}
+
+read_saved() {
+	if [ -f "$pref" ] && [ ! -L "$pref" ]; then
+		s=$(tr -d ' \n' < "$pref" || true)
+		if valid_step "$s"; then
+			printf '%s\n' "$s"
+			return 0
+		fi
+	fi
+	return 1
+}
+
+write_saved() {
+	dir=$(dirname "$pref")
+	mkdir -p "$dir" || return 1
+	tmp=$(mktemp "$dir/brightness.XXXXXX") || return 1
+	printf '%s\n' "$1" > "$tmp" || {
+		rm -f "$tmp"
+		return 1
+	}
+	mv -f "$tmp" "$pref"
+}
+
+apply_panel() {
+	step=$1
+	if [ -e "$blank" ]; then
+		return 0
+	fi
+	if hdmi_connected; then
+		return 0
+	fi
+	val=$(step_raw "$step") || return 1
+	[ -w "$backlight" ] || return 1
+	printf '%s\n' "$val" > "$backlight"
+}
+
+pref_lock() {
+	dir=$(dirname "$pref")
+	mkdir -p "$dir" || return 1
+	exec 6>>"$dir/brightness.flock" || return 1
+	if ! flock 6; then
+		exec 6>&-
+		return 1
+	fi
+}
+
+pref_unlock() {
+	flock -u 6 2>/dev/null || true
+	exec 6>&-
+}
+
+# The caller holds the preference lock. The panel write uses the step
+# stored now, not a value captured before another writer ran.
+apply_saved_panel() {
+	if ! step=$(read_saved); then
+		step=5
+	fi
+	apply_panel "$step"
+}
+
+case "${1:-}" in
+	get)
+		if ! read_saved; then
+			printf '%s\n' 5
+		fi
+		;;
+	has)
+		read_saved >/dev/null
+		;;
+	apply)
+		pref_lock || exit 1
+		apply_saved_panel || {
+			pref_unlock
+			exit 1
+		}
+		pref_unlock
+		;;
+	set)
+		valid_step "${2:-}" || exit 1
+		pref_lock || exit 1
+		write_saved "$2" || {
+			pref_unlock
+			exit 1
+		}
+		apply_saved_panel || {
+			pref_unlock
+			exit 1
+		}
+		pref_unlock
+		;;
+	blank)
+		mkdir -p "$(dirname "$blank")" || exit 1
+		pref_lock || exit 1
+		: > "$blank" || {
+			pref_unlock
+			exit 1
+		}
+		if hdmi_connected; then
+			pref_unlock
+			exit 0
+		fi
+		if [ ! -w "$backlight" ]; then
+			pref_unlock
+			exit 1
+		fi
+		printf '%s\n' 0 > "$backlight" || {
+			pref_unlock
+			exit 1
+		}
+		pref_unlock
+		;;
+	unblank)
+		pref_lock || exit 1
+		rm -f "$blank"
+		apply_saved_panel || {
+			pref_unlock
+			exit 1
+		}
+		pref_unlock
+		;;
+	adjust)
+		req=${2:-}
+		case "$req" in
+			[+-]*) ;;
+			*)
+				echo "zlyme-brightness: invalid step '${req}'" >&2
+				exit 1
+				;;
+		esac
+		sign=${req%"${req#[+-]}"}
+		delta=${req#[+-]}
+		case "$delta" in
+			''|*[!0-9]*)
+				echo "zlyme-brightness: invalid step '${req}'" >&2
+				exit 1
+				;;
+		esac
+		# A leading zero is not octal. 08 and 09 are decimal steps.
+		delta=$(printf '%s\n' "$delta" | sed 's/^0*//')
+		[ -n "$delta" ] || delta=0
+		if [ "$delta" -gt 10 ]; then
+			echo "zlyme-brightness: invalid step '${req}'" >&2
+			exit 1
+		fi
+		pref_lock || exit 1
+		if ! step=$(read_saved); then
+			step=5
+		fi
+		if [ "$sign" = + ]; then
+			step=$((step + delta))
+		else
+			step=$((step - delta))
+		fi
+		if [ "$step" -lt 0 ]; then
+			step=0
+		fi
+		if [ "$step" -gt 10 ]; then
+			step=10
+		fi
+		if ! write_saved "$step"; then
+			pref_unlock
+			exit 1
+		fi
+		apply_saved_panel || {
+			pref_unlock
+			exit 1
+		}
+		pref_unlock
+		printf '%s\n' "$step"
+		;;
+	*)
+		echo "usage: zlyme-brightness {get|has|apply|set 0-10|adjust [+-]N|blank|unblank}" >&2
+		exit 1
+		;;
+esac

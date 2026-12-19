@@ -112,6 +112,7 @@ grep -qx session-done "$log" || fail "shutdown stop left the session running ($(
 count=$(launch_count)
 [ "$count" = 1 ] || fail "shutdown stop relaunched the frontend ($count launches)"
 grep -q nextui.elf "$kill_log" || fail "shutdown stop did not stop the frontend"
+grep -q zlyme-ui "$kill_log" || fail "shutdown stop did not stop the native frontend"
 if [ -f "$exec_file" ]; then
 	fail "shutdown stop left the relaunch permit"
 fi
@@ -132,6 +133,9 @@ count=$(launch_count)
 [ "$count" -ge 2 ] || fail "restart did not let the session relaunch ($(cat "$log"))"
 [ -f "$exec_file" ] || fail "restart removed the relaunch permit"
 grep -qx start "$s28_log" || fail "restart did not start S28 ($(cat "$s28_log"))"
+if grep -q zlyme-ui "$kill_log"; then
+	fail "restart stopped the native frontend ($(cat "$kill_log"))"
+fi
 stop_session
 
 # Reload is the same session contract as restart.
@@ -148,6 +152,9 @@ count=$(launch_count)
 [ "$count" -ge 2 ] || fail "reload did not let the session relaunch ($(cat "$log"))"
 [ -f "$exec_file" ] || fail "reload removed the relaunch permit"
 grep -qx start "$s28_log" || fail "reload did not start S28 ($(cat "$s28_log"))"
+if grep -q zlyme-ui "$kill_log"; then
+	fail "reload stopped the native frontend ($(cat "$kill_log"))"
+fi
 stop_session
 
 # A halt flag means the session owns the shutdown. Do not kill or drop it.

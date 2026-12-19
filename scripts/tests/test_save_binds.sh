@@ -9,9 +9,9 @@ fail() {
 }
 dol=$ROOT/package/emulators/libretro-dolphin/start_dolphin.sh
 dbinds=$ROOT/package/emulators/libretro-dolphin/dolphin-binds.sh
-dc=$ROOT/package/system/nextui/paks/Emus/DC.pak/launch.sh
-fbinds=$ROOT/package/system/nextui/zlyme/flycast-binds.sh
-pak=$ROOT/package/system/nextui/zlyme/pak-launch.sh
+dc=$ROOT/package/system/zlyme-emu-paks/paks/Emus/DC.pak/launch.sh
+fbinds=$ROOT/package/system/zlyme-session/flycast-binds.sh
+pak=$ROOT/package/system/zlyme-session/pak-launch.sh
 pm=$ROOT/package/system/portmaster/zlyme-portmaster-mounts.sh
 mounts_lib=$ROOT/board/my355/fsoverlay/usr/share/zlyme/mounts.sh
 
@@ -21,6 +21,13 @@ fi
 grep -q 'exec ra-run' "$dol" || fail "dolphin no longer execs ra-run"
 grep -q 'dolphin_libretro.so' "$dol" || fail "dolphin no longer names its core"
 grep -q 'exec flycast' "$dc" || fail "flycast no longer execs"
+for caller in "$dc" "$pak"; do
+	grep -Fq '/usr/share/zlyme/flycast-binds.sh' "$caller" \
+		|| fail "Flycast bind helper is not the session path in $caller"
+done
+if grep -q '/usr/share/nextui/bin/flycast-binds.sh' "$dc" "$pak"; then
+	fail "a production default still uses the NextUI bind path"
+fi
 awk '
 	/^run_pak_cmd\(\)/ { on = 1 }
 	on && /launch_is_dolphin "\$_exe" && pak_cleanup_failed "\$st"/ { d = 1 }
@@ -31,6 +38,10 @@ awk '
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+cat > "$work/prep-ok.sh" << 'EOF'
+return 0 2>/dev/null || exit 0
+EOF
+export ZLYME_LAUNCH_PREP_SH=$work/prep-ok.sh
 export PATH="$work/bin:$PATH"
 export ZLYME_PM_MOUNTINFO="$work/mountinfo"
 export ZLYME_PM_MOUNTS="$work/mounts"
@@ -405,6 +416,23 @@ st=$?
 set -e
 [ "$st" != 0 ] || fail "dolphin started without its bind helper"
 [ ! -s "$work/mountinfo" ] || fail "a missing helper created a mount"
+
+# The cases below set ZLYME_FLYCAST_BINDS_SH. This one leaves it unset.
+default_trace=$(
+	SDCARD_PATH=$work/card \
+		BIOS_PATH=$work/bios \
+		USERDATA_PATH=$work/home \
+		XDG_CONFIG_HOME=$work/cfg \
+		XDG_DATA_HOME=$work/home/.local/share \
+		SAVES_PATH=$work/sd2 \
+		env -u ZLYME_FLYCAST_BINDS_SH \
+		sh -x "$dc" "$work/rom.iso" 2>&1
+) || true
+printf '%s\n' "$default_trace" | grep -F '/usr/share/zlyme/flycast-binds.sh' >/dev/null \
+	|| fail "unset override did not use /usr/share/zlyme/flycast-binds.sh"
+if printf '%s\n' "$default_trace" | grep -F '/usr/share/nextui/bin/flycast-binds.sh' >/dev/null; then
+	fail "unset override still consulted the NextUI bind path"
+fi
 
 # Flycast: one bind, kept until the parent releases it.
 reset_table

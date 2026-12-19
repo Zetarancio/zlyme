@@ -7,15 +7,22 @@ fail() {
 	echo "ppsspp-binds: $*" >&2
 	exit 1
 }
-psp=$ROOT/package/system/nextui/paks/Emus/PSP.pak/launch.sh
-pak=$ROOT/package/system/nextui/zlyme/pak-launch.sh
-binds=$ROOT/package/system/nextui/zlyme/ppsspp-binds.sh
+psp=$ROOT/package/system/zlyme-emu-paks/paks/Emus/PSP.pak/launch.sh
+pak=$ROOT/package/system/zlyme-session/pak-launch.sh
+binds=$ROOT/package/system/zlyme-session/ppsspp-binds.sh
 pm=$ROOT/package/system/portmaster/zlyme-portmaster-mounts.sh
 mounts_lib=$ROOT/board/my355/fsoverlay/usr/share/zlyme/mounts.sh
 if grep -E '^[[:space:]]*trap[[:space:]]' "$psp"; then
 	fail "PSP.pak still unmounts from an EXIT trap"
 fi
 grep -q 'exec PPSSPPSDL' "$psp" || fail "PSP.pak no longer execs PPSSPPSDL"
+for caller in "$psp" "$pak"; do
+	grep -Fq '/usr/share/zlyme/ppsspp-binds.sh' "$caller" \
+		|| fail "PPSSPP bind helper is not the session path in $caller"
+done
+if grep -q '/usr/share/nextui/bin/ppsspp-binds.sh' "$psp" "$pak"; then
+	fail "a production default still uses the NextUI bind path"
+fi
 grep -q 'ppsspp_bind_release' "$pak" || fail "pak-launch does not release PPSSPP binds"
 awk '
 	/^run_pak_cmd\(\)/ { on = 1 }
@@ -39,6 +46,10 @@ export ZLYME_FAKE_MOUNT_ARGV="$work/mount-argv"
 export ZLYME_PORTMASTER_MOUNTS="$pm"
 export ZLYME_MOUNTS_LIB="$mounts_lib"
 export ZLYME_PPSSPP_BINDS_SH="$binds"
+cat > "$work/prep-ok.sh" << 'EOF'
+return 0 2>/dev/null || exit 0
+EOF
+export ZLYME_LAUNCH_PREP_SH=$work/prep-ok.sh
 export ZLYME_LIBRARIES_FILE="$work/libraries"
 printf '%s\n' /storage /mnt/sd2 > "$work/libraries"
 printf '%s\n' 10 > "$work/seq"
@@ -151,6 +162,25 @@ not_unmounted() {
 id_count() {
 	awk -v p="$1" '$5 == p { n++ } END { print n + 0 }' "$work/mountinfo"
 }
+
+# The cases below set ZLYME_PPSSPP_BINDS_SH. This one leaves it unset
+# so a stale production path cannot hide behind the override.
+default_trace=$(
+	PATH=$work/bin:/usr/bin:/bin \
+		ZLYME_LAUNCH_PREP_SH=$work/prep-ok.sh \
+		XDG_CONFIG_HOME=$work/card/.config \
+		SDCARD_PATH=$work/card \
+		USERDATA_PATH=$work/home \
+		BIOS_PATH=$work/bios \
+		SAVES_PATH=$work/sd2 \
+		env -u ZLYME_PPSSPP_BINDS_SH \
+		sh -x "$psp" "$work/rom.iso" 2>&1
+) || true
+printf '%s\n' "$default_trace" | grep -F '/usr/share/zlyme/ppsspp-binds.sh' >/dev/null \
+	|| fail "unset override did not use /usr/share/zlyme/ppsspp-binds.sh"
+if printf '%s\n' "$default_trace" | grep -F '/usr/share/nextui/bin/ppsspp-binds.sh' >/dev/null; then
+	fail "unset override still consulted the NextUI bind path"
+fi
 
 rm -f "$work/mark"
 set +e

@@ -37,10 +37,6 @@ wait_sysfs() {
 	return 1
 }
 
-wait_sysfs || true
-LED_GREEN=$(find_led green:power power led-power) || LED_GREEN=green:power
-LED_RED=$(find_led red:status red:charging amber:charging led-status) || LED_RED=red:status
-
 led_color() {
 	local c
 	if command -v zlyme-ctl >/dev/null 2>&1; then
@@ -325,8 +321,96 @@ watch() {
 	done
 }
 
+# Read-only. Does not discover LEDs, wait for them, change them, or
+# call halt. Missing capacity is unknown, not bat_cap's 100 fallback.
+# charging=0 is a confirmed absence. A missing or malformed supply
+# field is unknown, not a false "not charging".
+do_reading() {
+	local root c d t st on confirmed unknown negative
+	root=$(ps_root)
+	if [ ! -d "$root" ]; then
+		printf 'capacity=unknown\ncharging=unknown\n'
+		return 0
+	fi
+	c=unknown
+	if c=$(bat_cap_raw); then
+		case "$c" in
+			''|*[!0-9]*) c=unknown ;;
+			*)
+				if [ "$c" -gt 100 ]; then
+					c=unknown
+				fi
+				;;
+		esac
+	else
+		c=unknown
+	fi
+	printf 'capacity=%s\n' "$c"
+	confirmed=0
+	unknown=0
+	negative=0
+	for d in "$root"/*; do
+		[ -e "$d/type" ] || continue
+		if [ ! -r "$d/type" ]; then
+			unknown=1
+			continue
+		fi
+		t=$(tr -d ' \t\r\n' < "$d/type" 2>/dev/null) || {
+			unknown=1
+			continue
+		}
+		case "$t" in
+			Battery|battery)
+				if [ ! -e "$d/status" ]; then
+					unknown=1
+					continue
+				fi
+				# Keep the space in "Not charging". Trimming every space
+				# turns that status into Notcharging and an unknown.
+				st=$(sed 's/^[[:space:]]*//;s/[[:space:]]*$//' "$d/status" 2>/dev/null) || {
+					unknown=1
+					continue
+				}
+				case "$st" in
+					Charging|Full) confirmed=1 ;;
+					Discharging|"Not charging") negative=1 ;;
+					*) unknown=1 ;;
+				esac
+				;;
+			'')
+				unknown=1
+				;;
+			*)
+				[ -e "$d/online" ] || continue
+				on=$(tr -d ' \t\r\n' < "$d/online" 2>/dev/null) || {
+					unknown=1
+					continue
+				}
+				case "$on" in
+					1) confirmed=1 ;;
+					0) negative=1 ;;
+					*) unknown=1 ;;
+				esac
+				;;
+		esac
+	done
+	if [ "$confirmed" -eq 1 ]; then
+		printf 'charging=1\n'
+	elif [ "$unknown" -eq 1 ] || [ "$negative" -eq 0 ]; then
+		printf 'charging=unknown\n'
+	else
+		printf 'charging=0\n'
+	fi
+}
+
 cmd=${1:-}
 [ -z "$cmd" ] && cmd=apply
+# status does not need the LED nodes. Other verbs keep the existing wait.
+if [ "$cmd" != status ]; then
+	wait_sysfs || true
+	LED_GREEN=$(find_led green:power power led-power) || LED_GREEN=green:power
+	LED_RED=$(find_led red:status red:charging amber:charging led-status) || LED_RED=red:status
+fi
 
 case "$cmd" in
 	apply)
@@ -367,8 +451,11 @@ case "$cmd" in
 	list)
 		printf '%s\n' battery off green red amber
 		;;
+	status)
+		do_reading
+		;;
 	*)
-		echo "usage: $0 {apply|battery|green|red|amber|off|charging|discharging|poweroff|watch|list}" >&2
+		echo "usage: $0 {apply|battery|green|red|amber|off|charging|discharging|poweroff|watch|list|status}" >&2
 		exit 1
 		;;
 esac

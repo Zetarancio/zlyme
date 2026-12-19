@@ -6,7 +6,7 @@ ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 keylid=$ROOT/package/system/zlyme-keylidmon/zlyme-keylidmon.c
 policy=$ROOT/package/system/zlyme-keylidmon/lid_policy.h
 testc=$ROOT/package/system/zlyme-keylidmon/lid_policy_test.c
-suspend=$ROOT/package/system/nextui/zlyme/suspend
+suspend=$ROOT/package/system/zlyme-session/suspend
 
 if grep -n 'wakealarm' "$keylid" "$suspend" "$policy"; then
 	echo "suspend path touches the RTC wakealarm" >&2
@@ -29,7 +29,7 @@ awk '
 	/do_mem_sleep/ { fn = 1 }
 	fn && /zlyme-governor idle/ && !idle { idle = NR }
 	fn && /zlyme-radios pre/ && !pre { pre = NR }
-	fn && /bin\/suspend/ && !sus { sus = NR }
+	fn && /zlyme-suspend/ && !sus { sus = NR }
 	fn && /zlyme-governor resume/ && !res { res = NR }
 	fn && /zlyme-radios resume/ && !rad { rad = NR }
 	END {

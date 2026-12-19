@@ -157,7 +157,7 @@ cp storage.sh.example storage.sh   # optional; set local paths
 ./build.sh --config zlyme_my355_defconfig
 ```
 
-The image and the update tar land in `output/images/`. `./build.sh --help` lists the options. To ship a pak with the OS, put it under `package/system/nextui/paks/Emus` or `package/system/nextui/paks/Tools`. [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) covers rebuilding one package at a time, so you don't sit through a full image for every edit.
+The image and the update tar land in `output/images/`. `./build.sh --help` lists the options. To ship a pak with the OS, put an emulator pak under `package/system/zlyme-emu-paks/paks/Emus` or a Tool under `package/system/nextui/paks/Tools`. [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) covers rebuilding one package at a time, so you don't sit through a full image for every edit.
 
 ## Documentation
 

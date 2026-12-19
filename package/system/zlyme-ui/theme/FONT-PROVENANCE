@@ -1,0 +1,11 @@
+DejaVu Sans, packaged as the face used only when Atkinson Hyperlegible does not load.
+
+File: DejaVuSans.ttf
+SHA-256: 6038a160b491e121c1f12c7bccb4a9c8730296e3adc1086a059404ed84b7451c
+Bytes: 759720
+Upstream: DejaVu fonts 2.37
+Local package: ttf-dejavu 2.37+18+g9b5d1b2f-8
+License: Bitstream Vera, with DejaVu changes in the public domain and Arev glyphs copyright Tavmjong Bah. The notice is DejaVu-LICENSE.
+This is not a copy of the private prototype font files.
+The face is a fallback so the shell can draw text. It is not a claim that the metrics match Atkinson Hyperlegible.
+ZLYME_UI_FONT may point at another face during development. The product path is this file beside the theme.

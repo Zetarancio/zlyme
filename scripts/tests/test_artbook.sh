@@ -173,7 +173,7 @@ printf 'history\n' > "$mig/Recently Played/list.txt"
 before=$(stat -c '%Y' "$mig/Recently Played/.media/bg.png")
 ZLYME_STOCK_ROOT=$mig ZLYME_STOCK_SHARE=$ROOT/board/my355/fsoverlay/usr/share/zlyme \
 	ZLYME_DEVICE_CONF= \
-	sh "$ROOT/package/system/nextui/zlyme/zlyme-stock-seed"
+	sh "$ROOT/package/system/zlyme-session/zlyme-stock-seed"
 [ "$(cat "$mig/Recently Played/.media/bg.png")" = "old-bytes" ] \
 	|| fail "session start changed Recently Played art"
 [ "$(cat "$mig/Recently Played/list.txt")" = "history" ] || fail "session start changed history"

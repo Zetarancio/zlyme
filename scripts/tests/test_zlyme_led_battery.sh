@@ -200,4 +200,69 @@ assert_halt 0
 grep -q 'ZLYME_LED_INTERVAL:-10' "$BIN" || fail "poll default is not 10s"
 grep -q '/usr/sbin/zlyme-halt poweroff' "$BIN" || fail "shutdown verb missing"
 
+expect_reading() {
+	local got
+	got=$(ZLYME_LED_PS="$work/ps" "$BIN" status)
+	[ "$got" = "$1" ] || fail "status [$got] want [$1]"
+}
+
+supply 82 Discharging 0
+expect_reading "$(printf 'capacity=82\ncharging=0')"
+supply 40 Discharging 1
+expect_reading "$(printf 'capacity=40\ncharging=1')"
+supply 15 Charging 0
+expect_reading "$(printf 'capacity=15\ncharging=1')"
+supply missing Discharging 0
+expect_reading "$(printf 'capacity=unknown\ncharging=0')"
+supply nope Discharging 0
+expect_reading "$(printf 'capacity=unknown\ncharging=0')"
+supply 101 Discharging 0
+expect_reading "$(printf 'capacity=unknown\ncharging=0')"
+rm -rf "$work/ps"
+mkdir -p "$work/ps"
+expect_reading "$(printf 'capacity=unknown\ncharging=unknown')"
+rm -rf "$work/ps"
+got=$(ZLYME_LED_PS="$work/ps" "$BIN" status)
+[ "$got" = "$(printf 'capacity=unknown\ncharging=unknown')" ] || fail "missing supply root [$got]"
+
+# No LED nodes. status must not wait for them, and a real reading still stands.
+mkdir -p "$work/noled" "$work/ps/battery" "$work/ps/usb"
+printf 'Battery\n' > "$work/ps/battery/type"
+printf '50\n' > "$work/ps/battery/capacity"
+printf 'Discharging\n' > "$work/ps/battery/status"
+printf 'USB\n' > "$work/ps/usb/type"
+printf '0\n' > "$work/ps/usb/online"
+start=$(date +%s)
+got=$(ZLYME_LED_PATH="$work/noled" ZLYME_LED_PS="$work/ps" "$BIN" status)
+end=$(date +%s)
+[ "$got" = "$(printf 'capacity=50\ncharging=0')" ] || fail "reading without LEDs [$got]"
+[ $((end - start)) -lt 2 ] || fail "status waited for LED nodes"
+
+printf 'maybe\n' > "$work/ps/usb/online"
+got=$(ZLYME_LED_PATH="$work/noled" ZLYME_LED_PS="$work/ps" "$BIN" status)
+[ "$got" = "$(printf 'capacity=50\ncharging=unknown')" ] || fail "malformed online hid the percentage [$got]"
+
+printf 'Unknown\n' > "$work/ps/battery/status"
+printf '0\n' > "$work/ps/usb/online"
+got=$(ZLYME_LED_PS="$work/ps" "$BIN" status)
+[ "$got" = "$(printf 'capacity=50\ncharging=unknown')" ] || fail "unknown battery status became not charging [$got]"
+
+rm -f "$work/ps/battery/status" "$work/ps/usb/online"
+got=$(ZLYME_LED_PS="$work/ps" "$BIN" status)
+[ "$got" = "$(printf 'capacity=50\ncharging=unknown')" ] || fail "missing supply fields became not charging [$got]"
+
+printf 'Not charging\n' > "$work/ps/battery/status"
+printf '0\n' > "$work/ps/usb/online"
+got=$(ZLYME_LED_PS="$work/ps" "$BIN" status)
+[ "$got" = "$(printf 'capacity=50\ncharging=0')" ] || fail "Not charging became unknown [$got]"
+printf '1\n' > "$work/ps/usb/online"
+got=$(ZLYME_LED_PS="$work/ps" "$BIN" status)
+[ "$got" = "$(printf 'capacity=50\ncharging=1')" ] || fail "online=1 was not charging [$got]"
+
+rm -rf "$work/ps"
+mkdir -p "$work/ps/usb"
+printf 'USB\n' > "$work/ps/usb/type"
+got=$(ZLYME_LED_PS="$work/ps" "$BIN" status)
+[ "$got" = "$(printf 'capacity=unknown\ncharging=unknown')" ] || fail "a type file alone became not charging [$got]"
+
 printf 'ok\n'

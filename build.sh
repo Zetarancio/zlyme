@@ -387,8 +387,18 @@ refresh_compiled_package() {
 # Every SITE_METHOD=local package. A full image build is the only caller.
 # Package-only targets do not refresh. dirclean is that package alone.
 refresh_local_packages() {
+    # settings.elf compiles ff_gain.c from zlyme-input; its source and
+    # header must invalidate NextUI even when NextUI's own tree is unchanged.
+    # NextUI install copies the system tables through symlinks. find
+    # does not follow those links, so the real table files are inputs.
     refresh_compiled_package nextui BR2_PACKAGE_NEXTUI \
         package/system/nextui package/system/zlyme-input/virtpad.h \
+        package/system/zlyme-input/ff_gain.c \
+        package/system/zlyme-input/ff_gain.h \
+        package/system/zlyme-systems/rom-dirs.txt \
+        package/system/zlyme-systems/rom-exts.txt \
+        package/system/zlyme-systems/emu-alts.txt \
+        package/system/zlyme-systems/emu-defaults.txt \
         package/system/zlyme-hdmi
     # Helpers link objects built from the NextUI pin in nextui.mk.
     # Presenter also compiles minui-list's vendored parson.c.
@@ -421,6 +431,10 @@ refresh_local_packages() {
     # directories are the installed bytes, so they count.
     refresh_compiled_package zlyme-input BR2_PACKAGE_ZLYME_INPUT \
         package/system/zlyme-input
+    refresh_compiled_package zlyme-systems BR2_PACKAGE_ZLYME_SYSTEMS \
+        package/system/zlyme-systems
+    refresh_compiled_package zlyme-emu-paks BR2_PACKAGE_ZLYME_EMU_PAKS \
+        package/system/zlyme-emu-paks
     refresh_compiled_package zlyme-jackd BR2_PACKAGE_ZLYME_JACKD \
         package/system/zlyme-jackd
     refresh_compiled_package zlyme-preloader BR2_PACKAGE_ZLYME_PRELOADER \
@@ -462,6 +476,16 @@ refresh_local_packages() {
         package/system/zlyme-box86
     refresh_compiled_package zlyme-hdmi BR2_PACKAGE_ZLYME_HDMI \
         package/system/zlyme-hdmi
+    refresh_compiled_package zlyme-session BR2_PACKAGE_ZLYME_SESSION \
+        package/system/zlyme-session
+    # The tracer compiles RmlUi's SDL backend from the downloaded tree.
+    # Fingerprint the recipe that selects that tree, not output/build
+    # and not the extracted sources.
+    refresh_compiled_package zlyme-ui BR2_PACKAGE_ZLYME_UI \
+        package/system/zlyme-ui \
+        package/system/rmlui/rmlui.mk \
+        package/system/rmlui/rmlui.hash \
+        package/system/rmlui/Config.in
 }
 
 # Host test: record which packages would be dircleaned. No Docker,

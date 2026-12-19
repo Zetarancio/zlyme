@@ -114,7 +114,7 @@ def main():
             bad.append("%s device.conf block differs from %s" % (rel, conf))
 
     gain = source(
-        "package/system/nextui/zlyme/gamepad-ff/ff_gain.h",
+        "package/system/zlyme-input/ff_gain.h",
         r"^#define FF_DEFAULT_GAIN_PERCENT (\d+)$",
     )
     if rumble_defaults(STALE_RUMBLE) != ["30"]:
