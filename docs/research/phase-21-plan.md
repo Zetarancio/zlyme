@@ -497,7 +497,7 @@ Native-only source readiness, 2026-12-19. This does not close 21C. Source still 
 - Splash and storage: board overlay owns splash and `zlyme-storage`.
 - Timezone: product NextUI still overwrites `/usr/share/zoneinfo/zone.tab`. A native-only image should leave timezone data as that owner.
 - BCSH and HDMI: `zlyme-bcsh` remains a NextUI install. HDMI mode export is `hdmi-session.sh`. Panel state after a native modeset is a Flip check.
-- Last live NextUI consumers: `nextui.elf`, `settings.elf`, `minui-list`, `minui-presenter`, `show.elf`, `libmsettings`, `zlyme-bcsh`, `zlyme-game-cleanup`, Tools, and `pak-log.sh` compatibility paths. `FLASH.pak` still calls `show.elf` when that binary is present. `zlyme-library-populate` still defaults to `/usr/share/nextui/rom-dirs.txt`, which `nextui.mk` installs. The native catalog reads `/usr/share/zlyme/systems/rom-dirs.txt`. The 2026-12-18 native target lacks the NextUI `rom-dirs.txt` copy.
+- Last live NextUI consumers: `nextui.elf`, `settings.elf`, `minui-list`, `minui-presenter`, `show.elf`, `libmsettings`, `zlyme-bcsh`, `zlyme-game-cleanup`, Tools, and `pak-log.sh` compatibility paths. `FLASH.pak` still calls `show.elf` when that binary is present. `zlyme-library-populate` now defaults to `/usr/share/zlyme/systems/rom-dirs.txt`. `nextui.mk` still installs the compatibility copy at `/usr/share/nextui/rom-dirs.txt`.
 
 Host tests, retained incremental targets, the unlisted 2026-12-18 squashfs, and Flip acceptance remain separate evidence classes.
 
@@ -529,12 +529,14 @@ Physical Flip checklist, separately authorized, after the packed-rootfs assertio
 
 1. Boot from a physical card. Confirm native first frame and `/run/zlyme/frontend-ready`.
 2. On a clean card, launch and return from a representative pak. Confirm HOME exists and the pak entered it.
-3. Confirm an unavailable HOME refuses the pak and shows the native error.
+3. On a clean card, confirm HOME exists before a representative pak starts. Obstructing the compatibility HOME is a host-only fault-injection test and is not a physical-card procedure.
 4. Confirm BIOS and save roots, a removable-card library, PortMaster bind cleanup, and status 125.
 5. Confirm cleanup latch, recovery, HDMI reconnect, and panel state after an emulator modeset.
 6. Keep the pinned pre-cutover product reference bootable while coexistence still exists.
 
 Development validation cadence, 2026-12-19. The maintainer deferred repeated local clean Buildroot runs while 21C remains open and authorized continuing host-safe 21D/21E work in parallel with narrow 21C fixes. Use existing-output incremental package builds and focused host regressions during implementation. The prepared local clean-build command above is preserved as an earlier option, not the next requested action. The existing GitHub Build workflow hardcodes `zlyme_my355_defconfig` and cannot prove the NextUI-free rootfs; configure a separate native-only GitHub candidate gate when ready, then inspect its packed squashfs. No clean build, native-only cutover, hardware write, phase closure, or release was authorized by this schedule change. The remaining `zlyme-library-populate` NextUI manifest default is the next 21C source correction; 21E disc/playlist presentation is eligible for host-only progress after that correction and the usual independent review.
+
+Library populate and disc list, 2026-12-19. This does not close 21C or 21E. `zlyme-library-populate` now defaults to `/usr/share/zlyme/systems/rom-dirs.txt` and still honors `ZLYME_ROM_DIRS`. Native Details lists validated m3u members and still launches the playlist path. Individual-disc launch remains a separate 21E gate. The bounded 21C source correction for that populate default is host-complete. The bounded 21E host disc-list presentation is host-complete. Neither result is Flip acceptance, a native-only GitHub candidate, or 21J1.
 
 ## Work and review
 
