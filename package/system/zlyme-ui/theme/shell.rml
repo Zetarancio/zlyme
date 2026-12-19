@@ -58,6 +58,9 @@
 <div id="about" class="page hidden">
 <div id="about-body"></div>
 </div>
+<div id="storage" class="page hidden">
+<div id="storage-body"></div>
+</div>
 <div id="status" class="page hidden">
 <div id="volume" class="line">Volume pending</div>
 <div id="brightness" class="line">Brightness pending</div>

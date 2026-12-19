@@ -98,6 +98,7 @@ std::vector<std::string> emulator_choices(const std::string& tag, bool fresh = f
 void apply_return_record();
 void reapply_saved_game();
 bool sync_lists();
+std::string storage_rml();
 std::string quick_lines[7] = {"unread", "unread", "unread", "unread", "unread", "unread", "unread"};
 std::string quick_saved[7] = {"unread", "unread", "unread", "unread", "unread", "unread", "unread"};
 std::string quick_effective[7] = {"unread", "unread", "unread", "unread", "unread", "unread", "unread"};
@@ -3135,6 +3136,7 @@ void show_screen(Rml::ElementDocument* document) {
     page("settings", model.screen == Screen::Settings);
     page("appearance", model.screen == Screen::Appearance);
     page("about", model.screen == Screen::About);
+    page("storage", model.screen == Screen::Storage);
     if (Rml::Element* error = document->GetElementById("session-error")) {
         error->SetClass("hidden", session_error_text.empty());
         if (!session_error_text.empty()) {
@@ -3148,7 +3150,7 @@ void show_screen(Rml::ElementDocument* document) {
                                model.screen == Screen::Collection || model.screen == Screen::Recents ||
                                model.screen == Screen::Details;
     const bool settings_section = model.screen == Screen::Settings || model.screen == Screen::Appearance ||
-                                  model.screen == Screen::About;
+                                  model.screen == Screen::About || model.screen == Screen::Storage;
     const bool rail = model.focus == Focus::Rail;
     if (Rml::Element* stage = document->GetElementById("stage"))
         stage->SetClass("rail-focus", rail);
@@ -3200,6 +3202,8 @@ void show_screen(Rml::ElementDocument* document) {
         heading = "Appearance";
     else if (model.screen == Screen::About)
         heading = "About";
+    else if (model.screen == Screen::Storage)
+        heading = "Storage";
     else if (model.screen == Screen::Status)
         heading = "Status";
     else if (model.screen == Screen::Home)
@@ -3261,12 +3265,15 @@ void show_screen(Rml::ElementDocument* document) {
     if (Rml::Element* body = document->GetElementById("quick-body"))
         body->SetInnerRML(quick_panel());
     if (Rml::Element* body = document->GetElementById("settings-body")) {
-        body->SetInnerRML(list_row("Appearance", model.row == 0) + list_row("About", model.row == 1));
+        body->SetInnerRML(list_row("Appearance", model.row == 0) + list_row("About", model.row == 1) +
+                          list_row("Storage", model.row == 2));
     }
     if (Rml::Element* body = document->GetElementById("appearance-body"))
         body->SetInnerRML("<div class=\"line\">Animations on</div><div class=\"line\">Theme default</div>");
     if (Rml::Element* body = document->GetElementById("about-body"))
         body->SetInnerRML(about_rml());
+    if (Rml::Element* body = document->GetElementById("storage-body"))
+        body->SetInnerRML(storage_rml());
     if (model.screen == Screen::Library) {
         if (Rml::Element* list = document->GetElementById("system-list"))
             list->SetInnerRML(list_rml(Screen::Library));
@@ -3398,7 +3405,48 @@ const char* screen_name() {
         return "appearance";
     if (model.screen == Screen::About)
         return "about";
+    if (model.screen == Screen::Storage)
+        return "storage";
     return "home";
+}
+
+std::string storage_rml() {
+    auto line = [](const std::string& text) {
+        return "<div class=\"line\">" + rml_text(text) + "</div>";
+    };
+    std::lock_guard<std::mutex> lock(library_mu);
+    if (!library_ready || library_scanning.load())
+        return line("libraries pending");
+    if (!library_view.registry_ok)
+        return line("library list unreadable");
+    if (!library_view.catalog_ok)
+        return line("libraries unavailable");
+    if (library_view.roots.empty())
+        return line("no libraries");
+    std::string body;
+    const int total = static_cast<int>(library_view.roots.size());
+    const int shown = total < 5 ? total : 5;
+    for (int i = 0; i < shown; ++i) {
+        const RootReport& root = library_view.roots[static_cast<size_t>(i)];
+        std::string state = "unreadable";
+        if (root.state == "ok" || root.state == "empty")
+            state = "available";
+        else if (root.state == "missing")
+            state = "missing";
+        const std::string id = volume_id_from(library_view.seen, root.path);
+        std::string identity = "identity missing";
+        if (id == "-")
+            identity = "identity unreadable";
+        else if (id == "ambiguous")
+            identity = "identity ambiguous";
+        else if (durable_volume(id))
+            identity = "identity " + id;
+        body += line(root.path);
+        body += line(state + " · " + identity);
+    }
+    if (total > shown)
+        body += line("+" + std::to_string(total - shown) + " more");
+    return body;
 }
 
 std::string about_rml() {
@@ -3452,6 +3500,22 @@ bool script_matches(const std::string& cond) {
     if (key == "ready") {
         const bool ready = library_ready && !library_scanning.load();
         return (ready ? "1" : "0") == value;
+    }
+    if (key == "storage") {
+        std::lock_guard<std::mutex> lock(library_mu);
+        if (!library_ready || library_scanning.load())
+            return value == "pending";
+        if (!library_view.registry_ok)
+            return value == "unreadable";
+        std::string joined;
+        for (const RootReport& root : library_view.roots) {
+            if (!joined.empty())
+                joined += "|";
+            joined += root.path + ":" + root.state + ":" + volume_id_from(library_view.seen, root.path);
+        }
+        if (joined.empty())
+            joined = "-";
+        return joined == value;
     }
     if (key == "row")
         return std::to_string(model.row) == value;
@@ -3606,7 +3670,7 @@ bool write_boxes(Rml::ElementDocument* document, const std::string& path) {
         return false;
     const char* ids[] = {"shell", "rail", "stage", "canvas", "footer", "heading-row", "library", "games",
                          "collections", "collection", "system-list", "game-list", "quick", "settings",
-                         "appearance", "about", "status", "home", "details", "detail-shade", "detail-panel",
+                         "appearance", "about", "storage", "status", "home", "details", "detail-shade", "detail-panel",
                          "session-error", "session-error-panel",
                          "system-art", "game-art", "rail-clock", "rail-games", "rail-status", "wifi-icon",
                          "bt-icon", "battery-icon"};
@@ -4081,8 +4145,9 @@ int shell_main(int argc, char** argv) {
             else if (in_lists)
                 request_library(&worker, !library_visit || library_retry);
             else if ((model.screen == Screen::Quick || model.screen == Screen::Settings ||
-                       model.screen == Screen::Appearance || model.screen == Screen::About) &&
-                      library_retry)
+                       model.screen == Screen::Appearance || model.screen == Screen::About ||
+                       model.screen == Screen::Storage) &&
+                      (library_retry || (model.screen == Screen::Storage && !library_ready)))
                 request_library(&worker, true);
             library_visit = in_lists;
             const bool library_current = sync_lists();

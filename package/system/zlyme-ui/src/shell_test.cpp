@@ -96,7 +96,7 @@ int main() {
     menu.screen = zlyme::Screen::Settings;
     menu.focus = zlyme::Focus::Content;
     menu.row = 1;
-    menu.list_count = 2;
+    menu.list_count = 3;
     zlyme::apply_action(&menu, zlyme::Action::Menu, fake_status, &reads);
     expect(menu.screen == zlyme::Screen::Quick && menu.row == 0 && menu.list_count == 7,
            "menu did not open quick from settings");
@@ -216,7 +216,7 @@ int main() {
     settings.screen = zlyme::Screen::Settings;
     settings.focus = zlyme::Focus::Content;
     settings.row = 0;
-    settings.list_count = 2;
+    settings.list_count = 3;
     zlyme::apply_action(&settings, zlyme::Action::Confirm, fake_status, &reads);
     expect(settings.screen == zlyme::Screen::Appearance, "appearance did not open");
     zlyme::apply_action(&settings, zlyme::Action::Back, fake_status, &reads);
@@ -225,8 +225,13 @@ int main() {
     expect(settings.screen == zlyme::Screen::About, "about did not open");
     zlyme::apply_action(&settings, zlyme::Action::Back, fake_status, &reads);
     expect(settings.screen == zlyme::Screen::Settings && settings.row == 1, "about did not return to its row");
+    zlyme::apply_action(&settings, zlyme::Action::Down, fake_status, &reads);
+    zlyme::apply_action(&settings, zlyme::Action::Confirm, fake_status, &reads);
+    expect(settings.screen == zlyme::Screen::Storage, "storage did not open");
     zlyme::apply_action(&settings, zlyme::Action::Back, fake_status, &reads);
-    expect(settings.screen == zlyme::Screen::Settings && settings.row == 1, "about did not return to settings");
+    expect(settings.screen == zlyme::Screen::Settings && settings.row == 2, "storage did not return to its row");
+    zlyme::apply_action(&settings, zlyme::Action::Back, fake_status, &reads);
+    expect(settings.screen == zlyme::Screen::Settings && settings.row == 2, "storage did not return to settings");
     zlyme::apply_action(&settings, zlyme::Action::Left, fake_status, &reads);
     expect(settings.focus == zlyme::Focus::Rail && settings.screen == zlyme::Screen::Settings,
            "left did not return to the settings rail");

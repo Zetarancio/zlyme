@@ -19,7 +19,8 @@ enum class Screen {
     Quick,
     Settings,
     Appearance,
-    About
+    About,
+    Storage
 };
 
 constexpr int kHomeCount = 4;

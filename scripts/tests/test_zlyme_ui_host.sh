@@ -2365,4 +2365,117 @@ PY
 [ -s "$visual_dir/m3u-long.png" ] || fail "the long m3u details screenshot was not written"
 echo "zlyme-ui m3u long details: $visual_dir/m3u-long.png"
 
+# Storage Settings reads the published library snapshot.
+mkdir -p "$work/store-card/Roms/Game Boy (GB)" "$work/store-other/Roms/Game Boy (GB)"
+printf 'rom\n' > "$work/store-card/Roms/Game Boy (GB)/a.gb"
+printf 'rom\n' > "$work/store-other/Roms/Game Boy (GB)/b.gb"
+printf '%s\n' "$work/store-card" > "$work/store-libs"
+printf '%s\n' 1 > "$work/store-gen"
+printf '%s\t%s\n' "$work/store-card" uuid-store > "$work/store-vol"
+cat > "$work/store.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key right
+wait screen=settings focus=content
+key down
+key down
+wait screen=settings row=2
+key confirm
+wait screen=storage ready=1 storage=$work/store-card:ok:uuid-store
+shot $visual_dir/storage-present.png
+boxes $visual_dir/storage-present.boxes
+key menu
+wait screen=quick
+key back
+wait screen=storage
+key back
+wait screen=settings row=2
+quit
+EOF
+run_script storage-present "$work/store-card" "$work/store-libs" "$work/store-gen" "$work/store-vol" "$work/store.txt" key
+[ -s "$visual_dir/storage-present.png" ] || fail "the present storage screenshot was not written"
+
+printf '%s\n' "$work/store-card" "$work/store-gone" > "$work/store-miss-libs"
+printf '%s\n' 1 > "$work/store-miss-gen"
+printf '%s\t%s\n%s\t%s\n' "$work/store-card" uuid-store "$work/store-gone" uuid-gone > "$work/store-miss-vol"
+cat > "$work/store-miss.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key right
+key down
+key down
+key confirm
+wait screen=storage ready=1 storage=$work/store-card:ok:uuid-store|$work/store-gone:missing:uuid-gone
+shot $visual_dir/storage-missing.png
+key back
+wait screen=settings row=2
+quit
+EOF
+run_script storage-missing "$work/store-card" "$work/store-miss-libs" "$work/store-miss-gen" "$work/store-miss-vol" "$work/store-miss.txt" key
+[ -s "$visual_dir/storage-missing.png" ] || fail "the missing storage screenshot was not written"
+
+printf '%s\n' "$work/store-card" "$work/store-other" > "$work/store-amb-libs"
+printf '%s\n' 1 > "$work/store-amb-gen"
+printf '%s\t%s\n%s\t%s\n' "$work/store-card" uuid-same "$work/store-other" uuid-same > "$work/store-amb-vol"
+cat > "$work/store-amb.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key right
+key down
+key down
+key confirm
+wait screen=storage ready=1 storage=$work/store-card:ok:ambiguous|$work/store-other:ok:ambiguous
+shot $visual_dir/storage-ambiguous.png
+key back
+wait screen=settings row=2
+quit
+EOF
+run_script storage-ambiguous "$work/store-card" "$work/store-amb-libs" "$work/store-amb-gen" "$work/store-amb-vol" "$work/store-amb.txt" key
+[ -s "$visual_dir/storage-ambiguous.png" ] || fail "the ambiguous storage screenshot was not written"
+
+printf '%s\n' "$work/store-card" > "$work/store-chg-libs"
+printf '%s\n' 1 > "$work/store-chg-gen"
+printf '%s\t%s\n' "$work/store-card" uuid-store > "$work/store-chg-vol"
+cat > "$work/store-chg.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key right
+key down
+key down
+key confirm
+wait screen=storage ready=1 storage=$work/store-card:ok:uuid-store
+shell printf '%s\n' "\$CARD" "$work/store-other" > "\$LIBS" && printf '%s\t%s\n%s\t%s\n' "\$CARD" uuid-store "$work/store-other" uuid-other > "\$VOL" && printf '%s\n' 2 > "\$GEN"
+wait screen=storage ready=1 storage=$work/store-card:ok:uuid-store|$work/store-other:ok:uuid-other
+shot $visual_dir/storage-changed.png
+key back
+wait screen=settings row=2
+quit
+EOF
+run_script storage-changed "$work/store-card" "$work/store-chg-libs" "$work/store-chg-gen" "$work/store-chg-vol" "$work/store-chg.txt" key
+[ -s "$visual_dir/storage-changed.png" ] || fail "the changed storage screenshot was not written"
+
+mkdir -p "$work/store-empty-sys"
+cat > "$work/store-catalog.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key right
+key down
+key down
+key confirm
+wait screen=storage ready=1 storage=-
+shot $visual_dir/storage-catalog.png
+key back
+wait screen=settings row=2
+quit
+EOF
+ZLYME_UI_SYSTEMS="$work/store-empty-sys" \
+	run_script storage-catalog "$work/store-card" "$work/store-libs" "$work/store-gen" "$work/store-vol" "$work/store-catalog.txt" key
+[ -s "$visual_dir/storage-catalog.png" ] || fail "the catalog-failure storage screenshot was not written"
+echo "zlyme-ui storage: $visual_dir/storage-present.png"
+
 echo "zlyme-ui host ok"
