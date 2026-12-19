@@ -64,13 +64,36 @@ cat > "$work/zlyme-gamepad-cal" << 'EOF'
 #!/bin/sh
 printf '%s\n' 'driver /sys/bus/serial/drivers/miyoo-flip-gamepad/0'
 printf '%s\n' 'persistent-left /tmp/joypad.config'
-printf '%s\n' 'x_min=1'
+printf '%s\n' 'x_min=2'
+printf '%s\n' 'x_max=223'
+printf '%s\n' 'y_min=25'
+printf '%s\n' 'y_max=239'
+printf '%s\n' 'x_zero=103'
+printf '%s\n' 'y_zero=139'
 printf '%s\n' 'active-left'
-printf '%s\n' '1 2 3 4 5 6'
+printf '%s\n' 'x_min=2'
+printf '%s\n' 'x_saved_zero=103'
+printf '%s\n' 'x_runtime_zero=103'
+printf '%s\n' 'x_max=223'
+printf '%s\n' 'x_source=saved'
+printf '%s\n' 'y_min=25'
+printf '%s\n' 'y_saved_zero=139'
+printf '%s\n' 'y_runtime_zero=139'
+printf '%s\n' 'y_max=239'
+printf '%s\n' 'y_source=saved'
 printf '%s\n' 'persistent-right /tmp/joypad_right.config'
 printf '%s\n' '(none)'
 printf '%s\n' 'active-right'
-printf '%s\n' '1 2 3 4 5 6'
+printf '%s\n' 'x_min=17'
+printf '%s\n' 'x_saved_zero=112'
+printf '%s\n' 'x_runtime_zero=112'
+printf '%s\n' 'x_max=203'
+printf '%s\n' 'x_source=runtime'
+printf '%s\n' 'y_min=49'
+printf '%s\n' 'y_saved_zero=138'
+printf '%s\n' 'y_runtime_zero=138'
+printf '%s\n' 'y_max=226'
+printf '%s\n' 'y_source=runtime'
 printf '%s\n' 'persistent-deadzone /tmp/deadzone.config'
 printf '%s\n' '(none)'
 printf '%s\n' 'active-deadzone-left'
@@ -2638,11 +2661,16 @@ key down
 key down
 wait screen=settings row=3
 key confirm
-wait screen=controllers controllers=on:virtual:composite0:cal
+wait screen=controllers
+shot $visual_dir/controllers-list.png
+key confirm
+wait screen=values controllers=on:virtual:composite0:cal cal=left-valid
 shot $visual_dir/controllers-present.png
 boxes $visual_dir/controllers-present.boxes
 key menu
 wait screen=quick
+key back
+wait screen=values
 key back
 wait screen=controllers
 key back
@@ -2665,8 +2693,12 @@ key down
 key down
 key down
 key confirm
-wait screen=controllers controllers=unavailable:cal
+wait screen=controllers
+key confirm
+wait screen=values controllers=unavailable:cal
 shot $visual_dir/controllers-unavailable.png
+key back
+wait screen=controllers
 key back
 wait screen=settings row=3
 quit
@@ -2687,8 +2719,12 @@ key down
 key down
 key down
 key confirm
-wait screen=controllers controllers=off:released:-:cal
+wait screen=controllers
+key confirm
+wait screen=values controllers=off:released:-:cal
 shot $visual_dir/controllers-released.png
+key back
+wait screen=controllers
 key back
 wait screen=settings row=3
 quit
@@ -2710,8 +2746,12 @@ key down
 key down
 key down
 key confirm
-wait screen=controllers controllers=unreadable:cal
+wait screen=controllers
+key confirm
+wait screen=values controllers=unreadable:cal
 shot $visual_dir/controllers-multiline.png
+key back
+wait screen=controllers
 key back
 wait screen=settings row=3
 quit
@@ -2732,8 +2772,12 @@ key down
 key down
 key down
 key confirm
-wait screen=controllers controllers=unreadable:cal
+wait screen=controllers
+key confirm
+wait screen=values controllers=unreadable:cal
 shot $visual_dir/controllers-malformed.png
+key back
+wait screen=controllers
 key back
 wait screen=settings row=3
 quit
@@ -2754,8 +2798,12 @@ key down
 key down
 key down
 key confirm
-wait screen=controllers controllers=unreadable:cal
+wait screen=controllers
+key confirm
+wait screen=values controllers=unreadable:cal
 shot $visual_dir/controllers-failed.png
+key back
+wait screen=controllers
 key back
 wait screen=settings row=3
 quit
@@ -2776,7 +2824,11 @@ key down
 key down
 key down
 key confirm
-wait screen=controllers controllers=unreadable:cal
+wait screen=controllers
+key confirm
+wait screen=values controllers=unreadable:cal
+key back
+wait screen=controllers
 key back
 wait screen=settings row=3
 quit
@@ -2812,6 +2864,182 @@ done
 printf '\n'
 EOF
 run_script controllers-truncated "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/ctrl-ctrl.txt" key
+
+cat > "$work/zlyme-input" << 'EOF'
+#!/bin/sh
+printf '%s\n' 'manage=1 builtin=virtual devices=composite0'
+EOF
+cat > "$work/zlyme-gamepad-cal" << 'EOF'
+#!/bin/sh
+printf '%s\n' 'driver /sys/bus/serial/drivers/miyoo-flip-gamepad/0'
+printf '%s\n' 'persistent-left /tmp/joypad.config'
+printf '%s\n' 'not a calibration'
+printf '%s\n' 'active-left'
+printf '%s\n' 'x_min=2'
+printf '%s\n' 'x_saved_zero=103'
+printf '%s\n' 'x_runtime_zero=103'
+printf '%s\n' 'x_max=223'
+printf '%s\n' 'x_source=saved'
+printf '%s\n' 'y_min=25'
+printf '%s\n' 'y_saved_zero=139'
+printf '%s\n' 'y_runtime_zero=139'
+printf '%s\n' 'y_max=239'
+printf '%s\n' 'y_source=saved'
+printf '%s\n' 'persistent-right /tmp/joypad_right.config'
+printf '%s\n' '(none)'
+printf '%s\n' 'active-right'
+printf '%s\n' 'x_min=17'
+printf '%s\n' 'x_saved_zero=112'
+printf '%s\n' 'x_runtime_zero=112'
+printf '%s\n' 'x_max=203'
+printf '%s\n' 'x_source=runtime'
+printf '%s\n' 'y_min=49'
+printf '%s\n' 'y_saved_zero=138'
+printf '%s\n' 'y_runtime_zero=138'
+printf '%s\n' 'y_max=226'
+printf '%s\n' 'y_source=runtime'
+printf '%s\n' 'persistent-deadzone /tmp/deadzone.config'
+printf '%s\n' '(none)'
+printf '%s\n' 'active-deadzone-left'
+printf '%s\n' '8'
+printf '%s\n' 'active-deadzone-right'
+printf '%s\n' '8'
+EOF
+cat > "$work/ctrl-badcal.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key right
+key down
+key down
+key down
+key confirm
+wait screen=controllers
+key confirm
+wait screen=values controllers=on:virtual:composite0:cal cal=left-invalid
+shot $visual_dir/controllers-badcal.png
+key back
+wait screen=controllers
+key back
+wait screen=settings row=3
+quit
+EOF
+run_script controllers-badcal "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/ctrl-badcal.txt" key
+[ -s "$visual_dir/controllers-badcal.png" ] || fail "the malformed calibration screenshot was not written"
+
+cat > "$work/zlyme-gamepad-cal" << 'EOF'
+#!/bin/sh
+printf '%s\n' 'driver /sys/bus/serial/drivers/miyoo-flip-gamepad/0'
+printf '%s\n' 'persistent-left /tmp/joypad.config'
+printf '%s\n' 'active-left'
+printf '%s\n' 'x_min=2'
+printf '%s\n' 'x_saved_zero=103'
+printf '%s\n' 'x_runtime_zero=103'
+printf '%s\n' 'x_max=223'
+printf '%s\n' 'x_source=saved'
+printf '%s\n' 'y_min=25'
+printf '%s\n' 'y_saved_zero=139'
+printf '%s\n' 'y_runtime_zero=139'
+printf '%s\n' 'y_max=239'
+printf '%s\n' 'y_source=saved'
+printf '%s\n' 'persistent-right /tmp/joypad_right.config'
+printf '%s\n' '(none)'
+printf '%s\n' 'active-right'
+printf '%s\n' 'x_min=17'
+printf '%s\n' 'x_saved_zero=112'
+printf '%s\n' 'x_runtime_zero=112'
+printf '%s\n' 'x_max=203'
+printf '%s\n' 'x_source=runtime'
+printf '%s\n' 'y_min=49'
+printf '%s\n' 'y_saved_zero=138'
+printf '%s\n' 'y_runtime_zero=138'
+printf '%s\n' 'y_max=226'
+printf '%s\n' 'y_source=runtime'
+printf '%s\n' 'persistent-deadzone /tmp/deadzone.config'
+printf '%s\n' '(none)'
+printf '%s\n' 'active-deadzone-left'
+printf '%s\n' '8'
+printf '%s\n' 'active-deadzone-right'
+printf '%s\n' '8'
+EOF
+cat > "$work/ctrl-emptycal.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key right
+key down
+key down
+key down
+key confirm
+wait screen=controllers
+key confirm
+wait screen=values controllers=on:virtual:composite0:cal cal=left-invalid
+key back
+wait screen=controllers
+key back
+wait screen=settings row=3
+quit
+EOF
+run_script controllers-emptycal "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/ctrl-emptycal.txt" key
 echo "zlyme-ui controllers: $visual_dir/controllers-present.png"
+
+# Quick Menu volume and brightness adjustments are the native HUD trigger.
+# Hardware volume keys stay with zlyme-keylidmon and are not a frontend event.
+cat > "$work/zlyme-audio" << 'EOF'
+#!/bin/sh
+if [ "$1" = getSystemVolume ]; then
+	printf '%s\n' 40
+	exit 0
+fi
+if [ "$1" = setSystemVolume ]; then
+	exit 0
+fi
+exit 1
+EOF
+cat > "$work/zlyme-brightness" << 'EOF'
+#!/bin/sh
+if [ "$1" = get ]; then
+	printf '%s\n' 5
+	exit 0
+fi
+if [ "$1" = adjust ]; then
+	if [ -f "$0.fail" ]; then
+		exit 1
+	fi
+	exit 0
+fi
+exit 1
+EOF
+chmod 0755 "$work/zlyme-audio" "$work/zlyme-brightness"
+cat > "$work/hud.txt" << EOF
+wait screen=library ready=1
+key menu
+wait screen=quick
+key right
+wait screen=quick hud=volume qsaved0=saved 40
+shot $visual_dir/hud-volume.png
+boxes $visual_dir/hud-volume.boxes
+key down
+wait row=1
+key right
+wait screen=quick hud=brightness
+shot $visual_dir/hud-brightness.png
+shell touch "$work/zlyme-brightness.fail"
+key right
+wait screen=quick hud=failed
+shot $visual_dir/hud-failed.png
+shell rm -f "$work/zlyme-brightness.fail"
+key back
+wait screen=library
+wait hud=none
+shot $visual_dir/hud-dismissed.png
+quit
+EOF
+run_script hud "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/hud.txt" key
+[ -s "$visual_dir/hud-volume.png" ] || fail "the volume HUD screenshot was not written"
+[ -s "$visual_dir/hud-brightness.png" ] || fail "the brightness HUD screenshot was not written"
+[ -s "$visual_dir/hud-failed.png" ] || fail "the failed HUD screenshot was not written"
+[ -s "$visual_dir/hud-dismissed.png" ] || fail "the dismissed HUD screenshot was not written"
+echo "zlyme-ui hud: $visual_dir/hud-volume.png"
 
 echo "zlyme-ui host ok"

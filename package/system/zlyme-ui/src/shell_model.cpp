@@ -33,7 +33,7 @@ void note_navigation(bool* held, Screen screen, Action action) {
 
 bool settings_family(Screen screen) {
     return screen == Screen::Settings || screen == Screen::Appearance || screen == Screen::About ||
-           screen == Screen::Storage || screen == Screen::Controllers;
+           screen == Screen::Storage || screen == Screen::Controllers || screen == Screen::ControllerValues;
 }
 
 void remember_games(Model* model) {
@@ -291,17 +291,32 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
         } else if (action == Action::Confirm && model->row == 3) {
             model->screen = Screen::Controllers;
             model->row = 0;
+            model->list_count = 1;
+        }
+        return;
+    }
+    if (model->screen == Screen::Controllers) {
+        if (action == Action::Confirm && model->row == 0) {
+            model->screen = Screen::ControllerValues;
+            model->row = 0;
             model->list_count = 0;
+        } else if (action == Action::Back) {
+            model->screen = Screen::Settings;
+            model->row = 3;
+            model->list_count = 4;
         }
         return;
     }
     if (model->screen == Screen::Appearance || model->screen == Screen::About ||
-        model->screen == Screen::Storage || model->screen == Screen::Controllers) {
+        model->screen == Screen::Storage || model->screen == Screen::ControllerValues) {
         if (action == Action::Back) {
-            const int row = model->screen == Screen::Controllers ? 3
-                            : model->screen == Screen::Storage   ? 2
-                            : model->screen == Screen::About     ? 1
-                                                                 : 0;
+            if (model->screen == Screen::ControllerValues) {
+                model->screen = Screen::Controllers;
+                model->row = 0;
+                model->list_count = 1;
+                return;
+            }
+            const int row = model->screen == Screen::Storage ? 2 : model->screen == Screen::About ? 1 : 0;
             model->screen = Screen::Settings;
             model->row = row;
             model->list_count = 4;

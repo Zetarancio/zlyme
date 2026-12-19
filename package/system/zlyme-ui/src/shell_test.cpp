@@ -233,6 +233,10 @@ int main() {
     zlyme::apply_action(&settings, zlyme::Action::Down, fake_status, &reads);
     zlyme::apply_action(&settings, zlyme::Action::Confirm, fake_status, &reads);
     expect(settings.screen == zlyme::Screen::Controllers, "controllers did not open");
+    zlyme::apply_action(&settings, zlyme::Action::Confirm, fake_status, &reads);
+    expect(settings.screen == zlyme::Screen::ControllerValues, "controller values did not open");
+    zlyme::apply_action(&settings, zlyme::Action::Back, fake_status, &reads);
+    expect(settings.screen == zlyme::Screen::Controllers && settings.row == 0, "values did not return to controllers");
     zlyme::apply_action(&settings, zlyme::Action::Back, fake_status, &reads);
     expect(settings.screen == zlyme::Screen::Settings && settings.row == 3, "controllers did not return to its row");
     zlyme::apply_action(&settings, zlyme::Action::Back, fake_status, &reads);

@@ -100,6 +100,7 @@ void reapply_saved_game();
 bool sync_lists();
 std::string storage_rml();
 std::string controllers_rml();
+void paint_hud(Rml::ElementDocument* document);
 const GameRow* selected_game();
 std::string quick_lines[7] = {"unread", "unread", "unread", "unread", "unread", "unread", "unread"};
 std::string quick_saved[7] = {"unread", "unread", "unread", "unread", "unread", "unread", "unread"};
@@ -565,7 +566,10 @@ struct ControllersView {
     bool cal_ok = false;
     std::string deadzone_left;
     std::string deadzone_right;
-    bool cal_saved = false;
+    std::string left_file = "absent";
+    std::string right_file = "absent";
+    std::string left_active;
+    std::string right_active;
 };
 struct ControllersState {
     std::mutex mu;
@@ -578,6 +582,10 @@ std::shared_ptr<ControllersState> controllers_state;
 ControllersView controllers_cache;
 bool controllers_ready = false;
 bool controllers_visit = false;
+std::string hud_kind;
+std::string hud_value;
+int hud_percent = -1;
+std::uint64_t hud_until = 0;
 std::atomic<bool> controllers_cancel{false};
 std::atomic<bool> library_refresh{false};
 bool library_retry = false;
@@ -921,6 +929,115 @@ bool command_complete(const CommandResult& result) {
            !result.wait_failed && !result.kill_failed;
 }
 
+bool parse_u8(const std::string& text, int* value) {
+    if (text.empty() || text.size() > 3)
+        return false;
+    int parsed = 0;
+    for (char ch : text) {
+        if (ch < '0' || ch > '9')
+            return false;
+        parsed = parsed * 10 + (ch - '0');
+    }
+    if (parsed > 255)
+        return false;
+    *value = parsed;
+    return true;
+}
+
+bool calibration_file_valid(const std::string& body) {
+    int seen[6] = {};
+    int values[6] = {};
+    const char* keys[] = {"x_min", "x_max", "y_min", "y_max", "x_zero", "y_zero"};
+    std::string line;
+    auto take_line = [&](const std::string& row) {
+        if (row.empty() || row[0] == '#')
+            return true;
+        const auto eq = row.find('=');
+        if (eq == std::string::npos || eq == 0)
+            return false;
+        const std::string key = row.substr(0, eq);
+        int slot = -1;
+        for (int i = 0; i < 6; ++i) {
+            if (key == keys[i])
+                slot = i;
+        }
+        int number = 0;
+        if (slot < 0 || seen[slot] || !parse_u8(row.substr(eq + 1), &number))
+            return false;
+        seen[slot] = 1;
+        values[slot] = number;
+        return true;
+    };
+    for (char ch : body) {
+        if (ch == '\n') {
+            if (!take_line(line))
+                return false;
+            line.clear();
+        } else if (ch != '\r') {
+            line.push_back(ch);
+        }
+    }
+    if (!line.empty() && !take_line(line))
+        return false;
+    for (int flag : seen) {
+        if (!flag)
+            return false;
+    }
+    return values[0] < values[4] && values[4] < values[1] && values[2] < values[5] && values[5] < values[3] &&
+           values[4] - values[0] > 2 && values[1] - values[4] > 2 && values[5] - values[2] > 2 &&
+           values[3] - values[5] > 2;
+}
+
+std::string active_calibration_text(const std::string& body) {
+    const char* keys[] = {"x_min", "x_saved_zero", "x_runtime_zero", "x_max", "x_source",
+                          "y_min", "y_saved_zero", "y_runtime_zero", "y_max", "y_source"};
+    int seen[10] = {};
+    int values[8] = {};
+    std::string line;
+    auto take_line = [&](const std::string& row) {
+        if (row.empty())
+            return true;
+        const auto eq = row.find('=');
+        if (eq == std::string::npos || eq == 0)
+            return false;
+        const std::string key = row.substr(0, eq);
+        int slot = -1;
+        for (int i = 0; i < 10; ++i) {
+            if (key == keys[i])
+                slot = i;
+        }
+        if (slot < 0 || seen[slot])
+            return false;
+        seen[slot] = 1;
+        if (slot == 4 || slot == 9)
+            return !row.substr(eq + 1).empty();
+        int number = 0;
+        const int value_slot = slot < 4 ? slot : slot - 1;
+        if (!parse_u8(row.substr(eq + 1), &number))
+            return false;
+        values[value_slot] = number;
+        return true;
+    };
+    for (char ch : body) {
+        if (ch == '\n') {
+            if (!take_line(line))
+                return {};
+            line.clear();
+        } else if (ch != '\r') {
+            line.push_back(ch);
+        }
+    }
+    if (!line.empty() && !take_line(line))
+        return {};
+    for (int flag : seen) {
+        if (!flag)
+            return {};
+    }
+    return std::to_string(values[0]) + "/" + std::to_string(values[1]) + "/" + std::to_string(values[2]) + "/" +
+           std::to_string(values[3]) + " " + std::to_string(values[4]) + "/" + std::to_string(values[5]) + "/" +
+           std::to_string(values[6]) + "/" + std::to_string(values[7]);
+}
+
 bool parse_deadzone_value(const std::string& text, std::string* out) {
     if (text.empty() || text.size() > 2)
         return false;
@@ -996,21 +1113,53 @@ ControllersView read_controllers() {
         std::string pending_key;
         bool left_ok = false;
         bool right_ok = false;
+        std::string file_body;
+        auto file_header = [](const std::string& row) {
+            return row == "active-left" || row == "active-right" || row == "active-deadzone-left" ||
+                   row == "active-deadzone-right" || row.compare(0, 7, "driver ") == 0 ||
+                   row.compare(0, 15, "persistent-left") == 0 || row.compare(0, 16, "persistent-right") == 0 ||
+                   row.compare(0, 19, "persistent-deadzone") == 0;
+        };
+        auto finish_file = [&] {
+            if (pending_key == "active-left" || pending_key == "active-right") {
+                std::string* slot = pending_key == "active-left" ? &view.left_active : &view.right_active;
+                *slot = active_calibration_text(file_body);
+                file_body.clear();
+                return;
+            }
+            if (pending_key != "persistent-left" && pending_key != "persistent-right")
+                return;
+            std::string* slot = pending_key == "persistent-left" ? &view.left_file : &view.right_file;
+            if (file_body == "(none)")
+                *slot = "absent";
+            else if (calibration_file_valid(file_body))
+                *slot = "present, valid";
+            else
+                *slot = "present, invalid";
+            file_body.clear();
+        };
         auto take = [&](const std::string& row) {
+            if (file_header(row))
+                finish_file();
             if (pending_key == "active-deadzone-left")
                 left_ok = parse_deadzone_value(row, &view.deadzone_left);
             else if (pending_key == "active-deadzone-right")
                 right_ok = parse_deadzone_value(row, &view.deadzone_right);
-            else if (pending_key == "persistent-left" || pending_key == "persistent-right") {
-                if (row != "(none)" && !row.empty())
-                    view.cal_saved = true;
+            else if ((pending_key == "persistent-left" || pending_key == "persistent-right" ||
+                      pending_key == "active-left" || pending_key == "active-right") &&
+                     !file_header(row)) {
+                if (!file_body.empty())
+                    file_body += "\n";
+                file_body += row;
+                return;
             }
             pending_key.clear();
-            if (row == "active-deadzone-left" || row == "active-deadzone-right" ||
-                row.compare(0, 15, "persistent-left") == 0 || row.compare(0, 16, "persistent-right") == 0)
-                pending_key = row.compare(0, 15, "persistent-left") == 0 ? "persistent-left"
+            if (row == "active-deadzone-left" || row == "active-deadzone-right" || row == "active-left" ||
+                row == "active-right" || row.compare(0, 15, "persistent-left") == 0 ||
+                row.compare(0, 16, "persistent-right") == 0)
+                pending_key = row.compare(0, 15, "persistent-left") == 0   ? "persistent-left"
                               : row.compare(0, 16, "persistent-right") == 0 ? "persistent-right"
-                                                                        : row;
+                              : row;
         };
         for (char ch : cal.output) {
             if (ch == '\n') {
@@ -1028,6 +1177,7 @@ ControllersView read_controllers() {
         }
         if (!line.empty())
             take(line);
+        finish_file();
         view.cal_ok = left_ok && right_ok;
     }
     return view;
@@ -2372,6 +2522,38 @@ std::string radio_effective(bool wifi, const CommandResult& status) {
     return "unknown";
 }
 
+int hud_adjust_row = -1;
+
+void show_hud(const std::string& kind, const std::string& value, int percent) {
+    hud_kind = kind;
+    hud_value = value;
+    hud_percent = percent;
+    hud_until = static_cast<std::uint64_t>(SDL_GetTicks()) + 1400;
+    dirty = true;
+}
+
+void paint_hud(Rml::ElementDocument* document) {
+    if (document == nullptr)
+        return;
+    Rml::Element* hud = document->GetElementById("hud");
+    if (hud == nullptr)
+        return;
+    const bool on = !hud_kind.empty() && hud_until != 0;
+    hud->SetClass("hidden", !on);
+    if (!on)
+        return;
+    if (Rml::Element* icon = document->GetElementById("hud-icon"))
+        icon->SetAttribute("src", hud_kind == "Brightness" ? "q-bright.png" : "q-volume.png");
+    if (Rml::Element* title = document->GetElementById("hud-title"))
+        title->SetInnerRML(rml_text(hud_kind));
+    if (Rml::Element* value = document->GetElementById("hud-value"))
+        value->SetInnerRML(rml_text(hud_value));
+    if (Rml::Element* fill = document->GetElementById("hud-fill")) {
+        const int width = hud_percent < 0 ? 0 : hud_percent;
+        fill->SetProperty("width", std::to_string(width) + "%");
+    }
+}
+
 void start_quick(int row, int direction) {
     if (quick_running.load() || row < 0 || row > 6)
         return;
@@ -2389,6 +2571,8 @@ void start_quick(int row, int direction) {
         quick_expect.store(true);
         return;
     }
+    if (row <= 1)
+        hud_adjust_row = row;
     if (quick_read_thread.joinable())
         quick_read_thread.join();
     if (quick_thread.joinable())
@@ -3369,6 +3553,7 @@ void show_screen(Rml::ElementDocument* document) {
     page("about", model.screen == Screen::About);
     page("storage", model.screen == Screen::Storage);
     page("controllers", model.screen == Screen::Controllers);
+    page("controller-values", model.screen == Screen::ControllerValues);
     if (Rml::Element* error = document->GetElementById("session-error")) {
         error->SetClass("hidden", session_error_text.empty());
         if (!session_error_text.empty()) {
@@ -3383,7 +3568,8 @@ void show_screen(Rml::ElementDocument* document) {
                                model.screen == Screen::Details;
     const bool settings_section = model.screen == Screen::Settings || model.screen == Screen::Appearance ||
                                   model.screen == Screen::About || model.screen == Screen::Storage ||
-                                  model.screen == Screen::Controllers;
+                                  model.screen == Screen::Controllers ||
+                                  model.screen == Screen::ControllerValues;
     const bool rail = model.focus == Focus::Rail;
     if (Rml::Element* stage = document->GetElementById("stage"))
         stage->SetClass("rail-focus", rail);
@@ -3439,6 +3625,8 @@ void show_screen(Rml::ElementDocument* document) {
         heading = "Storage";
     else if (model.screen == Screen::Controllers)
         heading = "Controllers";
+    else if (model.screen == Screen::ControllerValues)
+        heading = "Values";
     else if (model.screen == Screen::Status)
         heading = "Status";
     else if (model.screen == Screen::Home)
@@ -3510,7 +3698,10 @@ void show_screen(Rml::ElementDocument* document) {
     if (Rml::Element* body = document->GetElementById("storage-body"))
         body->SetInnerRML(storage_rml());
     if (Rml::Element* body = document->GetElementById("controllers-body"))
+        body->SetInnerRML(list_row("Values", model.row == 0));
+    if (Rml::Element* body = document->GetElementById("controller-values-body"))
         body->SetInnerRML(controllers_rml());
+    paint_hud(document);
     if (model.screen == Screen::Library) {
         if (Rml::Element* list = document->GetElementById("system-list"))
             list->SetInnerRML(list_rml(Screen::Library));
@@ -3646,6 +3837,8 @@ const char* screen_name() {
         return "storage";
     if (model.screen == Screen::Controllers)
         return "controllers";
+    if (model.screen == Screen::ControllerValues)
+        return "values";
     return "home";
 }
 
@@ -3671,8 +3864,13 @@ std::string controllers_rml() {
     if (!controllers_cache.cal_ok)
         body += line("calibration unavailable");
     else {
+        body += line("left file " + controllers_cache.left_file);
+        body += line("right file " + controllers_cache.right_file);
+        body += line("left active");
+        body += line(controllers_cache.left_active.empty() ? "unreadable" : controllers_cache.left_active);
+        body += line("right active");
+        body += line(controllers_cache.right_active.empty() ? "unreadable" : controllers_cache.right_active);
         body += line("deadzone " + controllers_cache.deadzone_left + " · " + controllers_cache.deadzone_right);
-        body += line(controllers_cache.cal_saved ? "calibration saved" : "calibration default");
     }
     return body;
 }
@@ -3768,6 +3966,19 @@ bool script_matches(const std::string& cond) {
         const bool ready = library_ready && !library_scanning.load();
         return (ready ? "1" : "0") == value;
     }
+    if (key == "hud") {
+        if (hud_kind.empty() || hud_until == 0)
+            return value == "none";
+        if (value == "volume")
+            return hud_kind == "Volume" && hud_value != "failed" && hud_value != "pending";
+        if (value == "brightness")
+            return hud_kind == "Brightness" && hud_value != "failed" && hud_value != "pending";
+        if (value == "failed")
+            return hud_value == "failed";
+        if (value == "pending")
+            return hud_value == "pending";
+        return false;
+    }
     if (key == "controllers") {
         if (!controllers_ready)
             return value == "pending";
@@ -3781,6 +3992,17 @@ bool script_matches(const std::string& cond) {
                    ":" + (controllers_cache.devices.empty() ? "-" : controllers_cache.devices);
         text += controllers_cache.cal_ok ? ":cal" : ":nocal";
         return text == value;
+    }
+    if (key == "cal") {
+        if (!controllers_ready)
+            return value == "pending";
+        if (!controllers_cache.cal_ok)
+            return value == "unavailable";
+        if (value == "left-invalid")
+            return controllers_cache.left_file == "present, invalid";
+        if (value == "left-valid")
+            return controllers_cache.left_file == "present, valid";
+        return false;
     }
     if (key == "storage") {
         std::lock_guard<std::mutex> lock(library_mu);
@@ -3951,7 +4173,7 @@ bool write_boxes(Rml::ElementDocument* document, const std::string& path) {
         return false;
     const char* ids[] = {"shell", "rail", "stage", "canvas", "footer", "heading-row", "library", "games",
                          "collections", "collection", "system-list", "game-list", "quick", "settings",
-                         "appearance", "about", "storage", "controllers", "status", "home", "details", "detail-shade", "detail-panel",
+                         "appearance", "about", "storage", "controllers", "controller-values", "hud", "status", "home", "details", "detail-shade", "detail-panel",
                          "session-error", "session-error-panel",
                          "system-art", "game-art", "rail-clock", "rail-games", "rail-status", "wifi-icon",
                          "bt-icon", "battery-icon"};
@@ -4384,12 +4606,17 @@ int shell_main(int argc, char** argv) {
             take_library();
             take_playlist();
             take_controllers();
-            if (model.screen == Screen::Controllers) {
+            if (model.screen == Screen::ControllerValues) {
                 if (!controllers_visit)
                     controllers_ready = false;
                 request_controllers(&worker);
             }
-            controllers_visit = model.screen == Screen::Controllers;
+            controllers_visit = model.screen == Screen::ControllerValues;
+            if (hud_until != 0 && SDL_GetTicks() >= hud_until) {
+                hud_until = 0;
+                hud_kind.clear();
+                dirty = true;
+            }
             if (model.screen == Screen::Details) {
                 GameRow copy;
                 std::string key;
@@ -4409,6 +4636,28 @@ int shell_main(int argc, char** argv) {
                 dirty = true;
                 if (!quick_running.load() && !quick_reading.load() && !quick_press_pending.load())
                     quick_expect.store(false);
+                if (hud_adjust_row >= 0 && !quick_running.load() && !quick_reading.load()) {
+                    std::string saved;
+                    std::string result;
+                    {
+                        std::lock_guard<std::mutex> lock(quick_mu);
+                        saved = quick_saved[hud_adjust_row];
+                        result = quick_lines[hud_adjust_row];
+                    }
+                    const int number = saved_number(saved);
+                    const std::string kind = hud_adjust_row == 0 ? "Volume" : "Brightness";
+                    if (number >= 0 && result.find("failed") == std::string::npos &&
+                        result.find("unavailable") == std::string::npos) {
+                        const int percent = hud_adjust_row == 0 ? number : number * 10;
+                        show_hud(kind, std::to_string(percent) + "%", percent);
+                    } else if (result == "pending") {
+                        show_hud(kind, "pending", -1);
+                    } else if (result != "current" && result != "unread") {
+                        show_hud(kind, "failed", -1);
+                    }
+                    if (result != "pending" && result != "current" && result != "unread")
+                        hud_adjust_row = -1;
+                }
             }
             if (prefs_dirty.exchange(false))
                 dirty = true;
@@ -4621,6 +4870,8 @@ int shell_main(int argc, char** argv) {
             const std::uint64_t minute = minute_wake(start);
             if (minute != 0 && (!deadline || minute < *deadline))
                 deadline = minute;
+            if (hud_until != 0 && (!deadline || hud_until < *deadline))
+                deadline = hud_until;
             int wait = wait_ms(deadline, static_cast<std::uint64_t>(SDL_GetTicks()));
             const bool scan_ready = scan_state != nullptr && scan_state->done.load();
             // Event type 0 cannot wake the wait. A minute deadline must not
