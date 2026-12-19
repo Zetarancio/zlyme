@@ -546,6 +546,7 @@ write_ui_return() {
 }
 
 boot_loop=1
+native_crash_restarts=0
 while [ -f "$EXEC_PATH" ]; do
 	# Tools/paks write /tmp/last.txt. Restoring into a .pak shows launch.sh
 	# and has crashed NextUI after Settings. Stay on the card root.
@@ -597,8 +598,9 @@ while [ -f "$EXEC_PATH" ]; do
 			token_failed=1
 		fi
 	fi
+	front_st=0
 	if [ "$token_failed" -eq 0 ]; then
-		invoke_frontend "$frontend" >> /tmp/nextui.txt 2>&1
+		invoke_frontend "$frontend" >> /tmp/nextui.txt 2>&1 || front_st=$?
 	fi
 	clear_ui_token
 	snapshot_logs
@@ -704,10 +706,24 @@ while [ -f "$EXEC_PATH" ]; do
 		break
 	fi
 	if [ "$(basename "$frontend")" = zlyme-ui ]; then
-		rm -f "$EXEC_PATH"
 		if [ "$token_failed" = 1 ]; then
+			rm -f "$EXEC_PATH"
 			exit 1
 		fi
+		# A removed permit is shutdown. Do not treat that exit as a crash.
+		if [ "$front_st" -ne 0 ] && [ -f "$EXEC_PATH" ]; then
+			if [ "$native_crash_restarts" -eq 0 ]; then
+				native_crash_restarts=1
+				echo "$(/usr/bin/zlyme-logstamp) native frontend exited $front_st; restarting once" >> "$SESSION_LOG"
+				echo "zlyme-session: native frontend exited $front_st; restarting once" >&2
+				continue
+			fi
+			echo "$(/usr/bin/zlyme-logstamp) native frontend failed again ($front_st); automatic restart stopped" >> "$SESSION_LOG"
+			echo "zlyme-session: native frontend failed again ($front_st); automatic restart stopped" >&2
+			rm -f "$EXEC_PATH"
+			exit 0
+		fi
+		rm -f "$EXEC_PATH"
 		exit 0
 	fi
 done
