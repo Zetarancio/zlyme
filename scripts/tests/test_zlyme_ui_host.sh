@@ -3342,4 +3342,170 @@ quit
 EOF
 run_script osd-rapid "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/osd-rapid.txt" key
 
+# Entering Quick Menu while a hardware HUD is still visible must hide that
+# notice in the rendered frame. Closing Quick before 1400 ms must not restore it.
+printf '%s\n' 'seq=30' 'kind=volume' 'value=45' 'saved=45' 'effective=unknown' 'status=ok' > "$work/osd"
+cat > "$work/hud-quick.txt" << EOF
+wait screen=library ready=1
+wait hud=none
+shell printf '%s\n' 'seq=31' 'kind=volume' 'value=45' 'saved=45' 'effective=unknown' 'status=ok' > "$work/osd"
+wait hud=volume hudvalue=45%
+shot $visual_dir/hud-quick-before.png
+shell date +%s%3N > "$work/hud-quick.t0"
+key menu
+wait screen=quick
+shot $visual_dir/hud-quick-open.png
+wait screen=quick hud=none
+key back
+wait screen=library
+shot $visual_dir/hud-quick-closed.png
+wait hud=none
+shell date +%s%3N > "$work/hud-quick.t1"
+quit
+EOF
+run_script hud-quick "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/hud-quick.txt" key
+python3 - "$visual_dir" "$work/hud-quick.t0" "$work/hud-quick.t1" << 'PY' || fail "Quick Menu did not suppress the hardware HUD in the rendered frame"
+import sys
+from PIL import Image
+root, t0, t1 = sys.argv[1], sys.argv[2], sys.argv[3]
+
+def orange_fill(path):
+    image = Image.open(path).convert("RGB")
+    hits = 0
+    for y in range(418, 429):
+        for x in range(180, 321):
+            r, g, b = image.getpixel((x, y))
+            if r > 180 and 80 < g < 180 and b < 60:
+                hits += 1
+    return hits
+
+before = orange_fill(root + "/hud-quick-before.png")
+opened = orange_fill(root + "/hud-quick-open.png")
+closed = orange_fill(root + "/hud-quick-closed.png")
+print("hud-quick orange", before, opened, closed)
+if before < 20:
+    raise SystemExit("hardware HUD fill was not in the frame before Quick Menu")
+if opened != 0:
+    raise SystemExit("Quick Menu still rendered the hardware HUD fill")
+if closed != 0:
+    raise SystemExit("the old hardware HUD returned after Quick Menu closed")
+start = int(open(t0, encoding="utf-8").read().strip())
+end = int(open(t1, encoding="utf-8").read().strip())
+elapsed = end - start
+print("hud-quick elapsed_ms", elapsed)
+if elapsed >= 1400:
+    raise SystemExit("elapsed %d ms" % elapsed)
+PY
+
+# Audio Settings changes the OS sink preference. It does not adjust volume.
+cat > "$work/zlyme-audio" << 'EOF'
+#!/bin/sh
+pref=$0.pref
+[ -f "$pref" ] || printf '%s\n' auto > "$pref"
+if [ "$1" = get ]; then
+	cat "$pref"
+	exit 0
+fi
+if [ "$1" = set ]; then
+	case "$2" in
+	auto|codec|hdmi|bt) printf '%s\n' "$2" > "$pref"; printf 'preference: %s\n' "$2"; exit 0 ;;
+	esac
+	exit 1
+fi
+if [ "$1" = status ]; then
+	touch "$0.status"
+	printf 'sink: codec\npreference: %s\nstate: available\nvolume: 40\n' "$(cat "$pref")"
+	exit 0
+fi
+if [ "$1" = getSystemVolume ]; then
+	printf '%s\n' 40
+	exit 0
+fi
+exit 1
+EOF
+chmod 0755 "$work/zlyme-audio"
+printf '%s\n' auto > "$work/zlyme-audio.pref"
+rm -f "$work/zlyme-audio.status"
+cat > "$work/audio-pref.txt" << EOF
+wait screen=library ready=1
+key left
+wait screen=library focus=rail
+key down
+key down
+wait screen=settings focus=rail
+key right
+wait screen=settings focus=content
+key down
+key down
+key down
+key down
+key down
+wait screen=settings row=5
+key confirm
+wait screen=settings-page
+key right
+yield
+shell sleep 2
+yield
+shell grep -qx codec "$work/zlyme-audio.pref"
+key left
+yield
+shell sleep 2
+yield
+shell grep -qx auto "$work/zlyme-audio.pref"
+key back
+wait screen=settings row=5
+quit
+EOF
+run_script audio-pref "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/audio-pref.txt" key
+[ "$(cat "$work/zlyme-audio.pref")" = auto ] || fail "Audio Settings did not restore the sink preference"
+printf '%s\n' hdmi > "$work/zlyme-audio.pref"
+cat > "$work/zlyme-audio" << 'EOF'
+#!/bin/sh
+pref=$0.pref
+if [ "$1" = get ]; then
+	exit 1
+fi
+if [ "$1" = set ]; then
+	printf '%s\n' "$2" > "$pref"
+	exit 0
+fi
+if [ "$1" = status ]; then
+	printf 'sink: codec\npreference: hdmi\nstate: available\nvolume: 40\n'
+	exit 0
+fi
+if [ "$1" = getSystemVolume ]; then
+	printf '%s\n' 40
+	exit 0
+fi
+exit 1
+EOF
+chmod 0755 "$work/zlyme-audio"
+cat > "$work/audio-pref-fail.txt" << EOF
+wait screen=library ready=1
+key left
+wait screen=library focus=rail
+key down
+key down
+wait screen=settings focus=rail
+key right
+wait screen=settings focus=content
+key down
+key down
+key down
+key down
+key down
+wait screen=settings row=5
+key confirm
+wait screen=settings-page
+key right
+yield
+shell sleep 2
+yield
+shell grep -qx hdmi "$work/zlyme-audio.pref"
+quit
+EOF
+run_script audio-pref-fail "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/audio-pref-fail.txt" key
+[ "$(cat "$work/zlyme-audio.pref")" = hdmi ] || fail "a failed preference read still wrote a new sink"
+
 echo "zlyme-ui host ok"

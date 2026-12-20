@@ -88,6 +88,7 @@ std::string settings_rml();
 std::string settings_page_rml();
 void take_settings_page();
 void request_settings_page(StatusWorker* worker);
+void cycle_audio_pref(int direction, StatusWorker* worker);
 void fit_game_art(Rml::Element* art, const std::string& path);
 bool open_collection_entry();
 bool open_recent_entry();
@@ -408,6 +409,12 @@ bool on_key(Rml::Context* /*context*/, Rml::Input::KeyIdentifier key, int /*modi
         dirty = true;
         return false;
     }
+    if (content && model.screen == Screen::SettingsPage && model.settings_page == 5 &&
+        (action == Action::Left || action == Action::Right)) {
+        cycle_audio_pref(action == Action::Right ? 1 : -1, active_worker);
+        dirty = true;
+        return false;
+    }
     if (!(model.focus == Focus::Rail && (action == Action::Up || action == Action::Down)))
         note_navigation(&selection_held, model.screen, action);
     const Screen was = model.screen;
@@ -513,6 +520,12 @@ void apply_nav_action(Action action, StatusWorker* worker) {
     }
     if (content && model.screen == Screen::Details && (action == Action::Left || action == Action::Right)) {
         cycle_emulator(action == Action::Right ? 1 : -1);
+        dirty = true;
+        return;
+    }
+    if (content && model.screen == Screen::SettingsPage && model.settings_page == 5 &&
+        (action == Action::Left || action == Action::Right)) {
+        cycle_audio_pref(action == Action::Right ? 1 : -1, worker);
         dirty = true;
         return;
     }
@@ -674,6 +687,7 @@ struct SettingsPageState {
 };
 std::thread settings_page_thread;
 std::shared_ptr<SettingsPageState> settings_page_state;
+int audio_pref_pending = 0;
 std::string settings_page_cache;
 int settings_page_cached = -1;
 bool settings_page_ready = false;
@@ -703,6 +717,9 @@ GenerationKind selected_kind = GenerationKind::Absent;
 int selected_generation = 0;
 std::thread watch_thread;
 int watch_wake = -1;
+std::thread osd_watch_thread;
+int osd_watch_wake = -1;
+bool osd_watch_live = false;
 
 std::string registry_path() {
     if (const char* env = std::getenv("ZLYME_LIBRARIES_FILE"))
@@ -1035,6 +1052,7 @@ void stop_library() {
         settings_page_thread.join();
     settings_page_state.reset();
     settings_page_ready = false;
+    audio_pref_pending = 0;
 }
 
 bool command_complete(const CommandResult& result) {
@@ -1411,6 +1429,89 @@ void stop_watch() {
     }
     if (watch_thread.joinable())
         watch_thread.join();
+}
+
+std::string osd_file_path() {
+    const char* env = std::getenv("ZLYME_OSD_FILE");
+    if (env != nullptr && env[0] != '\0')
+        return env;
+    return "/run/zlyme/osd";
+}
+
+void start_osd_watch(StatusWorker* worker) {
+    int pipe_fd[2];
+    if (pipe(pipe_fd) != 0)
+        return;
+    const int inotify_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    if (inotify_fd < 0) {
+        close(pipe_fd[0]);
+        close(pipe_fd[1]);
+        return;
+    }
+    const std::string path = osd_file_path();
+    const auto slash = path.find_last_of('/');
+    const std::string dir = slash == std::string::npos ? std::string(".") : path.substr(0, slash);
+    const std::string leaf = slash == std::string::npos ? path : path.substr(slash + 1);
+    if (inotify_add_watch(inotify_fd, dir.c_str(), IN_CLOSE_WRITE | IN_MOVED_TO | IN_CREATE | IN_ATTRIB) < 0) {
+        close(inotify_fd);
+        close(pipe_fd[0]);
+        close(pipe_fd[1]);
+        return;
+    }
+    osd_watch_wake = pipe_fd[1];
+    const int read_fd = pipe_fd[0];
+    osd_watch_live = true;
+    osd_watch_thread = std::thread([inotify_fd, read_fd, worker, leaf] {
+        for (;;) {
+            pollfd fds[2];
+            fds[0].fd = read_fd;
+            fds[0].events = POLLIN;
+            fds[0].revents = 0;
+            fds[1].fd = inotify_fd;
+            fds[1].events = POLLIN;
+            fds[1].revents = 0;
+            if (poll(fds, 2, -1) < 0) {
+                if (errno == EINTR)
+                    continue;
+                break;
+            }
+            if ((fds[0].revents & POLLIN) != 0)
+                break;
+            char buf[4096];
+            bool relevant = false;
+            ssize_t got = 0;
+            while ((got = read(inotify_fd, buf, sizeof buf)) > 0) {
+                for (ssize_t offset = 0; offset < got;) {
+                    const auto* event = reinterpret_cast<const inotify_event*>(buf + offset);
+                    if (event->len > 0 && leaf == event->name)
+                        relevant = true;
+                    offset += static_cast<ssize_t>(sizeof(inotify_event) + event->len);
+                }
+            }
+            if (!relevant)
+                continue;
+            if (worker != nullptr && worker->event_type() != 0) {
+                SDL_Event event{};
+                event.type = worker->event_type();
+                SDL_PushEvent(&event);
+            }
+        }
+        close(inotify_fd);
+        close(read_fd);
+    });
+}
+
+void stop_osd_watch() {
+    osd_watch_live = false;
+    if (osd_watch_wake >= 0) {
+        const char wake = 1;
+        if (write(osd_watch_wake, &wake, 1) < 0) {
+        }
+        close(osd_watch_wake);
+        osd_watch_wake = -1;
+    }
+    if (osd_watch_thread.joinable())
+        osd_watch_thread.join();
 }
 
 bool collection_changed(const CollectionEntry& entry, const std::string& owner, const std::string& name, bool any) {
@@ -3469,16 +3570,33 @@ std::string settings_page_body(int page) {
                line("Bluetooth discovery stays on the existing owner");
     }
     if (page == 5) {
-        const std::string status = command_line(status_tool("zlyme-audio"), "status");
-        std::string route = "unavailable";
-        const std::string prefix = "sink: ";
-        if (status.compare(0, prefix.size(), prefix) == 0) {
-            route = status.substr(prefix.size());
-            const auto cut = route.find('\n');
-            if (cut != std::string::npos)
-                route.resize(cut);
+        const std::string bin = status_tool("zlyme-audio");
+        const char* args[] = {bin.c_str(), "status", nullptr};
+        const CommandResult result = run_bounded(args, 1500, 512, &settings_page_cancel);
+        std::string status = "unavailable";
+        if (command_ok(result) && !result.output.empty()) {
+            status = result.output;
+            while (!status.empty() && (status.back() == '\n' || status.back() == '\r'))
+                status.pop_back();
         }
-        return line("Route " + route);
+        std::string route = "unavailable";
+        std::string preference = "unavailable";
+        const std::string sink_prefix = "sink: ";
+        const std::string pref_prefix = "preference: ";
+        size_t start = 0;
+        while (start <= status.size()) {
+            const size_t end = status.find('\n', start);
+            const std::string row = status.substr(start, end == std::string::npos ? std::string::npos : end - start);
+            if (row.compare(0, sink_prefix.size(), sink_prefix) == 0)
+                route = row.substr(sink_prefix.size());
+            else if (row.compare(0, pref_prefix.size(), pref_prefix) == 0)
+                preference = row.substr(pref_prefix.size());
+            if (end == std::string::npos)
+                break;
+            start = end + 1;
+        }
+        return line("Route " + route) + line("Preference " + preference) +
+               line("Left/Right changes the sink preference");
     }
     if (page == 6)
         return line("Timezone owner zlyme-timezone") + line("Logs stay on the existing owner");
@@ -3494,6 +3612,54 @@ std::string settings_page_body(int page) {
         }
         return line(queued);
     }
+}
+
+void cycle_audio_pref(int direction, StatusWorker* worker) {
+    if (settings_page_state != nullptr) {
+        audio_pref_pending += direction;
+        if (audio_pref_pending > 8)
+            audio_pref_pending = 8;
+        if (audio_pref_pending < -8)
+            audio_pref_pending = -8;
+        return;
+    }
+    if (settings_page_thread.joinable())
+        settings_page_thread.join();
+    settings_page_cancel.store(false);
+    auto state = std::make_shared<SettingsPageState>();
+    state->page = 5;
+    settings_page_state = state;
+    settings_page_ready = false;
+    const Uint32 event_type = worker != nullptr ? worker->event_type() : 0;
+    settings_page_thread = std::thread([state, direction, event_type] {
+        const char* order[] = {"auto", "codec", "hdmi", "bt"};
+        const std::string bin = status_tool("zlyme-audio");
+        const char* get_args[] = {bin.c_str(), "get", nullptr};
+        const CommandResult got = run_bounded(get_args, 1500, 32, &settings_page_cancel);
+        std::string pref;
+        if (command_ok(got) && !got.output.empty()) {
+            pref = got.output;
+            while (!pref.empty() && (pref.back() == '\n' || pref.back() == '\r'))
+                pref.pop_back();
+        }
+        int index = -1;
+        for (int i = 0; i < 4; ++i) {
+            if (pref == order[i])
+                index = i;
+        }
+        if (index >= 0) {
+            index = (index + direction + 4) % 4;
+            const char* set_args[] = {bin.c_str(), "set", order[index], nullptr};
+            run_bounded(set_args, 1500, 64, &settings_page_cancel);
+        }
+        const std::string body = settings_page_body(5);
+        {
+            std::lock_guard<std::mutex> lock(state->mu);
+            state->body = body;
+        }
+        state->done.store(true);
+        wake_shell(event_type);
+    });
 }
 
 void take_settings_page() {
@@ -3517,6 +3683,13 @@ void take_settings_page() {
         settings_page_ready = false;
     }
     dirty = true;
+    if (model.screen != Screen::SettingsPage || model.settings_page != 5)
+        audio_pref_pending = 0;
+    else if (audio_pref_pending != 0) {
+        const int direction = audio_pref_pending > 0 ? 1 : -1;
+        audio_pref_pending -= direction;
+        cycle_audio_pref(direction, active_worker);
+    }
 }
 
 void request_settings_page(StatusWorker* worker) {
@@ -3798,8 +3971,8 @@ void set_rml(Rml::ElementDocument* document, const char* id, const std::string& 
 }
 
 bool read_osd(std::uint64_t* seq, std::string* kind, std::string* value, std::string* status) {
-    const char* env = std::getenv("ZLYME_OSD_FILE");
-    const char* path = (env != nullptr && env[0] != '\0') ? env : "/run/zlyme/osd";
+    const std::string path_storage = osd_file_path();
+    const char* path = path_storage.c_str();
     struct stat named;
     if (lstat(path, &named) != 0 || !S_ISREG(named.st_mode) || named.st_size <= 0 || named.st_size > 256)
         return false;
@@ -4837,6 +5010,10 @@ bool drive_script() {
             pending.clear();
             return true;
         }
+        if (pending == "yield") {
+            pending.clear();
+            return true;
+        }
         if (pending.compare(0, 5, "wait ") == 0) {
             bool ok = true;
             std::string rest = pending.substr(5);
@@ -5085,6 +5262,7 @@ int shell_main(int argc, char** argv) {
     StatusWorker worker;
     active_worker = &worker;
     start_watch(&worker);
+    start_osd_watch(&worker);
     int status = 0;
     bool rml = false;
     FilesystemInterface filesystem(Backend::GetSystemInterface());
@@ -5460,8 +5638,14 @@ int shell_main(int argc, char** argv) {
                               stick_nav.held != zlyme::StickAction::None;
             if (poll && (wait < 0 || wait > 50))
                 wait = 50;
-            if (wait < 0 || wait > 100)
+            if (!osd_watch_live && (wait < 0 || wait > 100))
                 wait = 100;
+#ifdef ZLYME_UI_HOST_TEST
+            if (std::getenv("ZLYME_UI_SCRIPT") != nullptr && (wait < 0 || wait > 50))
+                wait = 50;
+            if (host_stick_present && (wait < 0 || wait > 50))
+                wait = 50;
+#endif
             if (demo && !shot && !screenshot.empty() && (wait < 0 || wait > 50))
                 wait = 50;
             if (demo && pad_input && !browse_input && (wait < 0 || wait > 50))
@@ -5492,6 +5676,7 @@ int shell_main(int argc, char** argv) {
     _exit(status);
 #endif
     stop_prefs();
+    stop_osd_watch();
     stop_watch();
     stop_library();
     stop_pico();
