@@ -32,6 +32,14 @@
 #endif
 #include "virtpad.h"
 #include "osd_notify.h"
+#include "bounded_cmd.h"
+
+#ifndef ZLYME_KEYLID_AUDIO
+#define ZLYME_KEYLID_AUDIO "/usr/sbin/zlyme-audio"
+#endif
+#ifndef ZLYME_KEYLID_BRIGHTNESS
+#define ZLYME_KEYLID_BRIGHTNESS "/usr/sbin/zlyme-brightness"
+#endif
 
 #ifdef ZLYME_KEYLIDMON_LEGACY
 #define ZLYME_KEYLID_LEGACY 1
@@ -245,15 +253,14 @@ static int route_is_codec(void)
 
 static void present_os_volume(void)
 {
-	FILE *p;
+	char *args[] = { (char *)ZLYME_KEYLID_AUDIO, "getSystemVolume", NULL };
+	char buf[32];
 	int pct;
 
-	p = popen("/usr/sbin/zlyme-audio getSystemVolume", "r");
-	if (!p)
+	if (zlyme_run_bounded(args, ZLYME_CMD_TIMEOUT_MS, buf, sizeof buf, NULL) != 0)
 		return;
-	if (fscanf(p, "%d", &pct) == 1)
+	if (sscanf(buf, "%d", &pct) == 1)
 		PresentVolume(pct);
-	pclose(p);
 }
 
 /* The menu and this daemon share the settings jack. Refresh it from
@@ -326,21 +333,15 @@ static void sync_route(void)
 
 #endif
 
-static int read_int_command(const char *command, int *out)
+static int read_int_command(char *const argv[], int timeout_ms, int *out)
 {
-	FILE *f;
 	char buf[32];
 	char *end = NULL;
 	long value;
 
-	f = popen(command, "r");
-	if (f == NULL)
+	if (timeout_ms < 1)
 		return -1;
-	if (fgets(buf, sizeof buf, f) == NULL) {
-		pclose(f);
-		return -1;
-	}
-	if (pclose(f) != 0)
+	if (zlyme_run_bounded(argv, timeout_ms, buf, sizeof buf, NULL) != 0)
 		return -1;
 	value = strtol(buf, &end, 10);
 	if (end == buf)
@@ -354,19 +355,33 @@ static void apply_vol(int up, int notify)
 	int saved = -1;
 	int status;
 	char value[16];
+	long started = zlyme_mono_ms();
+	int remain = ZLYME_CMD_TIMEOUT_MS;
 
 #ifdef ZLYME_KEYLIDMON_LEGACY
 	sync_jack();
 	status = ZLYME_adjustVolume(up ? 1 : -1);
 #else
-	status = system(up
-		? "/usr/sbin/zlyme-audio setSystemVolume +5 >/dev/null 2>&1"
-		: "/usr/sbin/zlyme-audio setSystemVolume -5 >/dev/null 2>&1");
+	{
+		char *args[] = { (char *)ZLYME_KEYLID_AUDIO, "setSystemVolume",
+				 up ? "+5" : "-5", NULL };
+
+		status = zlyme_run_bounded(args, remain, NULL, 0, NULL);
+	}
 #endif
 	if (!notify)
 		return;
-	if (read_int_command("/usr/sbin/zlyme-audio getSystemVolume", &saved) != 0)
-		saved = -1;
+	if (started != 0) {
+		long elapsed = zlyme_mono_ms() - started;
+
+		remain = ZLYME_CMD_TIMEOUT_MS - (int)elapsed;
+	}
+	{
+		char *args[] = { (char *)ZLYME_KEYLID_AUDIO, "getSystemVolume", NULL };
+
+		if (read_int_command(args, remain, &saved) != 0)
+			saved = -1;
+	}
 	if (status != 0 || saved < 0) {
 		zlyme_osd_publish("volume", "failed", saved, "failed");
 		return;
@@ -380,18 +395,32 @@ static void apply_bri(int up, int notify)
 	int saved = -1;
 	int status;
 	char value[16];
+	long started = zlyme_mono_ms();
+	int remain = ZLYME_CMD_TIMEOUT_MS;
 
 #ifdef ZLYME_KEYLIDMON_LEGACY
 	status = ZLYME_adjustBrightness(up ? 1 : -1);
 #else
-	status = system(up
-		? "/usr/sbin/zlyme-brightness adjust +1 >/dev/null 2>&1"
-		: "/usr/sbin/zlyme-brightness adjust -1 >/dev/null 2>&1");
+	{
+		char *args[] = { (char *)ZLYME_KEYLID_BRIGHTNESS, "adjust",
+				 up ? "+1" : "-1", NULL };
+
+		status = zlyme_run_bounded(args, remain, NULL, 0, NULL);
+	}
 #endif
 	if (!notify)
 		return;
-	if (read_int_command("/usr/sbin/zlyme-brightness get", &saved) != 0)
-		saved = -1;
+	if (started != 0) {
+		long elapsed = zlyme_mono_ms() - started;
+
+		remain = ZLYME_CMD_TIMEOUT_MS - (int)elapsed;
+	}
+	{
+		char *args[] = { (char *)ZLYME_KEYLID_BRIGHTNESS, "get", NULL };
+
+		if (read_int_command(args, remain, &saved) != 0)
+			saved = -1;
+	}
 	if (status != 0 || saved < 0) {
 		zlyme_osd_publish("brightness", "failed", saved, "failed");
 		return;
