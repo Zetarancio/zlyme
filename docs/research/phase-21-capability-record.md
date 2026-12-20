@@ -71,7 +71,7 @@ The nine approved Appearance removals stay removed: text size, show battery perc
 
 | id | disposition | gate | note |
 | --- | --- | --- | --- |
-| set.g.appearance | redesign | 21A4, 21F | Native control owns theme, two bundled font families, weight, Theme/Zlyme/Night/Paper/Custom palette, Recents, folder backgrounds and prompt style. Night and Paper are original Zlyme palettes. The 19 NextUI palettes stay unimported under that package's PolyForm notice. Custom colors use the seven semantic roles and the existing contrast checks. API 1 can replace a validated `shell.rml`/`shell.rcss` that keeps the required semantic IDs. |
+| set.g.appearance | redesign | 21A4, 21F | Native control owns theme, two bundled font families, weight, Theme/Zlyme/Night/Paper/Custom palette, Recents, folder backgrounds and prompt style. Night reuses Tokyo Night colors under that MIT notice. Paper is an original Zlyme palette. The 19 NextUI palettes stay unimported under that package's PolyForm notice. Custom colors use the seven semantic roles and the existing contrast checks. API 1 can replace a validated `shell.rml`/`shell.rcss` that keeps the required semantic IDs. The default theme keeps the approved non-Games chrome. Harbor remains a full-shell fixture. |
 | set.g.wifi, set.wifi.scan, set.wifi.country | keep | 21F | Native `zlyme-wifi` scan snapshots, link, saved profiles, reconnect/disconnect and a bounded country choice list. A new secured network uses `connect-psk` with the passphrase on stdin. Association is confirmed against the selected SSID. |
 | set.g.bluetooth, set.bt.discover | keep | 21F | Native shows paired, connected, discovered and audio-route state separately. Discovery is a bounded scan. Pairing is a separate action and is not claimed cancellable. Quick Menu keeps the radio toggle. |
 | set.bt.rate | open | 21F | `dec.btrate`. Candidate to retire. |
@@ -109,7 +109,7 @@ The nine approved Appearance removals stay removed: text size, show battery perc
 | tool.files | app | 21G, 21H | State `st.app.vtree`. |
 | tool.portmaster | app | 21G | Engine root and game library stay separate. |
 | tool.retroarch | app | 21G | `ra-run` with no ROM. |
-| helpers.show | replace | 21C3, 21G | Message display. |
+| helpers.show | replace | 21C3, 21G | Message display. Native FLASH errors use the session record. Tools and NextUI still call `show.elf` when it is present. |
 | helpers.nextval | retire | 21G | JSON export of NextUI settings. Its consumers need a neutral theme input first. |
 | helpers.presenter, helpers.list | replace | 21G | Stock callers use a subset of the flags. Flags no stock caller uses are not a requirement. |
 | apostrophe.headers | replace | 21G | ZcrapeGoat compiles against them. |
