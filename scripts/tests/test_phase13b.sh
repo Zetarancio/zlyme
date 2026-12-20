@@ -169,8 +169,8 @@ grep -q 'exec ra-run$' "$LAUNCH" || fail "tool does not exec ra-run"
 if grep -q 'retroarch' "$LAUNCH"; then
 	fail "tool launches retroarch on its own"
 fi
-grep -q 'paks/Tools' "$ROOT/package/system/nextui/nextui.mk" \
-	|| fail "Tools paks are not installed from the package"
+grep -q 'paks/Tools' "$ROOT/package/system/zlyme-session/zlyme-session.mk" \
+	|| fail "Tools paks are not installed from the session package"
 
 # Close Content is CLI mode. A game passes -L and a ROM. The tool does not.
 # Quit from the menu is RetroArch's own exit. MENU+START asks the

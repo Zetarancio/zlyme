@@ -3,7 +3,7 @@
 # zlyme-emu-paks
 #
 # One owner for /usr/share/nextui/paks/Emus. The install replaces that
-# directory. Tools stay with NextUI.
+# directory. zlyme-session installs the Tools seed.
 #
 ################################################################################
 

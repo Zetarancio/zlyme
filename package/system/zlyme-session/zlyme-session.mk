@@ -82,6 +82,15 @@ define ZLYME_SESSION_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/share/nextui/bin/pak-launch.sh
 	ln -sfn ../../zlyme/zlyme-library.sh \
 		$(TARGET_DIR)/usr/share/nextui/bin/zlyme-library.sh
+	# One Tools seed for both images. The source tree stays with the
+	# existing pak files; NextUI no longer installs them.
+	$(INSTALL) -d $(TARGET_DIR)/usr/share/nextui/paks
+	rm -rf $(TARGET_DIR)/usr/share/nextui/paks/Tools
+	cp -a $(BR2_EXTERNAL_ZLYME_PATH)/package/system/nextui/paks/Tools \
+		$(TARGET_DIR)/usr/share/nextui/paks/
+	rm -rf $(TARGET_DIR)/usr/share/nextui/paks/Tools/Update.pak \
+		$(TARGET_DIR)/usr/share/nextui/paks/Tools/Autocal.pak \
+		"$(TARGET_DIR)/usr/share/nextui/paks/Tools/Joystick Calibration.pak"
 endef
 
 $(eval $(generic-package))

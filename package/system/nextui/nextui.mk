@@ -160,13 +160,7 @@ define NEXTUI_INSTALL_TARGET_CMDS
 	# package tree. Nothing in the running frontend opens this directory.
 	rm -rf $(TARGET_DIR)/usr/share/nextui/res/branding
 	$(INSTALL) -d $(TARGET_DIR)/usr/share/nextui/paks
-	# zlyme-emu-paks replaces the Emus directory. Recreate only Tools
-	# so a removed Tool does not survive an incremental tree.
-	rm -rf $(TARGET_DIR)/usr/share/nextui/paks/Tools
-	cp -a $(NEXTUI_PKGDIR)/paks/Tools $(TARGET_DIR)/usr/share/nextui/paks/
-	rm -rf $(TARGET_DIR)/usr/share/nextui/paks/Tools/Update.pak \
-		$(TARGET_DIR)/usr/share/nextui/paks/Tools/Autocal.pak \
-		"$(TARGET_DIR)/usr/share/nextui/paks/Tools/Joystick Calibration.pak"
+	# zlyme-session installs the Tools seed. NextUI does not.
 	# Compatibility copies. The tables live in zlyme-systems. These
 	# paths follow the symlinks in this package directory.
 	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/rom-dirs.txt \

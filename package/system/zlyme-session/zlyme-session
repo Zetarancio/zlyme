@@ -215,8 +215,8 @@ factory=0
 # includes every card. Calling it here used to run while the list was
 # still only /storage and delete the synthetic row.
 
-# Update lives in NextUI Settings. The native shell has no Tools seed
-# and does not delete a pak of that name.
+# Update lives in NextUI Settings. The native shell does not delete a
+# leftover pak of that name.
 if zlyme_legacy_frontend; then
 	rm -rf "$card_root/Tools/my355/Update.pak"
 fi

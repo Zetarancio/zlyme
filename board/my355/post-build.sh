@@ -407,7 +407,7 @@ else
 	printf '%s\n' 'name=zlyme-ui' > "${_frontend_marker}"
 fi
 
-if br2_selected BR2_PACKAGE_NEXTUI; then
+if br2_selected BR2_PACKAGE_ZLYME_SESSION; then
 	paks_ver="$(cd "$(dirname "$0")/../../package/system/nextui" && pwd)/paks-version.sh"
 	sh "$paks_ver" \
 		"${TARGET_DIR}/usr/share/nextui/paks" \
