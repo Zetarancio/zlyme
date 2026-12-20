@@ -30,9 +30,9 @@ Exact parity with NextUI is not a requirement. A disposition is a plan, and the 
 | games.library, fe.enum | redesign | 21E | Roots come from `/run/zlyme/libraries`. The shell filters with `zlyme-systems` and does not follow symlinks. |
 | games.identity | keep | 21C3, 21E | `zlyme-library.sh` selects library and tag. See `dec.identity`. |
 | games.bios-saves | keep; extraction is replace | 21C3 | The mandatory preparation leaves `pak-log.sh`. |
-| games.collections, fe.collection | keep | 21E | `<library>/Collections/*.txt`, one path per line, file order. Missing and ambiguous lines are kept as such. No writer. |
+| games.collections, fe.collection | keep | 21E | `<library>/Collections/*.txt`, one path per line, file order. Missing and ambiguous lines are kept as such. Native add and confirmed remove write that same format. Removing a row does not delete the ROM or saves. |
 | games.recents, fe.recents | redesign | 21E, 21H | State `st.fe.recents`. |
-| games.favorites | open | 21E | `dec.favorites`. |
+| games.favorites | redesign | 21E | Favorites are `<library>/Collections/Favorites.txt` in the existing collection format. No separate database. |
 | games.resume, fe.resume, fe.autoresume | open | 21E | `dec.resume`. Candidate to retire. |
 | games.artwork, fe.art | keep | 21E | Art Book `(TAG).png` stays in that package. ZcrapeGoat `.media/<file>.png` stays beside the ROM. The native shell can enable `bglist.png` or `bg.png` beside the selected ROM. |
 | games.aliases, fe.alias, fe.ext | keep | 21E | `map.txt` is applied. The launcher tables live in `zlyme-systems`. No new cores. The 2026-12-13 inventory did not wire launch. Correction, 2026-12-14: the host shell can write a `ZLYME1` record and name an installed core in the companion file. That is not a device session. |
@@ -43,7 +43,7 @@ Exact parity with NextUI is not a requirement. A disposition is a plan, and the 
 | games.preferences, fe.prefs | redesign | 21F, 21H | State `st.fe.prefs`. MENU+Y is replaced by the new menu. |
 | games.launch | replace | 21C1, 21C3 | The shell can write the existing ZLYME1 record. The supervisor still owns preparation and cleanup. A device launch is not accepted. |
 | games.vtree-select | app | 21G | VTree is the Files tool. |
-| games.search | native source | 21E | Name search folds case and accents and selects the exact result by catalog publication; source and system remain distinct. X jumps to the first matching initial in supported lists. No Flip acceptance. |
+| games.search | native source | 21E | Name search folds case and accents and selects the exact result by catalog publication; source and system remain distinct. X jumps to the first matching initial in supported lists. A launch return restores the query when the catalog identity still matches. No Flip acceptance. |
 | fe.select | n/a | none | The quickswitcher screen is replaced. |
 | fe.menu | redesign | 21F | The approved Quick Menu. |
 | fe.chords | keep | 21F | X resumes, power sleeps, MENU is the brightness modifier. FN1–FN3 do not exist on the Flip. |
@@ -71,9 +71,9 @@ The nine approved Appearance removals stay removed: text size, show battery perc
 
 | id | disposition | gate | note |
 | --- | --- | --- | --- |
-| set.g.appearance | redesign | 21A4, 21F | Native control owns theme, two bundled font families, weight, theme or Zlyme palette, Recents, folder backgrounds and prompt style. The 19 inherited palettes need per-palette redistribution attribution; no custom picker or arbitrary theme RML/assets in API 1. |
-| set.g.wifi, set.wifi.scan, set.wifi.country | keep | 21F | Native `zlyme-wifi` scan snapshots, link, saved profiles, reconnect/disconnect and a bounded country choice list. Joining a new secured network still needs an owner-side secret transport and a separate draft path. |
-| set.g.bluetooth, set.bt.discover | keep | 21F | Native shows paired and connected state. Discovery and pairing need an owned BlueZ discovery lifetime and remain open. |
+| set.g.appearance | redesign | 21A4, 21F | Native control owns theme, two bundled font families, weight, Theme/Zlyme/Night/Paper/Custom palette, Recents, folder backgrounds and prompt style. Night and Paper are original Zlyme palettes. The 19 NextUI palettes stay unimported under that package's PolyForm notice. Custom colors use the seven semantic roles and the existing contrast checks. API 1 can replace a validated `shell.rml`/`shell.rcss` that keeps the required semantic IDs. |
+| set.g.wifi, set.wifi.scan, set.wifi.country | keep | 21F | Native `zlyme-wifi` scan snapshots, link, saved profiles, reconnect/disconnect and a bounded country choice list. A new secured network uses `connect-psk` with the passphrase on stdin. Association is confirmed against the selected SSID. |
+| set.g.bluetooth, set.bt.discover | keep | 21F | Native shows paired, connected, discovered and audio-route state separately. Discovery is a bounded scan. Pairing is a separate action and is not claimed cancellable. Quick Menu keeps the radio toggle. |
 | set.bt.rate | open | 21F | `dec.btrate`. Candidate to retire. |
 | set.g.proxy | keep | 21F | `zlyme-proxy`. |
 | set.g.passwords | keep | 21F | `zlyme-ssh-auth`, `zlyme-samba-auth`, Syncthing's own GUI. |
@@ -261,7 +261,7 @@ Engineering decisions, each with a recommended default in the review ledger:
 | dec.home | `HOME` for stock launchers remains `/storage/.config/nextui/my355`. The session creates that directory before a pak starts. `zlyme_before_pak` refuses the pak when that path is not a directory. Moving `HOME` waits for 21H migration. | 21C3, 21H |
 | dec.identity | Game identity across cards. | 21E |
 | dec.recents | History rows for an absent library. | 21E |
-| dec.favorites | Whether favorites exist, and their file. | 21E |
+| dec.favorites | Favorites use `<library>/Collections/Favorites.txt`. | 21E |
 | dec.resume | Resume and automatic resume. | 21E |
 | dec.notify | In-game notification choices. | 21F |
 | dec.ra-offline | Cache may be dropped at 21J1. The ledger stays until no pending unlock remains, or the user confirms. | 21F, 21J1 |

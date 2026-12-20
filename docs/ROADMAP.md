@@ -12,7 +12,7 @@ Phase 18 is closed, 2026-11-21, after `zlyme44.5` was published and this documen
 
 ## Next action
 
-Phase 21 is feature-implementation-first: complete the native Games, theme, Settings and Tools workflows and remove legacy dependencies as their replacements become ready. No intermediate clean firmware build or OTA. Prepare the next local candidate for inspection and device acceptance after feature implementation, or on explicit maintainer authorization. The Flip stays on the earlier native development image. See the [Phase 21 plan](research/phase-21-plan.md#feature-implementation-first).
+Phase 21 is feature-implementation-first: complete the native Games, theme, Settings and Tools workflows and remove legacy dependencies as their replacements become ready. Theme layout replacement, secured Wi-Fi join, Bluetooth discovery, search restore and collection writes are in source and host-tested. No intermediate clean firmware build or OTA. Prepare the next local candidate for inspection and device acceptance after feature implementation, or on explicit maintainer authorization. The Flip stays on the earlier native development image. See the [Phase 21 plan](research/phase-21-plan.md#feature-implementation-first).
 
 The final GitHub build and publication belong to the separately approved zlyme45 release gate. NextUI remains the product boot frontend; released `main` and zlyme44.6 stay unchanged.
 
