@@ -178,7 +178,7 @@ do_scan() {
 	hci=${ZLYME_BT_HCI:-/sys/class/bluetooth/hci0}
 	[ -d "$hci" ] || return 1
 	_btctl=${ZLYME_BT_CTL:-bluetoothctl}
-	timeout 2 "$_btctl" scan on >/dev/null 2>&1 || true
+	timeout 2 "$_btctl" scan on >/dev/null 2>&1 || return 1
 	sleep 6
 	timeout 2 "$_btctl" scan off >/dev/null 2>&1 || true
 	do_devices

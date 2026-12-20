@@ -4,9 +4,15 @@ The nineteen NextUI palette files stay in package/system/nextui/res/palettes.
 That package is PolyForm Noncommercial 1.0.0. Those files are not copied into
 zlyme-ui, and their color tables are not redistributed here.
 
-Night and Paper are original Zlyme palettes, MIT. They are not derived from a
-NextUI palette file. Contrast is checked with the same ratios as an installed
-theme. A failing combination is refused.
+Night reuses published Tokyo Night colors from Enkia's Tokyo Night theme,
+https://github.com/tokyo-night/tokyo-night-vscode-theme, MIT, Copyright (c)
+2018-present Enkia. The notice is theme/TOKYO-NIGHT-LICENSE. The reused
+values are selected #7aa2f7, text #c0caf5, hint #f7768e, muted #9aa5ce,
+background #16161e, secondary #1a1b26, inactive #565f89 and border #414868.
+Night is not a NextUI palette.
+
+Paper is an original Zlyme palette, MIT. Contrast is checked with the same
+ratios as an installed theme. A failing combination is refused.
 
 Night
 - selected #7aa2f7, selected text #16161e, text #c0caf5, hint #f7768e

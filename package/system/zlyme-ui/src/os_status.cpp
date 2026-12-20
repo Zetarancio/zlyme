@@ -48,11 +48,29 @@ CommandResult run_bounded(const char* const* args, int timeout_ms, int max_bytes
         return result;
     result.started = true;
     if (stdin_bytes != nullptr) {
-        if (SDL_IOStream* input = SDL_GetProcessInput(process)) {
-            if (!stdin_bytes->empty())
-                SDL_WriteIO(input, stdin_bytes->data(), stdin_bytes->size());
-            SDL_FlushIO(input);
-            SDL_CloseIO(input);
+        SDL_IOStream* input = SDL_GetProcessInput(process);
+        if (input == nullptr) {
+            result.io_error = true;
+            SDL_KillProcess(process, true);
+            SDL_DestroyProcess(process);
+            return result;
+        }
+        std::size_t wrote = 0;
+        while (wrote < stdin_bytes->size()) {
+            const size_t n = SDL_WriteIO(input, stdin_bytes->data() + wrote, stdin_bytes->size() - wrote);
+            if (n == 0) {
+                result.io_error = true;
+                break;
+            }
+            wrote += n;
+        }
+        if (!SDL_FlushIO(input))
+            result.io_error = true;
+        SDL_CloseIO(input);
+        if (result.io_error) {
+            SDL_KillProcess(process, true);
+            SDL_DestroyProcess(process);
+            return result;
         }
     }
     SDL_IOStream* output = SDL_GetProcessOutput(process);

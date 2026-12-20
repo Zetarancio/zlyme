@@ -114,8 +114,8 @@ TextResult collection_add(const std::string& owner, const std::string& name, con
 }
 
 TextResult collection_remove_at(const std::string& owner, const std::string& name, int index,
-                                std::string* error) {
-    if (!collection_name_ok(name) || index < 0) {
+                                const std::string& expected_line, std::string* error) {
+    if (!collection_name_ok(name) || index < 0 || expected_line.empty()) {
         if (error)
             *error = "invalid collection";
         return TextResult::Rejected;
@@ -137,6 +137,12 @@ TextResult collection_remove_at(const std::string& owner, const std::string& nam
         if (current.empty() && !last)
             return;
         if (!removed && row == index) {
+            if (current != expected_line) {
+                removed = false;
+                row = -2;
+                current.clear();
+                return;
+            }
             removed = true;
             ++row;
             current.clear();
@@ -157,9 +163,9 @@ TextResult collection_remove_at(const std::string& owner, const std::string& nam
     }
     if (!current.empty())
         flush(true);
-    if (!removed) {
+    if (row == -2 || !removed) {
         if (error)
-            *error = "collection row missing";
+            *error = row == -2 ? "collection row changed" : "collection row missing";
         return TextResult::Rejected;
     }
     return publish_bytes(path, next, ".collection.XXXXXX", true, false, false, nullptr, error);

@@ -1754,6 +1754,7 @@ struct GamesNavigation {
     std::string confirm_owner;
     std::string confirm_name;
     int confirm_index = -1;
+    std::string confirm_line;
     GameRow confirm_game;
     Model origin;
     std::uint64_t origin_serial = 0;
@@ -1783,7 +1784,7 @@ void write_search_restore() {
         << "\norigin_place=" << static_cast<int>(games_nav.origin.games_place)
         << "\norigin_tag=" << games_nav.tag << "\norigin_library=" << games_nav.library
         << "\norigin_relative=" << games_nav.relative << "\norigin_volume=" << games_nav.volume
-        << "\n";
+        << "\norigin_held=" << (games_nav.origin_held ? 1 : 0) << "\n";
 }
 
 void restore_search_context() {
@@ -1805,18 +1806,23 @@ void restore_search_context() {
     int origin_system = 0;
     int origin_collection = 0;
     int origin_place = static_cast<int>(Screen::Library);
+    int origin_held = 0;
     auto parse_int = [](const std::string& text, int* out) {
         if (text.empty())
             return false;
+        const bool negative = text.front() == '-';
+        const auto digits = negative ? text.substr(1) : text;
+        if (digits.empty())
+            return false;
         int value = 0;
-        for (char ch : text) {
+        for (char ch : digits) {
             if (ch < '0' || ch > '9')
                 return false;
             value = value * 10 + (ch - '0');
             if (value > 1000)
                 return false;
         }
-        *out = value;
+        *out = negative ? -value : value;
         return true;
     };
     while (std::getline(in, line)) {
@@ -1847,6 +1853,8 @@ void restore_search_context() {
             parse_int(line.substr(18), &origin_collection);
         else if (line.compare(0, 13, "origin_place=") == 0)
             parse_int(line.substr(13), &origin_place);
+        else if (line.compare(0, 12, "origin_held=") == 0)
+            parse_int(line.substr(12), &origin_held);
     }
     unlink(path.c_str());
     if (query.empty() || library != selected_library || relative != selected_relative ||
@@ -1871,6 +1879,7 @@ void restore_search_context() {
     games_nav.library = origin_library;
     games_nav.relative = origin_relative;
     games_nav.volume = origin_volume;
+    games_nav.origin_held = origin_held == 1;
     model.screen = Screen::Search;
     model.back_screen = Screen::Search;
     model.row = row;
@@ -1887,12 +1896,15 @@ bool games_action(Action action) {
         if (action != Action::Confirm)
             return true;
         std::string error;
+        TextResult published = TextResult::Rejected;
         if (nav.confirm_index >= 0)
-            collection_remove_at(nav.confirm_owner, nav.confirm_name, nav.confirm_index, &error);
+            published = collection_remove_at(nav.confirm_owner, nav.confirm_name, nav.confirm_index,
+                                             nav.confirm_line, &error);
         else
-            collection_add(nav.confirm_owner, nav.confirm_name, nav.confirm_game, &error);
+            published = collection_add(nav.confirm_owner, nav.confirm_name, nav.confirm_game, &error);
         nav.confirm = false;
-        library_retry = true;
+        if (published == TextResult::Published || published == TextResult::Uncertain)
+            library_retry = true;
         return true;
     }
     if (nav.keyboard.active()) {
@@ -1993,6 +2005,27 @@ bool games_action(Action action) {
             nav.confirm_owner = owner;
             nav.confirm_name = name;
             nav.confirm_index = model.collection_row;
+            nav.confirm_line.clear();
+            int seen = 0;
+            for (const auto& entry : library_view.collections) {
+                if (entry.owner != owner || entry.collection != name)
+                    continue;
+                if (seen == model.collection_row) {
+                    if (entry.missing || entry.ambiguous)
+                        nav.confirm_line = entry.name;
+                    else {
+                        GameRow game;
+                        game.library = entry.library;
+                        game.relative = entry.relative;
+                        game.path = entry.library + "/" + entry.relative;
+                        nav.confirm_line = collection_line_for(game, owner);
+                    }
+                    break;
+                }
+                ++seen;
+            }
+            if (nav.confirm_line.empty())
+                return true;
             nav.confirm_text = "Remove from " + name + "? The ROM and saves stay.";
         } else if (collection_contains(library_view, game->library, kFavoritesName, *game)) {
             nav.confirm_name = kFavoritesName;
@@ -2009,12 +2042,14 @@ bool games_action(Action action) {
                 }
                 ++index;
             }
+            nav.confirm_line = collection_line_for(*game, game->library);
             nav.confirm_text = "Remove from Favorites? The ROM and saves stay.";
         } else {
             nav.confirm_name = kFavoritesName;
             nav.confirm_index = -1;
-            collection_add(game->library, kFavoritesName, *game, nullptr);
-            library_retry = true;
+            const auto published = collection_add(game->library, kFavoritesName, *game, nullptr);
+            if (published == TextResult::Published || published == TextResult::Uncertain)
+                library_retry = true;
             return true;
         }
         nav.confirm = true;

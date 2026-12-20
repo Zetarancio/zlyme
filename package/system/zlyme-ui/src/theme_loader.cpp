@@ -18,6 +18,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <utility>
+#include <vector>
 
 namespace zlyme {
 namespace {
@@ -306,44 +307,124 @@ bool contains_ci(std::string_view hay, std::string_view needle) {
     return false;
 }
 
+bool stylesheet_ok(std::string_view bytes);
+
+bool name_char(char ch) {
+    return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
+           ch == '-' || ch == '_' || ch == ':';
+}
+
 bool markup_ok(std::string_view bytes) {
-    if (bytes.find('\0') != bytes.npos || contains_ci(bytes, "<script") ||
-        contains_ci(bytes, "javascript:") || contains_ci(bytes, "data-event") ||
-        contains_ci(bytes, "onload") || contains_ci(bytes, "onclick") ||
-        contains_ci(bytes, "onmouse") || contains_ci(bytes, "<iframe") ||
-        contains_ci(bytes, "<object"))
+    if (bytes.find('\0') != bytes.npos)
         return false;
-    for (const char* id : kRequiredIds) {
-        const std::string needle = std::string("id=\"") + id + "\"";
-        if (bytes.find(needle) == bytes.npos)
-            return false;
-    }
-    auto attr_ok = [&](std::string_view key) {
-        std::string_view rest = bytes;
-        while (!rest.empty()) {
-            const auto at = rest.find(key);
-            if (at == rest.npos)
-                return true;
-            rest.remove_prefix(at + key.size());
-            while (!rest.empty() && (rest.front() == ' ' || rest.front() == '\t'))
-                rest.remove_prefix(1);
-            if (rest.empty() || rest.front() != '=')
-                continue;
-            rest.remove_prefix(1);
-            while (!rest.empty() && (rest.front() == ' ' || rest.front() == '\t'))
-                rest.remove_prefix(1);
-            if (rest.empty() || (rest.front() != '"' && rest.front() != '\''))
+    std::vector<std::string> ids;
+    std::string_view rest = bytes;
+    while (!rest.empty()) {
+        if (rest.size() >= 4 && rest.substr(0, 4) == "<!--") {
+            const auto end = rest.find("-->");
+            if (end == rest.npos)
                 return false;
-            const char quote = rest.front();
+            rest.remove_prefix(end + 3);
+            continue;
+        }
+        if (rest.front() != '<') {
             rest.remove_prefix(1);
-            const auto end = rest.find(quote);
-            if (end == rest.npos || !asset_name_ok(rest.substr(0, end)))
+            continue;
+        }
+        rest.remove_prefix(1);
+        if (rest.empty())
+            return false;
+        const bool closing = rest.front() == '/';
+        if (closing)
+            rest.remove_prefix(1);
+        if (rest.empty() || rest.front() == '!' || rest.front() == '?') {
+            const auto end = rest.find('>');
+            if (end == rest.npos)
                 return false;
             rest.remove_prefix(end + 1);
+            continue;
         }
-        return true;
-    };
-    return attr_ok("src") && attr_ok("href");
+        std::size_t name_len = 0;
+        while (name_len < rest.size() && name_char(rest[name_len]))
+            ++name_len;
+        if (name_len == 0)
+            return false;
+        const auto tag = rest.substr(0, name_len);
+        if (contains_ci(tag, "script") || contains_ci(tag, "iframe") || contains_ci(tag, "object"))
+            return false;
+        rest.remove_prefix(name_len);
+        if (closing) {
+            const auto end = rest.find('>');
+            if (end == rest.npos)
+                return false;
+            rest.remove_prefix(end + 1);
+            continue;
+        }
+        while (!rest.empty() && rest.front() != '>') {
+            while (!rest.empty() && (rest.front() == ' ' || rest.front() == '\t' || rest.front() == '\n' ||
+                                    rest.front() == '\r' || rest.front() == '/'))
+                rest.remove_prefix(1);
+            if (rest.empty() || rest.front() == '>')
+                break;
+            std::size_t attr_len = 0;
+            while (attr_len < rest.size() && name_char(rest[attr_len]))
+                ++attr_len;
+            if (attr_len == 0)
+                return false;
+            const auto attr = rest.substr(0, attr_len);
+            rest.remove_prefix(attr_len);
+            while (!rest.empty() && (rest.front() == ' ' || rest.front() == '\t'))
+                rest.remove_prefix(1);
+            std::string_view value;
+            if (!rest.empty() && rest.front() == '=') {
+                rest.remove_prefix(1);
+                while (!rest.empty() && (rest.front() == ' ' || rest.front() == '\t'))
+                    rest.remove_prefix(1);
+                if (rest.empty() || (rest.front() != '"' && rest.front() != '\''))
+                    return false;
+                const char quote = rest.front();
+                rest.remove_prefix(1);
+                const auto end = rest.find(quote);
+                if (end == rest.npos)
+                    return false;
+                value = rest.substr(0, end);
+                rest.remove_prefix(end + 1);
+            }
+            if (contains_ci(attr, "on") && attr.size() > 2)
+                return false;
+            if (attr == "data-event" || contains_ci(value, "javascript:"))
+                return false;
+            if (attr == "id") {
+                if (value.empty())
+                    return false;
+                if (std::find(ids.begin(), ids.end(), value) != ids.end())
+                    return false;
+                ids.emplace_back(value);
+            }
+            if ((attr == "src" || attr == "href") && !asset_name_ok(value))
+                return false;
+            if (attr == "style" && (contains_ci(value, "url(") || value.find('/') != value.npos))
+                return false;
+        }
+        if (rest.empty() || rest.front() != '>')
+            return false;
+        rest.remove_prefix(1);
+        if (tag == "style") {
+            const auto end = bytes.find("</style>", static_cast<std::size_t>(rest.data() - bytes.data()));
+            if (end == rest.npos)
+                return false;
+            const auto css = bytes.substr(static_cast<std::size_t>(rest.data() - bytes.data()),
+                                          end - static_cast<std::size_t>(rest.data() - bytes.data()));
+            if (!stylesheet_ok(css))
+                return false;
+            rest = bytes.substr(end + 8);
+        }
+    }
+    for (const char* id : kRequiredIds) {
+        if (std::find(ids.begin(), ids.end(), id) == ids.end())
+            return false;
+    }
+    return true;
 }
 
 bool stylesheet_ok(std::string_view bytes) {
@@ -717,6 +798,16 @@ struct ThemeFiles::Impl : Rml::FileInterface {
         return slash == Rml::String::npos ? path : path.substr(slash + 1);
     }
 
+    static bool artwork_path_ok(const Rml::String& path) {
+        if (path.size() < 5 || path.front() != '/' || path.find("/.config/") != Rml::String::npos)
+            return false;
+        const auto dot = path.find_last_of('.');
+        if (dot == Rml::String::npos)
+            return false;
+        const auto ext = path.substr(dot);
+        return ext == ".png" || ext == ".jpg" || ext == ".jpeg";
+    }
+
     int open_in(const std::string& root, const std::string& name) const {
         if (root.empty() || !asset_name_ok(name))
             return -1;
@@ -753,8 +844,15 @@ struct ThemeFiles::Impl : Rml::FileInterface {
             fd = open_in(active, name);
             if (fd < 0)
                 fd = open_in(builtin, name);
-        } else if (!path.empty() && path.front() == '/') {
-            fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+        } else if (artwork_path_ok(path)) {
+            fd = open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+            if (fd >= 0) {
+                struct stat opened {};
+                if (fstat(fd, &opened) != 0 || !S_ISREG(opened.st_mode) || opened.st_nlink != 1) {
+                    close(fd);
+                    fd = -1;
+                }
+            }
         }
         if (fd < 0)
             return 0;

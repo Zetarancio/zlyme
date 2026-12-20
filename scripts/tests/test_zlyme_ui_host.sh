@@ -525,6 +525,31 @@ EOF
 	printf '%s\n' 'wait screen=library ready=1 theme=default' quit > "$f/broken"
 	run_script features-broken "$f/SD1" "$f/libs" "$f/gen" "$f/vol" "$f/broken" key
 	grep -q broken "$work/appearance.tsv" || fail "malformed theme overwrote the saved preference"
+	mkdir -p "$work/themes/commented"
+	cp "$ROOT/package/system/zlyme-ui/theme/fixtures/harbor/"* "$work/themes/commented/"
+	printf 'id=commented\nname=Commented\nauthor=Zlyme contributors\nlicense=MIT\ntheme_api=1\nlayout=custom\nbadge=none\n' > "$work/themes/commented/theme.manifest"
+	python3 - "$work/themes/commented/shell.rml" <<'PY'
+from pathlib import Path
+import sys
+path = Path(sys.argv[1])
+text = path.read_text().replace('id="rail"', 'id="rail-x"', 1)
+path.write_text("<!-- id=\"rail\" -->\n" + text)
+PY
+	printf 'theme\tcommented\nfont\tatkinson\nweight\tbold\npalette\ttheme\nrecents\ton\nfolder-backgrounds\ton\nprompts\ttext\nend\n' > "$work/appearance.tsv"
+	printf '%s\n' 'wait screen=library ready=1 theme=default' quit > "$f/commented"
+	run_script features-commented "$f/SD1" "$f/libs" "$f/gen" "$f/vol" "$f/commented" key
+	mkdir -p "$work/themes/escape"
+	cp "$ROOT/package/system/zlyme-ui/theme/fixtures/harbor/"* "$work/themes/escape/"
+	printf 'id=escape\nname=Escape\nauthor=Zlyme contributors\nlicense=MIT\ntheme_api=1\nlayout=custom\nbadge=none\n' > "$work/themes/escape/theme.manifest"
+	python3 - "$work/themes/escape/shell.rml" <<'PY'
+from pathlib import Path
+import sys
+path = Path(sys.argv[1])
+path.write_text(path.read_text().replace('src="rail-games.png"', 'src="/storage/.config/wpa_supplicant.conf"', 1))
+PY
+	printf 'theme\tescape\nfont\tatkinson\nweight\tbold\npalette\ttheme\nrecents\ton\nfolder-backgrounds\ton\nprompts\ttext\nend\n' > "$work/appearance.tsv"
+	printf '%s\n' 'wait screen=library ready=1 theme=default' quit > "$f/escape"
+	run_script features-escape "$f/SD1" "$f/libs" "$f/gen" "$f/vol" "$f/escape" key
 
 	# Favorites use the existing collection file and keep the ROM.
 	cat > "$f/favorite" <<EOF
@@ -546,12 +571,12 @@ EOF
 	[ -f "$f/SD1/Roms/Game Boy (GB)/0 Start.gb" ] || fail "favorite write removed the ROM"
 
 	# Search context survives a launch return when the catalog identity still matches.
-	printf 'query=elan\nrow=1\nlibrary=%s\nrelative=Roms/Game Boy (GB)/Élan.gb\nvolume=uuid-b\n' "$f/SD2" > "$work/ui-search"
+	printf 'query=elan\nrow=1\nlibrary=%s\nrelative=Roms/Game Boy (GB)/Élan.gb\nvolume=uuid-b\norigin_screen=2\norigin_row=-1\norigin_focus=1\norigin_system=0\norigin_place=2\norigin_tag=GB\norigin_held=1\n' "$f/SD2" > "$work/ui-search"
 	printf 'library=%s\nrelative=Roms/Game Boy (GB)/Élan.gb\nvolume=uuid-b\ntag=GB\n' "$f/SD2" > "$work/ui-return"
 	cat > "$f/restore" <<EOF
 wait screen=search searchcount=2 row=1
 key back
-wait screen=library
+wait screen=games row=-1 held=1
 quit
 EOF
 	ZLYME_UI_SESSION=1 ZLYME_UI_RETURN="$work/ui-return" ZLYME_UI_SEARCH="$work/ui-search" \

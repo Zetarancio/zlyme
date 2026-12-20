@@ -17,7 +17,7 @@ ZLYME_UI_SITE_METHOD = local
 # notice. Atkinson Hyperlegible is SIL OFL 1.1 (theme/ATKINSON-PROVENANCE).
 # Tabler Icons v3.59.0 are MIT (theme/icons/tabler/LICENSE).
 ZLYME_UI_LICENSE = MIT, Bitstream-Vera, OFL-1.1
-ZLYME_UI_LICENSE_FILES = LICENSE theme/DejaVu-LICENSE theme/Atkinson-OFL.txt theme/icons/tabler/LICENSE
+ZLYME_UI_LICENSE_FILES = LICENSE theme/DejaVu-LICENSE theme/Atkinson-OFL.txt theme/icons/tabler/LICENSE theme/TOKYO-NIGHT-LICENSE
 ZLYME_UI_DEPENDENCIES = rmlui sdl3 sdl3_image freetype libglib2 host-pkgconf zlyme-systems
 ZLYME_UI_MODULES = shell_art shell_games shell_settings settings_panel \
 	shell_tools usb_panel tool_menu theme_loader shell_appearance appearance_panel \
@@ -120,6 +120,7 @@ define ZLYME_UI_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0644 $(@D)/theme/AtkinsonHyperlegible-Bold.ttf $(TARGET_DIR)/usr/share/zlyme/ui/AtkinsonHyperlegible-Bold.ttf
 	$(INSTALL) -D -m 0644 $(@D)/theme/Atkinson-OFL.txt $(TARGET_DIR)/usr/share/zlyme/ui/Atkinson-OFL.txt
 	$(INSTALL) -D -m 0644 $(@D)/theme/icons/tabler/LICENSE $(TARGET_DIR)/usr/share/zlyme/ui/Tabler-LICENSE
+	$(INSTALL) -D -m 0644 $(@D)/theme/TOKYO-NIGHT-LICENSE $(TARGET_DIR)/usr/share/zlyme/ui/TOKYO-NIGHT-LICENSE
 endef
 
 $(eval $(generic-package))

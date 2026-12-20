@@ -248,11 +248,13 @@ do_connect() {
 		fi
 		essid=$(escape_wpa "$ssid")
 		epsk=$(escape_wpa "$psk")
-		cli set_network "$id" ssid "\"$essid\"" >/dev/null
+		cli_ok set_network "$id" ssid "\"$essid\"" || return 1
 		# Keep the passphrase off wpa_cli argv. Interactive stdin is the
 		# protected channel for this assignment.
-		printf 'set_network %s psk "%s"\nquit\n' "$id" "$epsk" | $WPA_CLI >/dev/null
-		cli set_network "$id" key_mgmt WPA-PSK >/dev/null
+		_psk_reply=$(printf 'set_network %s psk "%s"\nquit\n' "$id" "$epsk" | $WPA_CLI 2>/dev/null) || return 1
+		printf '%s\n' "$_psk_reply" | grep -qx OK || return 1
+		_psk_reply=
+		cli_ok set_network "$id" key_mgmt WPA-PSK || return 1
 	elif [ -n "$id" ] && psk_ready "$id"; then
 		# Known WPA profile.
 		:
@@ -265,12 +267,12 @@ do_connect() {
 			esac
 		fi
 		essid=$(escape_wpa "$ssid")
-		cli set_network "$id" ssid "\"$essid\"" >/dev/null
-		cli set_network "$id" key_mgmt NONE >/dev/null
+		cli_ok set_network "$id" ssid "\"$essid\"" || return 1
+		cli_ok set_network "$id" key_mgmt NONE || return 1
 	fi
 
-	cli select_network "$id" >/dev/null
-	cli save_config >/dev/null
+	cli_ok select_network "$id" || return 1
+	cli_ok save_config || return 1
 	wait_connected || return 1
 	# Association is the intended SSID, not merely a completed handshake.
 	got=$(cli status | sed -n 's/^ssid=//p')

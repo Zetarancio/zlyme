@@ -18,7 +18,7 @@ std::string collection_line_for(const GameRow& game, const std::string& owner);
 TextResult collection_add(const std::string& owner, const std::string& name, const GameRow& game,
                           std::string* error = nullptr);
 TextResult collection_remove_at(const std::string& owner, const std::string& name, int index,
-                                std::string* error = nullptr);
+                                const std::string& expected_line, std::string* error = nullptr);
 bool collection_contains(const LibraryView& view, const std::string& owner, const std::string& name,
                          const GameRow& game);
 
