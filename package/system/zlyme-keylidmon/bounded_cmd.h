@@ -120,6 +120,15 @@ static inline int zlyme_run_bounded(char *const argv[], int timeout_ms,
 				out[used] = '\0';
 			}
 		}
+		/* poll reports HUP immediately if a helper closes stdout but
+		 * keeps running. Do not spin at full CPU until its deadline.
+		 */
+		if ((fd.revents & (POLLHUP | POLLERR | POLLNVAL)) &&
+		    !(fd.revents & POLLIN)) {
+			const struct timespec pause = { 0, 10 * 1000 * 1000 };
+
+			nanosleep(&pause, NULL);
+		}
 	}
 	/* Kill the group while the leader pid is still reserved, then reap. */
 	kill(-pid, SIGKILL);
