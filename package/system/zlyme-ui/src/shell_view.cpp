@@ -1777,7 +1777,13 @@ void write_search_restore() {
         << selected_library << "\nrelative=" << selected_relative << "\nvolume=" << selected_volume
         << "\norigin_screen=" << static_cast<int>(games_nav.origin.screen)
         << "\norigin_row=" << games_nav.origin.row << "\norigin_focus="
-        << static_cast<int>(games_nav.origin.focus) << "\n";
+        << static_cast<int>(games_nav.origin.focus)
+        << "\norigin_system=" << games_nav.origin.system_index
+        << "\norigin_collection=" << games_nav.origin.collection_index
+        << "\norigin_place=" << static_cast<int>(games_nav.origin.games_place)
+        << "\norigin_tag=" << games_nav.tag << "\norigin_library=" << games_nav.library
+        << "\norigin_relative=" << games_nav.relative << "\norigin_volume=" << games_nav.volume
+        << "\n";
 }
 
 void restore_search_context() {
@@ -1791,10 +1797,14 @@ void restore_search_context() {
     if (!in)
         return;
     std::string query, library, relative, volume, line;
+    std::string origin_tag, origin_library, origin_relative, origin_volume;
     int row = 0;
     int origin_screen = static_cast<int>(Screen::Library);
     int origin_row = 0;
     int origin_focus = static_cast<int>(Focus::Content);
+    int origin_system = 0;
+    int origin_collection = 0;
+    int origin_place = static_cast<int>(Screen::Library);
     auto parse_int = [](const std::string& text, int* out) {
         if (text.empty())
             return false;
@@ -1819,6 +1829,10 @@ void restore_search_context() {
         take("library", &library);
         take("relative", &relative);
         take("volume", &volume);
+        take("origin_tag", &origin_tag);
+        take("origin_library", &origin_library);
+        take("origin_relative", &origin_relative);
+        take("origin_volume", &origin_volume);
         if (line.compare(0, 4, "row=") == 0)
             parse_int(line.substr(4), &row);
         else if (line.compare(0, 14, "origin_screen=") == 0)
@@ -1827,6 +1841,12 @@ void restore_search_context() {
             parse_int(line.substr(11), &origin_row);
         else if (line.compare(0, 13, "origin_focus=") == 0)
             parse_int(line.substr(13), &origin_focus);
+        else if (line.compare(0, 14, "origin_system=") == 0)
+            parse_int(line.substr(14), &origin_system);
+        else if (line.compare(0, 18, "origin_collection=") == 0)
+            parse_int(line.substr(18), &origin_collection);
+        else if (line.compare(0, 13, "origin_place=") == 0)
+            parse_int(line.substr(13), &origin_place);
     }
     unlink(path.c_str());
     if (query.empty() || library != selected_library || relative != selected_relative ||
@@ -1842,7 +1862,15 @@ void restore_search_context() {
         games_nav.origin.screen = static_cast<Screen>(origin_screen);
     games_nav.origin.row = origin_row;
     games_nav.origin.focus = origin_focus == static_cast<int>(Focus::Rail) ? Focus::Rail : Focus::Content;
+    games_nav.origin.system_index = origin_system;
+    games_nav.origin.collection_index = origin_collection;
+    if (origin_place >= 0 && origin_place <= static_cast<int>(Screen::Usb))
+        games_nav.origin.games_place = static_cast<Screen>(origin_place);
     games_nav.origin_serial = library_serial;
+    games_nav.tag = origin_tag;
+    games_nav.library = origin_library;
+    games_nav.relative = origin_relative;
+    games_nav.volume = origin_volume;
     model.screen = Screen::Search;
     model.back_screen = Screen::Search;
     model.row = row;

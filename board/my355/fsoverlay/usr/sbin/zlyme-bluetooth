@@ -342,16 +342,16 @@ case "${1:-}" in
 	scan) do_scan ;;
 	devices) do_devices ;;
 	pair)
-		[ $# -eq 1 ] || exit 1
-		do_pair "$1"
+		[ $# -eq 2 ] || exit 1
+		do_pair "$2"
 		;;
 	connect)
-		[ $# -eq 1 ] || exit 1
-		do_connect_device "$1"
+		[ $# -eq 2 ] || exit 1
+		do_connect_device "$2"
 		;;
 	disconnect)
-		[ $# -eq 1 ] || exit 1
-		do_disconnect_device "$1"
+		[ $# -eq 2 ] || exit 1
+		do_disconnect_device "$2"
 		;;
 	*)
 		echo "usage: $0 {save|restore|adapter-on|adapter-off|agent|agent-stop|status|paired|scan|devices|pair|connect|disconnect}" >&2

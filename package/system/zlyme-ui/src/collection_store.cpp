@@ -96,6 +96,10 @@ TextResult collection_add(const std::string& owner, const std::string& name, con
             } else
                 current.push_back(ch);
         }
+        if (!current.empty() && current.back() == '\r')
+            current.pop_back();
+        if (line_matches(current, game, owner))
+            return TextResult::Published;
     }
     if (body.size() + line.size() + 1 > kMaxBytes) {
         if (error)
