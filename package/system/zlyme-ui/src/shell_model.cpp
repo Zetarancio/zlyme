@@ -33,7 +33,8 @@ void note_navigation(bool* held, Screen screen, Action action) {
 
 bool settings_family(Screen screen) {
     return screen == Screen::Settings || screen == Screen::Appearance || screen == Screen::About ||
-           screen == Screen::Storage || screen == Screen::Controllers || screen == Screen::ControllerValues;
+           screen == Screen::Storage || screen == Screen::Controllers || screen == Screen::ControllerValues ||
+           screen == Screen::SettingsPage;
 }
 
 void remember_games(Model* model) {
@@ -80,18 +81,30 @@ void show_games(Model* model) {
         model->row = model->games_row;
 }
 
+void reveal_selection(Model* model);
+
 void show_settings(Model* model) {
     model->screen = Screen::Settings;
     model->row = model->settings_row;
-    model->list_count = 4;
+    model->list_count = 8;
+    reveal_selection(model);
 }
 
-// Implemented rail stops. Tools is drawn and skipped.
-enum class RailStop { Games, Settings, Quick };
+void show_tools(Model* model) {
+    model->screen = Screen::Tools;
+    model->row = model->tools_row;
+    model->list_count = 8;
+    reveal_selection(model);
+}
+
+// Implemented rail stops.
+enum class RailStop { Games, Tools, Settings, Quick };
 
 RailStop rail_stop(Screen screen) {
     if (screen == Screen::Quick)
         return RailStop::Quick;
+    if (screen == Screen::Tools)
+        return RailStop::Tools;
     if (settings_family(screen))
         return RailStop::Settings;
     return RailStop::Games;
@@ -100,16 +113,20 @@ RailStop rail_stop(Screen screen) {
 void move_rail(Model* model, int delta) {
     remember_games(model);
     remember_settings(model);
-    const RailStop stops[] = {RailStop::Games, RailStop::Settings, RailStop::Quick};
+    if (model->screen == Screen::Tools)
+        model->tools_row = model->row;
+    const RailStop stops[] = {RailStop::Games, RailStop::Tools, RailStop::Settings, RailStop::Quick};
     int index = 0;
     const RailStop current = rail_stop(model->screen);
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 4; ++i) {
         if (stops[i] == current)
             index = i;
     }
-    index = (index + delta + 3) % 3;
+    index = (index + delta + 4) % 4;
     if (stops[index] == RailStop::Games)
         show_games(model);
+    else if (stops[index] == RailStop::Tools)
+        show_tools(model);
     else if (stops[index] == RailStop::Settings)
         show_settings(model);
     else if (model->screen != Screen::Quick)
@@ -271,7 +288,7 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
     if (model->screen == Screen::Settings) {
         if (action == Action::Up && model->row > 0)
             model->row -= 1;
-        else if (action == Action::Down && model->row < 3)
+        else if (action == Action::Down && model->row < 7)
             model->row += 1;
         else if (action == Action::Back || action == Action::Left) {
             remember_settings(model);
@@ -292,6 +309,36 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
             model->screen = Screen::Controllers;
             model->row = 0;
             model->list_count = 1;
+        } else if (action == Action::Confirm && model->row >= 4 && model->row <= 7) {
+            model->settings_page = model->row;
+            model->screen = Screen::SettingsPage;
+            model->row = 0;
+            model->list_count = 0;
+        }
+        reveal_selection(model);
+        return;
+    }
+    if (model->screen == Screen::Tools) {
+        if (model->list_count <= 0)
+            model->list_count = 8;
+        if (action == Action::Up && model->row > 0)
+            model->row -= 1;
+        else if (action == Action::Down && model->list_count > 0 && model->row + 1 < model->list_count)
+            model->row += 1;
+        else if (action == Action::Back || action == Action::Left) {
+            model->tools_row = model->row;
+            model->focus = Focus::Rail;
+        }
+        reveal_selection(model);
+        return;
+    }
+    if (model->screen == Screen::SettingsPage) {
+        if (action == Action::Back) {
+            model->screen = Screen::Settings;
+            model->row = model->settings_page;
+            model->list_count = 8;
+            model->settings_row = model->row;
+            reveal_selection(model);
         }
         return;
     }
@@ -303,7 +350,7 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
         } else if (action == Action::Back) {
             model->screen = Screen::Settings;
             model->row = 3;
-            model->list_count = 4;
+            model->list_count = 8;
         }
         return;
     }
@@ -319,7 +366,7 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
             const int row = model->screen == Screen::Storage ? 2 : model->screen == Screen::About ? 1 : 0;
             model->screen = Screen::Settings;
             model->row = row;
-            model->list_count = 4;
+            model->list_count = 8;
         }
         return;
     }

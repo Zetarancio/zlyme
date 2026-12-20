@@ -38,6 +38,9 @@ int main() {
            "confirm on the rail launched a row");
     zlyme::apply_action(&model, zlyme::Action::Left, fake_status, &reads);
     zlyme::apply_action(&model, zlyme::Action::Down, fake_status, &reads);
+    expect(model.focus == zlyme::Focus::Rail && model.screen == zlyme::Screen::Tools,
+           "down on the rail did not open tools");
+    zlyme::apply_action(&model, zlyme::Action::Down, fake_status, &reads);
     expect(model.focus == zlyme::Focus::Rail && model.screen == zlyme::Screen::Settings,
            "down on the rail did not open settings");
     zlyme::apply_action(&model, zlyme::Action::Right, fake_status, &reads);
@@ -216,7 +219,7 @@ int main() {
     settings.screen = zlyme::Screen::Settings;
     settings.focus = zlyme::Focus::Content;
     settings.row = 0;
-    settings.list_count = 4;
+    settings.list_count = 8;
     zlyme::apply_action(&settings, zlyme::Action::Confirm, fake_status, &reads);
     expect(settings.screen == zlyme::Screen::Appearance, "appearance did not open");
     zlyme::apply_action(&settings, zlyme::Action::Back, fake_status, &reads);
@@ -245,8 +248,39 @@ int main() {
     expect(settings.focus == zlyme::Focus::Rail && settings.screen == zlyme::Screen::Settings,
            "left did not return to the settings rail");
     zlyme::apply_action(&settings, zlyme::Action::Up, fake_status, &reads);
+    expect(settings.screen == zlyme::Screen::Tools && settings.focus == zlyme::Focus::Rail,
+           "up from settings did not open tools");
+    zlyme::apply_action(&settings, zlyme::Action::Up, fake_status, &reads);
     expect(settings.screen == zlyme::Screen::Library && settings.focus == zlyme::Focus::Rail,
-           "up from settings did not return to games");
+           "up from tools did not return to games");
+    zlyme::Model settings_page;
+    settings_page.screen = zlyme::Screen::Settings;
+    settings_page.focus = zlyme::Focus::Content;
+    settings_page.row = 4;
+    settings_page.list_count = 8;
+    zlyme::apply_action(&settings_page, zlyme::Action::Confirm, fake_status, &reads);
+    expect(settings_page.screen == zlyme::Screen::SettingsPage && settings_page.settings_page == 4,
+           "network settings did not open");
+    zlyme::apply_action(&settings_page, zlyme::Action::Back, fake_status, &reads);
+    expect(settings_page.screen == zlyme::Screen::Settings && settings_page.row == 4,
+           "network settings did not return");
+    zlyme::Model settings_window;
+    settings_window.screen = zlyme::Screen::Settings;
+    settings_window.focus = zlyme::Focus::Content;
+    settings_window.row = 0;
+    settings_window.list_count = 8;
+    for (int i = 0; i < 7; ++i)
+        zlyme::apply_action(&settings_window, zlyme::Action::Down, fake_status, &reads);
+    expect(settings_window.row == 7 && settings_window.window == 1 &&
+               settings_window.row >= settings_window.window &&
+               settings_window.row < settings_window.window + zlyme::visible_rows(settings_window.screen),
+           "settings Update left the visible window");
+    zlyme::apply_action(&settings_window, zlyme::Action::Confirm, fake_status, &reads);
+    zlyme::apply_action(&settings_window, zlyme::Action::Back, fake_status, &reads);
+    expect(settings_window.screen == zlyme::Screen::Settings && settings_window.row == 7 &&
+               settings_window.window == 1 &&
+               settings_window.row < settings_window.window + zlyme::visible_rows(settings_window.screen),
+           "back from Update left the selected row off screen");
     expect(zlyme::parse_link_line("wifi=connected\n", "wifi") == zlyme::LinkState::Connected,
            "a connected link was not read");
     expect(zlyme::parse_link_line("bluetooth=disconnected\n", "bluetooth") == zlyme::LinkState::Disconnected,

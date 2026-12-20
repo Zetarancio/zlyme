@@ -22,7 +22,9 @@ enum class Screen {
     About,
     Storage,
     Controllers,
-    ControllerValues
+    ControllerValues,
+    Tools,
+    SettingsPage
 };
 
 constexpr int kHomeCount = 4;
@@ -65,6 +67,8 @@ struct Model {
     int games_row = 0;
     int games_count = 0;
     int settings_row = 0;
+    int settings_page = 0;
+    int tools_row = 0;
     // Column within a Quick Menu tile row. Sliders ignore it.
     int quick_col = 0;
     bool collections_first = false;

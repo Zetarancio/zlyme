@@ -11,6 +11,7 @@
 #include "prefs.h"
 #include "recents.h"
 #include "shell_model.h"
+#include "stick_nav.h"
 
 #include "deadline.h"
 #include "frontend_ready.h"
@@ -25,6 +26,7 @@
 #include <RmlUi/Core/Core.h>
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
+#include <RmlUi/Core/Property.h>
 
 #include <SDL3/SDL.h>
 
@@ -80,6 +82,13 @@ int rail_builds_prev = -1;
 int rail_builds_now = -1;
 #endif
 bool try_launch();
+bool try_tool_launch();
+std::string tools_rml();
+std::string settings_rml();
+std::string settings_page_rml();
+void take_settings_page();
+void request_settings_page(StatusWorker* worker);
+void fit_game_art(Rml::Element* art, const std::string& path);
 bool open_collection_entry();
 bool open_recent_entry();
 void start_quick(int row, int direction);
@@ -101,7 +110,20 @@ bool sync_lists();
 std::string storage_rml();
 std::string controllers_rml();
 void paint_hud(Rml::ElementDocument* document);
+void seed_osd();
+void apply_nav_action(Action action, StatusWorker* worker);
+int saved_number(const std::string& text);
+int osd_percent(const std::string& text);
 const GameRow* selected_game();
+std::uint64_t osd_seq_seen = 0;
+zlyme::StickNav stick_nav;
+bool dpad_held = false;
+#ifdef ZLYME_UI_HOST_TEST
+bool host_stick_present = false;
+int host_stick_x = 0;
+int host_stick_y = 0;
+#endif
+std::string pending_tool_return;
 std::string quick_lines[7] = {"unread", "unread", "unread", "unread", "unread", "unread", "unread"};
 std::string quick_saved[7] = {"unread", "unread", "unread", "unread", "unread", "unread", "unread"};
 std::string quick_effective[7] = {"unread", "unread", "unread", "unread", "unread", "unread", "unread"};
@@ -349,6 +371,12 @@ bool on_key(Rml::Context* /*context*/, Rml::Input::KeyIdentifier key, int /*modi
         dirty = true;
         return false;
     }
+    if (content && model.screen == Screen::Tools && action == Action::Confirm) {
+        if (try_tool_launch())
+            model.quit = true;
+        dirty = true;
+        return false;
+    }
     if (content && model.screen == Screen::Collection && action == Action::Confirm) {
         if (!selection_held)
             open_collection_entry();
@@ -416,6 +444,7 @@ void apply_note(const Note& note, std::vector<OpenPad>* pads, StatusWorker* work
                 continue;
             SDL_CloseGamepad((*pads)[i].pad);
             pads->erase(pads->begin() + static_cast<std::ptrdiff_t>(i));
+            zlyme::stick_reset(&stick_nav);
             break;
         }
         return;
@@ -433,6 +462,10 @@ void apply_note(const Note& note, std::vector<OpenPad>* pads, StatusWorker* work
         action = Action::Back;
     else if (note.kind == PadNote::Menu)
         action = Action::Menu;
+    apply_nav_action(action, worker);
+}
+
+void apply_nav_action(Action action, StatusWorker* worker) {
     const bool content = model.focus == Focus::Content;
     if (!session_error_text.empty()) {
         if (action == Action::Confirm || action == Action::Back)
@@ -442,6 +475,12 @@ void apply_note(const Note& note, std::vector<OpenPad>* pads, StatusWorker* work
     }
     if (content && model.screen == Screen::Details && action == Action::Confirm) {
         if (!selection_held && try_launch())
+            model.quit = true;
+        dirty = true;
+        return;
+    }
+    if (content && model.screen == Screen::Tools && action == Action::Confirm) {
+        if (try_tool_launch())
             model.quit = true;
         dirty = true;
         return;
@@ -491,6 +530,51 @@ void apply_note(const Note& note, std::vector<OpenPad>* pads, StatusWorker* work
     if (was != Screen::Quick && model.screen == Screen::Quick)
         start_quick_read();
     dirty = true;
+}
+
+void sample_stick(std::vector<OpenPad>* pads, StatusWorker* worker) {
+    int x = 0;
+    int y = 0;
+#ifdef ZLYME_UI_HOST_TEST
+    if (host_stick_present) {
+        x = host_stick_x;
+        y = host_stick_y;
+    }
+#endif
+    if (pads != nullptr) {
+        int best = -1;
+        for (const OpenPad& pad : *pads) {
+            if (pad.pad == nullptr)
+                continue;
+            const int ax = SDL_GetGamepadAxis(pad.pad, SDL_GAMEPAD_AXIS_LEFTX);
+            const int ay = SDL_GetGamepadAxis(pad.pad, SDL_GAMEPAD_AXIS_LEFTY);
+            const int mag = zlyme::stick_abs(ax) > zlyme::stick_abs(ay) ? zlyme::stick_abs(ax)
+                                                                       : zlyme::stick_abs(ay);
+            if (mag > best) {
+                best = mag;
+                x = ax;
+                y = ay;
+            }
+            if (SDL_GetGamepadButton(pad.pad, SDL_GAMEPAD_BUTTON_DPAD_UP) ||
+                SDL_GetGamepadButton(pad.pad, SDL_GAMEPAD_BUTTON_DPAD_DOWN) ||
+                SDL_GetGamepadButton(pad.pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT) ||
+                SDL_GetGamepadButton(pad.pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT))
+                dpad_held = true;
+        }
+    }
+    const zlyme::StickAction move =
+        zlyme::stick_tick(&stick_nav, x, y, static_cast<std::uint64_t>(SDL_GetTicks()), dpad_held);
+    dpad_held = false;
+    if (move == zlyme::StickAction::None)
+        return;
+    Action action = Action::Up;
+    if (move == zlyme::StickAction::Down)
+        action = Action::Down;
+    else if (move == zlyme::StickAction::Left)
+        action = Action::Left;
+    else if (move == zlyme::StickAction::Right)
+        action = Action::Right;
+    apply_nav_action(action, worker);
 }
 
 void drain_pads(std::vector<OpenPad>* pads, StatusWorker* worker) {
@@ -582,11 +666,24 @@ std::shared_ptr<ControllersState> controllers_state;
 ControllersView controllers_cache;
 bool controllers_ready = false;
 bool controllers_visit = false;
+struct SettingsPageState {
+    std::mutex mu;
+    std::atomic<bool> done{false};
+    int page = -1;
+    std::string body;
+};
+std::thread settings_page_thread;
+std::shared_ptr<SettingsPageState> settings_page_state;
+std::string settings_page_cache;
+int settings_page_cached = -1;
+bool settings_page_ready = false;
+bool settings_page_visit = false;
 std::string hud_kind;
 std::string hud_value;
 int hud_percent = -1;
 std::uint64_t hud_until = 0;
 std::atomic<bool> controllers_cancel{false};
+std::atomic<bool> settings_page_cancel{false};
 std::atomic<bool> library_refresh{false};
 bool library_retry = false;
 std::uint64_t request_id = 0;
@@ -719,6 +816,8 @@ void apply_return_record() {
     std::string relative;
     std::string volume;
     std::string tag;
+    std::string kind;
+    std::string exe;
     std::string line;
     while (std::getline(in, line)) {
         auto take = [&](const char* key, std::string* out) {
@@ -730,10 +829,19 @@ void apply_return_record() {
         take("relative", &relative);
         take("volume", &volume);
         take("tag", &tag);
+        take("kind", &kind);
+        take("exe", &exe);
     }
     in.close();
     unlink(path.c_str());
     return_pending = false;
+    if (kind == "tool") {
+        model.screen = Screen::Tools;
+        model.focus = Focus::Content;
+        pending_tool_return = exe;
+        dirty = true;
+        return;
+    }
     if (library.empty() || relative.empty() || volume.empty() || tag.empty())
         return;
     const int system = find_system(library_view, tag);
@@ -922,6 +1030,11 @@ void stop_library() {
         controllers_thread.join();
     controllers_state.reset();
     controllers_ready = false;
+    settings_page_cancel.store(true);
+    if (settings_page_thread.joinable())
+        settings_page_thread.join();
+    settings_page_state.reset();
+    settings_page_ready = false;
 }
 
 bool command_complete(const CommandResult& result) {
@@ -3169,6 +3282,323 @@ void cycle_emulator(int direction) {
         note_prefs_choice(chosen_game, seen, chosen_id, available);
 }
 
+bool png_size(const std::string& path, int* width, int* height) {
+    unsigned char hdr[24];
+    FILE* file = std::fopen(path.c_str(), "rb");
+    if (file == nullptr)
+        return false;
+    const size_t n = std::fread(hdr, 1, sizeof hdr, file);
+    std::fclose(file);
+    if (n != sizeof hdr)
+        return false;
+    if (hdr[0] != 0x89 || hdr[1] != 'P' || hdr[2] != 'N' || hdr[3] != 'G')
+        return false;
+    *width = (hdr[16] << 24) | (hdr[17] << 16) | (hdr[18] << 8) | hdr[19];
+    *height = (hdr[20] << 24) | (hdr[21] << 16) | (hdr[22] << 8) | hdr[23];
+    return *width > 0 && *height > 0 && *width <= 4096 && *height <= 4096;
+}
+
+bool style_px(Rml::Element* element, const char* name, int* out) {
+    if (element == nullptr || out == nullptr)
+        return false;
+    const Rml::Property* property = element->GetProperty(name);
+    if (property == nullptr)
+        return false;
+    const Rml::NumericValue numeric = property->GetNumericValue();
+    if (numeric.number < 0.f)
+        return false;
+    *out = static_cast<int>(numeric.number + 0.5f);
+    return true;
+}
+
+void fit_game_art(Rml::Element* art, const std::string& path) {
+    if (art == nullptr)
+        return;
+    art->RemoveProperty("left");
+    art->RemoveProperty("top");
+    art->RemoveProperty("width");
+    art->RemoveProperty("height");
+    int pane_w = 0;
+    int pane_h = 0;
+    int pane_x = 0;
+    int pane_y = 0;
+    if (!style_px(art, "width", &pane_w) || !style_px(art, "height", &pane_h) ||
+        !style_px(art, "left", &pane_x) || !style_px(art, "top", &pane_y) || pane_w <= 0 || pane_h <= 0)
+        return;
+    int width = 0;
+    int height = 0;
+    if (!png_size(path, &width, &height))
+        return;
+    int draw_w = pane_w;
+    int draw_h = height * pane_w / width;
+    if (draw_h > pane_h) {
+        draw_h = pane_h;
+        draw_w = width * pane_h / height;
+    }
+    art->SetProperty("width", std::to_string(draw_w) + "px");
+    art->SetProperty("height", std::to_string(draw_h) + "px");
+    art->SetProperty("left", std::to_string(pane_x + (pane_w - draw_w) / 2) + "px");
+    art->SetProperty("top", std::to_string(pane_y + (pane_h - draw_h) / 2) + "px");
+}
+
+struct ToolRow {
+    std::string name;
+    std::string pak;
+    bool available = false;
+    std::string reason;
+};
+
+std::vector<ToolRow> tool_rows() {
+    const char* names[] = {"RetroArch", "PortMaster", "USB Transfer", "Overlays", "ZcrapeGoat",
+                           "Moonlight", "Music Player", "Files"};
+    std::vector<ToolRow> rows;
+    for (const char* name : names) {
+        ToolRow row;
+        row.name = name;
+        const char* tools_root = std::getenv("ZLYME_TOOLS_ROOT");
+        if (tools_root == nullptr || tools_root[0] == '\0')
+            tools_root = "/storage/Tools/my355";
+        row.pak = std::string(tools_root) + "/" + name + ".pak/launch.sh";
+        struct stat st;
+        const bool pak = lstat(row.pak.c_str(), &st) == 0 && S_ISREG(st.st_mode) && !S_ISLNK(st.st_mode);
+        if (!pak) {
+            row.reason = "unavailable";
+        } else if (row.name == "Music Player" &&
+                   access("/usr/lib/zlyme/music-player/musicplayer.elf", X_OK) != 0) {
+            row.reason = "unavailable";
+        } else if (row.name == "USB Transfer" && access("/usr/bin/minui-presenter", X_OK) != 0) {
+            row.reason = "unavailable";
+        } else if (row.name == "RetroArch" && access("/usr/bin/ra-run", X_OK) != 0) {
+            row.reason = "unavailable";
+        } else if (row.name == "PortMaster" && access("/usr/bin/portmaster", X_OK) != 0) {
+            row.reason = "unavailable";
+        } else if (row.name == "Moonlight" && access("/usr/bin/moonlight", X_OK) != 0) {
+            row.reason = "unavailable";
+        } else if (row.name == "ZcrapeGoat" && access("/usr/lib/zlyme/zcrapegoat/zcrapegoat", X_OK) != 0) {
+            row.reason = "unavailable";
+        } else if (row.name == "Overlays" &&
+                   (access("/usr/bin/minui-list", X_OK) != 0 || access("/usr/bin/minui-presenter", X_OK) != 0)) {
+            row.reason = "unavailable";
+        } else if (row.name == "Files" && access("/usr/bin/vtree", X_OK) != 0 &&
+                   access("/usr/share/vtree/vtree", X_OK) != 0) {
+            row.reason = "unavailable";
+        } else {
+            row.available = true;
+        }
+        rows.push_back(row);
+    }
+    return rows;
+}
+
+std::string tools_rml() {
+    const std::vector<ToolRow> rows = tool_rows();
+    if (model.screen == Screen::Tools) {
+        model.list_count = static_cast<int>(rows.size());
+        if (!pending_tool_return.empty()) {
+            for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
+                if (rows[static_cast<size_t>(i)].pak == pending_tool_return)
+                    model.row = i;
+            }
+            pending_tool_return.clear();
+        }
+        if (model.row < 0 || model.row >= model.list_count)
+            model.row = model.list_count > 0 ? model.list_count - 1 : 0;
+        model.tools_row = model.row;
+        reveal_selection(&model);
+    }
+    std::string body;
+    const int first = model.screen == Screen::Tools ? model.window : 0;
+    const int last = model.screen == Screen::Tools ? model.window + visible_rows(Screen::Tools)
+                                                   : static_cast<int>(rows.size());
+    for (int i = first; i < static_cast<int>(rows.size()) && i < last; ++i) {
+        const ToolRow& row = rows[static_cast<size_t>(i)];
+        const std::string label = row.available ? row.name : row.name + " · unavailable";
+        body += list_row(label, model.screen == Screen::Tools && model.row == i);
+    }
+    return body;
+}
+
+std::string settings_rml() {
+    const char* names[] = {"Appearance", "About", "Storage", "Controllers",
+                           "Network", "Audio", "System", "Update"};
+    std::string body;
+    const int last = model.window + visible_rows(Screen::Settings);
+    for (int i = model.window; i < 8 && i < last; ++i)
+        body += list_row(names[i], model.row == i);
+    return body;
+}
+
+std::string command_line(const std::string& bin, const char* verb) {
+    const char* args[] = {bin.c_str(), verb, nullptr};
+    const CommandResult result = run_bounded(args, 1500, 512, &settings_page_cancel);
+    if (!command_ok(result) || result.output.empty())
+        return "unavailable";
+    std::string text = result.output;
+    while (!text.empty() && (text.back() == '\n' || text.back() == '\r'))
+        text.pop_back();
+    if (text.size() > 80)
+        text.resize(80);
+    return text;
+}
+
+std::string settings_page_body(int page) {
+    auto line = [](const std::string& text) {
+        return "<div class=\"line\">" + rml_text(text) + "</div>";
+    };
+    if (page == 4) {
+        const std::string link = command_line(status_tool("zlyme-wifi"), "link");
+        std::string state = "unknown";
+        switch (parse_link_line(link + "\n", "wifi")) {
+        case LinkState::Connected:
+            state = "connected";
+            break;
+        case LinkState::Disconnected:
+            state = "disconnected";
+            break;
+        case LinkState::Off:
+            state = "off";
+            break;
+        case LinkState::Unavailable:
+            state = "unavailable";
+            break;
+        case LinkState::Unknown:
+            state = link == "unavailable" ? "unavailable" : "unknown";
+            break;
+        }
+        return line("Wi-Fi " + state) + line("Link " + link) +
+               line("Bluetooth discovery stays on the existing owner");
+    }
+    if (page == 5) {
+        const std::string status = command_line(status_tool("zlyme-audio"), "status");
+        std::string route = "unavailable";
+        const std::string prefix = "sink: ";
+        if (status.compare(0, prefix.size(), prefix) == 0) {
+            route = status.substr(prefix.size());
+            const auto cut = route.find('\n');
+            if (cut != std::string::npos)
+                route.resize(cut);
+        }
+        return line("Route " + route);
+    }
+    if (page == 6)
+        return line("Timezone owner zlyme-timezone") + line("Logs stay on the existing owner");
+    {
+        const std::string status = command_line(status_tool("zlyme-update"), "status");
+        std::string queued = "unavailable";
+        const auto pos = status.find("queued=");
+        if (pos != std::string::npos) {
+            queued = status.substr(pos);
+            const auto cut = queued.find('\n');
+            if (cut != std::string::npos)
+                queued.resize(cut);
+        }
+        return line(queued);
+    }
+}
+
+void take_settings_page() {
+    if (settings_page_state == nullptr || !settings_page_state->done.load())
+        return;
+    int page = -1;
+    std::string body;
+    {
+        std::lock_guard<std::mutex> lock(settings_page_state->mu);
+        page = settings_page_state->page;
+        body = settings_page_state->body;
+    }
+    if (settings_page_thread.joinable())
+        settings_page_thread.join();
+    settings_page_state.reset();
+    if (model.screen == Screen::SettingsPage && page == model.settings_page) {
+        settings_page_cache = std::move(body);
+        settings_page_cached = page;
+        settings_page_ready = true;
+    } else {
+        settings_page_ready = false;
+    }
+    dirty = true;
+}
+
+void request_settings_page(StatusWorker* worker) {
+    if (model.settings_page == 6)
+        return;
+    if (settings_page_ready && settings_page_cached == model.settings_page)
+        return;
+    if (settings_page_state != nullptr)
+        return;
+    if (settings_page_thread.joinable())
+        settings_page_thread.join();
+    settings_page_cancel.store(false);
+    auto state = std::make_shared<SettingsPageState>();
+    state->page = model.settings_page;
+    settings_page_state = state;
+    const int page = model.settings_page;
+    const Uint32 event_type = worker != nullptr ? worker->event_type() : 0;
+    settings_page_thread = std::thread([state, page, event_type] {
+        const std::string body = settings_page_body(page);
+        {
+            std::lock_guard<std::mutex> lock(state->mu);
+            state->body = body;
+        }
+        state->done.store(true);
+        wake_shell(event_type);
+    });
+}
+
+std::string settings_page_rml() {
+    auto line = [](const std::string& text) {
+        return "<div class=\"line\">" + rml_text(text) + "</div>";
+    };
+    if (model.settings_page == 6)
+        return settings_page_body(6);
+    if (!settings_page_ready || settings_page_cached != model.settings_page)
+        return line("settings pending");
+    return settings_page_cache;
+}
+
+bool try_tool_launch() {
+    const std::vector<ToolRow> rows = tool_rows();
+    if (model.row < 0 || model.row >= static_cast<int>(rows.size()))
+        return false;
+    const ToolRow& row = rows[static_cast<size_t>(model.row)];
+    if (!row.available)
+        return false;
+    const char* token = std::getenv("ZLYME_UI_LAUNCH_TOKEN");
+    const char* token_file = std::getenv("ZLYME_UI_LAUNCH_TOKEN_FILE");
+    if (token == nullptr || token[0] == '\0' || token_file == nullptr || token_file[0] == '\0')
+        return false;
+    std::ifstream token_in(token_file);
+    std::string token_line;
+    if (!std::getline(token_in, token_line) || token_line != token)
+        return false;
+    const char* dest_env = std::getenv("ZLYME_LAUNCH_FILE");
+    const std::string dest = (dest_env != nullptr && dest_env[0] != '\0') ? dest_env : "/tmp/next";
+    std::string error;
+    if (!write_launch_record(dest, row.pak, "", &error))
+        return false;
+    const std::string meta_path = dest + ".meta";
+    std::string meta_tmp = meta_path + ".XXXXXX";
+    const int meta_fd = mkstemp(meta_tmp.data());
+    if (meta_fd < 0) {
+        unlink(dest.c_str());
+        return false;
+    }
+    const std::string meta = std::string("token=") + token + "\nkind=tool\nexe=" + row.pak + "\n";
+    if (write(meta_fd, meta.data(), meta.size()) != static_cast<ssize_t>(meta.size())) {
+        close(meta_fd);
+        unlink(meta_tmp.c_str());
+        unlink(dest.c_str());
+        return false;
+    }
+    close(meta_fd);
+    if (rename(meta_tmp.c_str(), meta_path.c_str()) != 0) {
+        unlink(meta_tmp.c_str());
+        unlink(dest.c_str());
+        return false;
+    }
+    return true;
+}
+
 bool try_launch() {
     std::lock_guard<std::mutex> lock(library_mu);
     const GameRow* game = selected_game();
@@ -3367,6 +3797,88 @@ void set_rml(Rml::ElementDocument* document, const char* id, const std::string& 
         element->SetInnerRML(rml_text(text));
 }
 
+bool read_osd(std::uint64_t* seq, std::string* kind, std::string* value, std::string* status) {
+    const char* env = std::getenv("ZLYME_OSD_FILE");
+    const char* path = (env != nullptr && env[0] != '\0') ? env : "/run/zlyme/osd";
+    struct stat named;
+    if (lstat(path, &named) != 0 || !S_ISREG(named.st_mode) || named.st_size <= 0 || named.st_size > 256)
+        return false;
+    const int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
+    if (fd < 0)
+        return false;
+    struct stat opened;
+    if (fstat(fd, &opened) != 0 || !S_ISREG(opened.st_mode) || opened.st_size != named.st_size) {
+        close(fd);
+        return false;
+    }
+    char buf[257];
+    const ssize_t n = read(fd, buf, 256);
+    close(fd);
+    if (n <= 0 || n != named.st_size)
+        return false;
+    buf[n] = '\0';
+    std::string body(buf, static_cast<size_t>(n));
+    std::string line;
+    *seq = 0;
+    kind->clear();
+    value->clear();
+    status->clear();
+    size_t start = 0;
+    while (start <= body.size()) {
+        const size_t end = body.find('\n', start);
+        line = body.substr(start, end == std::string::npos ? std::string::npos : end - start);
+        if (line.compare(0, 4, "seq=") == 0)
+            *seq = static_cast<std::uint64_t>(std::strtoull(line.c_str() + 4, nullptr, 10));
+        else if (line.compare(0, 5, "kind=") == 0)
+            *kind = line.substr(5);
+        else if (line.compare(0, 6, "value=") == 0)
+            *value = line.substr(6);
+        else if (line.compare(0, 7, "status=") == 0)
+            *status = line.substr(7);
+        if (end == std::string::npos)
+            break;
+        start = end + 1;
+    }
+    return *seq != 0;
+}
+
+void seed_osd() {
+    std::uint64_t seq = 0;
+    std::string kind;
+    std::string value;
+    std::string status;
+    if (read_osd(&seq, &kind, &value, &status))
+        osd_seq_seen = seq;
+}
+
+void take_osd() {
+    std::uint64_t seq = 0;
+    std::string kind;
+    std::string value;
+    std::string status;
+    if (!read_osd(&seq, &kind, &value, &status))
+        return;
+    if (seq == osd_seq_seen)
+        return;
+    osd_seq_seen = seq;
+    if (model.screen == Screen::Quick)
+        return;
+    if (kind != "volume" && kind != "brightness")
+        return;
+    const std::string title = kind == "brightness" ? "Brightness" : "Volume";
+    if (status != "ok") {
+        show_hud(title, "failed", -1);
+        return;
+    }
+    const int number = osd_percent(value);
+    if (number < 0) {
+        show_hud(title, "failed", -1);
+        return;
+    }
+    const std::string shown = value.find('%') == std::string::npos ? value + "%" : value;
+    show_hud(title, shown, number);
+}
+
 int saved_number(const std::string& text) {
     const std::string prefix = "saved ";
     if (text.compare(0, prefix.size(), prefix) != 0)
@@ -3380,6 +3892,23 @@ int saved_number(const std::string& text) {
             return -1;
     }
     return text.size() == prefix.size() ? -1 : value;
+}
+
+int osd_percent(const std::string& text) {
+    std::string digits = text;
+    if (!digits.empty() && digits.back() == '%')
+        digits.pop_back();
+    if (digits.empty() || digits.size() > 3)
+        return -1;
+    int value = 0;
+    for (char ch : digits) {
+        if (ch < '0' || ch > '9')
+            return -1;
+        value = value * 10 + (ch - '0');
+        if (value > 100)
+            return -1;
+    }
+    return value;
 }
 
 bool command_pending(const std::string& line) {
@@ -3532,6 +4061,8 @@ void show_screen(Rml::ElementDocument* document) {
 #ifdef ZLYME_UI_HOST_TEST
     list_builds += 1;
 #endif
+    if (model.screen == Screen::SettingsPage)
+        request_settings_page(active_worker);
     paint_rail(document);
     auto page = [&](const char* id, bool on) {
         if (Rml::Element* element = document->GetElementById(id))
@@ -3546,7 +4077,9 @@ void show_screen(Rml::ElementDocument* document) {
     page("details", model.screen == Screen::Details);
     page("status", model.screen == Screen::Status);
     page("quick", model.screen == Screen::Quick);
+    page("tools", model.screen == Screen::Tools);
     page("settings", model.screen == Screen::Settings);
+    page("settings-page", model.screen == Screen::SettingsPage);
     page("appearance", model.screen == Screen::Appearance);
     page("about", model.screen == Screen::About);
     page("storage", model.screen == Screen::Storage);
@@ -3567,7 +4100,8 @@ void show_screen(Rml::ElementDocument* document) {
     const bool settings_section = model.screen == Screen::Settings || model.screen == Screen::Appearance ||
                                   model.screen == Screen::About || model.screen == Screen::Storage ||
                                   model.screen == Screen::Controllers ||
-                                  model.screen == Screen::ControllerValues;
+                                  model.screen == Screen::ControllerValues ||
+                                  model.screen == Screen::SettingsPage;
     const bool rail = model.focus == Focus::Rail;
     if (Rml::Element* stage = document->GetElementById("stage"))
         stage->SetClass("rail-focus", rail);
@@ -3582,6 +4116,11 @@ void show_screen(Rml::ElementDocument* document) {
     if (Rml::Element* nav = document->GetElementById("rail-settings")) {
         nav->SetClass("active", settings_section);
         nav->SetClass("focused", rail && settings_section);
+    }
+    if (Rml::Element* nav = document->GetElementById("rail-tools")) {
+        nav->SetClass("unavailable", false);
+        nav->SetClass("active", model.screen == Screen::Tools);
+        nav->SetClass("focused", rail && model.screen == Screen::Tools);
     }
     std::string heading = "Zlyme";
     std::string count;
@@ -3613,8 +4152,14 @@ void show_screen(Rml::ElementDocument* document) {
             heading = "Games";
     } else if (model.screen == Screen::Quick)
         heading = "Quick";
+    else if (model.screen == Screen::Tools)
+        heading = "Tools";
     else if (model.screen == Screen::Settings)
         heading = "Settings";
+    else if (model.screen == Screen::SettingsPage)
+        heading = model.settings_page == 4 ? "Network" : model.settings_page == 5 ? "Audio"
+                  : model.settings_page == 6                                         ? "System"
+                                                                                     : "Update";
     else if (model.screen == Screen::Appearance)
         heading = "Appearance";
     else if (model.screen == Screen::About)
@@ -3685,10 +4230,12 @@ void show_screen(Rml::ElementDocument* document) {
         row->SetClass("selected", model.screen == Screen::Home && model.row == 3);
     if (Rml::Element* body = document->GetElementById("quick-body"))
         body->SetInnerRML(quick_panel());
-    if (Rml::Element* body = document->GetElementById("settings-body")) {
-        body->SetInnerRML(list_row("Appearance", model.row == 0) + list_row("About", model.row == 1) +
-                          list_row("Storage", model.row == 2) + list_row("Controllers", model.row == 3));
-    }
+    if (Rml::Element* body = document->GetElementById("settings-body"))
+        body->SetInnerRML(settings_rml());
+    if (Rml::Element* body = document->GetElementById("tools-body"))
+        body->SetInnerRML(tools_rml());
+    if (Rml::Element* body = document->GetElementById("settings-page-body"))
+        body->SetInnerRML(settings_page_rml());
     if (Rml::Element* body = document->GetElementById("appearance-body"))
         body->SetInnerRML("<div class=\"line\">Animations on</div><div class=\"line\">Theme default</div>");
     if (Rml::Element* body = document->GetElementById("about-body"))
@@ -3734,6 +4281,8 @@ void show_screen(Rml::ElementDocument* document) {
         if (Rml::Element* art = document->GetElementById("game-art")) {
             art->SetAttribute("src", game_show ? game_path : "");
             art->SetClass("hidden", !game_show);
+            if (game_show)
+                fit_game_art(art, game_path);
         }
     }
     frame_painted = false;
@@ -3825,8 +4374,12 @@ const char* screen_name() {
         return "status";
     if (model.screen == Screen::Quick)
         return "quick";
+    if (model.screen == Screen::Tools)
+        return "tools";
     if (model.screen == Screen::Settings)
         return "settings";
+    if (model.screen == Screen::SettingsPage)
+        return "settings-page";
     if (model.screen == Screen::Appearance)
         return "appearance";
     if (model.screen == Screen::About)
@@ -4314,6 +4867,25 @@ bool drive_script() {
             pending.clear();
             continue;
         }
+        if (pending.compare(0, 6, "stick ") == 0) {
+            int x = 0;
+            int y = 0;
+            if (std::sscanf(pending.c_str() + 6, "%d %d", &x, &y) != 2)
+                return false;
+            host_stick_present = true;
+            host_stick_x = x;
+            host_stick_y = y;
+            pending.clear();
+            continue;
+        }
+        if (pending == "stick-off") {
+            host_stick_present = false;
+            host_stick_x = 0;
+            host_stick_y = 0;
+            zlyme::stick_reset(&stick_nav);
+            pending.clear();
+            continue;
+        }
         if (pending.compare(0, 5, "shot ") == 0) {
             host_shot_path = pending.substr(5);
             if (host_shot_path.empty())
@@ -4603,18 +5175,26 @@ int shell_main(int argc, char** argv) {
     std::uint64_t last_visual_change = 0;
     bool software_ready_published = false;
     start_prefs();
+    seed_osd();
     if (status == 0) {
         while (!model.quit) {
             frame_painted = false;
             take_library();
             take_playlist();
             take_controllers();
+            take_settings_page();
             if (model.screen == Screen::ControllerValues) {
                 if (!controllers_visit)
                     controllers_ready = false;
                 request_controllers(&worker);
             }
             controllers_visit = model.screen == Screen::ControllerValues;
+            if (model.screen == Screen::SettingsPage) {
+                if (!settings_page_visit)
+                    settings_page_ready = false;
+                request_settings_page(&worker);
+            }
+            settings_page_visit = model.screen == Screen::SettingsPage;
             if (hud_until != 0 && SDL_GetTicks() >= hud_until) {
                 hud_until = 0;
                 hud_kind.clear();
@@ -4639,28 +5219,10 @@ int shell_main(int argc, char** argv) {
                 dirty = true;
                 if (!quick_running.load() && !quick_reading.load() && !quick_press_pending.load())
                     quick_expect.store(false);
-                if (hud_adjust_row >= 0 && !quick_running.load() && !quick_reading.load()) {
-                    std::string saved;
-                    std::string result;
-                    {
-                        std::lock_guard<std::mutex> lock(quick_mu);
-                        saved = quick_saved[hud_adjust_row];
-                        result = quick_lines[hud_adjust_row];
-                    }
-                    const int number = saved_number(saved);
-                    const std::string kind = hud_adjust_row == 0 ? "Volume" : "Brightness";
-                    if (number >= 0 && result.find("failed") == std::string::npos &&
-                        result.find("unavailable") == std::string::npos) {
-                        const int percent = hud_adjust_row == 0 ? number : number * 10;
-                        show_hud(kind, std::to_string(percent) + "%", percent);
-                    } else if (result == "pending") {
-                        show_hud(kind, "pending", -1);
-                    } else if (result != "current" && result != "unread") {
-                        show_hud(kind, "failed", -1);
-                    }
-                    if (result != "pending" && result != "current" && result != "unread")
-                        hud_adjust_row = -1;
-                }
+                // Quick Menu sliders keep their own row result. Hardware keys
+                // publish /run/zlyme/osd, and that HUD stays outside Quick Menu.
+                if (hud_adjust_row >= 0 && !quick_running.load() && !quick_reading.load())
+                    hud_adjust_row = -1;
             }
             if (prefs_dirty.exchange(false))
                 dirty = true;
@@ -4675,9 +5237,13 @@ int shell_main(int argc, char** argv) {
                 library_retry = true;
             sync_lists();
             drain_pads(&pads, &worker);
+            take_osd();
+            sample_stick(&pads, &worker);
             if (!Backend::ProcessEvents(context, on_key, false))
                 break;
             drain_pads(&pads, &worker);
+            take_osd();
+            sample_stick(&pads, &worker);
             remember_selection();
             const bool in_lists = model.screen == Screen::Library || model.screen == Screen::Games ||
                                   model.screen == Screen::Details || model.screen == Screen::Collections ||
@@ -4881,11 +5447,15 @@ int shell_main(int argc, char** argv) {
             // hide that poll, or a scan that finished without an event.
             const bool playlist_ready_wait = playlist_state != nullptr || playlist_obsolete_state != nullptr;
             const bool controllers_wait = controllers_state != nullptr;
+            const bool settings_page_wait = settings_page_state != nullptr;
             const bool poll = worker.event_type() == 0 || worker.busy() || library_scanning.load() ||
                               library_refresh.load() || scan_ready || playlist_ready_wait || controllers_wait ||
-                              quick_expect.load() || pico_expect.load();
+                              settings_page_wait || quick_expect.load() || pico_expect.load() ||
+                              stick_nav.held != zlyme::StickAction::None;
             if (poll && (wait < 0 || wait > 50))
                 wait = 50;
+            if (wait < 0 || wait > 100)
+                wait = 100;
             if (demo && !shot && !screenshot.empty() && (wait < 0 || wait > 50))
                 wait = 50;
             if (demo && pad_input && !browse_input && (wait < 0 || wait > 50))

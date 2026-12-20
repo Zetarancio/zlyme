@@ -210,12 +210,14 @@ run_script() {
 	input=$7
 	rm -f "$work/next" "$work/next.meta"
 	PATH="$work:$PATH" \
+		ZLYME_OSD_FILE="$work/osd" \
 		ZLYME_UI_TOOL_ROOT="$work" \
 		ZLYME_SYSTEMS_DIR="${ZLYME_UI_SYSTEMS:-$ROOT/package/system/zlyme-systems}" \
 		ZLYME_UI_PREFS="${ZLYME_UI_PREFS:-$work/prefs-unused.tsv}" \
 		ZLYME_UI_RECENTS="${ZLYME_UI_RECENTS:-$work/recents-unused.tsv}" \
 		ZLYME_EXEC_CONFIRMED="${ZLYME_EXEC_CONFIRMED:-$work/no-exec-receipt}" \
 		ZLYME_UI_THEME="$ROOT/package/system/zlyme-ui/theme" \
+		ZLYME_ARTBOOK_DIR="${ZLYME_ARTBOOK_DIR:-$work/artbook}" \
 		ZLYME_UI_RENDER_DRIVER="${ZLYME_UI_RENDER_DRIVER:-software}" \
 		ZLYME_UI_INPUT="$input" \
 		ZLYME_UI_SCRIPT="$script" \
@@ -565,9 +567,11 @@ wait row=1
 key left
 wait focus=rail screen=games
 key down
+key down
 wait screen=settings focus=rail
 shell printf 'n\n' > "$CARD/Roms/Game Boy (GB)/aaa.gb" && printf '%s\n' 2 > "$GEN"
 wait serial>=2
+key up
 key up
 wait screen=games focus=rail
 batch
@@ -727,6 +731,18 @@ mkdir -p "$work/visual-card/Roms/Game Boy (GB)" \
 	/tmp/zlyme-ui-visual
 printf 'x\n' > "$work/visual-card/Roms/Game Boy (GB)/Super Mario Land.gb"
 printf 'x\n' > "$work/visual-card/Roms/Game Boy (GB)/Tetris.gb"
+mkdir -p "$work/artbook"
+python3 - "$work/artbook/(GB).png" << 'PY'
+import struct, sys, zlib
+def chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+w, h = 640, 480
+pixels = bytearray()
+for y in range(h):
+    pixels.append(0)
+    pixels.extend((20, 40, 80) * w)
+open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(bytes(pixels), 9)) + chunk(b"IEND", b""))
+PY
 mkdir -p "$work/visual-card/Roms/Game Boy (GB)/.media"
 python3 - "$work/visual-card/Roms/Game Boy (GB)/.media/Super Mario Land.png" <<'PY'
 import struct
@@ -737,7 +753,8 @@ def chunk(kind, data):
     return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
 
 # A synthetic geometric cover, not a copied ROM cover or firmware asset.
-w, h = 232, 320
+# The pane is 232x320, so a 116x320 cover has to letterbox.
+w, h = 116, 320
 pixels = bytearray()
 for y in range(h):
     pixels.append(0)
@@ -895,6 +912,7 @@ key left
 wait screen=games focus=rail row=0
 shot $visual_dir/rail-games.png
 key down
+key down
 wait screen=settings focus=rail
 key right
 wait screen=settings focus=content
@@ -909,6 +927,7 @@ shot $visual_dir/quick.png
 key back
 wait screen=settings focus=content
 key left
+key up
 key up
 key right
 wait screen=games focus=content row=0
@@ -973,7 +992,7 @@ int main(int argc, char** argv) {
         }
         ok = ok && near_pixel(systems, 380, 24, 250, 124, 8) &&
              near_pixel(games, 380, 60, 250, 124, 8) &&
-             glyph >= 24 && near_pixel(games, 410, 90, 79, 81, 49) &&
+             glyph >= 24 && near_pixel(games, 470, 90, 79, 81, 49) &&
              near_pixel(details, 85, 240, 25, 27, 32) &&
              near_pixel(details, 380, 60, 80, 39, 2) &&
              longest_action >= 40;
@@ -1027,7 +1046,8 @@ near("heading", games["heading-row"], (72, 8, 320, 42))
 near("games", games["games"], (72, 50, 320, 378))
 near("game-list", games["game-list"], (72, 50, 320, 378))
 near("game-row", games["row-0"], (72, 50, 320, 54))
-near("game-art", games["game-art"], (400, 80, 232, 320))
+near("game-art", games["game-art"], (458, 80, 116, 320))
+near("system-art", systems["system-art"], (0, 0, 640, 480))
 near("quick", quick["quick"], (72, 8, 560, 436))
 near("volume", quick["q-slider-0"], (72, 8, 560, 52))
 near("brightness", quick["q-slider-1"], (72, 68, 560, 52))
@@ -1593,6 +1613,7 @@ shot $tour/games-long.png
 key left
 wait focus=rail screen=games
 shot $tour/rail-focus.png
+key down
 key down
 key right
 wait screen=settings focus=content
@@ -2542,6 +2563,7 @@ cat > "$work/store.txt" << EOF
 wait screen=library ready=1
 key left
 key down
+key down
 key right
 wait screen=settings focus=content
 key down
@@ -2569,6 +2591,7 @@ cat > "$work/store-miss.txt" << EOF
 wait screen=library ready=1
 key left
 key down
+key down
 key right
 key down
 key down
@@ -2588,6 +2611,7 @@ printf '%s\t%s\n%s\t%s\n' "$work/store-card" uuid-same "$work/store-other" uuid-
 cat > "$work/store-amb.txt" << EOF
 wait screen=library ready=1
 key left
+key down
 key down
 key right
 key down
@@ -2609,6 +2633,7 @@ cat > "$work/store-chg.txt" << EOF
 wait screen=library ready=1
 key left
 key down
+key down
 key right
 key down
 key down
@@ -2628,6 +2653,7 @@ mkdir -p "$work/store-empty-sys"
 cat > "$work/store-catalog.txt" << EOF
 wait screen=library ready=1
 key left
+key down
 key down
 key right
 key down
@@ -2653,6 +2679,7 @@ printf '%s\t%s\n' "$work/ctrl-card" uuid-ctrl > "$work/ctrl-vol"
 cat > "$work/ctrl.txt" << EOF
 wait screen=library ready=1
 key left
+key down
 key down
 key right
 wait screen=settings focus=content
@@ -2688,6 +2715,7 @@ cat > "$work/ctrl-unavail.txt" << EOF
 wait screen=library ready=1
 key left
 key down
+key down
 key right
 key down
 key down
@@ -2713,6 +2741,7 @@ EOF
 cat > "$work/ctrl-released.txt" << EOF
 wait screen=library ready=1
 key left
+key down
 key down
 key right
 key down
@@ -2741,6 +2770,7 @@ cat > "$work/ctrl-multi.txt" << EOF
 wait screen=library ready=1
 key left
 key down
+key down
 key right
 key down
 key down
@@ -2766,6 +2796,7 @@ EOF
 cat > "$work/ctrl-bad.txt" << EOF
 wait screen=library ready=1
 key left
+key down
 key down
 key right
 key down
@@ -2793,6 +2824,7 @@ cat > "$work/ctrl-fail.txt" << EOF
 wait screen=library ready=1
 key left
 key down
+key down
 key right
 key down
 key down
@@ -2818,6 +2850,7 @@ EOF
 cat > "$work/ctrl-ctrl.txt" << EOF
 wait screen=library ready=1
 key left
+key down
 key down
 key right
 key down
@@ -2909,6 +2942,7 @@ cat > "$work/ctrl-badcal.txt" << EOF
 wait screen=library ready=1
 key left
 key down
+key down
 key right
 key down
 key down
@@ -2965,6 +2999,7 @@ EOF
 cat > "$work/ctrl-emptycal.txt" << EOF
 wait screen=library ready=1
 key left
+key down
 key down
 key right
 key down
@@ -3030,6 +3065,7 @@ chmod 0755 "$work/zlyme-gamepad-cal"
 cat > "$work/ctrl-crlf.txt" << EOF
 wait screen=library ready=1
 key left
+key down
 key down
 key right
 key down
@@ -3124,47 +3160,42 @@ wait screen=games row=0 focus=content
 key menu
 wait screen=quick
 key right
-wait screen=quick hud=volume hudvalue=45% qsaved0=saved 45
-shot $visual_dir/hud-volume.png
-boxes $visual_dir/hud-volume.boxes
+wait screen=quick qsaved0=saved 45
 key left
-wait screen=quick hud=volume hudvalue=40% qsaved0=saved 40
+wait screen=quick qsaved0=saved 40
 key down
 wait row=1
 key right
-wait screen=quick hud=brightness hudvalue=60% qsaved1=saved 6
-shot $visual_dir/hud-brightness.png
+wait screen=quick qsaved1=saved 6
 key left
-wait screen=quick hud=brightness hudvalue=50% qsaved1=saved 5
+wait screen=quick qsaved1=saved 5
 shell touch "$work/zlyme-brightness.fail"
 key right
-wait screen=quick hud=failed hudvalue=failed qsaved1=saved 5
-shot $visual_dir/hud-failed.png
+wait screen=quick qsaved1=saved 5
 shell rm -f "$work/zlyme-brightness.fail"
-shell touch "$work/zlyme-brightness.getfail"
-key right
-wait screen=quick hud=failed hudvalue=failed
-shot $visual_dir/hud-readback-failed.png
-shell rm -f "$work/zlyme-brightness.getfail"
-key up
-wait row=0
-key right
-wait hudvalue=45%
-key right
-wait hudvalue=50%
-shell sleep 1
-wait hud=volume hudvalue=50%
 key back
 wait screen=games row=0 focus=content
+wait hud=none
+shell printf '%s\n' 'seq=1' 'kind=volume' 'value=45' 'saved=45' 'effective=unknown' 'status=ok' > "$work/osd"
+wait hud=volume hudvalue=45%
+shot $visual_dir/hud-volume.png
+boxes $visual_dir/hud-volume.boxes
+shell sleep 2
 wait hud=none
 shot $visual_dir/hud-dismissed.png
 quit
 EOF
 run_script hud "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/hud.txt" key
+printf '%s\n' 'seq=9' 'kind=volume' 'value=45' 'saved=45' 'effective=unknown' 'status=ok' > "$work/osd"
+cat > "$work/hud-restart.txt" << EOF
+wait screen=library ready=1
+wait hud=none
+shell printf '%s\n' 'seq=10' 'kind=volume' 'value=50' 'saved=50' 'effective=unknown' 'status=ok' > "$work/osd"
+wait hud=volume hudvalue=50%
+quit
+EOF
+run_script hud-restart "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/hud-restart.txt" key
 [ -s "$visual_dir/hud-volume.png" ] || fail "the volume HUD screenshot was not written"
-[ -s "$visual_dir/hud-brightness.png" ] || fail "the brightness HUD screenshot was not written"
-[ -s "$visual_dir/hud-failed.png" ] || fail "the failed HUD screenshot was not written"
-[ -s "$visual_dir/hud-readback-failed.png" ] || fail "the readback-failed HUD screenshot was not written"
 [ -s "$visual_dir/hud-dismissed.png" ] || fail "the dismissed HUD screenshot was not written"
 grep -F 'hud 160 361 320 79' "$visual_dir/hud-volume.boxes" >/dev/null || fail "the volume HUD box left the approved 160,40,320 placement ($(grep '^hud ' "$visual_dir/hud-volume.boxes"))"
 
@@ -3175,12 +3206,140 @@ wait screen=library ready=1
 key menu
 wait screen=quick
 key right
-wait screen=quick hud=volume hudvalue=45% qsaved0=saved 45
+wait screen=quick qsaved0=saved 45
+key back
+wait screen=library
+wait hud=none
 quit
 EOF
 run_script hud-deferred "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/hud-deferred.txt" key
 grep -F ' qd=1 ' "$work/hud-deferred.err" >/dev/null || fail "a deferred HUD press was not queued ($(tail -n 20 "$work/hud-deferred.err"))"
 rm -f "$work/zlyme-audio.slow"
 echo "zlyme-ui hud: $visual_dir/hud-volume.png"
+
+cat > "$work/zlyme-wifi" << EOF
+#!/bin/sh
+if [ "\$1" = link ]; then
+	touch "\$0.started"
+	sleep 1
+	touch "\$0.done"
+fi
+if [ "\$1" = status ]; then
+	printf '%s\n' 'bssid=00:11:22:33:44:55' 'wpa_state=COMPLETED'
+	exit 0
+fi
+printf '%s\n' 'wifi=connected'
+EOF
+chmod 0755 "$work/zlyme-wifi"
+rm -f "$work/zlyme-wifi.started" "$work/zlyme-wifi.done"
+cat > "$work/settings-page.txt" << EOF
+wait screen=library ready=1
+key left
+wait screen=library focus=rail
+key down
+key down
+wait screen=settings focus=rail
+key right
+wait screen=settings focus=content
+key down
+key down
+key down
+key down
+wait screen=settings row=4
+key confirm
+wait screen=settings-page
+shell sh -c 'i=0; while [ ! -f "\$1.started" ] && [ "\$i" -lt 8 ]; do sleep 0.05; i=\$((i+1)); done; test -f "\$1.started" && test ! -f "\$1.done"' sh "$work/zlyme-wifi"
+key back
+wait screen=settings row=4
+quit
+EOF
+run_script settings-page "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/settings-page.txt" key
+
+mkdir -p "$work/host-tools/RetroArch.pak" "$work/host-tools/Files.pak"
+printf '#!/bin/sh\nexit 0\n' > "$work/host-tools/RetroArch.pak/launch.sh"
+printf '#!/bin/sh\nexit 0\n' > "$work/host-tools/Files.pak/launch.sh"
+cat > "$work/tools-stick.txt" << EOF
+wait screen=library ready=1
+stick 0 20000
+wait screen=library row=0 focus=content
+stick 0 0
+key left
+wait screen=library focus=rail
+stick 0 20000
+wait screen=tools focus=rail
+stick 0 0
+key right
+wait screen=tools focus=content row=0
+stick 0 20000
+wait screen=tools row=1
+stick 0 0
+stick-off
+wait screen=tools row=1
+stick -20000 0
+wait screen=tools focus=rail
+stick 0 0
+check-absent $work/next
+key menu
+wait screen=quick
+stick 0 20000
+wait screen=quick
+stick 0 0
+key back
+wait screen=tools
+quit
+EOF
+ZLYME_TOOLS_ROOT="$work/host-tools" \
+	run_script tools-stick "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/tools-stick.txt" key
+assert_no_launch "stick navigation"
+
+printf 'kind=tool\nexe=%s\n' "$work/host-tools/Files.pak/launch.sh" > "$work/ui-return"
+cat > "$work/tools-return.txt" << EOF
+wait screen=tools focus=content row=7
+boxes $visual_dir/tools-return.boxes
+quit
+EOF
+ZLYME_UI_SESSION=1 ZLYME_UI_RETURN="$work/ui-return" ZLYME_TOOLS_ROOT="$work/host-tools" \
+	run_script tools-return "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" \
+	"$work/tools-return.txt" key
+python3 - "$visual_dir/tools-return.boxes" << 'PY' || fail "Tools return left Files off screen"
+import sys
+rows = []
+selected = None
+for line in open(sys.argv[1], encoding="utf-8"):
+    parts = line.split()
+    if len(parts) == 5 and parts[0].startswith("row-"):
+        box = tuple(int(part) for part in parts[1:])
+        rows.append(box)
+print("tools return rows", rows)
+if len(rows) != 7:
+    raise SystemExit("tools return did not keep seven visible rows")
+if rows[-1][1] + rows[-1][3] > 428:
+    raise SystemExit("the last visible Tools row left the page")
+PY
+
+printf '%s\n' 'seq=20' 'kind=volume' 'value=45' 'saved=45' 'effective=unknown' 'status=ok' > "$work/osd"
+cat > "$work/osd-rapid.txt" << EOF
+wait screen=library ready=1
+wait hud=none
+shell printf '%s\n' 'seq=21' 'kind=volume' 'value=50' 'saved=50' 'effective=unknown' 'status=ok' > "$work/osd"
+shell printf '%s\n' 'seq=22' 'kind=volume' 'value=55' 'saved=55' 'effective=unknown' 'status=ok' > "$work/osd"
+wait hud=volume hudvalue=55%
+shell sleep 2
+wait hud=none
+shell printf '%s\n' 'seq=22' 'kind=volume' 'value=55' 'saved=55' 'effective=unknown' 'status=ok' > "$work/osd"
+wait hud=none
+shell printf '%s\n' 'seq=23' 'kind=brightness' 'value=failed' 'saved=-1' 'effective=unknown' 'status=failed' > "$work/osd"
+wait hud=failed
+key menu
+wait screen=quick
+wait hud=none
+shell printf '%s\n' 'seq=24' 'kind=volume' 'value=60' 'saved=60' 'effective=unknown' 'status=ok' > "$work/osd"
+wait screen=quick hud=none
+key back
+wait screen=library
+wait hud=none
+quit
+EOF
+run_script osd-rapid "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/osd-rapid.txt" key
 
 echo "zlyme-ui host ok"

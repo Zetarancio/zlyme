@@ -5,9 +5,10 @@
 </head>
 <body>
 <div id="shell">
+<img id="system-art" class="system-art hidden"/>
 <div id="rail">
 <div id="rail-games" class="nav"><img class="nav-icon" src="rail-games.png"/><div class="nav-label">Games</div></div>
-<div id="rail-tools" class="nav unavailable"><img class="nav-icon" src="rail-tools.png"/><div class="nav-label">Tools</div></div>
+<div id="rail-tools" class="nav"><img class="nav-icon" src="rail-tools.png"/><div class="nav-label">Tools</div></div>
 <div id="rail-settings" class="nav"><img class="nav-icon" src="rail-settings.png"/><div class="nav-label">Settings</div></div>
 <div id="rail-quick" class="nav"><img class="nav-icon" src="rail-quick.png"/><div class="nav-label">Quick</div></div>
 <div id="rail-status">
@@ -49,8 +50,14 @@
 <div id="quick" class="page hidden">
 <div id="quick-body"></div>
 </div>
+<div id="tools" class="page hidden">
+<div id="tools-body"></div>
+</div>
 <div id="settings" class="page hidden">
 <div id="settings-body"></div>
+</div>
+<div id="settings-page" class="page hidden">
+<div id="settings-page-body"></div>
 </div>
 <div id="appearance" class="page hidden">
 <div id="appearance-body"></div>
@@ -71,7 +78,6 @@
 <div id="volume" class="line">Volume pending</div>
 <div id="brightness" class="line">Brightness pending</div>
 </div>
-<img id="system-art" class="system-art hidden"/>
 <img id="game-art" class="game-art hidden"/>
 </div>
 <div id="footer">
