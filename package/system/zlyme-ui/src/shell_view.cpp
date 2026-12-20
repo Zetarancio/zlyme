@@ -5206,7 +5206,8 @@ int shell_main(int argc, char** argv) {
             const bool bold = Rml::LoadFontFace(theme_dir() + "/AtkinsonHyperlegible-Bold.ttf");
             if (!atkinson_family || !bold)
                 std::cerr << "zlyme-ui: Atkinson Hyperlegible was not loaded\n";
-            dejavu_family = Rml::LoadFontFace(theme_dir() + "/DejaVuSans.ttf");
+            // Atkinson does not cover every Shapes prompt.
+            dejavu_family = Rml::LoadFontFace(theme_dir() + "/DejaVuSans.ttf", true);
         }
     }
     Rml::Context* context = nullptr;
