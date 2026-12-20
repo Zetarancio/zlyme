@@ -4246,6 +4246,12 @@ void show_screen(Rml::ElementDocument* document) {
         body->SetInnerRML(list_row("Values", model.row == 0));
     if (Rml::Element* body = document->GetElementById("controller-values-body"))
         body->SetInnerRML(controllers_rml());
+    // Quick Menu shows its own level feedback. Do not retain a hardware HUD
+    // when the user enters Quick before the notice expires.
+    if (model.screen == Screen::Quick) {
+        hud_kind.clear();
+        hud_until = 0;
+    }
     paint_hud(document);
     if (model.screen == Screen::Library) {
         if (Rml::Element* list = document->GetElementById("system-list"))
