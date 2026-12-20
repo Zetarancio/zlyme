@@ -163,6 +163,73 @@ do_status() {
 	fi
 }
 
+# A read-only view of the existing BlueZ store. bluetoothctl supplies
+# candidates; only properties queried on this adapter confirm a row.
+# Do not register an agent or create a discovery session here.
+do_paired() {
+	hci=${ZLYME_BT_HCI:-/sys/class/bluetooth/hci0}
+	[ -d "$hci" ] || return 1
+	adapter=$(basename "$hci")
+	dbus=${ZLYME_BT_DBUS:-dbus-send}
+	_btctl=${ZLYME_BT_CTL:-bluetoothctl}
+	list=$(timeout 2 "$_btctl" devices Paired 2>/dev/null) || return 1
+	addresses=$(printf '%s\n' "$list" | awk '
+		$1 == "Device" && $2 ~ /^([0-9A-Fa-f][0-9A-Fa-f]:){5}[0-9A-Fa-f][0-9A-Fa-f]$/ {
+			addr = toupper($2)
+			if (!seen[addr]++) print addr
+		}
+	')
+
+	device_property() {
+		timeout 1 "$dbus" --system --print-reply --dest=org.bluez "$_path" \
+			org.freedesktop.DBus.Properties.Get \
+			string:org.bluez.Device1 string:"$1" 2>/dev/null
+	}
+
+	device_boolean() {
+		_prop=$(device_property "$1") || return 1
+		printf '%s\n' "$_prop" | sed -n 's/^ *variant *boolean \(true\|false\)$/\1/p'
+	}
+
+	printf 'address\tconnected\tname\n'
+	_n=0
+	_incomplete=0
+	while IFS= read -r _address; do
+		[ -n "$_address" ] || continue
+		_n=$((_n + 1))
+		if [ "$_n" -gt 12 ]; then
+			_incomplete=1
+			break
+		fi
+		_path=/org/bluez/$adapter/dev_$(printf '%s' "$_address" | tr ':' '_')
+		_paired=$(device_boolean Paired) || _paired=
+		case "$_paired" in
+			true) ;;
+			false) continue ;;
+			*) _incomplete=1; continue ;;
+		esac
+		_connected=$(device_boolean Connected) || _connected=
+		case "$_connected" in
+			true|false) ;;
+			*) _connected=unknown ;;
+		esac
+		# dbus-send prints string values literally. Only one complete
+		# single-line alias can be represented in this tabular view.
+		_alias=$(device_property Alias | awk '
+			NR == 2 && /^ *variant *string "[^[:cntrl:]]*"$/ {
+				sub(/^ *variant *string "/, ""); sub(/"$/, ""); name = $0
+			}
+			END { if (NR == 2 && length(name) <= 128) print name }
+		')
+		printf '%s\t%s\t%s\n' "$_address" "$_connected" "$_alias"
+	done <<EOF
+$addresses
+EOF
+	if [ "$_incomplete" = 1 ]; then
+		printf 'incomplete\n'
+	fi
+}
+
 do_agent_stop() {
 	start-stop-daemon -K -q -p "$AGENT_PID" 2>/dev/null || true
 	rm -f "$AGENT_PID"
@@ -176,8 +243,9 @@ case "${1:-}" in
 	agent) do_agent ;;
 	agent-stop) do_agent_stop ;;
 	status) do_status ;;
+	paired) do_paired ;;
 	*)
-		echo "usage: $0 {save|restore|adapter-on|adapter-off|agent|agent-stop|status}" >&2
+		echo "usage: $0 {save|restore|adapter-on|adapter-off|agent|agent-stop|status|paired}" >&2
 		exit 1
 		;;
 esac

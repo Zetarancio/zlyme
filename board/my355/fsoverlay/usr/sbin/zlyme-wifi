@@ -25,12 +25,21 @@ SOCK="${WPA_CLI_SOCK:-/var/run/wpa_supplicant}"
 WPA_CLI="wpa_cli -p ${SOCK} -i ${IFACE}"
 
 usage() {
-	echo "usage: $0 scanlist|list|enable|disable|connect|disconnect|forget|status|link|country [XX|00]" >&2
+	echo "usage: $0 scanlist|scan-details|list|profiles|enable|disable|connect|reconnect ID SSID|disconnect|forget|status|link|country [XX|00]" >&2
 	exit 1
 }
 
 cli() {
 	$WPA_CLI "$@" 2>/dev/null
+}
+
+bounded_cli() {
+	timeout 1 wpa_cli -p "$SOCK" -i "$IFACE" "$@" 2>/dev/null
+}
+
+cli_ok() {
+	_reply=$(bounded_cli "$@") || return 1
+	[ "$_reply" = OK ]
 }
 
 escape_wpa() {
@@ -82,6 +91,14 @@ do_scanlist() {
 	cli scan >/dev/null
 	sleep 2
 	cli scan_results | awk -F '\t' 'NR > 1 && $5 != "" { print $5 }' | sort -u
+}
+
+# SCAN acknowledges a request, not completion. Return the supplicant's
+# current snapshot after the same collection window as scanlist.
+do_scan_details() {
+	cli_ok scan || return 1
+	sleep 2
+	bounded_cli scan_results
 }
 
 net_services() {
@@ -152,7 +169,57 @@ do_forget() {
 }
 
 do_disconnect() {
-	cli disconnect >/dev/null
+	cli_ok disconnect
+}
+
+do_reconnect() {
+	_reconnect_id=$1
+	case "$_reconnect_id" in
+		''|*[!0-9]*|0[0-9]*) return 1 ;;
+	esac
+	[ "${#_reconnect_id}" -le 10 ] && [ "$_reconnect_id" -le 2147483647 ] || return 1
+	[ -n "$2" ] && [ "${#2}" -le 128 ] || return 1
+
+	# IDs belong to the live supplicant. Refuse an entry that changed
+	# since the list was read, and never query or rewrite credentials.
+	_profiles=$(bounded_cli list_networks) || return 1
+	printf '%s\n' "$_profiles" | ZLYME_RECONNECT_SSID="$2" awk -F '\t' -v id="$_reconnect_id" '
+		NR == 1 { header = ($0 == "network id / ssid / bssid / flags"); next }
+		NF == 4 && ("n" $1) == ("n" id) {
+			seen++
+			match_ssid = (("s" $2) == ("s" ENVIRON["ZLYME_RECONNECT_SSID"]) && $4 !~ /P2P-PERSISTENT/)
+		}
+		END { exit !(header && seen == 1 && match_ssid) }
+	' || return 1
+	cli_ok select_network "$_reconnect_id" || return 1
+
+	_try=0
+	while [ "$_try" -lt 30 ]; do
+		_status=$(bounded_cli status) || return 1
+		if printf '%s\n' "$_status" | ZLYME_RECONNECT_SSID="$2" awk -F '=' -v id="$_reconnect_id" '
+			$1 == "wpa_state" { states++; complete = ($0 == "wpa_state=COMPLETED") }
+			$1 == "id" { ids++; same_id = ($0 == "id=" id) }
+			$1 == "ssid" { names++; same_name = ($0 == "ssid=" ENVIRON["ZLYME_RECONNECT_SSID"]) }
+			END { exit !(states == 1 && ids == 1 && names == 1 && complete && same_id && same_name) }
+		'; then
+			restart_dhcp
+			return 0
+		fi
+		_try=$((_try + 1))
+		sleep 0.5
+	done
+	return 1
+}
+
+restart_dhcp() {
+	# DHCP before association gets 169.254 (same as S30wifi). Only stop
+	# the old udhcpc instance; its pidfile can outlive that process.
+	pidfile="/var/run/udhcpc.$IFACE.pid"
+	if [ -f "$pidfile" ]; then
+		start-stop-daemon -K -q -p "$pidfile" -n udhcpc 2>/dev/null || true
+		rm -f "$pidfile"
+	fi
+	udhcpc -b -i "$IFACE" -t 8 -T 2 -p "$pidfile" >/dev/null 2>&1 || true
 }
 
 do_connect() {
@@ -202,12 +269,7 @@ do_connect() {
 	cli select_network "$id" >/dev/null
 	cli save_config >/dev/null
 	wait_connected || return 1
-	# DHCP before association gets 169.254 (same as S30wifi).
-	if [ -f /var/run/udhcpc.$IFACE.pid ]; then
-		kill "$(cat /var/run/udhcpc.$IFACE.pid 2>/dev/null)" 2>/dev/null || true
-		rm -f /var/run/udhcpc.$IFACE.pid
-	fi
-	udhcpc -b -i "$IFACE" -t 8 -T 2 -p /var/run/udhcpc.$IFACE.pid >/dev/null 2>&1 || true
+	restart_dhcp
 }
 
 do_status() {
@@ -400,9 +462,8 @@ wifi_active() {
 
 apply_country_runtime() {
 	code=$1
-	iw reg set "$code" || return 1
-	out=$(cli reconfigure 2>&1) || return 1
-	printf '%s\n' "$out" | grep -qx 'OK'
+	timeout 1 iw reg set "$code" || return 1
+	cli_ok reconfigure
 }
 
 do_country() {
@@ -436,12 +497,18 @@ shift
 
 case "$ACTION" in
 	scanlist) do_scanlist ;;
+	scan-details) do_scan_details ;;
 	list) do_list ;;
+	profiles) bounded_cli list_networks ;;
 	enable) do_enable ;;
 	disable) do_disable ;;
 	connect)
 		[ $# -ge 1 ] || usage
 		do_connect "$1" "${2:-}"
+		;;
+	reconnect)
+		[ $# -eq 2 ] || usage
+		do_reconnect "$1" "$2"
 		;;
 	disconnect) do_disconnect ;;
 	forget)

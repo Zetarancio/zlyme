@@ -2,6 +2,21 @@
 <head>
 <title>Zlyme</title>
 <link type="text/rcss" href="shell.rcss"/>
+<style>
+	.search-row { display: block; padding-top: 3px; }
+	.search-name { display: block; font-size: 23px; line-height: 27px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.search-source { display: block; font-size: 14px; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	#game-picker { position: absolute; width: 100%; height: 100%; top: 0; left: 0; z-index: 9; }
+	#game-picker-shade { position: absolute; width: 100%; height: 100%; background-color: #000c; }
+	#game-picker-body { position: relative; width: 560px; margin: 55px auto; padding: 18px; background-color: var(--color-surface-raised, #191b20); }
+	.picker-draft { height: 37px; overflow: hidden; white-space: nowrap; font-size: 25px; }
+	.picker-row { display: flex; height: 44px; margin-top: 4px; }
+	.picker-key { flex: 1 1 0; text-align: center; padding-top: 7px; margin-right: 4px; background-color: var(--color-surface, #202123); }
+	.picker-key.selected { background-color: var(--color-selected, #fa7c08); color: var(--color-selected-text, #050608); }
+	.compact-theme .row { font-size: 24px; }
+	#theme-heading-badge { display: none; width: 22px; height: 22px; margin-right: 6px; image-color: var(--color-glyph); }
+	.theme-gamepad-badge #theme-heading-badge { display: block; }
+</style>
 </head>
 <body>
 <div id="shell">
@@ -26,6 +41,7 @@
 <div id="stage">
 <div id="canvas">
 <div id="heading-row">
+<img id="theme-heading-badge" src="rail-games.png"/>
 <div id="heading">Games</div>
 <div id="count"></div>
 </div>
@@ -96,6 +112,10 @@
 <div id="hud-title">Volume</div>
 <div id="hud-value"></div>
 <div id="hud-track"><div id="hud-fill"></div></div>
+</div>
+<div id="game-picker" class="hidden">
+<div id="game-picker-shade"></div>
+<div id="game-picker-body"></div>
 </div>
 <div id="session-error" class="hidden">
 <div id="session-error-shade"></div>

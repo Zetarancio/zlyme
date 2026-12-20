@@ -1,0 +1,103 @@
+#include "tool_menu.h"
+#include "launch_record.h"
+#include "shell_tools.h"
+
+#include <algorithm>
+#include <cstdlib>
+#include <fstream>
+#include <sys/stat.h>
+#include <unistd.h>
+
+namespace zlyme {
+namespace {
+
+struct Row {
+    const char* name;
+    std::string pak;
+    bool available;
+};
+
+std::vector<Row> rows() {
+    const auto* env = std::getenv("ZLYME_TOOLS_ROOT");
+    const std::string root = env && *env ? env : "/storage/Tools/my355";
+    const auto executable = [](const char* path) { return access(path, X_OK) == 0; };
+    const std::pair<const char*, bool> tools[] = {
+        {"RetroArch", executable("/usr/bin/ra-run")},
+        {"PortMaster", executable("/usr/bin/portmaster")},
+        {"USB Transfer", usb_transfer_available()},
+        {"Overlays", executable("/usr/bin/minui-list") && executable("/usr/bin/minui-presenter")},
+        {"ZcrapeGoat", executable("/usr/lib/zlyme/zcrapegoat/zcrapegoat")},
+        {"Moonlight", executable("/usr/bin/moonlight")},
+        {"Music Player", executable("/usr/lib/zlyme/music-player/musicplayer.elf")},
+        {"Files", executable("/usr/bin/vtree") || executable("/usr/share/vtree/vtree")}
+    };
+    std::vector<Row> result;
+    for (const auto& tool : tools) {
+        auto pak = root + "/" + tool.first + ".pak/launch.sh";
+        struct stat st{};
+        const bool available = tool.second && lstat(pak.c_str(), &st) == 0 && S_ISREG(st.st_mode);
+        result.push_back({tool.first, std::move(pak), available});
+    }
+    return result;
+}
+
+} // namespace
+
+std::string tool_menu(Model& model, std::string& pending_return) {
+    const auto available = rows();
+    model.list_count = static_cast<int>(available.size());
+    if (!pending_return.empty()) {
+        const auto it = std::find_if(available.begin(), available.end(),
+                                    [&](const Row& row) { return row.pak == pending_return; });
+        if (it != available.end())
+            model.row = static_cast<int>(it - available.begin());
+        pending_return.clear();
+    }
+    model.row = std::clamp(model.row, 0, model.list_count - 1);
+    model.tools_row = model.row;
+    reveal_selection(&model);
+    std::string body;
+    for (int i = model.window; i < model.list_count && i < model.window + visible_rows(Screen::Tools); ++i) {
+        const auto& row = available[static_cast<std::size_t>(i)];
+        body += std::string("<div class=\"row") + (i == model.row ? " selected" : "") + "\">" +
+                rml_text(row.name) + (row.available ? "" : " · unavailable") + "</div>";
+    }
+    return body;
+}
+
+bool launch_tool(int index) {
+    const auto available = rows();
+    if (index < 0 || static_cast<std::size_t>(index) >= available.size())
+        return false;
+    const auto& row = available[static_cast<std::size_t>(index)];
+    if (!row.available)
+        return false;
+    const char* token = std::getenv("ZLYME_UI_LAUNCH_TOKEN");
+    const char* token_file = std::getenv("ZLYME_UI_LAUNCH_TOKEN_FILE");
+    if (!token || !*token || !token_file || !*token_file)
+        return false;
+    std::ifstream token_in(token_file);
+    std::string token_line;
+    if (!std::getline(token_in, token_line) || token_line != token)
+        return false;
+    const auto* env = std::getenv("ZLYME_LAUNCH_FILE");
+    const std::string dest = env && *env ? env : "/tmp/next";
+    std::string error;
+    if (!write_launch_record(dest, row.pak, "", &error))
+        return false;
+    const std::string path = dest + ".meta";
+    std::string tmp = path + ".XXXXXX";
+    const int fd = mkstemp(tmp.data());
+    if (fd >= 0) {
+        const std::string body = std::string("token=") + token + "\nkind=tool\nexe=" + row.pak + "\n";
+        const bool written = write(fd, body.data(), body.size()) == static_cast<ssize_t>(body.size());
+        const bool closed = close(fd) == 0;
+        if (written && closed && rename(tmp.c_str(), path.c_str()) == 0)
+            return true;
+        unlink(tmp.c_str());
+    }
+    unlink(dest.c_str());
+    return false;
+}
+
+} // namespace zlyme

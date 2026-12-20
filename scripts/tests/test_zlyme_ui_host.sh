@@ -3,6 +3,7 @@
 # Requires host SDL 3, SDL3_image, FreeType, a C++17 compiler, and cmake.
 # It is not in the source CI image. No null decoder is used for visual evidence.
 set -eu
+mode=${1:-all}
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 fail() { echo "zlyme-ui host: $*" >&2; exit 1; }
 pkg-config --exists sdl3 || fail "host SDL 3 is required"
@@ -15,6 +16,7 @@ for candidate in sdl3-image SDL3_image sdl3_image; do
 done
 [ -n "$image_pc" ] || fail "host SDL3_image is required; build the selected source into a host prefix (no sudo needed)"
 pkg-config --exists freetype2 || fail "host FreeType is required"
+pkg-config --exists glib-2.0 || fail "host GLib is required"
 command -v cmake >/dev/null 2>&1 || fail "cmake is required"
 command -v timeout >/dev/null 2>&1 || fail "timeout is required"
 rmlui=$ROOT/output/build/rmlui-ba95ffe8bfb6370efb2cdcca927eaad4710c5413
@@ -31,20 +33,29 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p /tmp/zlyme-ui-visual
 visual_dir=$(mktemp -d /tmp/zlyme-ui-visual/frames.XXXXXXXX)
 echo "zlyme-ui visual evidence: $visual_dir"
+host_define=-DZLYME_UI_HOST_TEST
+[ "$mode" != --compile-only ] || host_define=
 # shellcheck disable=SC2046
-c++ -std=c++17 -Wall -Wextra -Werror -DZLYME_UI_HOST_TEST -DRMLUI_SDL_VERSION_MAJOR=3 \
+c++ -std=c++17 -Wall -Wextra -Werror $host_define -DRMLUI_SDL_VERSION_MAJOR=3 \
 	-I"$src" -I"$rmlui/Include" -I"$rmlui/Backends" \
-	$(pkg-config --cflags sdl3 "$image_pc" freetype2) \
+	$(pkg-config --cflags sdl3 "$image_pc" freetype2 glib-2.0) \
 	-o "$work/zlyme-ui" \
 	"$src/shell_model.cpp" "$src/shell_view.cpp" "$src/os_status.cpp" "$src/tool_parse.cpp" \
 	"$src/probe_result.cpp" "$src/probe_notify.cpp" "$src/library.cpp" \
 	"$src/launch_record.cpp" "$src/prefs.cpp" "$src/text_store.cpp" "$src/recents.cpp" \
 	"$src/screenshot_path.cpp" "$src/frontend_ready.cpp" "$src/session_error.cpp" "$src/tracer.cpp" \
+	"$src/shell_art.cpp" "$src/shell_games.cpp" "$src/shell_settings.cpp" "$src/settings_panel.cpp" \
+	"$src/shell_tools.cpp" "$src/usb_panel.cpp" "$src/tool_menu.cpp" "$src/theme_loader.cpp" \
+	"$src/shell_appearance.cpp" "$src/appearance_panel.cpp" \
 	"$rmlui/Backends/RmlUi_Platform_SDL.cpp" \
 	"$rmlui/Backends/RmlUi_Renderer_SDL.cpp" \
 	"$rmlui/Backends/RmlUi_Backend_SDL_SDLrenderer.cpp" \
 	"$host/librmlui.a" \
-	$(pkg-config --libs sdl3 "$image_pc" freetype2) -pthread
+	$(pkg-config --libs sdl3 "$image_pc" freetype2 glib-2.0) -pthread
+if [ "$mode" = --compile-only ]; then
+	echo "native modules compile and link ok"
+	exit 0
+fi
 command -v strings >/dev/null 2>&1 || fail "strings is required"
 strings "$work/zlyme-ui" | grep -F 'ZLYME_UI_SCRIPT' >/dev/null || fail "host build omitted the script interpreter"
 strings "$work/zlyme-ui" | grep -F 'script shell failed' >/dev/null || fail "host build omitted script shell execution"
@@ -208,6 +219,12 @@ run_script() {
 	vol=$5
 	script=$6
 	input=$7
+	shift 7
+	if [ "${1:-}" = --usb-transfer ]; then
+		set -- setsid --wait "$work/zlyme-ui" --shell "$@"
+	else
+		set -- "$work/zlyme-ui" --shell "$@"
+	fi
 	rm -f "$work/next" "$work/next.meta"
 	PATH="$work:$PATH" \
 		ZLYME_OSD_FILE="$work/osd" \
@@ -217,6 +234,8 @@ run_script() {
 		ZLYME_UI_RECENTS="${ZLYME_UI_RECENTS:-$work/recents-unused.tsv}" \
 		ZLYME_EXEC_CONFIRMED="${ZLYME_EXEC_CONFIRMED:-$work/no-exec-receipt}" \
 		ZLYME_UI_THEME="$ROOT/package/system/zlyme-ui/theme" \
+		ZLYME_UI_APPEARANCE="$work/appearance.tsv" \
+		ZLYME_UI_INSTALLED_THEMES="$work/themes" \
 		ZLYME_ARTBOOK_DIR="${ZLYME_ARTBOOK_DIR:-$work/artbook}" \
 		ZLYME_UI_RENDER_DRIVER="${ZLYME_UI_RENDER_DRIVER:-software}" \
 		ZLYME_UI_INPUT="$input" \
@@ -236,7 +255,7 @@ run_script() {
 		ZLYME_UI_STATUS_INTERVAL_MS="${ZLYME_UI_STATUS_INTERVAL_MS:-}" \
 		ZLYME_LAUNCH_FILE="$work/next" \
 		CARD="$card" GEN="$gen" VOL="$vol" LIBS="$libs" RUNTIME="$runtime" \
-		timeout 40 "$work/zlyme-ui" --shell >"$work/$name.out" 2>"$work/$name.err" && rc=0 || rc=$?
+		timeout --foreground 40 "$@" >"$work/$name.out" 2>"$work/$name.err" && rc=0 || rc=$?
 	if [ "$rc" -ne 0 ]; then
 		cp "$work/$name.err" /tmp/zlyme-host-last.err
 		fail "$name exit $rc ($(tail -n 30 "$work/$name.err"))"
@@ -258,6 +277,227 @@ assert_launch() {
 	grep -F "$rom" "$work/next" >/dev/null || fail "$label record names another game ($(cat "$work/next"))"
 	grep -F "$rom" "$work/next.meta" >/dev/null || fail "$label metadata names another game ($(cat "$work/next.meta"))"
 }
+
+feature_batch() {
+	f=$work/features
+	mkdir -p "$f/SD1/Roms/Game Boy (GB)" "$f/SD2/Roms/Game Boy (GB)" "$work/themes"
+	cp -R "$ROOT/package/system/zlyme-ui/theme/fixtures/tide" "$work/themes/tide"
+	printf '%s\n' "$f/SD1" "$f/SD2" > "$f/libs"
+	printf '%s\t%s\n' "$f/SD1" uuid-a "$f/SD2" uuid-b > "$f/vol"
+	printf '1\n' > "$f/gen"
+	touch "$f/SD1/Roms/Game Boy (GB)/0 Start.gb" "$f/SD1/Roms/Game Boy (GB)/Élan.gb" \
+		"$f/SD2/Roms/Game Boy (GB)/Élan.gb"
+	cat > "$f/games" << EOF
+wait screen=library ready=1
+wait theme=default
+shot $visual_dir/feature-default.png
+pad search
+wait picker=keyboard
+pad right
+pad right
+pad right
+pad right
+pad confirm
+pad aux
+wait screen=search searchcount=2
+boxes $visual_dir/feature-search.boxes
+pad down
+wait row=1
+pad confirm
+wait screen=details held=0
+pad back
+wait screen=search row=1
+pad back
+wait screen=library row=0
+pad confirm
+wait screen=games ready=1 row=0
+pad aux
+wait picker=alphabet
+pad right
+pad right
+pad right
+pad right
+pad confirm
+wait screen=games row=1 picker=none
+pad back
+wait screen=library
+pad left
+pad down
+pad down
+wait screen=settings focus=rail
+pad right
+pad confirm
+wait screen=appearance
+pad confirm
+wait theme=tide
+shot $visual_dir/feature-tide.png
+pad back
+wait screen=settings row=0
+quit
+EOF
+	run_script features-games "$f/SD1" "$f/libs" "$f/gen" "$f/vol" "$f/games" pad
+	grep -F 'ident=Roms/Game Boy (GB)/Élan.gb@uuid-b' "$work/features-games.err" >/dev/null ||
+		fail "search did not open Details for the matching second card"
+	python3 - "$visual_dir" <<'PY'
+from pathlib import Path
+from PIL import Image
+import sys
+root = Path(sys.argv[1])
+def bg(name):
+    return Image.open(root / name).convert("RGB").getpixel((631, 329))
+assert bg("feature-default.png") == (0, 0, 0), bg("feature-default.png")
+assert bg("feature-tide.png") == (9, 23, 27), bg("feature-tide.png")
+boxes = {line[0]: tuple(map(int, line[1:])) for line in
+         map(str.split, (root / "feature-search.boxes").read_text().splitlines()) if len(line) == 5}
+for row in range(2):
+    _, y, _, h = boxes[f"search-row-{row}"]
+    _, name_y, _, name_h = boxes[f"search-name-{row}"]
+    _, source_y, _, source_h = boxes[f"search-source-{row}"]
+    assert y <= name_y < name_y + name_h <= source_y < source_y + source_h <= y + h
+PY
+	mv "$work/themes/tide" "$work/tide-outside"
+	ln -s "$work/tide-outside" "$work/themes/tide"
+	printf '%s\n' 'wait screen=library ready=1 theme=default' quit > "$f/fallback"
+	run_script features-fallback "$f/SD1" "$f/libs" "$f/gen" "$f/vol" "$f/fallback" key
+	grep -q tide "$work/appearance.tsv" || fail "fallback overwrote the saved theme"
+
+	cat > "$work/zlyme-wifi" <<'EOF'
+#!/bin/sh
+case "$1" in
+link) printf 'wifi=%s\n' "$(cat "$0.link")" ;;
+country) printf 'IT\n' ;;
+profiles) printf 'network id / ssid / bssid / flags\n7\tHome\tany\t\n' ;;
+scan-details) printf 'bssid / frequency / signal level / flags / ssid\n00:11:22:33:44:55\t2412\t-42\t[WPA2]\tLocal\n' ;;
+reconnect)
+	[ "$2" = 7 ] && [ "$3" = Home ] || exit 1
+	printf 'connected\n' > "$0.link" ;;
+disconnect) printf 'disconnected\n' > "$0.link" ;;
+*) exit 1 ;;
+esac
+EOF
+	printf 'disconnected\n' > "$work/zlyme-wifi.link"
+	cat > "$work/zlyme-audio" <<'EOF'
+#!/bin/sh
+case "$1" in
+get) [ ! -f "$0.no-get" ] && cat "$0.pref" ;;
+status) printf 'sink: codec\nstate: available\n' ;;
+list) printf 'codec\tSpeaker\nhdmi\tHDMI (unavailable: no output)\n' ;;
+set)
+	printf '%s\n' "$2" >> "$0.writes"
+	[ "$2" = codec ] || exit 1
+	printf 'codec\n' > "$0.pref" ;;
+*) exit 1 ;;
+esac
+EOF
+	printf 'auto\n' > "$work/zlyme-audio.pref"
+	chmod +x "$work/zlyme-audio" "$work/zlyme-wifi"
+	cat > "$f/settings" <<EOF
+wait screen=library ready=1
+key left
+key down
+key down
+key right
+key down
+key down
+key down
+key down
+wait screen=settings row=4
+key confirm
+wait settings=Network
+key confirm
+wait settings=Wi-Fi networks
+key down
+key down
+key down
+key confirm
+wait settings-result=verified
+key back
+wait settings=Network
+key back
+wait screen=settings row=4
+key down
+key confirm
+wait settings=Audio
+key down
+key down
+key confirm
+wait settings-result=verified
+key down
+key confirm
+wait settings-result=failed
+shell touch "$work/zlyme-audio.no-get"
+key up
+key confirm
+wait settings-result=failed
+quit
+EOF
+	run_script features-settings "$f/SD1" "$f/libs" "$f/gen" "$f/vol" "$f/settings" key
+	grep -qx connected "$work/zlyme-wifi.link" || fail "saved profile was not associated"
+	grep -qx codec "$work/zlyme-audio.pref" || fail "failed HDMI write did not retain the verified sink"
+	[ "$(wc -l < "$work/zlyme-audio.writes")" -eq 2 ] || fail "unreadable sink preference still permitted a write"
+	mkdir -p "$f/owner"
+	cat > "$f/owner/wpa_cli" <<'EOF'
+#!/bin/sh
+shift 4
+if [ "$1" = list_networks ]; then
+	printf 'network id / ssid / bssid / flags\n7\t01\tany\t\n'
+else
+	printf '%s\n' "$*" > "$0.unexpected"
+	exit 1
+fi
+EOF
+	chmod +x "$f/owner/wpa_cli"
+	if PATH="$f/owner:$PATH" "$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-wifi" reconnect 7 1; then
+		fail "owner accepted the wrong numeric-looking SSID"
+	fi
+	[ ! -e "$f/owner/wpa_cli.unexpected" ] || fail "owner attempted to select the wrong profile"
+	cat > "$work/zlyme-usb-transfer" <<'EOF'
+#!/bin/sh
+case "$1" in
+status)
+	state=$(cat "$0.state")
+	printf 'state=%s\n' "$state"
+	case "$state" in
+	waiting) printf 'host=unbound\nresponder=running\n' ;;
+	bound) printf 'host=configured\nresponder=running\n' ;;
+	esac ;;
+start-owned) printf 'waiting\n' > "$0.state" ;;
+stop-owned)
+	if [ -f "$0.failed" ]; then
+		rm "$0.failed"
+		exit 1
+	fi
+	# Stop verified the caller under its lock. An unrelated PAK can
+	# start before the frontend's subsequent status sample.
+	touch "$0.stopped"
+	printf 'bound\n' > "$0.state" ;;
+*) exit 1 ;;
+esac
+EOF
+	chmod +x "$work/zlyme-usb-transfer"
+	printf 'off\n' > "$work/zlyme-usb-transfer.state"
+	touch "$work/zlyme-usb-transfer.failed"
+	cat > "$f/usb" <<EOF
+wait screen=usb usb=off
+key confirm
+wait usb=waiting
+shell printf 'bound\n' > "$work/zlyme-usb-transfer.state"
+wait usb=bound
+key back
+wait screen=usb usb=failed
+key back
+wait usb=off
+EOF
+	run_script features-usb "$f/SD1" "$f/libs" "$f/gen" "$f/vol" "$f/usb" key --usb-transfer
+	[ -f "$work/zlyme-usb-transfer.stopped" ] || fail "USB tool returned before verified Stop"
+	grep -qx bound "$work/zlyme-usb-transfer.state" || fail "USB tool disturbed the next owner's transfer"
+	echo "feature batch: themes, Games, Settings and USB Transfer ok"
+}
+
+if [ "$mode" = --features ]; then
+	feature_batch
+	exit 0
+fi
 
 # A. Keyboard: a replaced card must not launch the game now sitting on the old row.
 # Recovery and the later launch stay in that same process.
@@ -3397,115 +3637,5 @@ if elapsed >= 1400:
     raise SystemExit("elapsed %d ms" % elapsed)
 PY
 
-# Audio Settings changes the OS sink preference. It does not adjust volume.
-cat > "$work/zlyme-audio" << 'EOF'
-#!/bin/sh
-pref=$0.pref
-[ -f "$pref" ] || printf '%s\n' auto > "$pref"
-if [ "$1" = get ]; then
-	cat "$pref"
-	exit 0
-fi
-if [ "$1" = set ]; then
-	case "$2" in
-	auto|codec|hdmi|bt) printf '%s\n' "$2" > "$pref"; printf 'preference: %s\n' "$2"; exit 0 ;;
-	esac
-	exit 1
-fi
-if [ "$1" = status ]; then
-	touch "$0.status"
-	printf 'sink: codec\npreference: %s\nstate: available\nvolume: 40\n' "$(cat "$pref")"
-	exit 0
-fi
-if [ "$1" = getSystemVolume ]; then
-	printf '%s\n' 40
-	exit 0
-fi
-exit 1
-EOF
-chmod 0755 "$work/zlyme-audio"
-printf '%s\n' auto > "$work/zlyme-audio.pref"
-rm -f "$work/zlyme-audio.status"
-cat > "$work/audio-pref.txt" << EOF
-wait screen=library ready=1
-key left
-wait screen=library focus=rail
-key down
-key down
-wait screen=settings focus=rail
-key right
-wait screen=settings focus=content
-key down
-key down
-key down
-key down
-key down
-wait screen=settings row=5
-key confirm
-wait screen=settings-page
-key right
-yield
-shell sleep 2
-yield
-shell grep -qx codec "$work/zlyme-audio.pref"
-key left
-yield
-shell sleep 2
-yield
-shell grep -qx auto "$work/zlyme-audio.pref"
-key back
-wait screen=settings row=5
-quit
-EOF
-run_script audio-pref "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/audio-pref.txt" key
-[ "$(cat "$work/zlyme-audio.pref")" = auto ] || fail "Audio Settings did not restore the sink preference"
-printf '%s\n' hdmi > "$work/zlyme-audio.pref"
-cat > "$work/zlyme-audio" << 'EOF'
-#!/bin/sh
-pref=$0.pref
-if [ "$1" = get ]; then
-	exit 1
-fi
-if [ "$1" = set ]; then
-	printf '%s\n' "$2" > "$pref"
-	exit 0
-fi
-if [ "$1" = status ]; then
-	printf 'sink: codec\npreference: hdmi\nstate: available\nvolume: 40\n'
-	exit 0
-fi
-if [ "$1" = getSystemVolume ]; then
-	printf '%s\n' 40
-	exit 0
-fi
-exit 1
-EOF
-chmod 0755 "$work/zlyme-audio"
-cat > "$work/audio-pref-fail.txt" << EOF
-wait screen=library ready=1
-key left
-wait screen=library focus=rail
-key down
-key down
-wait screen=settings focus=rail
-key right
-wait screen=settings focus=content
-key down
-key down
-key down
-key down
-key down
-wait screen=settings row=5
-key confirm
-wait screen=settings-page
-key right
-yield
-shell sleep 2
-yield
-shell grep -qx hdmi "$work/zlyme-audio.pref"
-quit
-EOF
-run_script audio-pref-fail "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/audio-pref-fail.txt" key
-[ "$(cat "$work/zlyme-audio.pref")" = hdmi ] || fail "a failed preference read still wrote a new sink"
-
+feature_batch
 echo "zlyme-ui host ok"

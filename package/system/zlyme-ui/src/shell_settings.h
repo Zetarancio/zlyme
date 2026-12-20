@@ -1,0 +1,46 @@
+#pragma once
+
+#include "os_status.h"
+
+#include <atomic>
+#include <string>
+#include <vector>
+
+namespace zlyme {
+
+enum class SettingsSection { Network, WifiNetworks, WifiCountry, Bluetooth, Audio, System, Timezone, Update };
+
+enum class SettingsActionKind {
+    None, Open, WifiScan, WifiReconnect, WifiDisconnect, WifiSetCountry,
+    AudioSetSink, SystemSetTimezone
+};
+
+struct SettingsAction {
+    SettingsActionKind kind = SettingsActionKind::None;
+    SettingsSection section = SettingsSection::Network;
+    std::string value;
+    // Escaped SSID from the owner, used with the saved profile ID.
+    std::string expected{};
+};
+
+struct SettingsRow {
+    std::string title;
+    std::string detail;
+    SettingsAction action;
+};
+
+enum class SettingsOutcome { Read, Verified, Failed, Partial, Cancelled };
+
+struct SettingsResult {
+    SettingsSection section = SettingsSection::Network;
+    std::vector<SettingsRow> rows;
+    SettingsOutcome outcome = SettingsOutcome::Read;
+    std::string message;
+};
+
+// Synchronous, worker-only. Open is navigation and needs only read_settings
+// for the destination. Actions return a refreshed snapshot of their section.
+SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel = nullptr);
+SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* cancel = nullptr);
+
+}  // namespace zlyme

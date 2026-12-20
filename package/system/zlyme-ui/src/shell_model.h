@@ -24,12 +24,14 @@ enum class Screen {
     Controllers,
     ControllerValues,
     Tools,
-    SettingsPage
+    SettingsPage,
+    Search,
+    Usb
 };
 
 constexpr int kHomeCount = 4;
 
-enum class Action { Up, Down, Left, Right, Confirm, Back, Menu, Quit, Tick };
+enum class Action { Up, Down, Left, Right, Confirm, Back, Menu, Search, Aux, Quit, Tick };
 
 // Rail focus and content focus are one field. The selected row is the
 // content identity and is not a second focus machine.
@@ -57,6 +59,7 @@ struct Model {
     int collection_index = 0;
     int collection_row = 0;
     int recents_row = 0;
+    int search_row = 0;
     // Where Quick Menu was opened from. Closing it returns here.
     Screen quick_from = Screen::Library;
     Focus quick_from_focus = Focus::Content;

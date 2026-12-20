@@ -378,6 +378,8 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
                 model->row = model->collection_row;
             else if (model->back_screen == Screen::Recents)
                 model->row = model->recents_row;
+            else if (model->back_screen == Screen::Search)
+                model->row = model->search_row;
             remember_games(model);
         }
         return;

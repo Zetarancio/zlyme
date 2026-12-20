@@ -450,6 +450,12 @@ Launch confirmation and recents, 2026-12-16. This does not close 21D, 21E, or 21
 
 Do not treat host prototype success as device acceptance. Preserve accepted Phase 20 contracts, particularly corrected PortMaster game-library versus engine-root selection, PPSSPP 2.0 SDL3 KMS and save binds, and the release-specific U-Boot migration. No unrelated kernel, boot or emulator updates. Keep historical limitations in Phase 20 rather than converting missing fixtures to accepted results. Avoid copying restricted NextUI implementation; review provenance and licenses before importing any code or asset. Seven optional future theme concepts are deferred until after stable native API/cutover; no duplicate controls or frontend-specific OS state. Existing neutral ROMs, BIOS, Saves, Collections and app state retain their owners. No destructive migration before its separate approval.
 
+## Feature implementation first
+
+The maintainer stopped the intermediate clean build on 2026-12-20. Finish the native frontend workflows and legacy dependency removal with focused host and package checks. Do not start a clean/full firmware build, produce or install an OTA, flash the Flip or dispatch a firmware workflow before feature completion or explicit maintainer authorization. This supersedes the earlier candidate-first schedule below. When authorized, inspect the clean local candidate before device acceptance. The final GitHub build, merge and publication remain separate release gates.
+
+This source batch adds a manifest-based theme foundation, persistent Appearance settings, name search and alphabet jump, native Wi-Fi and audio actions, time zone changes and log status, and USB Transfer in the native PAK session. The [capability record](phase-21-capability-record.md) owns the remaining implementation gaps. None of these changes was installed on the Flip. 21C, 21F and 21G stay open.
+
 ## Consolidation before further screen expansion
 
 The maintainer authorizes an earlier development cutover within Phase 21. Follow engineering principle 27 (expand, migrate, contract). This changes the sequencing, not the acceptance bar or published firmware. The current development baseline and released main are distinct. Architecture and Maintenance reconciliation is accepted. Continue the bounded runtime extraction before new features or broad refactoring; maintain current-document ownership as the source changes. The earlier discovery and implementation records describe their recorded checkpoints, not the remaining sequence.

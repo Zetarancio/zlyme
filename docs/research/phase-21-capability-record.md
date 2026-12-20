@@ -34,7 +34,7 @@ Exact parity with NextUI is not a requirement. A disposition is a plan, and the 
 | games.recents, fe.recents | redesign | 21E, 21H | State `st.fe.recents`. |
 | games.favorites | open | 21E | `dec.favorites`. |
 | games.resume, fe.resume, fe.autoresume | open | 21E | `dec.resume`. Candidate to retire. |
-| games.artwork, fe.art | keep | 21E | Art Book `(TAG).png` stays in that package. ZcrapeGoat `.media/<file>.png` stays beside the ROM. Folder backgrounds are not wired. |
+| games.artwork, fe.art | keep | 21E | Art Book `(TAG).png` stays in that package. ZcrapeGoat `.media/<file>.png` stays beside the ROM. The native shell can enable `bglist.png` or `bg.png` beside the selected ROM. |
 | games.aliases, fe.alias, fe.ext | keep | 21E | `map.txt` is applied. The launcher tables live in `zlyme-systems`. No new cores. The 2026-12-13 inventory did not wire launch. Correction, 2026-12-14: the host shell can write a `ZLYME1` record and name an installed core in the companion file. That is not a device session. |
 | games.playlists, fe.cue | open | 21E | A cue or m3u is one row and its companion disc is hidden. Native Details lists a bounded set of validated m3u members and says when more cannot be shown. Launch still uses the playlist path. Individual-disc launch is a separate 21E gate. |
 | fe.empty | open | 21E | The predicate was not read line by line. |
@@ -43,7 +43,7 @@ Exact parity with NextUI is not a requirement. A disposition is a plan, and the 
 | games.preferences, fe.prefs | redesign | 21F, 21H | State `st.fe.prefs`. MENU+Y is replaced by the new menu. |
 | games.launch | replace | 21C1, 21C3 | The shell can write the existing ZLYME1 record. The supervisor still owns preparation and cleanup. A device launch is not accepted. |
 | games.vtree-select | app | 21G | VTree is the Files tool. |
-| games.search | open | 21E | No firmware search exists. A new feature, not parity. |
+| games.search | native source | 21E | Name search folds case and accents and selects the exact result by catalog publication; source and system remain distinct. X jumps to the first matching initial in supported lists. No Flip acceptance. |
 | fe.select | n/a | none | The quickswitcher screen is replaced. |
 | fe.menu | redesign | 21F | The approved Quick Menu. |
 | fe.chords | keep | 21F | X resumes, power sleeps, MENU is the brightness modifier. FN1–FN3 do not exist on the Flip. |
@@ -71,22 +71,22 @@ The nine approved Appearance removals stay removed: text size, show battery perc
 
 | id | disposition | gate | note |
 | --- | --- | --- | --- |
-| set.g.appearance | redesign | 21A4, 21F | Font, weight, palette, colors, recents row, folder backgrounds, prompts. `dec.theme-colors`. Correction, 2026-12-15: the shell default is Atkinson Hyperlegible and the roles in `package/system/zlyme-ui/theme/COLOR-PROVENANCE`. The other palettes stay deferred. |
-| set.g.wifi, set.wifi.scan, set.wifi.country | keep | 21F | `zlyme-wifi`. |
-| set.g.bluetooth, set.bt.discover | keep | 21F | BlueZ menus. |
+| set.g.appearance | redesign | 21A4, 21F | Native control owns theme, two bundled font families, weight, theme or Zlyme palette, Recents, folder backgrounds and prompt style. The 19 inherited palettes need per-palette redistribution attribution; no custom picker or arbitrary theme RML/assets in API 1. |
+| set.g.wifi, set.wifi.scan, set.wifi.country | keep | 21F | Native `zlyme-wifi` scan snapshots, link, saved profiles, reconnect/disconnect and a bounded country choice list. Joining a new secured network still needs an owner-side secret transport and a separate draft path. |
+| set.g.bluetooth, set.bt.discover | keep | 21F | Native shows paired and connected state. Discovery and pairing need an owned BlueZ discovery lifetime and remain open. |
 | set.bt.rate | open | 21F | `dec.btrate`. Candidate to retire. |
 | set.g.proxy | keep | 21F | `zlyme-proxy`. |
 | set.g.passwords | keep | 21F | `zlyme-ssh-auth`, `zlyme-samba-auth`, Syncthing's own GUI. |
 | set.about | open | 21F | `dec.about`. |
 | set.g.display, set.hdmi | keep | 21F, 21I | `zlyme-ctl`, `zlyme-hdmi`. |
-| set.g.audio | redesign | 21F | New presentation over `zlyme-audio set`. |
+| set.g.audio | redesign | 21F | Native sink rows call `zlyme-audio set`, read back the saved preference and report the active route separately. |
 | set.g.controllers, set.sticks | keep | 21F | Native Controllers opens read-only Values from `zlyme-input status` and `zlyme-gamepad-cal show`. Test Sticks, calibration, deadzone, rumble, `zlyme-input release`, and `reclaim` stay open. |
 | set.g.cleanup | keep | 21F, 21H | `zlyme-game-cleanup`. Known issue K2. |
 | set.g.ra, set.ra | redesign | 21F, 21H | Account state leaves the mixed settings file. Q1, `dec.ra-offline`. |
 | set.g.storage | keep | 21C3, 21F | Native Storage lists published library roots and volume identity. `zlyme-library-populate` and `zlyme-portmaster-root` stay the card helpers. Format and eject stay 21H. |
 | set.eject | keep, with a fix | 21H | Known issue K1. |
 | set.g.format, set.format | keep | 21H | `zlyme-storage-format`. |
-| set.g.misc | keep | 21F | LED, sleep, clock, timezone, haptics. `dec.idle`. |
+| set.g.misc | keep | 21F | Native System can select a packaged timezone and show requested and active logs. Boot-log writes, LED, sleep policy, time format and haptics remain open. |
 | set.sleep | open | 21I | Charging exceptions were not traced. |
 | set.g.boot | keep | 21C2 | GPU, undervolt, ZRAM, OTG, HDMI port, second SD, logs. |
 | set.g.backup, set.backup | redesign | 21H | Q3 decided. Credentials stay in the configuration archive. Staged restore. K3 remains until 21H. |
@@ -101,8 +101,8 @@ The nine approved Appearance removals stay removed: text size, show battery perc
 | id | disposition | gate | note |
 | --- | --- | --- | --- |
 | tool.settings | redesign | 21F | A rail, not a Tool tile. |
-| tool.usb | redesign the screen; command stays | 21G | Native screens over `zlyme-usb-transfer`. Presenter retires. |
-| tool.overlays | redesign the screen | 21G | Native catalogue and install. List and presenter retire. |
+| tool.usb | redesign the screen; command stays | 21G | Native status, Start and verified Stop over `zlyme-usb-transfer`; existing PAK group and detached reaper stay. Presenter remains for the legacy frontend. Device attachment and teardown still need acceptance. |
+| tool.overlays | redesign the screen | 21G | The existing shell PAK combines download, selection and assignment; its catalog can fall back to insecure TLS and has no independent verified list/preview/install contract. Native integration needs a bounded verified catalog and library-identity revalidation before assignment. List and presenter retire only after their callers do. |
 | tool.zcrapegoat | app; presentation is replace | 21G | Keep the MIT-licensed tool behavior. Apostrophe presentation retires. |
 | tool.moonlight | app; UI provenance open | 21G | Engine stays. Native screens wait on the prebuilt UI and pairing-state provenance. |
 | tool.music | app; SDK coupling is replace | 21G | Keep playback and podcasts. Remove NextUI SDK calls without an engine rewrite. |

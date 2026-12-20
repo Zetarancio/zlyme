@@ -12,9 +12,9 @@ Phase 18 is closed, 2026-11-21, after `zlyme44.5` was published and this documen
 
 ## Next action
 
-The maintainer reports that the native development OTA booted ZlymeUI on the Flip. SSH on 2026-12-20 read `/boot/zlyme` as `1505a51463fdf826b49763845016a481127650b4698498854da158589105ff07` and `/usr/share/zlyme/version` as `zlyme21-dev (2026-12-19)`. That is an installed-root identity, not full hardware acceptance. Immediate work is hardware-driven correction and acceptance of the native UI, then bounded Tools and Settings integration. The [Phase 21 plan](research/phase-21-plan.md#consolidation-before-further-screen-expansion) owns the detailed sequence.
+Phase 21 is feature-implementation-first: complete the native Games, theme, Settings and Tools workflows and remove legacy dependencies as their replacements become ready. No intermediate clean firmware build or OTA. Prepare the next local candidate for inspection and device acceptance after feature implementation, or on explicit maintainer authorization. The Flip stays on the earlier native development image. See the [Phase 21 plan](research/phase-21-plan.md#feature-implementation-first).
 
-The GitHub Build workflow still validates the NextUI product defconfig. The final clean GitHub build belongs to the later zlyme45 release gate. Until the development cutover, NextUI remains the product boot frontend. Released main and zlyme44.6 stay unchanged.
+The final GitHub build and publication belong to the separately approved zlyme45 release gate. NextUI remains the product boot frontend; released `main` and zlyme44.6 stay unchanged.
 
 21A is accepted for planning. 21B is implemented, but the complete SDL3 snapshot and native product root have not been accepted on the Flip. 21C–21F remain open. After development cutover, consolidate shared native components and complete 21D–21G, data migration (21H), integrated hardware acceptance including HDMI (21I), final legacy-absence audit (21J1), and final contract reconciliation (21J2). No intermediate merge or public Phase 21 release. 21J3, device installation and zlyme45 publication retain their separate authorizations.
 
