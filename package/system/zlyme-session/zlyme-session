@@ -498,6 +498,14 @@ zlyme_before_pak() {
 		ensure_compat_home || return 1
 		return 0
 	fi
+	if [ "${nt_kind:-}" = tool ]; then
+		[ -z "${native_rom:-}" ] && [ -z "$2" ] || return 1
+		[ "$1" = "${exe:-}" ] || return 1
+		native_tool_ok "$1" || return 1
+		ensure_compat_home || return 1
+		native_started=1
+		return 0
+	fi
 	[ -n "${native_rom:-}" ] || return 1
 	[ "$1" = "${exe:-}" ] && [ "$2" = "$native_rom" ] || return 1
 	nt_check_exe=$1
@@ -573,7 +581,12 @@ write_ui_return() {
 	_retdir=$(dirname "$_ret")
 	mkdir -p "$_retdir" || return 1
 	_rettmp=$(mktemp "$_retdir/ui-return.XXXXXX") || return 1
-	if ! printf 'library=%s\nrelative=%s\nvolume=%s\ntag=%s\ngeneration=%s\n' \
+	if [ "${nt_kind:-}" = tool ]; then
+		if ! printf 'kind=tool\nexe=%s\n' "$exe" > "$_rettmp"; then
+			rm -f "$_rettmp"
+			return 1
+		fi
+	elif ! printf 'library=%s\nrelative=%s\nvolume=%s\ntag=%s\ngeneration=%s\n' \
 		"$native_library" "$native_relative" "$native_volume" "$native_tag" \
 		"$native_generation" > "$_rettmp"; then
 		rm -f "$_rettmp"

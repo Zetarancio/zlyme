@@ -55,7 +55,9 @@ native_read_meta() {
 	nt_library=
 	nt_relative=
 	nt_emulator=
+	nt_kind=
 	_seen_token=0
+	_seen_kind=0
 	_seen_exe=0
 	_seen_rom=0
 	_seen_volume=0
@@ -109,14 +111,27 @@ native_read_meta() {
 				_seen_emulator=1
 				nt_emulator=$_val
 				;;
+			kind)
+				[ "$_seen_kind" -eq 0 ] || return 1
+				_seen_kind=1
+				nt_kind=$_val
+				;;
 			*) return 1 ;;
 		esac
 	done < "$_meta"
-	[ "$_seen_token$_seen_exe$_seen_rom$_seen_volume$_seen_generation$_seen_library$_seen_relative$_seen_emulator" = 11111111 ] || return 1
+	if [ "$nt_kind" = tool ]; then
+		[ "$_seen_token$_seen_exe$_seen_kind" = 111 ] || return 1
+		[ "$_seen_rom$_seen_volume$_seen_generation$_seen_library$_seen_relative$_seen_emulator" = 000000 ] || return 1
+	else
+		[ "$_seen_token$_seen_exe$_seen_rom$_seen_volume$_seen_generation$_seen_library$_seen_relative$_seen_emulator" = 11111111 ] || return 1
+	fi
 	case "$nt_token" in
 		*[!0-9a-f]*) return 1 ;;
 	esac
 	[ "${#nt_token}" -eq 32 ] || return 1
+	if [ "$nt_kind" = tool ]; then
+		return 0
+	fi
 	case "$nt_volume" in
 		''|-|ambiguous|*' '*) return 1 ;;
 	esac
@@ -368,6 +383,28 @@ native_launch_ok() {
 	_want_rom=$4
 	native_read_meta "$_meta" || return 1
 	[ "$nt_token" = "$_token" ] || return 1
-	[ "$nt_exe" = "$nt_check_exe" ] && [ "$nt_rom" = "$_want_rom" ] || return 1
+	[ "$nt_exe" = "$nt_check_exe" ] || return 1
+	if [ "$nt_kind" = tool ]; then
+		[ -z "$_want_rom" ] || return 1
+		native_tool_ok "$nt_exe"
+		return
+	fi
+	[ "$nt_rom" = "$_want_rom" ] || return 1
 	native_identity_ok "$nt_exe" "$nt_rom" "$nt_volume" "$nt_generation" "$nt_library" "$nt_relative" "$nt_emulator"
+}
+
+native_tool_ok() {
+	_exe=$1
+	_root=${ZLYME_TOOLS_ROOT:-/storage/Tools/my355}
+	native_path_plain "$_exe" || return 1
+	case "$_exe" in
+		"$_root"/*.pak/launch.sh) ;;
+		*) return 1 ;;
+	esac
+	_base=$(basename "$(dirname "$_exe")")
+	case "$_base" in
+		RetroArch.pak|PortMaster.pak|USB\ Transfer.pak|Overlays.pak|ZcrapeGoat.pak|Moonlight.pak|Music\ Player.pak|Files.pak) ;;
+		*) return 1 ;;
+	esac
+	[ -f "$_exe" ] && [ ! -L "$_exe" ]
 }

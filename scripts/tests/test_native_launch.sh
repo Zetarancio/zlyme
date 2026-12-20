@@ -127,6 +127,42 @@ printf 'not a record\n' > "$work/meta"
 if native_launch_ok "$token" "$work/meta" "$exe" "$rom"; then
 	fail "invalid metadata was accepted"
 fi
+mkdir -p "$work/Tools/RetroArch.pak" "$work/Tools/Settings.pak"
+printf '#!/bin/sh\nexit 0\n' > "$work/Tools/RetroArch.pak/launch.sh"
+printf '#!/bin/sh\nexit 0\n' > "$work/Tools/Settings.pak/launch.sh"
+printf 'token=%s\nkind=tool\nexe=%s\n' "$token" "$work/Tools/RetroArch.pak/launch.sh" > "$work/meta"
+ZLYME_TOOLS_ROOT="$work/Tools" native_launch_ok "$token" "$work/meta" "$work/Tools/RetroArch.pak/launch.sh" "" \
+	|| fail "an allowed tool launch was rejected"
+mkdir -p "$work/Tools/Music Player.pak"
+printf '#!/bin/sh\nexit 0\n' > "$work/Tools/Music Player.pak/launch.sh"
+printf 'token=%s\nkind=tool\nexe=%s\n' "$token" "$work/Tools/Music Player.pak/launch.sh" > "$work/meta"
+ZLYME_TOOLS_ROOT="$work/Tools" native_launch_ok "$token" "$work/meta" "$work/Tools/Music Player.pak/launch.sh" "" \
+	|| fail "Music Player was rejected as a tool launch"
+mkdir -p "$work/Tools/Overlays.pak"
+printf '#!/bin/sh\nexit 0\n' > "$work/Tools/Overlays.pak/launch.sh"
+printf 'token=%s\nkind=tool\nexe=%s\n' "$token" "$work/Tools/Overlays.pak/launch.sh" > "$work/meta"
+ZLYME_TOOLS_ROOT="$work/Tools" native_launch_ok "$token" "$work/meta" "$work/Tools/Overlays.pak/launch.sh" "" \
+	|| fail "Overlays was rejected as a tool launch"
+printf 'token=%s\nkind=tool\nexe=%s\n' "$token" "$work/Tools/Settings.pak/launch.sh" > "$work/meta"
+if ZLYME_TOOLS_ROOT="$work/Tools" native_launch_ok "$token" "$work/meta" "$work/Tools/Settings.pak/launch.sh" ""; then
+	fail "Settings was accepted as a tool launch"
+fi
+eval "$(sed -n '/^zlyme_before_pak()/,/^}/p' "$session")"
+frontend=$front
+exe=$work/Tools/RetroArch.pak/launch.sh
+native_rom=
+nt_kind=tool
+ensure_compat_home() { return 0; }
+ZLYME_TOOLS_ROOT="$work/Tools" zlyme_before_pak "$exe" "" \
+	|| fail "an authorized tool was refused before the pak"
+if ZLYME_TOOLS_ROOT="$work/Tools" zlyme_before_pak "$exe" "$rom"; then
+	fail "a tool launch with a ROM was accepted"
+fi
+nt_kind=
+native_rom=
+if zlyme_before_pak "$work/GB.pak/launch.sh" ""; then
+	fail "a game launch with no ROM was accepted"
+fi
 printf 'PICO native\nP8 fake08\nNDS dsperate\nMD picodrive\n' >> "$work/systems/emu-defaults.txt"
 printf 'MD picodrive genesis_plus_gx\n' >> "$work/systems/emu-alts.txt"
 mkdir -p "$work/paks/NDS.pak" "$work/paks/PICO.pak" "$work/paks/MD.pak" "$work/user-cores"
