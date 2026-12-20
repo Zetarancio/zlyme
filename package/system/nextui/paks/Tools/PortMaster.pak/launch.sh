@@ -6,7 +6,11 @@ if [ -n "${ROM:-}" ]; then
 	# shellcheck disable=SC1090
 	. "$_prep" || exit 1
 fi
-[ -r /usr/share/nextui/bin/pak-log.sh ] && . /usr/share/nextui/bin/pak-log.sh
+if [ -r /usr/share/zlyme/pak-log.sh ]; then
+	. /usr/share/zlyme/pak-log.sh
+elif [ -r /usr/share/nextui/bin/pak-log.sh ]; then
+	. /usr/share/nextui/bin/pak-log.sh
+fi
 [ -r /usr/share/zlyme/pak-input.sh ] && . /usr/share/zlyme/pak-input.sh
 msg() {
 	echo "$1"

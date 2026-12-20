@@ -18,14 +18,26 @@ fi
 
 APP=/usr/share/zlyme/rufflehandheld
 
+native_frontend() {
+	[ -r /usr/share/zlyme/frontend ] && grep -qx 'name=zlyme-ui' /usr/share/zlyme/frontend
+}
+
+pak_error() {
+	echo "$1" >&2
+	# Native launches use the session ui-error contract. NextUI still
+	# shows the toast when show.elf is present.
+	if native_frontend; then
+		return 0
+	fi
+	command -v show.elf >/dev/null 2>&1 && show.elf "$2" 3
+}
+
 if [ -z "$ROM" ] || [ ! -f "$ROM" ]; then
-	echo "ruffle: no swf" >&2
-	command -v show.elf >/dev/null 2>&1 && show.elf "No SWF selected" 3
+	pak_error "ruffle: no swf" "No SWF selected"
 	exit 1
 fi
 if [ "${ZLYME_RUFFLE_DRY:-}" != 1 ] && [ ! -f "$APP/runtime/entrypoint.sh" ]; then
-	echo "ruffle: runtime missing" >&2
-	command -v show.elf >/dev/null 2>&1 && show.elf "Ruffle is not installed" 3
+	pak_error "ruffle: runtime missing" "Ruffle is not installed"
 	exit 1
 fi
 

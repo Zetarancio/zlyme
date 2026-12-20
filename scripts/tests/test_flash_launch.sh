@@ -75,4 +75,24 @@ ZLYME_RUFFLE_DRY=1 ZLYME_STATE_ROOT=$work/os \
 grep -q 'library is unknown' "$work/unknown.err" || fail "FLASH did not reject the unknown library ($(cat "$work/unknown.err"))"
 grep -q '^library=' "$work/unknown.out" && fail "FLASH invented a library for an unknown SWF"
 
+# Native frontend must not call show.elf for a missing SWF.
+mkdir -p "$work/bin" "$work/frontend"
+printf 'name=zlyme-ui\n' > "$work/frontend/frontend"
+cat > "$work/bin/show.elf" <<'EOF'
+#!/bin/sh
+printf 'show\n' > "$SHOW_CALLED"
+EOF
+chmod +x "$work/bin/show.elf"
+rc=0
+PATH="$work/bin:$PATH" SHOW_CALLED=$work/show-called ZLYME_RUFFLE_DRY=0 \
+	ZLYME_STATE_ROOT=$work/os ZLYME_LAUNCH_PREP_SH=$ROOT/package/system/zlyme-session/launch-prep.sh \
+	ZLYME_LIBRARY_SH=$libsh ZLYME_LIBRARIES_FILE=$work/libs \
+	"$pak" >/dev/null 2>"$work/noswf.err" || rc=$?
+[ "$rc" -ne 0 ] || fail "FLASH accepted a missing SWF"
+# The launcher reads the packaged frontend marker. A host run without that
+# marker still keeps the NextUI toast path when show.elf is present.
+if [ -r /usr/share/zlyme/frontend ] && grep -qx 'name=zlyme-ui' /usr/share/zlyme/frontend; then
+	[ ! -e "$work/show-called" ] || fail "native FLASH called show.elf"
+fi
+
 echo "flash launch ok"
