@@ -1410,8 +1410,29 @@ on_signal() {
 	exit 143
 }
 
+group_identity() {
+	_group=$(proc_stat "$$" 3) || return 1
+	case "$_group" in ''|*[!0-9]*|0|1) return 1 ;; esac
+	_start=$(proc_stat "$_group" 20) || return 1
+	case "$_start" in ''|*[!0-9]*) return 1 ;; esac
+	printf '%s %s\n' "$_group" "$_start"
+}
+
 cmd_start() {
 	lock_session || return 1
+	_native=${1:-0}
+	_claim=
+	if [ "$_native" = 1 ]; then
+		_claim=$(group_identity) || return 1
+		if session_left || our_udc_bound; then
+			say "another USB Transfer session is active or needs cleanup"
+			return 3
+		fi
+	elif [ -f "$RUN/native-owner" ] && session_left; then
+		# Do not replace the detached reaper of the native PAK.
+		say "the native PAK owns USB Transfer"
+		return 1
+	fi
 	trap on_signal INT TERM
 	if [ -z "$UDC_NAME" ]; then
 		say "lower USB-C controller name is unset"
@@ -1442,6 +1463,14 @@ cmd_start() {
 		trap - INT TERM
 		return 1
 	}
+	if [ -n "$_claim" ]; then
+		printf '%s\n' "$_claim" > "$RUN/native-owner" || {
+			trap - INT TERM
+			return 1
+		}
+	else
+		rm -f "$RUN/native-owner"
+	fi
 	_owner=$(foreign_owner || true)
 	if [ -n "$_owner" ]; then
 		say "UDC $UDC_NAME is owned by gadget $_owner. It was left alone."
@@ -1582,19 +1611,33 @@ cmd_status() {
 
 cmd_stop() {
 	lock_session || return 1
+	if [ "${1:-0}" = 1 ]; then
+		_claim=$(group_identity) || return 1
+		_owner=$(cat "$RUN/native-owner" 2>/dev/null || true)
+		if [ "$_claim" != "$_owner" ]; then
+			if session_left || our_udc_bound; then
+				say "this PAK does not own USB Transfer"
+				return 3
+			fi
+			return 0
+		fi
+	fi
 	stop_link
 	if ! session_left; then
 		rm -f "$PIDFILE" "$CONF" "$EXPORTS" "$RUN/truncated" "$RUN/generation" \
 			"$RUN/link.gen" "$RUN/link.latch" \
-			"$RUN/link.binds" "$RUN/link.err" "$RUN/link.log"
+			"$RUN/link.binds" "$RUN/link.err" "$RUN/link.log" "$RUN/native-owner"
 		return 0
 	fi
-	cleanup_owned
+	cleanup_owned || return 1
+	rm -f "$RUN/native-owner"
 }
 
 case "${1:-}" in
 	start) cmd_start ;;
+	start-owned) cmd_start 1 ;;
 	stop) cmd_stop ;;
+	stop-owned) cmd_stop 1 ;;
 	status) cmd_status ;;
 	reap) cmd_reap "${2:-}" "${3:-}" "${4:-}" ;;
 	link) cmd_link ;;
