@@ -1,0 +1,21 @@
+Named Zlyme palettes, 2026-12-20.
+
+The nineteen NextUI palette files stay in package/system/nextui/res/palettes.
+That package is PolyForm Noncommercial 1.0.0. Those files are not copied into
+zlyme-ui, and their color tables are not redistributed here.
+
+Night and Paper are original Zlyme palettes, MIT. They are not derived from a
+NextUI palette file. Contrast is checked with the same ratios as an installed
+theme. A failing combination is refused.
+
+Night
+- selected #7aa2f7, selected text #16161e, text #c0caf5, hint #f7768e
+- background #16161e, secondary #1a1b26
+
+Paper
+- selected #b45309, selected text #fff8ee, text #2b2a28, hint #9b2c1a
+- background #f7f3ea, secondary #efe6d6
+
+Custom colors use the seven semantic roles already stored in appearance.tsv.
+The editor changes one channel at a time and keeps a candidate only when the
+contrast checks still pass.

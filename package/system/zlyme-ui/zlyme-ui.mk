@@ -20,7 +20,8 @@ ZLYME_UI_LICENSE = MIT, Bitstream-Vera, OFL-1.1
 ZLYME_UI_LICENSE_FILES = LICENSE theme/DejaVu-LICENSE theme/Atkinson-OFL.txt theme/icons/tabler/LICENSE
 ZLYME_UI_DEPENDENCIES = rmlui sdl3 sdl3_image freetype libglib2 host-pkgconf zlyme-systems
 ZLYME_UI_MODULES = shell_art shell_games shell_settings settings_panel \
-	shell_tools usb_panel tool_menu theme_loader shell_appearance appearance_panel
+	shell_tools usb_panel tool_menu theme_loader shell_appearance appearance_panel \
+	collection_store
 
 define ZLYME_UI_BUILD_CMDS
 	$(TARGET_CXX) $(TARGET_CXXFLAGS) -Wall -Wextra -Werror -std=c++17 \

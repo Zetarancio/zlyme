@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace zlyme {
 
@@ -30,9 +31,46 @@ void AppearancePanel::start_visit() {
     choices_ = loader_.themes();
 }
 
+namespace {
+int hex_digit(char ch) {
+    if (ch >= '0' && ch <= '9')
+        return ch - '0';
+    if (ch >= 'a' && ch <= 'f')
+        return ch - 'a' + 10;
+    if (ch >= 'A' && ch <= 'F')
+        return ch - 'A' + 10;
+    return 0;
+}
+
+std::string bump_channel(std::string color, int channel, int direction) {
+    if (!theme_color_ok(color))
+        color = "#808080";
+    const int at = 1 + channel * 2;
+    int value = hex_digit(color[static_cast<std::size_t>(at)]) * 16 +
+                hex_digit(color[static_cast<std::size_t>(at + 1)]);
+    value = std::clamp(value + direction * 8, 0, 255);
+    const char* digits = "0123456789abcdef";
+    color[static_cast<std::size_t>(at)] = digits[value / 16];
+    color[static_cast<std::size_t>(at + 1)] = digits[value % 16];
+    return color;
+}
+
+const char* palette_label(AppearancePalette palette) {
+    switch (palette) {
+    case AppearancePalette::Zlyme: return "Zlyme";
+    case AppearancePalette::Night: return "Night";
+    case AppearancePalette::Paper: return "Paper";
+    case AppearancePalette::Custom: return "Custom";
+    case AppearancePalette::Theme: break;
+    }
+    return "Theme";
+}
+} // namespace
+
 bool AppearancePanel::input(Action action, const std::function<void()>& wake) {
+    const int last = active_.palette == AppearancePalette::Custom ? 13 : 6;
     if (action == Action::Up || action == Action::Down) {
-        row_ = std::clamp(row_ + (action == Action::Up ? -1 : 1), 0, 6);
+        row_ = std::clamp(row_ + (action == Action::Up ? -1 : 1), 0, last);
         return true;
     }
     if (action != Action::Left && action != Action::Right && action != Action::Confirm)
@@ -65,7 +103,14 @@ bool AppearancePanel::input(Action action, const std::function<void()>& wake) {
         candidate_.weight = active_.weight == AppearanceWeight::Bold ? AppearanceWeight::Normal : AppearanceWeight::Bold;
         break;
     case 3:
-        candidate_.palette = active_.palette == AppearancePalette::Theme ? AppearancePalette::Zlyme : AppearancePalette::Theme;
+        candidate_.palette = static_cast<AppearancePalette>((static_cast<int>(active_.palette) + direction + 5) % 5);
+        if (candidate_.palette == AppearancePalette::Custom) {
+            const auto colors = theme_.colors();
+            for (std::size_t i = 0; i < candidate_.custom_colors.size(); ++i) {
+                if (candidate_.custom_colors[i].empty())
+                    candidate_.custom_colors[i] = colors[i];
+            }
+        }
         break;
     case 4:
         candidate_.show_recents = !active_.show_recents;
@@ -76,6 +121,27 @@ bool AppearancePanel::input(Action action, const std::function<void()>& wake) {
     case 6:
         candidate_.prompts = static_cast<PromptStyle>((static_cast<int>(active_.prompts) + direction + 4) % 4);
         break;
+    default: {
+        if (active_.palette != AppearancePalette::Custom || row_ < 7 || row_ > 13)
+            return true;
+        const auto role = static_cast<ThemeColor>(row_ - 7);
+        auto& color = candidate_.custom_colors[static_cast<std::size_t>(role)];
+        if (color.empty())
+            color = theme_.colors()[static_cast<std::size_t>(role)];
+        if (action == Action::Confirm)
+            channel_ = (channel_ + 1) % 3;
+        else {
+            const auto next = bump_channel(color, channel_, direction);
+            auto trial = candidate_.custom_colors;
+            trial[static_cast<std::size_t>(role)] = next;
+            if (!theme_.custom_ok(trial)) {
+                message_ = "Those colors do not keep enough contrast";
+                return true;
+            }
+            color = next;
+        }
+        break;
+    }
     }
     message_ = "Saving…";
     done_.store(false);
@@ -125,27 +191,32 @@ void AppearancePanel::paint(Rml::Element& body) const {
 
 std::string AppearancePanel::markup() const {
     const char* prompts[] = {"Text", "ABXY", "Cardinals", "Shapes"};
-    const std::string values[] = {
-        theme_.info().name + (theme_.info().id != active_.theme_id ? " (fallback)" : ""),
-        debug_font_.empty() ? appearance_font_family(active_.font) : debug_font_,
-        active_.weight == AppearanceWeight::Bold ? "Bold" : "Normal",
-        active_.palette == AppearancePalette::Zlyme ? "Zlyme" :
-        active_.palette == AppearancePalette::Custom ? "Custom" : "Theme",
-        active_.show_recents ? "On" : "Off",
-        active_.folder_backgrounds ? "On" : "Off",
-        prompts[static_cast<std::size_t>(active_.prompts)]
+    const char* channels[] = {"R", "G", "B"};
+    std::vector<std::pair<std::string, std::string>> rows{
+        {"Theme", theme_.info().name + (theme_.info().id != active_.theme_id ? " (fallback)" : "")},
+        {"Font", debug_font_.empty() ? appearance_font_family(active_.font) : debug_font_},
+        {"Font style", active_.weight == AppearanceWeight::Bold ? "Bold" : "Normal"},
+        {"Color Palette", palette_label(active_.palette)},
+        {"Show Recents", active_.show_recents ? "On" : "Off"},
+        {"Folder backgrounds", active_.folder_backgrounds ? "On" : "Off"},
+        {"Input prompt style", prompts[static_cast<std::size_t>(active_.prompts)]},
     };
-    const char* titles[] = {"Theme", "Font", "Font style", "Color Palette", "Show Recents",
-                            "Folder backgrounds", "Input prompt style"};
+    if (active_.palette == AppearancePalette::Custom) {
+        const char* names[] = {"Selected", "Secondary", "Glyph", "Text", "Selected text", "Hint", "Background"};
+        const auto fallback = theme_.colors();
+        for (std::size_t i = 0; i < active_.custom_colors.size(); ++i) {
+            const auto& color = active_.custom_colors[i].empty() ? fallback[i] : active_.custom_colors[i];
+            rows.emplace_back(names[i], color + " · " + channels[channel_]);
+        }
+    }
     std::string out;
-    auto label = [&](int row) {
-        return std::string("<div class=\"row search-row") + (row == row_ ? " selected" : "") +
-               "\"><div class=\"search-name\">" + rml_text(titles[row]) +
-               "</div><div class=\"search-source\">" + rml_text(values[row]) + "</div></div>";
-    };
     const int first = std::max(0, row_ - 5);
-    for (int i = first; i < first + 6; ++i)
-        out += label(i);
+    for (int i = first; i < first + 6 && i < static_cast<int>(rows.size()); ++i) {
+        out += std::string("<div class=\"row search-row") + (i == row_ ? " selected" : "") +
+               "\"><div class=\"search-name\">" + rml_text(rows[static_cast<std::size_t>(i)].first) +
+               "</div><div class=\"search-source\">" + rml_text(rows[static_cast<std::size_t>(i)].second) +
+               "</div></div>";
+    }
     if (!message_.empty())
         out += "<div class=\"line\">" + rml_text(message_) + "</div>";
     return out;

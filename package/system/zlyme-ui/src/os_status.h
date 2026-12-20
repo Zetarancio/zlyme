@@ -29,7 +29,7 @@ struct CommandResult {
 // shell does not guarantee that a python3 still inside that
 // substitution is reaped. This is not a process-tree bound.
 CommandResult run_bounded(const char* const* args, int timeout_ms, int max_bytes,
-                          std::atomic<bool>* cancel = nullptr);
+                          std::atomic<bool>* cancel = nullptr, const std::string* stdin_bytes = nullptr);
 
 // The whole output is the integer, with one optional trailing newline.
 // A truncated buffer, a nonzero exit, or a killed process is rejected.

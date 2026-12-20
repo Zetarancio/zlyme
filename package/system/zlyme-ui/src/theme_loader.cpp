@@ -3,13 +3,18 @@
 #include "text_store.h"
 
 #include <RmlUi/Core/Element.h>
+#include <RmlUi/Core/FileInterface.h>
+#include <RmlUi/Core/Property.h>
 
 #include <algorithm>
 #include <cerrno>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
 #include <iterator>
+#include <memory>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <utility>
@@ -19,6 +24,9 @@ namespace {
 
 constexpr int kThemeApi = 1;
 constexpr std::size_t kMaxBytes = 4096;
+constexpr std::size_t kMaxDocument = 32768;
+constexpr std::size_t kMaxStylesheet = 65536;
+constexpr std::size_t kMaxAsset = 65536;
 constexpr int kMaxDirectoryEntries = 128;
 enum DerivedColor : std::size_t {
     kMuted = static_cast<std::size_t>(ThemeColor::Count),
@@ -33,6 +41,23 @@ constexpr const char* kTokenNames[] = {
     "--radius-row", "--radius-card", "--radius-dialog",
 };
 using Tokens = std::array<std::string, std::size(kTokenNames)>;
+
+constexpr const char* kRequiredIds[] = {
+    "shell", "rail", "rail-games", "rail-tools", "rail-settings", "rail-quick",
+    "rail-status", "rail-clock", "rail-radios", "wifi-icon", "bt-icon", "rail-power",
+    "battery-icon", "battery-text", "stage", "canvas", "heading-row", "theme-heading-badge",
+    "heading", "count", "home", "row-library", "row-status", "row-quick", "row-settings",
+    "library", "system-list", "games", "game-list", "collections", "collection-list",
+    "collection", "collection-games", "quick", "quick-body", "tools", "tools-body",
+    "settings", "settings-body", "settings-page", "settings-page-body", "appearance",
+    "appearance-body", "about", "about-body", "storage", "storage-body", "controllers",
+    "controllers-body", "controller-values", "controller-values-body", "status", "volume",
+    "brightness", "system-art", "game-art", "footer", "hint-primary", "hint-back",
+    "hint-menu", "details", "detail-shade", "detail-panel", "detail-body", "hud",
+    "hud-icon", "hud-title", "hud-value", "hud-track", "hud-fill", "game-picker",
+    "game-picker-shade", "game-picker-body", "session-error", "session-error-shade",
+    "session-error-panel", "session-error-body",
+};
 
 class Fd {
 public:
@@ -62,8 +87,6 @@ int open_root(std::string_view path) {
     constexpr int flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
     Fd dir(open("/", flags));
     path.remove_prefix(1);
-    // Pin each directory before opening its child. Checking a resolved path
-    // and subsequently reopening it by name would allow a replacement race.
     while (dir.get() >= 0 && !path.empty()) {
         const auto slash = path.find('/');
         const std::string component(path.substr(0, slash));
@@ -87,13 +110,13 @@ int open_theme(int root, const std::string& id) {
     return dir.release();
 }
 
-TextRead read_resource(int dir, const char* name, std::string& bytes) {
+TextRead read_resource(int dir, const char* name, std::string& bytes, std::size_t cap) {
     bytes.clear();
     struct stat entry {};
     if (fstatat(dir, name, &entry, AT_SYMLINK_NOFOLLOW) != 0)
         return errno == ENOENT ? TextRead::Absent : TextRead::Unreadable;
     if (!S_ISREG(entry.st_mode) || entry.st_nlink != 1 || entry.st_size <= 0 ||
-        entry.st_size > static_cast<off_t>(kMaxBytes))
+        entry.st_size > static_cast<off_t>(cap))
         return TextRead::Invalid;
     Fd fd(openat(dir, name, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC));
     if (fd.get() < 0)
@@ -104,10 +127,10 @@ TextRead read_resource(int dir, const char* name, std::string& bytes) {
         !S_ISREG(opened.st_mode) || opened.st_nlink != 1 || opened.st_dev != parent.st_dev ||
         opened.st_dev != entry.st_dev || opened.st_ino != entry.st_ino)
         return TextRead::Invalid;
-    char buffer[kMaxBytes + 1];
+    std::string buffer(cap + 1, '\0');
     std::size_t total = 0;
-    while (total < sizeof buffer) {
-        const ssize_t count = read(fd.get(), buffer + total, sizeof buffer - total);
+    while (total < buffer.size()) {
+        const ssize_t count = read(fd.get(), buffer.data() + total, buffer.size() - total);
         if (count < 0 && errno == EINTR)
             continue;
         if (count < 0)
@@ -115,7 +138,7 @@ TextRead read_resource(int dir, const char* name, std::string& bytes) {
         if (count == 0) {
             if (total == 0)
                 return TextRead::Invalid;
-            bytes.assign(buffer, total);
+            bytes.assign(buffer.data(), total);
             return TextRead::Ok;
         }
         total += static_cast<std::size_t>(count);
@@ -169,7 +192,8 @@ bool parse_manifest(std::string_view bytes, std::string_view id, ThemeInfo& info
     }
     return api_seen && theme_id_ok(info.id) && info.id == id && !info.name.empty() &&
            !info.author.empty() && !info.license.empty() &&
-           (info.layout.empty() || info.layout == "classic" || info.layout == "compact") &&
+           (info.layout.empty() || info.layout == "classic" || info.layout == "compact" ||
+            info.layout == "custom") &&
            (info.badge.empty() || info.badge == "none" || info.badge == "gamepad");
 }
 
@@ -241,8 +265,6 @@ bool contrast_ok(const Tokens& tokens) {
     const auto secondary = index(ThemeColor::Secondary);
     const auto text = index(ThemeColor::Text);
     const auto background = index(ThemeColor::Background);
-    // Keep an installed palette from making core focus or recovery text
-    // disappear. Preserve the supplied values or reject the combination.
     return ratio(selected, index(ThemeColor::SelectedText)) >= 4.5 &&
            ratio(text, background) >= 4.5 && ratio(text, secondary) >= 4.5 &&
            ratio(text, kIdleFocus) >= 4.5 && ratio(text, kRaisedSurface) >= 4.5 &&
@@ -254,7 +276,146 @@ bool contrast_ok(const Tokens& tokens) {
            ratio(kMuted, kRaisedSurface) >= 3 && ratio(kBlockedText, kBlockedSurface) >= 3;
 }
 
-bool load_theme(int dir, std::string_view id, ThemeInfo& info, Tokens& tokens, std::string* error) {
+bool asset_name_ok(std::string_view name) {
+    if (name.empty() || name.size() > 64 || name.front() == '.' || name.find("..") != name.npos)
+        return false;
+    return std::all_of(name.begin(), name.end(), [](char ch) {
+        return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
+               ch == '.' || ch == '-' || ch == '_';
+    });
+}
+
+bool contains_ci(std::string_view hay, std::string_view needle) {
+    if (needle.size() > hay.size())
+        return false;
+    for (std::size_t i = 0; i + needle.size() <= hay.size(); ++i) {
+        bool match = true;
+        for (std::size_t j = 0; j < needle.size(); ++j) {
+            const char a = hay[i + j];
+            const char b = needle[j];
+            const char left = a >= 'A' && a <= 'Z' ? static_cast<char>(a - 'A' + 'a') : a;
+            const char right = b >= 'A' && b <= 'Z' ? static_cast<char>(b - 'A' + 'a') : b;
+            if (left != right) {
+                match = false;
+                break;
+            }
+        }
+        if (match)
+            return true;
+    }
+    return false;
+}
+
+bool markup_ok(std::string_view bytes) {
+    if (bytes.find('\0') != bytes.npos || contains_ci(bytes, "<script") ||
+        contains_ci(bytes, "javascript:") || contains_ci(bytes, "data-event") ||
+        contains_ci(bytes, "onload") || contains_ci(bytes, "onclick") ||
+        contains_ci(bytes, "onmouse") || contains_ci(bytes, "<iframe") ||
+        contains_ci(bytes, "<object"))
+        return false;
+    for (const char* id : kRequiredIds) {
+        const std::string needle = std::string("id=\"") + id + "\"";
+        if (bytes.find(needle) == bytes.npos)
+            return false;
+    }
+    auto attr_ok = [&](std::string_view key) {
+        std::string_view rest = bytes;
+        while (!rest.empty()) {
+            const auto at = rest.find(key);
+            if (at == rest.npos)
+                return true;
+            rest.remove_prefix(at + key.size());
+            while (!rest.empty() && (rest.front() == ' ' || rest.front() == '\t'))
+                rest.remove_prefix(1);
+            if (rest.empty() || rest.front() != '=')
+                continue;
+            rest.remove_prefix(1);
+            while (!rest.empty() && (rest.front() == ' ' || rest.front() == '\t'))
+                rest.remove_prefix(1);
+            if (rest.empty() || (rest.front() != '"' && rest.front() != '\''))
+                return false;
+            const char quote = rest.front();
+            rest.remove_prefix(1);
+            const auto end = rest.find(quote);
+            if (end == rest.npos || !asset_name_ok(rest.substr(0, end)))
+                return false;
+            rest.remove_prefix(end + 1);
+        }
+        return true;
+    };
+    return attr_ok("src") && attr_ok("href");
+}
+
+bool stylesheet_ok(std::string_view bytes) {
+    if (bytes.find('\0') != bytes.npos || contains_ci(bytes, "@import") ||
+        contains_ci(bytes, "javascript:") || contains_ci(bytes, "expression("))
+        return false;
+    std::string_view rest = bytes;
+    while (!rest.empty()) {
+        std::size_t at = rest.npos;
+        for (std::size_t i = 0; i + 4 <= rest.size(); ++i) {
+            const char u = rest[i];
+            const char r = rest[i + 1];
+            const char l = rest[i + 2];
+            if ((u == 'u' || u == 'U') && (r == 'r' || r == 'R') && (l == 'l' || l == 'L') &&
+                rest[i + 3] == '(') {
+                at = i;
+                break;
+            }
+        }
+        if (at == rest.npos)
+            break;
+        rest.remove_prefix(at + 4);
+        while (!rest.empty() && (rest.front() == ' ' || rest.front() == '\'' || rest.front() == '"'))
+            rest.remove_prefix(1);
+        std::size_t end = 0;
+        while (end < rest.size() && rest[end] != ')' && rest[end] != '\'' && rest[end] != '"' &&
+               rest[end] != ' ')
+            ++end;
+        if (!asset_name_ok(rest.substr(0, end)))
+            return false;
+        rest.remove_prefix(end);
+    }
+    return true;
+}
+
+struct LoadedTheme {
+    ThemeInfo info;
+    Tokens tokens{};
+    std::string root;
+    std::string document;
+    std::string stylesheet;
+};
+
+bool load_layout(int dir, const ThemeInfo& info, const LoadedTheme& fallback, LoadedTheme& theme,
+                 std::string* error) {
+    const auto fail = [&](const char* reason) {
+        if (error)
+            *error = reason;
+        return false;
+    };
+    std::string document;
+    std::string stylesheet;
+    const auto rml = read_resource(dir, "shell.rml", document, kMaxDocument);
+    const auto rcss = read_resource(dir, "shell.rcss", stylesheet, kMaxStylesheet);
+    const bool custom = info.layout == "custom" || rml == TextRead::Ok || rcss == TextRead::Ok;
+    if (!custom) {
+        theme.document = fallback.document;
+        theme.stylesheet = fallback.stylesheet;
+        theme.root = fallback.root;
+        return true;
+    }
+    if (rml != TextRead::Ok || !markup_ok(document))
+        return fail("invalid theme document");
+    if (rcss != TextRead::Ok || !stylesheet_ok(stylesheet))
+        return fail("invalid theme stylesheet");
+    theme.document = std::move(document);
+    theme.stylesheet = std::move(stylesheet);
+    return true;
+}
+
+bool load_theme(int dir, std::string_view id, const std::string& root, const LoadedTheme* fallback,
+                LoadedTheme& theme, std::string* error) {
     const auto fail = [&](const char* reason) {
         if (error)
             *error = reason;
@@ -263,25 +424,79 @@ bool load_theme(int dir, std::string_view id, ThemeInfo& info, Tokens& tokens, s
     if (dir < 0)
         return fail("theme directory unavailable");
     std::string bytes;
-    if (read_resource(dir, "theme.manifest", bytes) != TextRead::Ok ||
-        !parse_manifest(bytes, id, info))
+    if (read_resource(dir, "theme.manifest", bytes, kMaxBytes) != TextRead::Ok ||
+        !parse_manifest(bytes, id, theme.info))
         return fail("invalid or incompatible theme manifest");
-    const auto read = read_resource(dir, "tokens.rcss", bytes);
+    const auto read = read_resource(dir, "tokens.rcss", bytes, kMaxBytes);
     Tokens overrides;
     if (read != TextRead::Absent && (read != TextRead::Ok || !parse_tokens(bytes, overrides)))
         return fail("invalid theme tokens");
-    for (std::size_t i = 0; i < tokens.size(); ++i) {
+    for (std::size_t i = 0; i < theme.tokens.size(); ++i) {
         if (!overrides[i].empty())
-            tokens[i] = std::move(overrides[i]);
-        if (tokens[i].empty())
+            theme.tokens[i] = std::move(overrides[i]);
+        if (theme.tokens[i].empty())
             return fail("incomplete default theme tokens");
     }
-    if (!contrast_ok(tokens))
+    if (!contrast_ok(theme.tokens))
         return fail("theme colors have insufficient contrast");
-    return true;
+    theme.root = root;
+    if (fallback == nullptr) {
+        if (read_resource(dir, "shell.rml", theme.document, kMaxDocument) != TextRead::Ok ||
+            !markup_ok(theme.document))
+            return fail("invalid default theme document");
+        if (read_resource(dir, "shell.rcss", theme.stylesheet, kMaxStylesheet) != TextRead::Ok ||
+            !stylesheet_ok(theme.stylesheet))
+            return fail("invalid default theme stylesheet");
+        return true;
+    }
+    return load_layout(dir, theme.info, *fallback, theme, error);
+}
+
+void assign_theme(ShellTheme& out, LoadedTheme in) {
+    out.adopt(std::move(in.info), std::move(in.tokens), std::move(in.root), std::move(in.document),
+              std::move(in.stylesheet));
+}
+
+LoadedTheme snapshot(const ShellTheme& theme) {
+    LoadedTheme out;
+    out.info = theme.info();
+    out.root = theme.root();
+    out.document = theme.document();
+    out.stylesheet = theme.stylesheet();
+    return out;
+}
+
+Tokens palette_tokens(std::initializer_list<const char*> values) {
+    Tokens tokens;
+    std::size_t i = 0;
+    for (const char* value : values)
+        tokens[i++] = value;
+    return tokens;
+}
+
+const Tokens& night_tokens() {
+    static const Tokens tokens = palette_tokens(
+        {"#7aa2f7", "#1a1b26", "#c0caf5", "#c0caf5", "#16161e", "#f7768e", "#16161e", "#9aa5ce",
+         "#243056", "#565f89", "#3b4261", "#3b2a32", "#f7768e", "#1f2335", "#414868", "5px", "12px",
+         "9px"});
+    return tokens;
+}
+
+const Tokens& paper_tokens() {
+    static const Tokens tokens = palette_tokens(
+        {"#b45309", "#efe6d6", "#2b2a28", "#2b2a28", "#fff8ee", "#9b2c1a", "#f7f3ea", "#5c584f",
+         "#f0d3b0", "#8a8478", "#d9d0c1", "#f3d2c4", "#7a2416", "#fffaf2", "#cfc4b2", "5px", "12px",
+         "9px"});
+    return tokens;
 }
 
 }  // namespace
+
+const char* const* theme_required_ids(std::size_t* count) {
+    if (count)
+        *count = std::size(kRequiredIds);
+    return kRequiredIds;
+}
 
 const char* theme_color_key(ThemeColor role) {
     const auto index = static_cast<std::size_t>(role);
@@ -303,6 +518,15 @@ bool theme_id_ok(std::string_view id) {
            std::all_of(id.begin(), id.end(), [&](char ch) { return alnum(ch) || ch == '-'; });
 }
 
+void ShellTheme::adopt(ThemeInfo info, std::array<std::string, 18> tokens, std::string root,
+                       std::string document, std::string stylesheet) {
+    info_ = std::move(info);
+    tokens_ = std::move(tokens);
+    root_ = std::move(root);
+    document_ = std::move(document);
+    stylesheet_ = std::move(stylesheet);
+}
+
 ThemeColors ShellTheme::colors() const {
     ThemeColors result;
     std::copy_n(tokens_.begin(), result.size(), result.begin());
@@ -314,6 +538,7 @@ bool ShellTheme::apply(Rml::Element& body, const ShellTheme* palette, const Them
         return false;
     body.SetClass("compact-theme", info_.layout == "compact");
     body.SetClass("theme-gamepad-badge", info_.badge == "gamepad");
+    body.SetClass("custom-theme", info_.layout == "custom");
     Tokens effective = tokens_;
     if (palette)
         std::copy_n(palette->tokens_.begin(), kColorTokens, effective.begin());
@@ -341,6 +566,18 @@ bool ShellTheme::apply(Rml::Element& body, const ShellTheme* palette, const Them
     return accepted;
 }
 
+bool ShellTheme::custom_ok(const ThemeColors& custom) const {
+    Tokens candidate = tokens_;
+    for (std::size_t i = 0; i < custom.size(); ++i) {
+        if (custom[i].empty())
+            continue;
+        if (!theme_color_ok(custom[i]))
+            return false;
+        candidate[i] = custom[i];
+    }
+    return contrast_ok(candidate);
+}
+
 ThemeLoader::ThemeLoader(std::string builtin_dir, std::string installed_root)
     : builtin_dir_(std::move(builtin_dir)), installed_root_(std::move(installed_root)) {}
 
@@ -348,10 +585,10 @@ bool ThemeLoader::load_default(std::string* error) {
     if (error)
         error->clear();
     const Fd dir(open_root(builtin_dir_));
-    ShellTheme candidate;
-    if (!load_theme(dir.get(), kDefaultThemeId, candidate.info_, candidate.tokens_, error))
+    LoadedTheme candidate;
+    if (!load_theme(dir.get(), kDefaultThemeId, builtin_dir_, nullptr, candidate, error))
         return false;
-    default_ = std::move(candidate);
+    assign_theme(default_, std::move(candidate));
     return true;
 }
 
@@ -377,11 +614,16 @@ ShellTheme ThemeLoader::resolve(std::string_view id, std::string* error) const {
         return default_;
     }
     const Fd dir(open_theme(root.get(), std::string(id)));
-    ShellTheme candidate;
-    candidate.tokens_ = default_.tokens_;
-    if (!load_theme(dir.get(), id, candidate.info_, candidate.tokens_, error))
+    LoadedTheme candidate;
+    candidate.tokens = default_.tokens_;
+    const LoadedTheme fallback = snapshot(default_);
+    candidate.tokens = default_.tokens_;
+    const std::string theme_root = installed_root_ + "/" + std::string(id);
+    if (!load_theme(dir.get(), id, theme_root, &fallback, candidate, error))
         return default_;
-    return candidate;
+    ShellTheme theme;
+    assign_theme(theme, std::move(candidate));
+    return theme;
 }
 
 std::vector<ThemeInfo> ThemeLoader::themes() const {
@@ -414,14 +656,150 @@ std::vector<ThemeInfo> ThemeLoader::themes() const {
         if (!theme_id_ok(id) || id == kDefaultThemeId)
             continue;
         const Fd dir(open_theme(root_fd, id));
-        ThemeInfo info;
-        Tokens tokens = default_.tokens_;
-        if (load_theme(dir.get(), id, info, tokens, nullptr))
-            result.push_back(std::move(info));
+        LoadedTheme theme;
+        theme.tokens = default_.tokens_;
+        const LoadedTheme fallback = snapshot(default_);
+        theme.tokens = default_.tokens_;
+        if (load_theme(dir.get(), id, installed_root_ + "/" + id, &fallback, theme, nullptr))
+            result.push_back(std::move(theme.info));
     }
     closedir(stream);
     std::sort(result.begin() + 1, result.end(), [](const ThemeInfo& a, const ThemeInfo& b) { return a.id < b.id; });
     return result;
 }
+
+const ShellTheme* named_palette(std::string_view id) {
+    static ShellTheme night;
+    static ShellTheme paper;
+    static const bool ready = [] {
+        ThemeInfo night_info;
+        night_info.id = "night";
+        night_info.name = "Night";
+        night_info.author = "Zlyme contributors";
+        night_info.license = "MIT";
+        night_info.api = kThemeApi;
+        night.adopt(night_info, night_tokens(), {}, {}, {});
+        ThemeInfo paper_info = night_info;
+        paper_info.id = "paper";
+        paper_info.name = "Paper";
+        paper.adopt(paper_info, paper_tokens(), {}, {}, {});
+        return contrast_ok(night_tokens()) && contrast_ok(paper_tokens());
+    }();
+    if (!ready)
+        return nullptr;
+    if (id == "night")
+        return &night;
+    if (id == "paper")
+        return &paper;
+    return nullptr;
+}
+
+const char* named_palette_label(std::string_view id) {
+    if (id == "night")
+        return "Night";
+    if (id == "paper")
+        return "Paper";
+    return "";
+}
+
+struct ThemeFiles::Impl : Rml::FileInterface {
+    std::string builtin;
+    std::string active;
+    struct OpenFile {
+        int fd = -1;
+    };
+
+    explicit Impl(std::string builtin_dir, std::string active_dir)
+        : builtin(std::move(builtin_dir)), active(std::move(active_dir)) {}
+
+    static std::string basename(const Rml::String& path) {
+        const auto slash = path.find_last_of('/');
+        return slash == Rml::String::npos ? path : path.substr(slash + 1);
+    }
+
+    int open_in(const std::string& root, const std::string& name) const {
+        if (root.empty() || !asset_name_ok(name))
+            return -1;
+        const Fd dir(open_root(root));
+        if (dir.get() < 0)
+            return -1;
+        struct stat entry {};
+        const bool font = name.size() > 4 && name.compare(name.size() - 4, 4, ".ttf") == 0;
+        const off_t cap = font ? 2 * 1024 * 1024 : static_cast<off_t>(kMaxStylesheet);
+        if (fstatat(dir.get(), name.c_str(), &entry, AT_SYMLINK_NOFOLLOW) != 0 ||
+            !S_ISREG(entry.st_mode) || entry.st_nlink != 1 || entry.st_size < 0 ||
+            entry.st_size > cap)
+            return -1;
+        const int fd = openat(dir.get(), name.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+        if (fd < 0)
+            return -1;
+        struct stat opened {};
+        if (fstat(fd, &opened) != 0 || opened.st_ino != entry.st_ino || opened.st_dev != entry.st_dev) {
+            close(fd);
+            return -1;
+        }
+        return fd;
+    }
+
+    Rml::FileHandle Open(const Rml::String& path) override {
+        if (path.find("..") != Rml::String::npos || path.find('\0') != Rml::String::npos)
+            return 0;
+        int fd = -1;
+        const std::string name = basename(path);
+        const bool under_theme = (!active.empty() && path.compare(0, active.size(), active) == 0) ||
+                                 (!builtin.empty() && path.compare(0, builtin.size(), builtin) == 0) ||
+                                 path.find('/') == Rml::String::npos;
+        if (under_theme) {
+            fd = open_in(active, name);
+            if (fd < 0)
+                fd = open_in(builtin, name);
+        } else if (!path.empty() && path.front() == '/') {
+            fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+        }
+        if (fd < 0)
+            return 0;
+        auto* file = new OpenFile{fd};
+        return reinterpret_cast<Rml::FileHandle>(file);
+    }
+
+    void Close(Rml::FileHandle handle) override {
+        auto* file = reinterpret_cast<OpenFile*>(handle);
+        if (!file)
+            return;
+        if (file->fd >= 0)
+            close(file->fd);
+        delete file;
+    }
+
+    size_t Read(void* buffer, size_t size, Rml::FileHandle handle) override {
+        auto* file = reinterpret_cast<OpenFile*>(handle);
+        if (!file || file->fd < 0)
+            return 0;
+        const ssize_t count = read(file->fd, buffer, size);
+        return count < 0 ? 0 : static_cast<size_t>(count);
+    }
+
+    bool Seek(Rml::FileHandle handle, long offset, int origin) override {
+        auto* file = reinterpret_cast<OpenFile*>(handle);
+        return file && file->fd >= 0 && lseek(file->fd, offset, origin) >= 0;
+    }
+
+    size_t Tell(Rml::FileHandle handle) override {
+        auto* file = reinterpret_cast<OpenFile*>(handle);
+        if (!file || file->fd < 0)
+            return 0;
+        const off_t at = lseek(file->fd, 0, SEEK_CUR);
+        return at < 0 ? 0 : static_cast<size_t>(at);
+    }
+};
+
+ThemeFiles::ThemeFiles(std::string builtin, std::string active)
+    : impl_(new Impl(std::move(builtin), std::move(active))) {}
+
+ThemeFiles::~ThemeFiles() { delete impl_; }
+
+void ThemeFiles::set_active(std::string active) { impl_->active = std::move(active); }
+
+Rml::FileInterface& ThemeFiles::interface() { return *impl_; }
 
 }  // namespace zlyme

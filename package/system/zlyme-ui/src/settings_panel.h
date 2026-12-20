@@ -1,5 +1,6 @@
 #pragma once
 
+#include "shell_games.h"
 #include "shell_model.h"
 #include "shell_settings.h"
 
@@ -22,6 +23,8 @@ public:
     bool input(Action action, const std::function<void()>& wake);
     std::string title() const;
     std::string markup() const;
+    bool keyboard_active() const { return keyboard_.active(); }
+    std::string keyboard_markup() const { return keyboard_.markup(); }
 #ifdef ZLYME_UI_HOST_TEST
     const SettingsResult* settled() const { return ready_ ? &view_ : nullptr; }
 #endif
@@ -44,6 +47,8 @@ private:
     std::atomic<bool> cancel_{false};
     std::shared_ptr<Job> job_;
     std::thread thread_;
+    TextKeyboard keyboard_;
+    SettingsAction pending_{};
 };
 
 } // namespace zlyme

@@ -38,7 +38,8 @@ bool ok(const CommandResult& result) {
 }
 
 CommandResult command(const char* tool, std::initializer_list<std::string> tokens,
-                      std::atomic<bool>* cancel, int timeout = kReadMs, int cap = 512) {
+                      std::atomic<bool>* cancel, int timeout = kReadMs, int cap = 512,
+                      const std::string* stdin_bytes = nullptr) {
     if (cancelled(cancel))
         return {};
     const std::string bin = status_tool(tool);
@@ -46,7 +47,7 @@ CommandResult command(const char* tool, std::initializer_list<std::string> token
     for (const auto& token : tokens)
         args.push_back(token.c_str());
     args.push_back(nullptr);
-    return run_bounded(args.data(), timeout, cap, cancel);
+    return run_bounded(args.data(), timeout, cap, cancel, stdin_bytes);
 }
 
 std::vector<std::string_view> split(std::string_view text, char delimiter) {
@@ -209,14 +210,23 @@ bool wifi_scan_rows(SettingsResult& result, const CommandResult& response) {
             names.insert(columns[4]);
     }
     row(result, "Nearby networks", names.empty() ? "No named networks in this snapshot" :
-                                                  "Select a saved profile above to reconnect");
+                                                  "Select a network to connect");
     size_t count = 0;
-    for (const auto name : names) {
+    for (size_t i = 1; i < lines.size(); ++i) {
+        const auto columns = split(lines[i], '\t');
+        if (columns[4].empty() || !names.count(columns[4]))
+            continue;
+        names.erase(columns[4]);
         if (++count > 40) {
             row(result, "Nearby networks", "More results are not shown");
             break;
         }
-        row(result, std::string(name), "Scan result");
+        const bool secured = columns[3].find("WPA") != columns[3].npos ||
+                             columns[3].find("WEP") != columns[3].npos ||
+                             columns[3].find("PSK") != columns[3].npos;
+        row(result, std::string(columns[4]), secured ? "Secured · enter passphrase" : "Open network",
+            secured ? SettingsActionKind::WifiConnectSecret : SettingsActionKind::WifiConnect,
+            std::string(columns[4]));
     }
     return true;
 }
@@ -258,8 +268,11 @@ void paired_rows(SettingsResult& result, std::atomic<bool>* cancel) {
         const char* connection = columns[1] == "true" ? "Connected" :
                                  columns[1] == "false" ? "Not connected" : "Connection unknown";
         const std::string address(columns[0]);
+        const bool connected = columns[1] == "true";
         devices.push_back({columns[2].empty() ? address : std::string(columns[2]),
-                           address + " · " + connection, {}});
+                           address + " · paired · " + connection,
+                           {connected ? SettingsActionKind::BluetoothDisconnect : SettingsActionKind::BluetoothConnect,
+                            result.section, address, {}}});
     }
     if (devices.empty() && !more)
         row(result, "Paired devices", "No paired devices reported");
@@ -479,8 +492,13 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
     case SettingsSection::Bluetooth: {
         const auto link = bluetooth_link(cancel);
         row(result, "Bluetooth", link_label(link));
-        if (radio_up(link))
+        if (radio_up(link)) {
+            const auto audio = command(kAudio, {"status"}, cancel);
+            const auto sink = field(audio, "sink: ");
+            row(result, "Audio route", sink == "bt" ? "Bluetooth" : sink.empty() ? "Unavailable" : sink);
+            row(result, "Scan devices", "Bounded discovery", SettingsActionKind::BluetoothScan);
             paired_rows(result, cancel);
+        }
         break;
     }
     case SettingsSection::Audio:
@@ -562,6 +580,77 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
             if (ok(changed) && wifi_link(cancel) == LinkState::Disconnected)
                 return finish(SettingsOutcome::Verified, "Disconnected; saved profiles retained");
             return finish(SettingsOutcome::Failed, "Wi-Fi disconnect was not confirmed");
+        }
+        break;
+    case SettingsActionKind::WifiConnect:
+    case SettingsActionKind::WifiConnectSecret:
+        if (section == SettingsSection::WifiNetworks && !value.empty() && display_record(value, 128)) {
+            CommandResult changed;
+            if (action.kind == SettingsActionKind::WifiConnectSecret) {
+                if (action.secret.size() < 8 || action.secret.size() > 63)
+                    return finish(SettingsOutcome::Failed, "Passphrase was not accepted");
+                std::string secret = action.secret;
+                secret.push_back('\n');
+                changed = command(kWifi, {"connect-psk", value}, cancel, 35000, 512, &secret);
+                secret.assign(secret.size(), '\0');
+            } else
+                changed = command(kWifi, {"connect", value}, cancel, 35000);
+            const auto status = command(kWifi, {"status"}, cancel, kReadMs, 2048);
+            const auto ssid = field(status, "ssid=");
+            if (ok(changed) && wifi_link(cancel) == LinkState::Connected && ssid == value)
+                return finish(SettingsOutcome::Verified, "Associated with the selected network");
+            return finish(SettingsOutcome::Failed, "Association with the selected network was not confirmed");
+        }
+        break;
+    case SettingsActionKind::BluetoothScan:
+        if (section == SettingsSection::Bluetooth) {
+            const auto scan = command(kBluetooth, {"scan"}, cancel, 12000, kListCap);
+            auto result = read_settings(section, cancel);
+            if (!cancelled(cancel)) {
+                const auto lines = split(no_final_newline(scan.output), '\n');
+                if (!ok(scan) || lines.empty() || lines[0] != "address\tpaired\ttrusted\tconnected\tname") {
+                    result.outcome = SettingsOutcome::Failed;
+                    result.message = "Bluetooth discovery snapshot unavailable";
+                } else {
+                    result.outcome = SettingsOutcome::Verified;
+                    result.message = "Discovery finished; pairing is a separate action";
+                    for (size_t i = 1; i < lines.size() && i <= 16; ++i) {
+                        const auto columns = split(lines[i], '\t');
+                        if (columns.size() != 5 || !bt_address(columns[0]) || !display_record(columns[4], 128))
+                            continue;
+                        if (columns[1] == "true")
+                            continue;
+                        const std::string address(columns[0]);
+                        row(result, columns[4].empty() ? address : std::string(columns[4]),
+                            address + " · discovered", SettingsActionKind::BluetoothPair, address);
+                    }
+                }
+            }
+            return result;
+        }
+        break;
+    case SettingsActionKind::BluetoothPair:
+        if (section == SettingsSection::Bluetooth && bt_address(value)) {
+            const auto changed = command(kBluetooth, {"pair", value}, cancel, 25000);
+            if (ok(changed))
+                return finish(SettingsOutcome::Verified, "Paired; connection is reported separately");
+            return finish(SettingsOutcome::Failed, "Pairing was not confirmed");
+        }
+        break;
+    case SettingsActionKind::BluetoothConnect:
+        if (section == SettingsSection::Bluetooth && bt_address(value)) {
+            const auto changed = command(kBluetooth, {"connect", value}, cancel, 20000);
+            if (ok(changed))
+                return finish(SettingsOutcome::Verified, "Connected");
+            return finish(SettingsOutcome::Failed, "Connection was not confirmed");
+        }
+        break;
+    case SettingsActionKind::BluetoothDisconnect:
+        if (section == SettingsSection::Bluetooth && bt_address(value)) {
+            const auto changed = command(kBluetooth, {"disconnect", value}, cancel, 15000);
+            if (ok(changed))
+                return finish(SettingsOutcome::Verified, "Disconnected; pairing retained");
+            return finish(SettingsOutcome::Failed, "Disconnect was not confirmed");
         }
         break;
     case SettingsActionKind::WifiSetCountry:

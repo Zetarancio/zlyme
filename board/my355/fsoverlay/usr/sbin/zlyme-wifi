@@ -12,6 +12,7 @@
 #   zlyme-wifi enable
 #   zlyme-wifi disable
 #   zlyme-wifi connect <ssid> [psk]
+#   zlyme-wifi connect-psk <ssid>   # passphrase on stdin, never argv
 #   zlyme-wifi disconnect
 #   zlyme-wifi forget <ssid>
 #   zlyme-wifi status
@@ -25,7 +26,7 @@ SOCK="${WPA_CLI_SOCK:-/var/run/wpa_supplicant}"
 WPA_CLI="wpa_cli -p ${SOCK} -i ${IFACE}"
 
 usage() {
-	echo "usage: $0 scanlist|scan-details|list|profiles|enable|disable|connect|reconnect ID SSID|disconnect|forget|status|link|country [XX|00]" >&2
+	echo "usage: $0 scanlist|scan-details|list|profiles|enable|disable|connect|connect-psk SSID|reconnect ID SSID|disconnect|forget|status|link|country [XX|00]" >&2
 	exit 1
 }
 
@@ -248,7 +249,9 @@ do_connect() {
 		essid=$(escape_wpa "$ssid")
 		epsk=$(escape_wpa "$psk")
 		cli set_network "$id" ssid "\"$essid\"" >/dev/null
-		cli set_network "$id" psk "\"$epsk\"" >/dev/null
+		# Keep the passphrase off wpa_cli argv. Interactive stdin is the
+		# protected channel for this assignment.
+		printf 'set_network %s psk "%s"\nquit\n' "$id" "$epsk" | $WPA_CLI >/dev/null
 		cli set_network "$id" key_mgmt WPA-PSK >/dev/null
 	elif [ -n "$id" ] && psk_ready "$id"; then
 		# Known WPA profile.
@@ -269,7 +272,24 @@ do_connect() {
 	cli select_network "$id" >/dev/null
 	cli save_config >/dev/null
 	wait_connected || return 1
+	# Association is the intended SSID, not merely a completed handshake.
+	got=$(cli status | sed -n 's/^ssid=//p')
+	[ "$got" = "$ssid" ] || return 1
 	restart_dhcp
+}
+
+do_connect_psk() {
+	ssid=$1
+	[ -n "$ssid" ] && [ "${#ssid}" -le 128 ] || return 1
+	# One line from stdin. The secret never appears in argv or a log.
+	psk=
+	IFS= read -r psk || true
+	[ "${#psk}" -ge 8 ] && [ "${#psk}" -le 63 ] || {
+		echo "zlyme-wifi: passphrase must be 8-63 characters" >&2
+		return 1
+	}
+	do_connect "$ssid" "$psk"
+	psk=
 }
 
 do_status() {
@@ -505,6 +525,10 @@ case "$ACTION" in
 	connect)
 		[ $# -ge 1 ] || usage
 		do_connect "$1" "${2:-}"
+		;;
+	connect-psk)
+		[ $# -eq 1 ] || usage
+		do_connect_psk "$1"
 		;;
 	reconnect)
 		[ $# -eq 2 ] || usage

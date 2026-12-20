@@ -13,7 +13,9 @@
 #include "shell_model.h"
 #include "shell_games.h"
 #include "shell_art.h"
+#include "collection_store.h"
 #include "appearance_panel.h"
+#include "theme_loader.h"
 #include "settings_panel.h"
 #include "tool_menu.h"
 #include "usb_panel.h"
@@ -117,6 +119,7 @@ void apply_nav_action(Action action, StatusWorker* worker);
 void wake_shell(std::uint32_t event_type);
 bool games_action(Action action);
 void paint_game_picker(Rml::ElementDocument* document);
+void restore_search_context();
 int saved_number(const std::string& text);
 int osd_percent(const std::string& text);
 const GameRow* selected_game();
@@ -958,6 +961,10 @@ void take_library() {
         apply_return_record();
     }
     library_serial += 1;
+    {
+        std::lock_guard<std::mutex> lock(library_mu);
+        restore_search_context();
+    }
     playlist_ready = false;
     playlist_cache_key.clear();
     dirty = true;
@@ -1742,6 +1749,12 @@ struct GamesNavigation {
     TextKeyboard keyboard;
     AlphabetJump alphabet;
     GameSearch search;
+    bool confirm = false;
+    std::string confirm_text;
+    std::string confirm_owner;
+    std::string confirm_name;
+    int confirm_index = -1;
+    GameRow confirm_game;
     Model origin;
     std::uint64_t origin_serial = 0;
     std::uint64_t alphabet_serial = 0;
@@ -1752,8 +1765,108 @@ struct GamesNavigation {
 };
 GamesNavigation games_nav;
 
+void write_search_restore() {
+    if (model.back_screen != Screen::Search || games_nav.search.query.empty())
+        return;
+    const char* env = std::getenv("ZLYME_UI_SEARCH");
+    const std::string path = (env != nullptr && env[0] != '\0') ? env : "/run/zlyme/ui-search";
+    std::ofstream out(path);
+    if (!out)
+        return;
+    out << "query=" << games_nav.search.query << "\nrow=" << games_nav.search.row << "\nlibrary="
+        << selected_library << "\nrelative=" << selected_relative << "\nvolume=" << selected_volume
+        << "\norigin_screen=" << static_cast<int>(games_nav.origin.screen)
+        << "\norigin_row=" << games_nav.origin.row << "\norigin_focus="
+        << static_cast<int>(games_nav.origin.focus) << "\n";
+}
+
+void restore_search_context() {
+    static bool consumed = false;
+    if (consumed)
+        return;
+    consumed = true;
+    const char* env = std::getenv("ZLYME_UI_SEARCH");
+    const std::string path = (env != nullptr && env[0] != '\0') ? env : "/run/zlyme/ui-search";
+    std::ifstream in(path);
+    if (!in)
+        return;
+    std::string query, library, relative, volume, line;
+    int row = 0;
+    int origin_screen = static_cast<int>(Screen::Library);
+    int origin_row = 0;
+    int origin_focus = static_cast<int>(Focus::Content);
+    auto parse_int = [](const std::string& text, int* out) {
+        if (text.empty())
+            return false;
+        int value = 0;
+        for (char ch : text) {
+            if (ch < '0' || ch > '9')
+                return false;
+            value = value * 10 + (ch - '0');
+            if (value > 1000)
+                return false;
+        }
+        *out = value;
+        return true;
+    };
+    while (std::getline(in, line)) {
+        auto take = [&](const char* key, std::string* out) {
+            const std::string prefix = std::string(key) + "=";
+            if (line.compare(0, prefix.size(), prefix) == 0)
+                *out = line.substr(prefix.size());
+        };
+        take("query", &query);
+        take("library", &library);
+        take("relative", &relative);
+        take("volume", &volume);
+        if (line.compare(0, 4, "row=") == 0)
+            parse_int(line.substr(4), &row);
+        else if (line.compare(0, 14, "origin_screen=") == 0)
+            parse_int(line.substr(14), &origin_screen);
+        else if (line.compare(0, 11, "origin_row=") == 0)
+            parse_int(line.substr(11), &origin_row);
+        else if (line.compare(0, 13, "origin_focus=") == 0)
+            parse_int(line.substr(13), &origin_focus);
+    }
+    unlink(path.c_str());
+    if (query.empty() || library != selected_library || relative != selected_relative ||
+        volume != selected_volume)
+        return;
+    games_nav.search.query = query;
+    games_nav.search.build(library_view, library_serial);
+    if (row < 0 || static_cast<std::size_t>(row) >= games_nav.search.matches.size())
+        row = 0;
+    games_nav.search.row = row;
+    games_nav.origin = Model{};
+    if (origin_screen >= 0 && origin_screen <= static_cast<int>(Screen::Usb))
+        games_nav.origin.screen = static_cast<Screen>(origin_screen);
+    games_nav.origin.row = origin_row;
+    games_nav.origin.focus = origin_focus == static_cast<int>(Focus::Rail) ? Focus::Rail : Focus::Content;
+    games_nav.origin_serial = library_serial;
+    model.screen = Screen::Search;
+    model.back_screen = Screen::Search;
+    model.row = row;
+    model.focus = Focus::Content;
+}
+
 bool games_action(Action action) {
     auto& nav = games_nav;
+    if (nav.confirm) {
+        if (action == Action::Back || action == Action::Menu) {
+            nav.confirm = false;
+            return true;
+        }
+        if (action != Action::Confirm)
+            return true;
+        std::string error;
+        if (nav.confirm_index >= 0)
+            collection_remove_at(nav.confirm_owner, nav.confirm_name, nav.confirm_index, &error);
+        else
+            collection_add(nav.confirm_owner, nav.confirm_name, nav.confirm_game, &error);
+        nav.confirm = false;
+        library_retry = true;
+        return true;
+    }
     if (nav.keyboard.active()) {
         const auto result = nav.keyboard.input(action);
         if (result != TextKeyboard::Result::Submit)
@@ -1838,6 +1951,47 @@ bool games_action(Action action) {
         nav.alphabet.open();
         return true;
     }
+    if (action == Action::Aux && model.focus == Focus::Content && screen == Screen::Details) {
+        std::lock_guard<std::mutex> lock(library_mu);
+        const GameRow* game = selected_game();
+        if (!game || !durable_volume(game->volume_id))
+            return true;
+        nav.confirm_game = *game;
+        nav.confirm_owner = game->library;
+        if (model.back_screen == Screen::Collection) {
+            std::string owner, name;
+            if (!collection_identity(model.collection_index, &owner, &name))
+                return true;
+            nav.confirm_owner = owner;
+            nav.confirm_name = name;
+            nav.confirm_index = model.collection_row;
+            nav.confirm_text = "Remove from " + name + "? The ROM and saves stay.";
+        } else if (collection_contains(library_view, game->library, kFavoritesName, *game)) {
+            nav.confirm_name = kFavoritesName;
+            nav.confirm_index = 0;
+            // Find the matching Favorites row so removal keeps other lines.
+            int index = 0;
+            for (const auto& entry : library_view.collections) {
+                if (entry.owner != game->library || entry.collection != kFavoritesName)
+                    continue;
+                if (!entry.missing && !entry.ambiguous && entry.library == game->library &&
+                    entry.relative == game->relative) {
+                    nav.confirm_index = index;
+                    break;
+                }
+                ++index;
+            }
+            nav.confirm_text = "Remove from Favorites? The ROM and saves stay.";
+        } else {
+            nav.confirm_name = kFavoritesName;
+            nav.confirm_index = -1;
+            collection_add(game->library, kFavoritesName, *game, nullptr);
+            library_retry = true;
+            return true;
+        }
+        nav.confirm = true;
+        return true;
+    }
     if (screen != Screen::Search || action == Action::Menu)
         return false;
     std::lock_guard<std::mutex> lock(library_mu);
@@ -1879,6 +2033,7 @@ bool games_action(Action action) {
         if (system < 0 || row < 0)
             return true;
         model.search_row = model.row;
+        nav.search.row = model.row;
         model.screen = Screen::Details;
         model.back_screen = Screen::Search;
         model.system_index = system;
@@ -1898,12 +2053,20 @@ bool games_action(Action action) {
 
 void paint_game_picker(Rml::ElementDocument* document) {
     const auto& nav = games_nav;
-    const bool shown = nav.keyboard.active() || nav.alphabet.active();
+    const bool settings_keys = settings_panel.keyboard_active();
+    const bool shown = nav.keyboard.active() || nav.alphabet.active() || nav.confirm || settings_keys;
     if (auto* picker = document->GetElementById("game-picker"))
         picker->SetClass("hidden", !shown);
     if (shown) {
-        if (auto* body = document->GetElementById("game-picker-body"))
-            body->SetInnerRML(nav.keyboard.active() ? nav.keyboard.markup() : nav.alphabet.markup());
+        if (auto* body = document->GetElementById("game-picker-body")) {
+            if (settings_keys)
+                body->SetInnerRML(settings_panel.keyboard_markup());
+            else if (nav.confirm)
+                body->SetInnerRML("<div class=\"dialog-title\">" + rml_text(nav.confirm_text) +
+                                  "</div><div class=\"line\">A confirms · B cancels</div>");
+            else
+                body->SetInnerRML(nav.keyboard.active() ? nav.keyboard.markup() : nav.alphabet.markup());
+        }
     }
 }
 
@@ -3623,6 +3786,7 @@ bool try_launch() {
     else if (!shown.empty() && shown != table_default)
         emulator = shown;
     std::string error;
+    write_search_restore();
     if (!write_launch_record(dest, pak, game->path, &error))
         return false;
     const std::string meta_path = dest + ".meta";
@@ -4490,7 +4654,8 @@ bool script_matches(const std::string& cond) {
     if (key == "screen")
         return value == screen_name();
     if (key == "picker")
-        return value == (games_nav.keyboard.active() ? "keyboard" : games_nav.alphabet.active() ? "alphabet" : "none");
+        return value == (games_nav.keyboard.active() || settings_panel.keyboard_active() ? "keyboard" :
+                         games_nav.alphabet.active() ? "alphabet" : games_nav.confirm ? "confirm" : "none");
     if (key == "searchcount") {
         std::lock_guard<std::mutex> lock(library_mu);
         return games_nav.search.serial == library_serial &&
@@ -4503,6 +4668,7 @@ bool script_matches(const std::string& cond) {
     if (key == "settings-result") {
         const auto* state = settings_panel.settled();
         return state && ((value == "verified" && state->outcome == SettingsOutcome::Verified) ||
+                         (value == "read" && state->outcome == SettingsOutcome::Read) ||
                          (value == "failed" && (state->outcome == SettingsOutcome::Failed ||
                                                 state->outcome == SettingsOutcome::Partial)));
     }
@@ -5180,7 +5346,9 @@ int shell_main(int argc, char** argv) {
     int status = 0;
     bool rml = false;
     FilesystemInterface filesystem(Backend::GetSystemInterface());
+    ThemeFiles theme_files(theme_dir(), theme_dir());
     Rml::SetSystemInterface(&filesystem);
+    Rml::SetFileInterface(&theme_files.interface());
     Rml::SetRenderInterface(Backend::GetRenderInterface());
     if (!Rml::Initialise()) {
         std::cerr << "zlyme-ui: RmlUi init failed\n";
@@ -5229,19 +5397,32 @@ int shell_main(int argc, char** argv) {
 #endif
     AppearancePanel appearance(theme_dir(), installed_themes, appearance_file,
                                atkinson_family, dejavu_family, override_family);
+    std::string loaded_theme_root = theme_dir();
     if (status == 0) {
-        const std::string path = theme_dir() + "/shell.rml";
-        document = context->LoadDocument(path);
-#ifdef ZLYME_UI_HOST_TEST
-        host_document = document;
-#endif
-        if (document == nullptr) {
-            std::cerr << "zlyme-ui: document failed: " << path << '\n';
-            status = 1;
-        } else if (!appearance.load()) {
+        if (!appearance.load()) {
             std::cerr << "zlyme-ui: default theme failed: " << appearance.message() << '\n';
             status = 1;
         } else {
+            loaded_theme_root = appearance.theme().root().empty() ? theme_dir() : appearance.theme().root();
+            theme_files.set_active(loaded_theme_root);
+            const std::string path = loaded_theme_root + "/shell.rml";
+            document = context->LoadDocument(path);
+#ifdef ZLYME_UI_HOST_TEST
+            host_document = document;
+#endif
+            if (document == nullptr) {
+                theme_files.set_active(theme_dir());
+                loaded_theme_root = theme_dir();
+                document = context->LoadDocument(theme_dir() + "/shell.rml");
+#ifdef ZLYME_UI_HOST_TEST
+                host_document = document;
+#endif
+            }
+        }
+        if (document == nullptr) {
+            std::cerr << "zlyme-ui: document failed\n";
+            status = 1;
+        } else if (status == 0) {
             appearance_panel = &appearance;
             appearance.paint(*document);
             document->Show();
@@ -5296,8 +5477,27 @@ int shell_main(int argc, char** argv) {
             take_library();
             take_playlist();
             take_controllers();
-            if (appearance.pump())
+            if (appearance.pump()) {
+                const std::string next_root = appearance.theme().root().empty() ? theme_dir() : appearance.theme().root();
+                if (next_root != loaded_theme_root) {
+                    if (document)
+                        document->Close();
+                    theme_files.set_active(next_root);
+                    document = context->LoadDocument(next_root + "/shell.rml");
+                    if (document == nullptr) {
+                        theme_files.set_active(theme_dir());
+                        loaded_theme_root = theme_dir();
+                        document = context->LoadDocument(theme_dir() + "/shell.rml");
+                    } else
+                        loaded_theme_root = next_root;
+#ifdef ZLYME_UI_HOST_TEST
+                    host_document = document;
+#endif
+                    if (document)
+                        document->Show();
+                }
                 dirty = true;
+            }
             if (model.screen == Screen::ControllerValues) {
                 if (!controllers_visit)
                     controllers_ready = false;

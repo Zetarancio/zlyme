@@ -33,6 +33,7 @@ constexpr int kColumns = 8;
 constexpr int kKeys = 40;
 constexpr const char* kLower = "abcdefghijklmnopqrstuvwxyz0123456789";
 constexpr const char* kUpper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+constexpr const char* kSymbols = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~    ";
 
 int move_grid(int index, Action action, int cols, int count) {
     const int row = index / cols;
@@ -54,13 +55,14 @@ std::string key_cell(const std::string& label, bool focus) {
 
 } // namespace
 
-void TextKeyboard::open(std::string title, std::string initial, bool secret) {
+void TextKeyboard::open(std::string title, std::string initial, bool secret, bool symbols) {
     title_ = std::move(title);
     draft_ = secret ? std::string() : std::move(initial);
     focused_ = 0;
     active_ = true;
     shift_ = false;
     secret_ = secret;
+    symbols_ = symbols;
 }
 
 TextKeyboard::Result TextKeyboard::input(Action action) {
@@ -82,23 +84,33 @@ TextKeyboard::Result TextKeyboard::input(Action action) {
             draft_.resize(end);
         }
     } else if (focused_ == 37) {
-        shift_ = !shift_;
+        if (symbols_)
+            symbols_ = false;
+        else if (shift_) {
+            shift_ = false;
+            symbols_ = true;
+        } else
+            shift_ = true;
     } else if (draft_.size() < 96) {
-        draft_.push_back(focused_ == 36 ? ' ' : (shift_ ? kUpper : kLower)[focused_]);
+        const char* page = symbols_ ? kSymbols : shift_ ? kUpper : kLower;
+        draft_.push_back(focused_ == 36 ? ' ' : page[focused_]);
     }
     return Result::Editing;
 }
 
 std::string TextKeyboard::markup() const {
-    const char* labels[] = {"Space", "Case", "Del", "Done"};
+    const char* labels[] = {"Space", symbols_ ? "Abc" : shift_ ? "Sym" : "Case", "Del", "Done"};
+    const char* page = symbols_ ? kSymbols : shift_ ? kUpper : kLower;
     std::string out = "<div class=\"dialog-title\">" + rml_text(title_) +
                       "</div><div class=\"picker-draft\">" +
                       rml_text(secret_ ? std::string(draft_.size(), '*') : draft_) + "</div>";
     for (int i = 0; i < kKeys; ++i) {
         if (i % kColumns == 0)
             out += "<div class=\"picker-row\">";
-        out += key_cell(i < 36 ? std::string(1, (shift_ ? kUpper : kLower)[i]) : labels[i - 36],
-                        i == focused_);
+        std::string glyph = i < 36 ? std::string(1, page[i]) : labels[i - 36];
+        if (glyph == " ")
+            glyph = "·";
+        out += key_cell(glyph, i == focused_);
         if ((i + 1) % kColumns == 0)
             out += "</div>";
     }
@@ -115,6 +127,7 @@ std::string TextKeyboard::finish() {
 void TextKeyboard::clear() {
     draft_.clear();
     active_ = false;
+    symbols_ = false;
 }
 
 void GameSearch::build(const LibraryView& view, unsigned long long publication) {

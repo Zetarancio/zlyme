@@ -22,8 +22,10 @@ public:
     void paint(Rml::Element& body) const;
     std::string markup() const;
     const ShellAppearance& active() const { return active_; }
+    const ShellTheme& theme() const { return theme_; }
     const std::string& theme_id() const { return theme_.info().id; }
     const std::string& message() const { return message_; }
+    const std::string& bundled() const { return loader_.builtin_dir(); }
 
 private:
     ThemeLoader loader_;
@@ -36,6 +38,7 @@ private:
     bool atkinson_, dejavu_;
     std::string debug_font_;
     int row_ = 0;
+    int channel_ = 0;
     std::thread thread_;
     std::atomic<bool> done_{false};
 };

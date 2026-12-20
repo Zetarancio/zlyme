@@ -12,7 +12,8 @@ enum class SettingsSection { Network, WifiNetworks, WifiCountry, Bluetooth, Audi
 
 enum class SettingsActionKind {
     None, Open, WifiScan, WifiReconnect, WifiDisconnect, WifiSetCountry,
-    AudioSetSink, SystemSetTimezone
+    WifiConnect, WifiConnectSecret, BluetoothScan, BluetoothPair, BluetoothConnect,
+    BluetoothDisconnect, AudioSetSink, SystemSetTimezone
 };
 
 struct SettingsAction {
@@ -21,6 +22,8 @@ struct SettingsAction {
     std::string value;
     // Escaped SSID from the owner, used with the saved profile ID.
     std::string expected{};
+    // Transient secret. Never copied into markup, logs or saved UI state.
+    std::string secret{};
 };
 
 struct SettingsRow {

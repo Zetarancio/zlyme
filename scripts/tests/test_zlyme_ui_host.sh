@@ -46,7 +46,7 @@ c++ -std=c++17 -Wall -Wextra -Werror $host_define -DRMLUI_SDL_VERSION_MAJOR=3 \
 	"$src/screenshot_path.cpp" "$src/frontend_ready.cpp" "$src/session_error.cpp" "$src/tracer.cpp" \
 	"$src/shell_art.cpp" "$src/shell_games.cpp" "$src/shell_settings.cpp" "$src/settings_panel.cpp" \
 	"$src/shell_tools.cpp" "$src/usb_panel.cpp" "$src/tool_menu.cpp" "$src/theme_loader.cpp" \
-	"$src/shell_appearance.cpp" "$src/appearance_panel.cpp" \
+	"$src/shell_appearance.cpp" "$src/appearance_panel.cpp" "$src/collection_store.cpp" \
 	"$rmlui/Backends/RmlUi_Platform_SDL.cpp" \
 	"$rmlui/Backends/RmlUi_Renderer_SDL.cpp" \
 	"$rmlui/Backends/RmlUi_Backend_SDL_SDLrenderer.cpp" \
@@ -116,13 +116,13 @@ chmod +x "$work/zlyme-audio" "$work/zlyme-brightness" "$work/zlyme-input" "$work
 PATH="$work:$PATH" \
 	ZLYME_UI_TOOL_ROOT="$work" \
 	ZLYME_SYSTEMS_DIR="$ROOT/package/system/zlyme-systems" \
-	ZLYME_UI_THEME="$ROOT/package/system/zlyme-ui/theme" \
+		ZLYME_UI_THEME="$ROOT/package/system/zlyme-ui/theme" \
 	ZLYME_UI_RENDER_DRIVER="${ZLYME_UI_RENDER_DRIVER:-software}" \
 	timeout 20 "$work/zlyme-ui" --shell --demo --screenshot "$work/frame.png" >"$work/out" 2>"$work/err"
 PATH="$work:$PATH" \
 	ZLYME_UI_TOOL_ROOT="$work" \
 	ZLYME_SYSTEMS_DIR="$ROOT/package/system/zlyme-systems" \
-	ZLYME_UI_THEME="$ROOT/package/system/zlyme-ui/theme" \
+		ZLYME_UI_THEME="$ROOT/package/system/zlyme-ui/theme" \
 	ZLYME_UI_RENDER_DRIVER="${ZLYME_UI_RENDER_DRIVER:-software}" \
 	ZLYME_UI_INPUT=pad \
 	timeout 20 "$work/zlyme-ui" --shell --demo --screenshot "$work/pad.png" >"$work/pad.out" 2>"$work/pad.err"
@@ -140,7 +140,7 @@ printf '%s\n' 1 > "$work/generation"
 PATH="$work:$PATH" \
 	ZLYME_UI_TOOL_ROOT="$work" \
 	ZLYME_SYSTEMS_DIR="$ROOT/package/system/zlyme-systems" \
-	ZLYME_UI_THEME="$ROOT/package/system/zlyme-ui/theme" \
+		ZLYME_UI_THEME="$ROOT/package/system/zlyme-ui/theme" \
 	ZLYME_UI_RENDER_DRIVER="${ZLYME_UI_RENDER_DRIVER:-software}" \
 	ZLYME_UI_INPUT=library \
 	ZLYME_LIBRARIES_FILE="$work/libraries" \
@@ -159,7 +159,7 @@ printf '%s\n' 2 > "$work/wide-gen"
 PATH="$work:$PATH" \
 	ZLYME_UI_TOOL_ROOT="$work" \
 	ZLYME_SYSTEMS_DIR="$ROOT/package/system/zlyme-systems" \
-	ZLYME_UI_THEME="$ROOT/package/system/zlyme-ui/theme" \
+		ZLYME_UI_THEME="$ROOT/package/system/zlyme-ui/theme" \
 	ZLYME_UI_RENDER_DRIVER="${ZLYME_UI_RENDER_DRIVER:-software}" \
 	ZLYME_UI_INPUT=scroll \
 	ZLYME_LIBRARIES_FILE="$work/wide-libraries" \
@@ -282,6 +282,7 @@ feature_batch() {
 	f=$work/features
 	mkdir -p "$f/SD1/Roms/Game Boy (GB)" "$f/SD2/Roms/Game Boy (GB)" "$work/themes"
 	cp -R "$ROOT/package/system/zlyme-ui/theme/fixtures/tide" "$work/themes/tide"
+	cp -R "$ROOT/package/system/zlyme-ui/theme/fixtures/harbor" "$work/themes/harbor"
 	printf '%s\n' "$f/SD1" "$f/SD2" > "$f/libs"
 	printf '%s\t%s\n' "$f/SD1" uuid-a "$f/SD2" uuid-b > "$f/vol"
 	printf '1\n' > "$f/gen"
@@ -329,6 +330,10 @@ pad right
 pad confirm
 wait screen=appearance
 pad confirm
+wait theme=harbor
+shot $visual_dir/feature-harbor.png
+boxes $visual_dir/feature-harbor.boxes
+pad confirm
 wait theme=tide
 shot $visual_dir/feature-tide.png
 pad back
@@ -347,6 +352,10 @@ def bg(name):
     return Image.open(root / name).convert("RGB").getpixel((631, 329))
 assert bg("feature-default.png") == (0, 0, 0), bg("feature-default.png")
 assert bg("feature-tide.png") == (9, 23, 27), bg("feature-tide.png")
+assert bg("feature-harbor.png") == (13, 20, 28), bg("feature-harbor.png")
+harbor = {line[0]: tuple(map(int, line[1:])) for line in
+          map(str.split, (root / "feature-harbor.boxes").read_text().splitlines()) if len(line) == 5}
+assert harbor["rail"][0] > harbor["stage"][0], harbor
 boxes = {line[0]: tuple(map(int, line[1:])) for line in
          map(str.split, (root / "feature-search.boxes").read_text().splitlines()) if len(line) == 5}
 for row in range(2):
@@ -368,9 +377,25 @@ link) printf 'wifi=%s\n' "$(cat "$0.link")" ;;
 country) printf 'IT\n' ;;
 profiles) printf 'network id / ssid / bssid / flags\n7\tHome\tany\t\n' ;;
 scan-details) printf 'bssid / frequency / signal level / flags / ssid\n00:11:22:33:44:55\t2412\t-42\t[WPA2]\tLocal\n' ;;
+status)
+	printf 'wpa_state=COMPLETED\n'
+	printf 'id=7\n'
+	printf 'ssid=%s\n' "$(cat "$0.ssid" 2>/dev/null || echo Home)" ;;
 reconnect)
 	[ "$2" = 7 ] && [ "$3" = Home ] || exit 1
-	printf 'connected\n' > "$0.link" ;;
+	printf 'connected\n' > "$0.link"
+	printf 'Home\n' > "$0.ssid" ;;
+connect-psk)
+	[ "$2" = Local ] || exit 1
+	IFS= read -r psk
+	[ "$psk" = aaaaaaaa ] || exit 1
+	printf '%s\n' "$psk" > "$0.psk-seen"
+	printf 'connected\n' > "$0.link"
+	printf 'Local\n' > "$0.ssid" ;;
+connect)
+	[ "$2" = OpenNet ] || exit 1
+	printf 'connected\n' > "$0.link"
+	printf 'OpenNet\n' > "$0.ssid" ;;
 disconnect) printf 'disconnected\n' > "$0.link" ;;
 *) exit 1 ;;
 esac
@@ -491,6 +516,121 @@ EOF
 	run_script features-usb "$f/SD1" "$f/libs" "$f/gen" "$f/vol" "$f/usb" key --usb-transfer
 	[ -f "$work/zlyme-usb-transfer.stopped" ] || fail "USB tool returned before verified Stop"
 	grep -qx bound "$work/zlyme-usb-transfer.state" || fail "USB tool disturbed the next owner's transfer"
+	# Malformed custom layout falls back without rewriting the saved theme.
+	mkdir -p "$work/themes/broken"
+	cp "$ROOT/package/system/zlyme-ui/theme/fixtures/harbor/"* "$work/themes/broken/"
+	printf 'id=broken\nname=Broken\nauthor=Zlyme contributors\nlicense=MIT\ntheme_api=1\nlayout=custom\nbadge=none\n' > "$work/themes/broken/theme.manifest"
+	printf '<rml><body><div id="shell"></div></body></rml>\n' > "$work/themes/broken/shell.rml"
+	printf 'theme\tbroken\nfont\tatkinson\nweight\tbold\npalette\ttheme\nrecents\ton\nfolder-backgrounds\ton\nprompts\ttext\nend\n' > "$work/appearance.tsv"
+	printf '%s\n' 'wait screen=library ready=1 theme=default' quit > "$f/broken"
+	run_script features-broken "$f/SD1" "$f/libs" "$f/gen" "$f/vol" "$f/broken" key
+	grep -q broken "$work/appearance.tsv" || fail "malformed theme overwrote the saved preference"
+
+	# Favorites use the existing collection file and keep the ROM.
+	cat > "$f/favorite" <<EOF
+wait screen=library ready=1
+key confirm
+wait screen=games
+key confirm
+wait screen=details
+key aux
+wait screen=details
+key back
+key back
+wait screen=library
+quit
+EOF
+	run_script features-favorite "$f/SD1" "$f/libs" "$f/gen" "$f/vol" "$f/favorite" key
+	grep -F 'Roms/Game Boy (GB)/0 Start.gb' "$f/SD1/Collections/Favorites.txt" ||
+		fail "favorite was not written to the library collection"
+	[ -f "$f/SD1/Roms/Game Boy (GB)/0 Start.gb" ] || fail "favorite write removed the ROM"
+
+	# Search context survives a launch return when the catalog identity still matches.
+	printf 'query=elan\nrow=1\nlibrary=%s\nrelative=Roms/Game Boy (GB)/Élan.gb\nvolume=uuid-b\n' "$f/SD2" > "$work/ui-search"
+	printf 'library=%s\nrelative=Roms/Game Boy (GB)/Élan.gb\nvolume=uuid-b\ntag=GB\n' "$f/SD2" > "$work/ui-return"
+	cat > "$f/restore" <<EOF
+wait screen=search searchcount=2 row=1
+key back
+wait screen=library
+quit
+EOF
+	ZLYME_UI_SESSION=1 ZLYME_UI_RETURN="$work/ui-return" ZLYME_UI_SEARCH="$work/ui-search" \
+		run_script features-restore "$f/SD1" "$f/libs" "$f/gen" "$f/vol" "$f/restore" key
+
+	# New secured network: passphrase travels on stdin, never argv.
+	cat > "$work/zlyme-bluetooth" <<'EOF'
+#!/bin/sh
+case "$1" in
+status) printf 'bluetooth=disconnected\n' ;;
+paired) printf 'address\tconnected\tname\nAA:BB:CC:DD:EE:FF\tfalse\tPad\n' ;;
+scan) printf 'address\tpaired\ttrusted\tconnected\tname\n11:22:33:44:55:66\tfalse\tfalse\tfalse\tHeadset\n' ;;
+pair) [ "$2" = 11:22:33:44:55:66 ] || exit 1 ;;
+connect|disconnect) exit 0 ;;
+*) exit 1 ;;
+esac
+EOF
+	chmod +x "$work/zlyme-bluetooth"
+	printf 'disconnected\n' > "$work/zlyme-wifi.link"
+	cat > "$f/join" <<EOF
+wait screen=library ready=1
+key left
+key down
+key down
+key right
+key down
+key down
+key down
+key down
+wait screen=settings row=4
+key confirm
+wait settings=Network
+key confirm
+wait settings=Wi-Fi networks
+wait settings-result=read
+key down
+key down
+key confirm
+wait settings-result=verified
+key down
+key down
+key down
+key confirm
+wait picker=keyboard
+key confirm
+key confirm
+key confirm
+key confirm
+key confirm
+key confirm
+key confirm
+key confirm
+key down
+key down
+key down
+key down
+key right
+key right
+key right
+key right
+key right
+key right
+key right
+key confirm
+wait settings-result=verified
+key back
+wait settings=Network
+key down
+key confirm
+wait settings=Bluetooth
+key down
+key down
+key confirm
+wait settings-result=verified
+quit
+EOF
+	run_script features-join "$f/SD1" "$f/libs" "$f/gen" "$f/vol" "$f/join" key
+	grep -qx aaaaaaaa "$work/zlyme-wifi.psk-seen" || fail "secured join did not read the passphrase from stdin"
+	grep -q aaaaaaaa "$work/features-join.err" && fail "passphrase leaked into the shell log"
 	echo "feature batch: themes, Games, Settings and USB Transfer ok"
 }
 

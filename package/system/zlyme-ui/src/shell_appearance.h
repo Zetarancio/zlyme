@@ -12,7 +12,7 @@ inline constexpr char kAppearancePath[] = "/storage/.config/zlyme-ui/appearance.
 
 enum class AppearanceFont { Atkinson, DejaVu };
 enum class AppearanceWeight { Normal, Bold };
-enum class AppearancePalette { Theme, Zlyme, Custom };
+enum class AppearancePalette { Theme, Zlyme, Night, Paper, Custom };
 enum class PromptStyle { Text, ABXY, Cardinals, Shapes };
 
 struct ShellAppearance {

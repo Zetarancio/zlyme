@@ -39,7 +39,7 @@ int rail_interval_ms() {
 }  // namespace
 
 CommandResult run_bounded(const char* const* args, int timeout_ms, int max_bytes,
-                          std::atomic<bool>* cancel) {
+                          std::atomic<bool>* cancel, const std::string* stdin_bytes) {
     CommandResult result;
     if (args == nullptr || args[0] == nullptr || timeout_ms < 1 || max_bytes < 1)
         return result;
@@ -47,6 +47,14 @@ CommandResult run_bounded(const char* const* args, int timeout_ms, int max_bytes
     if (process == nullptr)
         return result;
     result.started = true;
+    if (stdin_bytes != nullptr) {
+        if (SDL_IOStream* input = SDL_GetProcessInput(process)) {
+            if (!stdin_bytes->empty())
+                SDL_WriteIO(input, stdin_bytes->data(), stdin_bytes->size());
+            SDL_FlushIO(input);
+            SDL_CloseIO(input);
+        }
+    }
     SDL_IOStream* output = SDL_GetProcessOutput(process);
     const auto start = std::chrono::steady_clock::now();
     bool exited = false;

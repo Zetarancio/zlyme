@@ -15,7 +15,7 @@ struct GameRow;
 class TextKeyboard {
 public:
     enum class Result { Editing, Submit, Cancel };
-    void open(std::string title, std::string initial, bool secret = false);
+    void open(std::string title, std::string initial, bool secret = false, bool symbols = false);
     Result input(Action action);
     std::string markup() const;
     std::string finish();
@@ -25,7 +25,7 @@ public:
 private:
     std::string title_, draft_;
     int focused_ = 0;
-    bool active_ = false, shift_ = false, secret_ = false;
+    bool active_ = false, shift_ = false, secret_ = false, symbols_ = false;
 };
 
 struct GameSearch {

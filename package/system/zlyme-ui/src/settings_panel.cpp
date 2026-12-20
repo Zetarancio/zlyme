@@ -29,6 +29,9 @@ void SettingsPanel::leave() {
     if (category_ < 0)
         return;
     ++visit_;
+    keyboard_.clear();
+    pending_.secret.assign(pending_.secret.size(), '\0');
+    pending_ = {};
     if (job_ && !job_->writing)
         cancel_.store(true);
     category_ = -1;
@@ -47,7 +50,8 @@ void SettingsPanel::stop() {
 void SettingsPanel::start(SettingsAction action, const std::function<void()>& wake) {
     auto job = std::make_shared<Job>();
     job->visit = visit_;
-    job->writing = action.kind != SettingsActionKind::None && action.kind != SettingsActionKind::WifiScan;
+    job->writing = action.kind != SettingsActionKind::None && action.kind != SettingsActionKind::WifiScan &&
+                   action.kind != SettingsActionKind::BluetoothScan;
     job_ = job;
     cancel_.store(false);
     ready_ = false;
@@ -86,6 +90,20 @@ void SettingsPanel::reveal() {
 bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
     if (category_ < 0)
         return false;
+    if (keyboard_.active()) {
+        const auto result = keyboard_.input(action);
+        if (result == TextKeyboard::Result::Cancel) {
+            pending_ = {};
+            return true;
+        }
+        if (result != TextKeyboard::Result::Submit)
+            return true;
+        pending_.secret = keyboard_.finish();
+        start(pending_, wake);
+        pending_.secret.assign(pending_.secret.size(), '\0');
+        pending_ = {};
+        return true;
+    }
     if (action == Action::Back && !parents_.empty()) {
         if (job_ && !job_->writing)
             cancel_.store(true);
@@ -112,6 +130,9 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
         row_ = window_ = 0;
         ++visit_;
         ready_ = false;
+    } else if (selected.kind == SettingsActionKind::WifiConnectSecret) {
+        pending_ = selected;
+        keyboard_.open("Wi-Fi passphrase", {}, true, false);
     } else if (selected.kind != SettingsActionKind::None) {
         start(selected, wake);
     }

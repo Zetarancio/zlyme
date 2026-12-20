@@ -16,7 +16,7 @@ constexpr std::array<std::string_view, 7> kKeys{
 };
 constexpr std::array<std::string_view, 2> kFonts{"atkinson", "dejavu"};
 constexpr std::array<std::string_view, 2> kWeights{"normal", "bold"};
-constexpr std::array<std::string_view, 3> kPalettes{"theme", "zlyme", "custom"};
+constexpr std::array<std::string_view, 5> kPalettes{"theme", "zlyme", "night", "paper", "custom"};
 constexpr std::array<std::string_view, 4> kPrompts{"text", "abxy", "cardinals", "shapes"};
 
 template <typename Enum, std::size_t N>
@@ -213,7 +213,14 @@ std::string_view appearance_prompt(PromptStyle style, std::string_view key) {
 bool apply_shell_appearance(Rml::Element& body, const ShellAppearance& appearance,
                             const ShellTheme& theme, const ShellTheme& defaults,
                             std::string_view font_family_override) {
-    const bool colors = theme.apply(body, appearance.palette == AppearancePalette::Zlyme ? &defaults : nullptr,
+    const ShellTheme* palette = nullptr;
+    if (appearance.palette == AppearancePalette::Zlyme)
+        palette = &defaults;
+    else if (appearance.palette == AppearancePalette::Night)
+        palette = named_palette("night");
+    else if (appearance.palette == AppearancePalette::Paper)
+        palette = named_palette("paper");
+    const bool colors = theme.apply(body, palette,
                                     appearance.palette == AppearancePalette::Custom ? &appearance.custom_colors : nullptr);
     const bool weight = body.SetProperty("--selected-font-weight",
                                          appearance.weight == AppearanceWeight::Bold ? "bold" : "normal");

@@ -163,6 +163,101 @@ do_status() {
 	fi
 }
 
+bt_address_ok() {
+	printf '%s\n' "$1" | grep -Eq '^([0-9A-Fa-f][0-9A-Fa-f]:){5}[0-9A-Fa-f][0-9A-Fa-f]$'
+}
+
+device_path() {
+	adapter=$(basename "${ZLYME_BT_HCI:-/sys/class/bluetooth/hci0}")
+	printf '/org/bluez/%s/dev_%s\n' "$adapter" "$(printf '%s' "$1" | tr ':' '_')"
+}
+
+# Bounded discovery. Scan runs for a fixed window, then stops. This does
+# not power the adapter; Quick Menu remains the radio toggle.
+do_scan() {
+	hci=${ZLYME_BT_HCI:-/sys/class/bluetooth/hci0}
+	[ -d "$hci" ] || return 1
+	_btctl=${ZLYME_BT_CTL:-bluetoothctl}
+	timeout 2 "$_btctl" scan on >/dev/null 2>&1 || true
+	sleep 6
+	timeout 2 "$_btctl" scan off >/dev/null 2>&1 || true
+	do_devices
+}
+
+# Candidates, paired devices and live connections in one table.
+# trusted is reported separately from paired. Audio route is not inferred.
+do_devices() {
+	hci=${ZLYME_BT_HCI:-/sys/class/bluetooth/hci0}
+	[ -d "$hci" ] || return 1
+	adapter=$(basename "$hci")
+	dbus=${ZLYME_BT_DBUS:-dbus-send}
+	_btctl=${ZLYME_BT_CTL:-bluetoothctl}
+	list=$(timeout 2 "$_btctl" devices 2>/dev/null) || return 1
+	printf 'address\tpaired\ttrusted\tconnected\tname\n'
+	_n=0
+	printf '%s\n' "$list" | awk '
+		$1 == "Device" && $2 ~ /^([0-9A-Fa-f][0-9A-Fa-f]:){5}[0-9A-Fa-f][0-9A-Fa-f]$/ {
+			print toupper($2)
+		}
+	' | while IFS= read -r _address; do
+		[ -n "$_address" ] || continue
+		_n=$((_n + 1))
+		[ "$_n" -le 16 ] || break
+		_path=$(device_path "$_address")
+		_prop() {
+			timeout 1 "$dbus" --system --print-reply --dest=org.bluez "$_path" \
+				org.freedesktop.DBus.Properties.Get \
+				string:org.bluez.Device1 string:"$1" 2>/dev/null |
+				sed -n 's/^ *variant *boolean \(true\|false\)$/\1/p'
+		}
+		_paired=$(_prop Paired); [ -n "$_paired" ] || _paired=unknown
+		_trusted=$(_prop Trusted); [ -n "$_trusted" ] || _trusted=unknown
+		_connected=$(_prop Connected); [ -n "$_connected" ] || _connected=unknown
+		_alias=$(timeout 1 "$dbus" --system --print-reply --dest=org.bluez "$_path" \
+			org.freedesktop.DBus.Properties.Get \
+			string:org.bluez.Device1 string:Alias 2>/dev/null | awk '
+			NR == 2 && /^ *variant *string "[^[:cntrl:]]*"$/ {
+				sub(/^ *variant *string "/, ""); sub(/"$/, ""); name = $0
+			}
+			END { if (NR == 2 && length(name) <= 128) print name }
+		')
+		printf '%s\t%s\t%s\t%s\t%s\n' "$_address" "$_paired" "$_trusted" "$_connected" "$_alias"
+	done
+}
+
+# Pairing is not cancellable once BlueZ has started it. The caller must
+# not claim that Back undoes a pair already in flight.
+do_pair() {
+	bt_address_ok "$1" || return 1
+	_btctl=${ZLYME_BT_CTL:-bluetoothctl}
+	timeout 20 "$_btctl" pair "$1" >/dev/null 2>&1 || return 1
+	timeout 5 "$_btctl" trust "$1" >/dev/null 2>&1 || true
+	_path=$(device_path "$1")
+	timeout 1 "${ZLYME_BT_DBUS:-dbus-send}" --system --print-reply --dest=org.bluez "$_path" \
+		org.freedesktop.DBus.Properties.Get \
+		string:org.bluez.Device1 string:Paired 2>/dev/null | grep -q 'boolean true'
+}
+
+do_connect_device() {
+	bt_address_ok "$1" || return 1
+	timeout 15 "${ZLYME_BT_CTL:-bluetoothctl}" connect "$1" >/dev/null 2>&1 || return 1
+	_path=$(device_path "$1")
+	timeout 1 "${ZLYME_BT_DBUS:-dbus-send}" --system --print-reply --dest=org.bluez "$_path" \
+		org.freedesktop.DBus.Properties.Get \
+		string:org.bluez.Device1 string:Connected 2>/dev/null | grep -q 'boolean true'
+}
+
+do_disconnect_device() {
+	bt_address_ok "$1" || return 1
+	timeout 10 "${ZLYME_BT_CTL:-bluetoothctl}" disconnect "$1" >/dev/null 2>&1 || return 1
+	_path=$(device_path "$1")
+	_connected=$(timeout 1 "${ZLYME_BT_DBUS:-dbus-send}" --system --print-reply --dest=org.bluez "$_path" \
+		org.freedesktop.DBus.Properties.Get \
+		string:org.bluez.Device1 string:Connected 2>/dev/null |
+		sed -n 's/^ *variant *boolean \(true\|false\)$/\1/p')
+	[ "$_connected" = false ]
+}
+
 # A read-only view of the existing BlueZ store. bluetoothctl supplies
 # candidates; only properties queried on this adapter confirm a row.
 # Do not register an agent or create a discovery session here.
@@ -244,8 +339,22 @@ case "${1:-}" in
 	agent-stop) do_agent_stop ;;
 	status) do_status ;;
 	paired) do_paired ;;
+	scan) do_scan ;;
+	devices) do_devices ;;
+	pair)
+		[ $# -eq 1 ] || exit 1
+		do_pair "$1"
+		;;
+	connect)
+		[ $# -eq 1 ] || exit 1
+		do_connect_device "$1"
+		;;
+	disconnect)
+		[ $# -eq 1 ] || exit 1
+		do_disconnect_device "$1"
+		;;
 	*)
-		echo "usage: $0 {save|restore|adapter-on|adapter-off|agent|agent-stop|status|paired}" >&2
+		echo "usage: $0 {save|restore|adapter-on|adapter-off|agent|agent-stop|status|paired|scan|devices|pair|connect|disconnect}" >&2
 		exit 1
 		;;
 esac
