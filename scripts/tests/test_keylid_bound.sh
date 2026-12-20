@@ -20,7 +20,12 @@ echo \$! > "$work/stall.child"
 wait
 printf '%s\n' 40
 EOF
-chmod 0755 "$work/ok" "$work/stall"
+cat > "$work/closed" << 'EOF'
+#!/bin/sh
+exec 1>&-
+exec sleep 0.3
+EOF
+chmod 0755 "$work/ok" "$work/stall" "$work/closed"
 
 cat > "$work/bound_test.c" << 'EOF'
 #include "bounded_cmd.h"
@@ -55,12 +60,23 @@ int main(int argc, char **argv)
 			return 1;
 		return 0;
 	}
+	if (strcmp(argv[1], "closed") == 0) {
+		char *args[] = { argv[2], NULL };
+		const clock_t cpu = clock();
+		if (zlyme_run_bounded(args, 1000, buf, sizeof buf, &status) != 0)
+			return 1;
+		elapsed = zlyme_mono_ms() - start;
+		const long cpu_ms = (long)((clock() - cpu) * 1000 / CLOCKS_PER_SEC);
+		printf("closed_stdout_ms=%ld cpu_ms=%ld\n", elapsed, cpu_ms);
+		return elapsed >= 250 && cpu_ms < 90 ? 0 : 1;
+	}
 	return 2;
 }
 EOF
 
 "$cc" -Wall -Wextra -Werror -I"$src" -o "$work/bound" "$work/bound_test.c"
 "$work/bound" ok "$work/ok" || fail "a normal helper did not return its value"
+"$work/bound" closed "$work/closed" || fail "closing stdout spun or returned before helper exit"
 
 # The poll loop must resume after the bound. A 3 s stall is the old defect.
 start=$(date +%s%3N)
