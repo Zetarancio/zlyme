@@ -31,6 +31,7 @@
 #include "msettings.h"
 #endif
 #include "virtpad.h"
+#include "osd_notify.h"
 
 #ifdef ZLYME_KEYLIDMON_LEGACY
 #define ZLYME_KEYLID_LEGACY 1
@@ -325,27 +326,78 @@ static void sync_route(void)
 
 #endif
 
-static void apply_vol(int up)
+static int read_int_command(const char *command, int *out)
 {
+	FILE *f;
+	char buf[32];
+	char *end = NULL;
+	long value;
+
+	f = popen(command, "r");
+	if (f == NULL)
+		return -1;
+	if (fgets(buf, sizeof buf, f) == NULL) {
+		pclose(f);
+		return -1;
+	}
+	if (pclose(f) != 0)
+		return -1;
+	value = strtol(buf, &end, 10);
+	if (end == buf)
+		return -1;
+	*out = (int)value;
+	return 0;
+}
+
+static void apply_vol(int up, int notify)
+{
+	int saved = -1;
+	int status;
+	char value[16];
+
 #ifdef ZLYME_KEYLIDMON_LEGACY
 	sync_jack();
-	ZLYME_adjustVolume(up ? 1 : -1);
+	status = ZLYME_adjustVolume(up ? 1 : -1);
 #else
-	run_command(up
+	status = system(up
 		? "/usr/sbin/zlyme-audio setSystemVolume +5 >/dev/null 2>&1"
 		: "/usr/sbin/zlyme-audio setSystemVolume -5 >/dev/null 2>&1");
 #endif
+	if (!notify)
+		return;
+	if (read_int_command("/usr/sbin/zlyme-audio getSystemVolume", &saved) != 0)
+		saved = -1;
+	if (status != 0 || saved < 0) {
+		zlyme_osd_publish("volume", "failed", saved, "failed");
+		return;
+	}
+	snprintf(value, sizeof value, "%d", saved);
+	zlyme_osd_publish("volume", value, saved, "ok");
 }
 
-static void apply_bri(int up)
+static void apply_bri(int up, int notify)
 {
+	int saved = -1;
+	int status;
+	char value[16];
+
 #ifdef ZLYME_KEYLIDMON_LEGACY
-	ZLYME_adjustBrightness(up ? 1 : -1);
+	status = ZLYME_adjustBrightness(up ? 1 : -1);
 #else
-	run_command(up
+	status = system(up
 		? "/usr/sbin/zlyme-brightness adjust +1 >/dev/null 2>&1"
 		: "/usr/sbin/zlyme-brightness adjust -1 >/dev/null 2>&1");
 #endif
+	if (!notify)
+		return;
+	if (read_int_command("/usr/sbin/zlyme-brightness get", &saved) != 0)
+		saved = -1;
+	if (status != 0 || saved < 0) {
+		zlyme_osd_publish("brightness", "failed", saved, "failed");
+		return;
+	}
+	snprintf(value, sizeof value, "%d", saved * 10);
+	zlyme_osd_publish("brightness", value, saved, "ok");
 }
 
 struct menu_pad {
@@ -516,11 +568,11 @@ int main(void)
 	while (!quit) {
 		struct pollfd pf[MAX_PADS + 4];
 		int nfd = 0;
-		int ev = screen_event();
-		int in_game = ev != ZLYME_LID_EV_MENU;
+		int screen = screen_event();
+		int in_game = screen != ZLYME_LID_EV_MENU;
 		int i;
 
-		sync_owner(hall_fd, ev);
+		sync_owner(hall_fd, screen);
 
 		if (vol_fd >= 0 && grabbed != in_game) {
 			int g = in_game ? 1 : 0;
@@ -608,9 +660,11 @@ int main(void)
 					if (!in_game)
 						continue;
 					if (menu)
-						apply_bri(ev.code == KEY_VOLUMEUP);
+						apply_bri(ev.code == KEY_VOLUMEUP,
+							  screen == ZLYME_LID_EV_SHELL);
 					else
-						apply_vol(ev.code == KEY_VOLUMEUP);
+						apply_vol(ev.code == KEY_VOLUMEUP,
+							  screen == ZLYME_LID_EV_SHELL);
 				}
 			}
 		}
