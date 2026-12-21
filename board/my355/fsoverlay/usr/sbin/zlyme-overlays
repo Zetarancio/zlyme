@@ -1,6 +1,8 @@
 #!/bin/sh
 # Neutral overlay catalogue, preview and install. Presentation stays with
 # the caller. NextUI Overlays.pak is not this owner.
+# Overlay images stay attributed to their original creators. This command
+# does not bundle those assets.
 set -eu
 
 REPO_USER=LoveRetro
@@ -13,45 +15,149 @@ TREE=${ZLYME_OVERLAYS_TREE:-$CACHE/tree.json}
 PATHS=$CACHE/paths.txt
 RES=${ZLYME_OVERLAYS_RES:-480p}
 LIBS=${ZLYME_LIBRARIES_FILE:-/run/zlyme/libraries}
+VOLS=${ZLYME_LIBRARY_VOLUMES:-/run/zlyme/library-volumes}
 OVERLAY=${ZLYME_OVERLAY_BIN:-/usr/sbin/zlyme-overlay}
+TREE_MAX=1048576
+FILE_MAX=8388608
+CURL_PID=
+CURL_PIDFILE=$CACHE/curl.pid
+WATCH_PID=
 
 mkdir -p "$CACHE"
+
+curl_owned() {
+	pid=$1
+	[ -n "$pid" ] && [ -d "/proc/$pid" ] || return 1
+	cmd=$(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null || true)
+	case "$cmd" in
+	*curl*) return 0 ;;
+	esac
+	return 1
+}
+
+reap_stale_curl() {
+	[ -f "$CURL_PIDFILE" ] || return 0
+	pid=$(cat "$CURL_PIDFILE" 2>/dev/null || true)
+	if curl_owned "$pid"; then
+		kill "$pid" 2>/dev/null || true
+	fi
+	rm -f "$CURL_PIDFILE"
+}
+
+cleanup_children() {
+	if [ -n "$CURL_PID" ]; then
+		kill "$CURL_PID" 2>/dev/null || true
+		wait "$CURL_PID" 2>/dev/null || true
+		CURL_PID=
+	fi
+	rm -f "$CURL_PIDFILE"
+	if [ -n "$WATCH_PID" ]; then
+		kill "$WATCH_PID" 2>/dev/null || true
+		wait "$WATCH_PID" 2>/dev/null || true
+		WATCH_PID=
+	fi
+}
+trap 'cleanup_children' EXIT
+trap 'cleanup_children; exit 143' TERM INT
+
+reap_stale_curl
+
+parent=$$
+(
+	while kill -0 "$parent" 2>/dev/null; do
+		sleep 1
+	done
+	if [ -f "$CURL_PIDFILE" ]; then
+		pid=$(cat "$CURL_PIDFILE" 2>/dev/null || true)
+		if curl_owned "$pid"; then
+			kill "$pid" 2>/dev/null || true
+		fi
+		rm -f "$CURL_PIDFILE"
+	fi
+) &
+WATCH_PID=$!
+
+file_size() {
+	stat -c %s "$1" 2>/dev/null || wc -c <"$1"
+}
+
+bounded_file() {
+	path=$1
+	max=$2
+	[ -f "$path" ] && [ ! -L "$path" ] || return 1
+	size=$(file_size "$path")
+	[ "$size" -gt 0 ] && [ "$size" -le "$max" ]
+}
 
 curl_get() {
 	url=$1
 	dst=$2
-	CURL="curl -fsSL --connect-timeout 15 --max-time 180"
-	for ca in /etc/ssl/certs/ca-certificates.crt \
+	max=$3
+	ca=
+	for candidate in /etc/ssl/certs/ca-certificates.crt \
 		/etc/pki/tls/certs/ca-bundle.crt \
 		/etc/ssl/cert.pem; do
-		if [ -f "$ca" ]; then
-			CURL="$CURL --cacert $ca"
-			# shellcheck disable=SC2086
-			$CURL -o "$dst" "$url"
-			return
+		if [ -f "$candidate" ]; then
+			ca=$candidate
+			break
 		fi
 	done
-	echo "zlyme-overlays: no CA bundle" >&2
-	return 1
+	[ -n "$ca" ] || {
+		echo "zlyme-overlays: no CA bundle" >&2
+		return 1
+	}
+	rm -f "$dst.tmp"
+	curl -fsSL --proto '=https' --connect-timeout 15 --max-time 180 --max-filesize "$max" \
+		--cacert "$ca" -o "$dst.tmp" "$url" &
+	CURL_PID=$!
+	printf '%s\n' "$CURL_PID" >"$CURL_PIDFILE"
+	if ! wait "$CURL_PID"; then
+		CURL_PID=
+		rm -f "$CURL_PIDFILE" "$dst.tmp"
+		return 1
+	fi
+	CURL_PID=
+	rm -f "$CURL_PIDFILE"
+	bounded_file "$dst.tmp" "$max" || {
+		rm -f "$dst.tmp"
+		return 1
+	}
+	mv "$dst.tmp" "$dst"
+}
+
+safe_repo_path() {
+	case "$1" in
+	"" | /* | *..* | *\\* | *$'\n'*) return 1 ;;
+	esac
+	printf '%s\n' "$1" | grep -Eq '^[A-Z][A-Z0-9]+/[0-9]+p/[^/]+/.+\.(png|jpg|jpeg|cfg)$'
+}
+
+safe_image_path() {
+	safe_repo_path "$1" || return 1
+	printf '%s\n' "$1" | grep -Eq '\.(png|jpg|jpeg)$'
 }
 
 load_tree() {
 	if [ -n "${ZLYME_OVERLAYS_TREE:-}" ]; then
 		[ -r "$TREE" ] || return 1
 	elif [ ! -s "$TREE" ]; then
-		curl_get "$TREE_API" "$TREE" || return 1
+		curl_get "$TREE_API" "$TREE" "$TREE_MAX" || return 1
+	fi
+	bounded_file "$TREE" "$TREE_MAX" || return 1
+	if grep -q '"truncated":[[:space:]]*true' "$TREE"; then
+		echo "zlyme-overlays: catalogue truncated" >&2
+		return 1
 	fi
 	tr ',' '\n' <"$TREE" |
 		grep -oE '"path": *"[^"]+"' |
-		sed -E 's/"path": *"//; s/"$//' >"$PATHS"
+		sed -E 's/"path": *"//; s/"$//' >"$PATHS.tmp"
+	: >"$PATHS"
+	while IFS= read -r path; do
+		safe_repo_path "$path" || continue
+		printf '%s\n' "$path" >>"$PATHS"
+	done <"$PATHS.tmp"
+	rm -f "$PATHS.tmp"
 	[ -s "$PATHS" ]
-}
-
-safe_repo_path() {
-	case "$1" in
-	"" | /* | *..* | *\\*) return 1 ;;
-	esac
-	printf '%s\n' "$1" | grep -Eq '^[A-Z][A-Z0-9]+/[0-9]+p/[^/]+/.+\.(png|jpg|jpeg)$'
 }
 
 do_systems() {
@@ -63,28 +169,95 @@ do_systems() {
 
 do_list() {
 	sys=$1
+	printf '%s\n' "$sys" | grep -Eq '^[A-Z][A-Z0-9]+$' || return 1
 	load_tree || return 1
 	grep -E "^${sys}/${RES}/[^/]+/.+\.(png|jpg|jpeg)$" "$PATHS" | sort
+}
+
+image_magic_ok() {
+	path=$1
+	# PNG or JPEG magic. A non-image download is not a preview.
+	magic=$(dd if="$path" bs=4 count=1 2>/dev/null | od -An -tx1 | tr -d ' \n')
+	case "$magic" in
+	89504e47 | ffd8ffe0 | ffd8ffe1 | ffd8ffdb | ffd8ffee) return 0 ;;
+	esac
+	return 1
 }
 
 download_repo_file() {
 	src=$1
 	dst=$2
+	safe_repo_path "$src" || return 1
 	if [ -n "${ZLYME_OVERLAYS_RAW:-}" ]; then
-		[ -f "$ZLYME_OVERLAYS_RAW/$src" ] || return 1
-		cp "$ZLYME_OVERLAYS_RAW/$src" "$dst"
+		[ -f "$ZLYME_OVERLAYS_RAW/$src" ] && [ ! -L "$ZLYME_OVERLAYS_RAW/$src" ] || return 1
+		bounded_file "$ZLYME_OVERLAYS_RAW/$src" "$FILE_MAX" || return 1
+		cp "$ZLYME_OVERLAYS_RAW/$src" "$dst.tmp"
+		mv "$dst.tmp" "$dst"
 		return 0
 	fi
 	url="${RAW_BASE}/$(printf '%s\n' "$src" | sed 's# #%20#g')"
-	curl_get "$url" "$dst.tmp" || return 1
-	mv "$dst.tmp" "$dst"
+	curl_get "$url" "$dst" "$FILE_MAX"
 }
 
 do_preview() {
 	src=$1
 	dst=$2
-	safe_repo_path "$src" || return 1
-	download_repo_file "$src" "$dst"
+	safe_image_path "$src" || return 1
+	case "$dst" in
+	"" | *..* | *$'\n'*) return 1 ;;
+	esac
+	rm -f "$dst"
+	download_repo_file "$src" "$dst" || return 1
+	bounded_file "$dst" "$FILE_MAX" || return 1
+	image_magic_ok "$dst" || {
+		rm -f "$dst"
+		return 1
+	}
+}
+
+listed_roots() {
+	if [ -f "$LIBS" ]; then
+		cat "$LIBS"
+	else
+		return 1
+	fi
+}
+
+library_of() {
+	content=$1
+	listed_roots >/dev/null || return 1
+	listed_roots | while IFS= read -r root; do
+		[ -n "$root" ] || continue
+		case "$content" in
+		"$root" | "$root"/*)
+			printf '%s\n' "$root"
+			exit 0
+			;;
+		esac
+	done
+}
+
+volume_of() {
+	lib=$1
+	[ -f "$VOLS" ] || return 1
+	awk -F '\t' -v d="$lib" '$1 == d { print $2; exit }' "$VOLS"
+}
+
+durable_volume() {
+	[ -n "$1" ] && [ "$1" != "-" ] && [ "$1" != "ambiguous" ]
+}
+
+folder_ok() {
+	content=$1
+	[ -d "$content" ] && [ ! -L "$content" ] || return 1
+	library=$(library_of "$content")
+	[ -n "$library" ] || return 1
+	case "$content" in
+	"$library"/Roms/* | "$library"/roms/*) ;;
+	*) return 1 ;;
+	esac
+	vol=$(volume_of "$library") || return 1
+	durable_volume "$vol"
 }
 
 expand_tags() {
@@ -100,16 +273,16 @@ expand_tags() {
 	*) cands=$sys ;;
 	esac
 	active=
-	roots=/storage
-	[ -f "$LIBS" ] && roots=$(cat "$LIBS")
+	roots=$(listed_roots) || return 1
 	for c in $cands; do
 		found=0
-		for root in $roots; do
+		printf '%s\n' "$roots" | while IFS= read -r root; do
 			[ -n "$root" ] || continue
 			for d in "$root/Roms/"*"($c)"; do
-				[ -d "$d" ] && found=1
+				[ -d "$d" ] && [ ! -L "$d" ] && exit 0
 			done
-		done
+			exit 1
+		done && found=1
 		[ "$found" = 1 ] && active="$active $c"
 	done
 	active=${active# }
@@ -119,14 +292,15 @@ expand_tags() {
 
 do_folders() {
 	sys=$1
+	printf '%s\n' "$sys" | grep -Eq '^[A-Z][A-Z0-9]+$' || return 1
 	tags=$(expand_tags "$sys")
-	roots=/storage
-	[ -f "$LIBS" ] && roots=$(cat "$LIBS")
-	printf '%s\n' "$roots" | while IFS= read -r root; do
+	listed_roots | while IFS= read -r root; do
 		[ -n "$root" ] || continue
+		vol=$(volume_of "$root") || continue
+		durable_volume "$vol" || continue
 		for tag in $tags; do
 			for d in "$root/Roms/"*"($tag)"; do
-				[ -d "$d" ] && printf '%s\n' "$d"
+				[ -d "$d" ] && [ ! -L "$d" ] && printf '%s\n' "$d"
 			done
 		done
 	done | awk 'NF && !seen[$0]++'
@@ -137,32 +311,20 @@ dest_stem() {
 		sed -E 's/\.(png|PNG|jpg|JPG|jpeg|JPEG)$//'
 }
 
-library_of() {
-	content=$1
-	roots=/storage
-	[ -f "$LIBS" ] && roots=$(cat "$LIBS")
-	for root in $roots; do
-		case "$content" in
-		"$root" | "$root"/*)
-			printf '%s\n' "$root"
-			return
-			;;
-		esac
-	done
-	case "$content" in
-	/mnt/sd2 | /mnt/sd2/*) printf '%s\n' /mnt/sd2 ;;
-	/mnt/media/*/*) printf '%s\n' "$content" | awk -F/ '{ print "/" $2 "/" $3 "/" $4 }' ;;
-	*) printf '%s\n' /storage ;;
-	esac
-}
-
 do_install() {
 	src=$1
 	content=$2
-	safe_repo_path "$src" || return 1
-	[ -d "$content" ] || return 1
+	safe_image_path "$src" || return 1
+	folder_ok "$content" || return 1
+	[ -x "$OVERLAY" ] || {
+		echo "zlyme-overlays: assignment backend missing" >&2
+		return 1
+	}
 	load_tree || return 1
 	grep -Fxq "$src" "$PATHS" || return 1
+	library=$(library_of "$content")
+	start_vol=$(volume_of "$library")
+	durable_volume "$start_vol" || return 1
 	sys=$(printf '%s\n' "$src" | awk -F/ '{ print $1 }')
 	base=$(basename "$src")
 	ext=${base##*.}
@@ -170,18 +332,28 @@ do_install() {
 	unique=$(dest_stem "$src")
 	cfg_src=$(dirname "$src")/"${stem}.cfg"
 	grep -Fxq "$cfg_src" "$PATHS" || cfg_src=
-	library=$(library_of "$content")
 	tag=$(expand_tags "$sys" | awk '{ print $1 }')
 	[ -n "$tag" ] || tag=$sys
+	same_volume() {
+		live_vol=$(volume_of "$library") || return 1
+		[ "$live_vol" = "$start_vol" ] || {
+			echo "zlyme-overlays: destination volume changed" >&2
+			return 1
+		}
+	}
+	same_volume || return 1
 	dest="$library/Overlays/$tag"
 	mkdir -p "$dest" || return 1
 	png="$dest/${unique}.${ext}"
 	cfg="$dest/${unique}.cfg"
 	download_repo_file "$src" "$png" || return 1
+	bounded_file "$png" "$FILE_MAX" || return 1
+	image_magic_ok "$png" || return 1
 	if [ -n "$cfg_src" ] && download_repo_file "$cfg_src" "$cfg"; then
 		escaped=$(printf '%s\n' "$(basename "$png")" | sed -e 's/[\/&]/\\&/g')
 		sed -E "s|^([[:space:]]*overlay[0-9]+_overlay[[:space:]]*=[[:space:]]*).*$|\1${escaped}|" \
-			"$cfg" >"${cfg}.tmp" && mv "${cfg}.tmp" "$cfg"
+			"$cfg" >"${cfg}.tmp" || return 1
+		mv "${cfg}.tmp" "$cfg" || return 1
 	else
 		cat >"$cfg" <<EOF
 overlays = 1
@@ -190,11 +362,28 @@ overlay0_full_screen = true
 overlay0_descs = 0
 EOF
 	fi
-	assign_cfg="$library/.zlyme/overlays/$(printf '%s' "$content" | tr '/ ' '__').cfg"
-	if [ -x "$OVERLAY" ]; then
-		"$OVERLAY" write-cfg "$assign_cfg" "$cfg" || return 1
-		"$OVERLAY" assign "$content" "$assign_cfg" || return 1
+	same_volume || return 1
+	folder_ok "$content" || return 1
+	same_volume || return 1
+	if [ -n "${ZLYME_OVERLAYS_HOLD:-}" ]; then
+		: >"$ZLYME_OVERLAYS_HOLD"
+		while [ -f "$ZLYME_OVERLAYS_HOLD" ]; do
+			sleep 0.1
+		done
 	fi
+	same_volume || return 1
+	folder_ok "$content" || return 1
+	assign_cfg="$library/.zlyme/overlays/$(printf '%s' "$content" | tr '/ ' '__').cfg"
+	"$OVERLAY" write-cfg "$assign_cfg" "$cfg" || return 1
+	same_volume || return 1
+	"$OVERLAY" assign "$content" "$assign_cfg" || return 1
+	same_volume || return 1
+	[ -f "$png" ] && [ -f "$cfg" ] && [ -f "$assign_cfg" ] || return 1
+	db=${ZLYME_OVERLAY_DB:-/storage/.config/zlyme/content-overlays.tsv}
+	awk -F '\t' -v d="$content" -v c="$assign_cfg" '
+		$1 == d && $2 == c { found = 1 }
+		END { exit found ? 0 : 1 }
+	' "$db" || return 1
 	printf 'installed %s\n' "$content"
 }
 
