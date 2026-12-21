@@ -20,35 +20,62 @@ OVERLAY=${ZLYME_OVERLAY_BIN:-/usr/sbin/zlyme-overlay}
 TREE_MAX=1048576
 FILE_MAX=8388608
 CURL_PID=
-CURL_PIDFILE=$CACHE/curl.pid
+CURL_START=
+CURL_PIDFILE=$CACHE/curl.$$.id
 WATCH_PID=
 
 mkdir -p "$CACHE"
 
-curl_owned() {
+proc_starttime() {
+	[ -r "/proc/$1/stat" ] || return 1
+	awk '{ print $22 }' "/proc/$1/stat"
+}
+
+proc_ppid() {
+	[ -r "/proc/$1/stat" ] || return 1
+	awk '{ print $4 }' "/proc/$1/stat"
+}
+
+curl_identity_ok() {
 	pid=$1
-	[ -n "$pid" ] && [ -d "/proc/$pid" ] || return 1
-	cmd=$(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null || true)
-	case "$cmd" in
-	*curl*) return 0 ;;
-	esac
-	return 1
+	start=$2
+	[ -n "$pid" ] && [ -n "$start" ] || return 1
+	[ -d "/proc/$pid" ] || return 1
+	live=$(proc_starttime "$pid") || return 1
+	[ "$live" = "$start" ] || return 1
+	cmd=$(tr '\0' '\n' <"/proc/$pid/cmdline" 2>/dev/null | head -n 1)
+	base=${cmd##*/}
+	[ "$base" = curl ]
+}
+
+kill_owned_curl() {
+	pid=$1
+	start=$2
+	curl_identity_ok "$pid" "$start" || return 0
+	kill "$pid" 2>/dev/null || true
 }
 
 reap_stale_curl() {
-	[ -f "$CURL_PIDFILE" ] || return 0
-	pid=$(cat "$CURL_PIDFILE" 2>/dev/null || true)
-	if curl_owned "$pid"; then
-		kill "$pid" 2>/dev/null || true
-	fi
-	rm -f "$CURL_PIDFILE"
+	for id in "$CACHE"/curl.*.id; do
+		[ -f "$id" ] || continue
+		pid=
+		start=
+		owner=
+		read -r pid start owner <"$id" || true
+		if [ -n "$owner" ] && [ -d "/proc/$owner" ]; then
+			continue
+		fi
+		kill_owned_curl "$pid" "$start"
+		rm -f "$id"
+	done
 }
 
 cleanup_children() {
 	if [ -n "$CURL_PID" ]; then
-		kill "$CURL_PID" 2>/dev/null || true
+		kill_owned_curl "$CURL_PID" "$CURL_START"
 		wait "$CURL_PID" 2>/dev/null || true
 		CURL_PID=
+		CURL_START=
 	fi
 	rm -f "$CURL_PIDFILE"
 	if [ -n "$WATCH_PID" ]; then
@@ -68,10 +95,11 @@ parent=$$
 		sleep 1
 	done
 	if [ -f "$CURL_PIDFILE" ]; then
-		pid=$(cat "$CURL_PIDFILE" 2>/dev/null || true)
-		if curl_owned "$pid"; then
-			kill "$pid" 2>/dev/null || true
-		fi
+		pid=
+		start=
+		owner=
+		read -r pid start owner <"$CURL_PIDFILE" || true
+		kill_owned_curl "$pid" "$start"
 		rm -f "$CURL_PIDFILE"
 	fi
 ) &
@@ -110,13 +138,16 @@ curl_get() {
 	curl -fsSL --proto '=https' --connect-timeout 15 --max-time 180 --max-filesize "$max" \
 		--cacert "$ca" -o "$dst.tmp" "$url" &
 	CURL_PID=$!
-	printf '%s\n' "$CURL_PID" >"$CURL_PIDFILE"
+	CURL_START=$(proc_starttime "$CURL_PID") || CURL_START=
+	printf '%s %s %s\n' "$CURL_PID" "$CURL_START" "$$" >"$CURL_PIDFILE"
 	if ! wait "$CURL_PID"; then
 		CURL_PID=
+		CURL_START=
 		rm -f "$CURL_PIDFILE" "$dst.tmp"
 		return 1
 	fi
 	CURL_PID=
+	CURL_START=
 	rm -f "$CURL_PIDFILE"
 	bounded_file "$dst.tmp" "$max" || {
 		rm -f "$dst.tmp"
@@ -125,9 +156,14 @@ curl_get() {
 	mv "$dst.tmp" "$dst"
 }
 
+has_control() {
+	printf '%s' "$1" | grep -q '[[:cntrl:]]'
+}
+
 safe_repo_path() {
+	has_control "$1" && return 1
 	case "$1" in
-	"" | /* | *..* | *\\* | *$'\n'*) return 1 ;;
+	"" | /* | *..* | *\\*) return 1 ;;
 	esac
 	printf '%s\n' "$1" | grep -Eq '^[A-Z][A-Z0-9]+/[0-9]+p/[^/]+/.+\.(png|jpg|jpeg|cfg)$'
 }
@@ -148,9 +184,20 @@ load_tree() {
 		echo "zlyme-overlays: catalogue truncated" >&2
 		return 1
 	fi
-	tr ',' '\n' <"$TREE" |
-		grep -oE '"path": *"[^"]+"' |
-		sed -E 's/"path": *"//; s/"$//' >"$PATHS.tmp"
+	python3 - "$TREE" "$PATHS.tmp" <<'PY' || return 1
+import json, sys
+path, out = sys.argv[1], sys.argv[2]
+with open(path, encoding="utf-8") as handle:
+    data = json.load(handle)
+if not isinstance(data, dict) or not isinstance(data.get("tree"), list):
+    raise SystemExit(1)
+if data.get("truncated") is True:
+    raise SystemExit(1)
+with open(out, "w", encoding="utf-8") as dest:
+    for item in data["tree"]:
+        if isinstance(item, dict) and isinstance(item.get("path"), str):
+            dest.write(item["path"] + "\n")
+PY
 	: >"$PATHS"
 	while IFS= read -r path; do
 		safe_repo_path "$path" || continue
@@ -174,14 +221,63 @@ do_list() {
 	grep -E "^${sys}/${RES}/[^/]+/.+\.(png|jpg|jpeg)$" "$PATHS" | sort
 }
 
-image_magic_ok() {
+image_ok() {
 	path=$1
-	# PNG or JPEG magic. A non-image download is not a preview.
-	magic=$(dd if="$path" bs=4 count=1 2>/dev/null | od -An -tx1 | tr -d ' \n')
-	case "$magic" in
-	89504e47 | ffd8ffe0 | ffd8ffe1 | ffd8ffdb | ffd8ffee) return 0 ;;
-	esac
-	return 1
+	python3 - "$path" <<'PY'
+import struct, sys, zlib
+path = sys.argv[1]
+data = open(path, "rb").read()
+if data.startswith(b"\x89PNG\r\n\x1a\n"):
+    pos = 8
+    saw_ihdr = saw_idat = saw_iend = False
+    while pos + 12 <= len(data):
+        length = struct.unpack(">I", data[pos:pos+4])[0]
+        tag = data[pos+4:pos+8]
+        end = pos + 12 + length
+        if end > len(data):
+            raise SystemExit(1)
+        chunk = data[pos+8:pos+8+length]
+        crc = struct.unpack(">I", data[pos+8+length:end])[0]
+        if zlib.crc32(tag + chunk) & 0xffffffff != crc:
+            raise SystemExit(1)
+        if tag == b"IHDR":
+            if saw_ihdr or length != 13:
+                raise SystemExit(1)
+            width, height = struct.unpack(">II", chunk[:8])
+            if width < 1 or height < 1 or width > 4096 or height > 4096:
+                raise SystemExit(1)
+            saw_ihdr = True
+        elif tag == b"IDAT":
+            saw_idat = True
+        elif tag == b"IEND":
+            saw_iend = True
+            break
+        pos = end
+    raise SystemExit(0 if saw_ihdr and saw_idat and saw_iend else 1)
+if data.startswith(b"\xff\xd8"):
+    if b"\xff\xd9" not in data[2:]:
+        raise SystemExit(1)
+    i = 2
+    saw_sof = False
+    while i + 3 < len(data):
+        if data[i] != 0xff:
+            i += 1
+            continue
+        marker = data[i+1]
+        if marker in (0xd8, 0xd9):
+            i += 2
+            continue
+        if marker == 0xda:
+            break
+        seglen = struct.unpack(">H", data[i+2:i+4])[0]
+        if seglen < 2 or i + 2 + seglen > len(data):
+            raise SystemExit(1)
+        if marker in (0xc0, 0xc1, 0xc2):
+            saw_sof = True
+        i += 2 + seglen
+    raise SystemExit(0 if saw_sof else 1)
+raise SystemExit(1)
+PY
 }
 
 download_repo_file() {
@@ -203,13 +299,14 @@ do_preview() {
 	src=$1
 	dst=$2
 	safe_image_path "$src" || return 1
+	has_control "$dst" && return 1
 	case "$dst" in
-	"" | *..* | *$'\n'*) return 1 ;;
+	"" | *..*) return 1 ;;
 	esac
 	rm -f "$dst"
 	download_repo_file "$src" "$dst" || return 1
 	bounded_file "$dst" "$FILE_MAX" || return 1
-	image_magic_ok "$dst" || {
+	image_ok "$dst" || {
 		rm -f "$dst"
 		return 1
 	}
@@ -273,16 +370,19 @@ expand_tags() {
 	*) cands=$sys ;;
 	esac
 	active=
-	roots=$(listed_roots) || return 1
+	listed_roots >/dev/null || return 1
 	for c in $cands; do
 		found=0
-		printf '%s\n' "$roots" | while IFS= read -r root; do
+		while IFS= read -r root; do
 			[ -n "$root" ] || continue
 			for d in "$root/Roms/"*"($c)"; do
-				[ -d "$d" ] && [ ! -L "$d" ] && exit 0
+				if [ -d "$d" ] && [ ! -L "$d" ]; then
+					found=1
+					break
+				fi
 			done
-			exit 1
-		done && found=1
+			[ "$found" = 1 ] && break
+		done <"$LIBS"
 		[ "$found" = 1 ] && active="$active $c"
 	done
 	active=${active# }
@@ -348,7 +448,7 @@ do_install() {
 	cfg="$dest/${unique}.cfg"
 	download_repo_file "$src" "$png" || return 1
 	bounded_file "$png" "$FILE_MAX" || return 1
-	image_magic_ok "$png" || return 1
+	image_ok "$png" || return 1
 	if [ -n "$cfg_src" ] && download_repo_file "$cfg_src" "$cfg"; then
 		escaped=$(printf '%s\n' "$(basename "$png")" | sed -e 's/[\/&]/\\&/g')
 		sed -E "s|^([[:space:]]*overlay[0-9]+_overlay[[:space:]]*=[[:space:]]*).*$|\1${escaped}|" \

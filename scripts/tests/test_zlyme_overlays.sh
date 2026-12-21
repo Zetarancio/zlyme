@@ -166,13 +166,47 @@ fi
 count=$(ZLYME_OVERLAYS_TREE="$work/many.json" "$OV" list GB | wc -l)
 [ "$count" -eq 10 ] || fail "list truncated a catalogue past eight entries"
 
-# A leftover curl.pid must not let a later command kill an unrelated process.
+# A leftover identity file must not kill an unrelated process.
 sleep 30 &
 unrelated=$!
-printf '%s\n' "$unrelated" > "$work/cache/curl.pid"
-"$OV" systems >/dev/null || fail "systems failed with a stale curl pid file"
-kill -0 "$unrelated" 2>/dev/null || fail "stale curl.pid killed an unrelated process"
+printf '%s %s %s\n' "$unrelated" 1 999999 > "$work/cache/curl.999999.id"
+"$OV" systems >/dev/null || fail "systems failed with a stale curl identity file"
+kill -0 "$unrelated" 2>/dev/null || fail "stale curl identity killed an unrelated process"
 kill "$unrelated" 2>/dev/null || true
 wait "$unrelated" 2>/dev/null || true
+
+# An alias folder that exists only on the second library must be listed.
+mkdir -p "$work/card2/Roms/Gambatte (GAMBATTE)"
+printf '%s\n' "$work/lib" "$work/card2" > "$work/libs"
+printf '%s\t%s\n%s\t%s\n' "$work/lib" uuid-lib "$work/card2" uuid-card2 > "$work/vols"
+"$OV" folders GB | grep -q 'Gambatte (GAMBATTE)' || fail "folders omitted an alias directory on the second library"
+printf '%s\n' "$work/lib" > "$work/libs"
+printf '%s\t%s\n' "$work/lib" uuid-lib > "$work/vols"
+
+# Embedded control characters are rejected.
+nl_path=$(printf 'GB/480p/Author/Van\nilla.png')
+if "$OV" preview "$nl_path" "$work/nl.png" 2>/dev/null; then
+	fail "preview accepted a path with a newline"
+fi
+
+# A PNG signature with truncated contents is not a verified preview.
+printf '\211PNG\r\n\032\ntruncated' > "$work/raw/GB/480p/Author/Vanilla.png"
+if "$OV" preview 'GB/480p/Author/Vanilla.png' "$work/trunc.png" 2>/dev/null; then
+	fail "preview accepted a truncated PNG"
+fi
+write_png "$work/raw/GB/480p/Author/Vanilla.png"
+
+# Catalogue validity requires a JSON tree, not a path substring.
+printf '%s\n' 'not-json "path": "GB/480p/Author/Vanilla.png"' > "$work/substr.json"
+if ZLYME_OVERLAYS_TREE="$work/substr.json" "$OV" systems 2>/dev/null; then
+	fail "catalogue accepted a path substring outside a JSON tree"
+fi
+
+# A removed destination card cannot report install success.
+rm -rf "$work/lib/Roms/Game Boy (GB)"
+if "$OV" install 'GB/480p/Author/Vanilla.png' "$work/lib/Roms/Game Boy (GB)" 2>/dev/null; then
+	fail "install succeeded after the destination folder was removed"
+fi
+mkdir -p "$work/lib/Roms/Game Boy (GB)"
 
 echo "overlays ok"

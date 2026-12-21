@@ -3,6 +3,8 @@
 #include "os_status.h"
 #include "shell_model.h"
 
+#include <SDL3_image/SDL_image.h>
+
 #include <algorithm>
 #include <cstdio>
 #include <sstream>
@@ -48,7 +50,13 @@ bool preview_ready(const std::string& path) {
         return false;
     const bool png = magic[0] == 0x89 && magic[1] == 'P' && magic[2] == 'N' && magic[3] == 'G';
     const bool jpeg = magic[0] == 0xff && magic[1] == 0xd8;
-    return png || jpeg;
+    if (!png && !jpeg)
+        return false;
+    SDL_Surface* surface = IMG_Load(path.c_str());
+    if (surface == nullptr)
+        return false;
+    SDL_DestroySurface(surface);
+    return true;
 }
 
 }  // namespace
