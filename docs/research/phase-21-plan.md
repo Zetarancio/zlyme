@@ -478,6 +478,8 @@ Collection volume, session frontend, Bluetooth bounds and resume evidence, 2026-
 
 Collection publication, Overlays retirement slice and disc launch, 2026-12-21. This does not close 21C, 21D, 21E, 21F or 21G. Collection publication rechecks volume identity immediately before rename and does not treat `Uncertain` as success. Native Overlays uses `zlyme-overlays` and the existing assignment helper. A validated m3u member can be launched as its own identity. NextUI Overlays.pak still uses list and presenter. Music Player presentation was inspected and left for the next batch. These host results are not Flip acceptance.
 
+Native Overlays repair, 2026-12-21. This does not close 21C, 21D, 21E, 21F or 21G. `zlyme-overlays` now requires the assignment helper, a listed library, a durable volume, a bounded HTTPS catalogue and a verified image before it reports install success. Native Overlays no longer depends on the card PAK. Catalogue labels are escaped, the list windows past eight rows, and a failed preview cannot start install. NextUI Overlays.pak still uses list and presenter. These host results are not Flip acceptance.
+
 ## Consolidation before further screen expansion
 
 The maintainer authorizes an earlier development cutover within Phase 21. Follow engineering principle 27 (expand, migrate, contract). This changes the sequencing, not the acceptance bar or published firmware. The current development baseline and released main are distinct. Architecture and Maintenance reconciliation is accepted. Continue the bounded runtime extraction before new features or broad refactoring; maintain current-document ownership as the source changes. The earlier discovery and implementation records describe their recorded checkpoints, not the remaining sequence.

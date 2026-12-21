@@ -102,7 +102,7 @@ The nine approved Appearance removals stay removed: text size, show battery perc
 | --- | --- | --- | --- |
 | tool.settings | redesign | 21F | A rail, not a Tool tile. |
 | tool.usb | redesign the screen; command stays | 21G | Native status, Start and verified Stop over `zlyme-usb-transfer`; existing PAK group and detached reaper stay. Presenter remains for the legacy frontend. Device attachment and teardown still need acceptance. |
-| tool.overlays | redesign the screen | 21G | Native Overlays uses `zlyme-overlays`. The NextUI pak still uses list and presenter and may fall back to insecure TLS. |
+| tool.overlays | redesign the screen | 21G | Native Overlays uses `zlyme-overlays` and `zlyme-overlay`. Availability does not depend on the card PAK. The NextUI pak still uses list and presenter and may fall back to insecure TLS. |
 | tool.zcrapegoat | app; presentation is replace | 21G | Keep the MIT-licensed tool behavior. Apostrophe presentation retires. |
 | tool.moonlight | app; UI provenance open | 21G | Engine stays. Native screens wait on the prebuilt UI and pairing-state provenance. |
 | tool.music | app; SDK coupling is replace | 21G | Keep playback and podcasts. Remove NextUI SDK calls without an engine rewrite. |
