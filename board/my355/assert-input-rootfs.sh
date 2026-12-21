@@ -118,20 +118,25 @@ files=(
 	usr/share/nextui/paks/Emus/WINE.pak/launch.sh
 )
 # The packed marker selects the native shell. nextui.elf selects the
-# product image. The compatibility symlink is not that decision.
+# product image. Dev coexistence requires both plus the exact coexist-dev
+# marker. The compatibility symlink is not that decision.
 probe=$tmp/probe
 mkdir -p "$probe"
 "$host/bin/unsquashfs" -no-progress -force -d "$probe" "$image" \
-	usr/bin/nextui.elf usr/share/zlyme/frontend >/dev/null 2>&1 || true
+	usr/bin/nextui.elf usr/share/zlyme/frontend usr/share/zlyme/coexist-dev \
+	usr/share/zlyme/version >/dev/null 2>&1 || true
 native=0
 product=0
+coexist=0
 if [ -f "$probe/usr/bin/nextui.elf" ]; then
 	product=1
 fi
-# Same body rule as zlyme_frontend_marker: one line, name=zlyme-ui.
-# Command substitution would drop a trailing blank line that boot rejects.
-marker_ok() {
+# Same body rule as zlyme_frontend_marker / zlyme_coexist_dev_marker:
+# exact single non-symlink line. Command substitution would drop a trailing
+# blank line that boot rejects.
+exact_line_marker() {
 	_m=$1
+	_want=$2
 	[ -L "$_m" ] && return 1
 	[ -f "$_m" ] || return 1
 	_i=0
@@ -140,20 +145,43 @@ marker_ok() {
 		[ "${#_line}" -le 64 ] || return 1
 		_i=$((_i + 1))
 		[ "$_i" -eq 1 ] || return 1
-		[ "$_line" = "name=zlyme-ui" ] || return 1
+		[ "$_line" = "$_want" ] || return 1
 	done < "$_m" || return 1
 	[ "$_i" -eq 1 ]
 }
-if marker_ok "$probe/usr/share/zlyme/frontend"; then
+if exact_line_marker "$probe/usr/share/zlyme/frontend" "name=zlyme-ui"; then
 	native=1
 fi
-if [ "$native" -eq 1 ] && [ "$product" -eq 1 ]; then
-	echo "input-rootfs: native marker and nextui.elf are both packed" >&2
+if exact_line_marker "$probe/usr/share/zlyme/coexist-dev" "mode=dev-coexist-zlyme-ui"; then
+	coexist=1
+fi
+if [ -e "$probe/usr/share/zlyme/coexist-dev" ] && [ "$coexist" -eq 0 ]; then
+	echo "input-rootfs: malformed coexist-dev marker" >&2
 	exit 1
 fi
-if [ "$native" -eq 0 ] && [ "$product" -eq 0 ]; then
-	echo "input-rootfs: neither the native marker nor nextui.elf is packed" >&2
-	exit 1
+if [ "$coexist" -eq 1 ]; then
+	if [ "$native" -ne 1 ] || [ "$product" -ne 1 ]; then
+		echo "input-rootfs: coexist-dev requires both name=zlyme-ui and nextui.elf" >&2
+		exit 1
+	fi
+	if [ ! -f "$probe/usr/share/zlyme/version" ]; then
+		echo "input-rootfs: coexist-dev image is missing usr/share/zlyme/version" >&2
+		exit 1
+	fi
+	_cver=$(awk '{print $1; exit}' "$probe/usr/share/zlyme/version")
+	if [ "$_cver" = zlyme44.6 ] || [ "$_cver" = zlyme45 ] || [ -z "$_cver" ]; then
+		echo "input-rootfs: coexist-dev image has release version '$_cver'" >&2
+		exit 1
+	fi
+else
+	if [ "$native" -eq 1 ] && [ "$product" -eq 1 ]; then
+		echo "input-rootfs: native marker and nextui.elf are both packed without coexist-dev" >&2
+		exit 1
+	fi
+	if [ "$native" -eq 0 ] && [ "$product" -eq 0 ]; then
+		echo "input-rootfs: neither the native marker nor nextui.elf is packed" >&2
+		exit 1
+	fi
 fi
 if [ "$native" -eq 1 ]; then
 	files+=(
@@ -165,7 +193,16 @@ if [ "$native" -eq 1 ]; then
 		usr/share/zlyme/ui/Atkinson-OFL.txt
 		usr/share/zlyme/ui/Tabler-LICENSE
 	)
-else
+fi
+if [ "$coexist" -eq 1 ]; then
+	files+=(
+		usr/share/zlyme/coexist-dev
+		usr/lib/zlyme/moonlight/zlyme-moonlight-ui
+		usr/lib/zlyme/music-player/musicplayer.elf
+		usr/lib/zlyme/zcrapegoat/zcrapegoat
+	)
+fi
+if [ "$product" -eq 1 ]; then
 	files+=(usr/share/nextui/bin/suspend)
 fi
 
@@ -202,8 +239,10 @@ if [ "$native" -eq 1 ]; then
 		echo "input-rootfs: zlyme-ui is not executable" >&2
 		exit 1
 	fi
+fi
+if [ "$native" -eq 1 ] && [ "$coexist" -eq 0 ]; then
 	for absent in usr/bin/nextui.elf usr/bin/settings.elf usr/bin/minui-list \
-		usr/bin/minui-presenter usr/lib/libmsettings.so
+		usr/bin/minui-presenter usr/lib/libmsettings.so usr/share/zlyme/coexist-dev
 	do
 		if [ -e "$tmp/$absent" ] || [ -L "$tmp/$absent" ]; then
 			echo "input-rootfs: native image still packs $absent" >&2
@@ -216,7 +255,7 @@ if [ "$native" -eq 1 ]; then
 	: > "$absent_list"
 	"$host/bin/unsquashfs" -lc "$image" > "$tmp/listing.txt"
 	for absent in usr/bin/nextui.elf usr/bin/settings.elf usr/bin/minui-list \
-		usr/bin/minui-presenter usr/lib/libmsettings.so
+		usr/bin/minui-presenter usr/lib/libmsettings.so usr/share/zlyme/coexist-dev
 	do
 		if grep -qx "squashfs-root/$absent" "$tmp/listing.txt"; then
 			echo "input-rootfs: native image still packs $absent" >&2

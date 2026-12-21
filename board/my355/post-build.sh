@@ -397,14 +397,24 @@ rm -f "${TARGET_DIR}/usr/share/zlyme/retroarch/rgui-theme.cfg"
 # nextui.mk hashes the PAK tree when calibrate.elf is installed.
 # Target finalize strips that ELF afterward, so recompute the stamp
 # from the binaries that actually ship.
-# Native-only development images name the shell here. The product
-# image selects NextUI and must not keep a stale marker.
+# Native-only and dev-coexistence images name zlyme-ui here. The product
+# image selects NextUI and must not keep stale frontend or coexist markers.
 _frontend_marker="${TARGET_DIR}/usr/share/zlyme/frontend"
-if br2_selected BR2_PACKAGE_NEXTUI || ! br2_selected BR2_PACKAGE_ZLYME_UI; then
-	rm -f "${_frontend_marker}"
+_coexist_marker="${TARGET_DIR}/usr/share/zlyme/coexist-dev"
+if br2_selected BR2_ZLYME_DEV_COEXIST_ZLYME_UI; then
+	if ! br2_selected BR2_PACKAGE_NEXTUI || ! br2_selected BR2_PACKAGE_ZLYME_UI; then
+		note "BR2_ZLYME_DEV_COEXIST_ZLYME_UI requires both NEXTUI and ZLYME_UI"
+	else
+		mkdir -p "${TARGET_DIR}/usr/share/zlyme"
+		printf '%s\n' 'name=zlyme-ui' > "${_frontend_marker}"
+		printf '%s\n' 'mode=dev-coexist-zlyme-ui' > "${_coexist_marker}"
+	fi
+elif br2_selected BR2_PACKAGE_NEXTUI || ! br2_selected BR2_PACKAGE_ZLYME_UI; then
+	rm -f "${_frontend_marker}" "${_coexist_marker}"
 else
 	mkdir -p "${TARGET_DIR}/usr/share/zlyme"
 	printf '%s\n' 'name=zlyme-ui' > "${_frontend_marker}"
+	rm -f "${_coexist_marker}"
 fi
 
 if br2_selected BR2_PACKAGE_ZLYME_SESSION; then

@@ -85,8 +85,15 @@ install -m 0755 "${BOARD_DIR}/pre-update.sh" "$stage/pre-update.sh"
 . "${BOARD_DIR}/image-version.sh"
 image_ver=$(zlyme_image_version "$ROOT") || exit 1
 product_ver=$(zlyme_product_version "$ROOT") || exit 1
-# The native development candidate packs a hook that does not touch
-# persistent state and cannot arm the historical 44.6 bootloader write.
+if [ -n "${TARGET_DIR:-}" ] && [ -f "${TARGET_DIR}/usr/share/zlyme/version" ]; then
+	installed_ver=$(awk '{print $1; exit}' "${TARGET_DIR}/usr/share/zlyme/version")
+	if [ "$installed_ver" != "$image_ver" ]; then
+		echo "make-update-tar: installed version ($installed_ver) disagrees with image version ($image_ver)" >&2
+		exit 1
+	fi
+fi
+# Development candidates (native-only and coexistence) pack a hook that does
+# not touch persistent state and cannot arm the historical 44.6 bootloader write.
 if zlyme_native_dev_candidate; then
 	if [ "$image_ver" = zlyme44.6 ] || [ "$image_ver" = zlyme45 ]; then
 		echo "make-update-tar: development identity is a release name" >&2

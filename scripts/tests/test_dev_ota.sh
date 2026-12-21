@@ -172,6 +172,46 @@ got=$(ZLYME_DEFCONFIG=zlyme_my355_native_defconfig zlyme_image_version "$ROOT")
 [ "$got" = "$dev_ver" ] || fail "native defconfig stamped $got"
 got=$(ZLYME_DEFCONFIG=zlyme_my355_defconfig zlyme_image_version "$ROOT")
 [ "$got" = "$product_ver" ] || fail "product defconfig stamped $got"
+got=$(ZLYME_DEFCONFIG=zlyme_my355_coexist_defconfig zlyme_image_version "$ROOT")
+[ "$got" = "$dev_ver" ] || fail "coexist defconfig stamped $got"
+
+# Coexistence development pack stamps dev version and packs post-update-dev.sh.
+mkdir -p "$work/coexist-cfg"
+printf '%s\n' \
+	'BR2_ZLYME_DEV_COEXIST_ZLYME_UI=y' \
+	'BR2_PACKAGE_ZLYME_UI=y' \
+	'BR2_PACKAGE_NEXTUI=y' >"$work/coexist-cfg/.config"
+printf '%s\n' zlyme_my355_coexist_defconfig >"$work/coexist-cfg/.zlyme-defconfig"
+coexist_tar=$(pack_one "$work/coexist" BR2_CONFIG="$work/coexist-cfg/.config" ZLYME_DEFCONFIG=zlyme_my355_coexist_defconfig)
+extract_hook "$coexist_tar" "$work/coexist-x"
+if grep -F 'ZLYME_UBOOT_MIGRATE=zlyme44.6' "$work/coexist-x/post-update.sh" >/dev/null; then
+	fail "coexist development tar armed U-Boot 44.6 write"
+fi
+cmp "$DEVPOST" "$work/coexist-x/post-update.sh" >/dev/null \
+	|| fail "coexist development tar did not pack post-update-dev.sh"
+
+# Mismatch between coexist BR2_CONFIG and product ZLYME_DEFCONFIG fails closed.
+seed_inputs "$work/coexist-mismatch"
+if env ZLYME_IMAGE_DATE=2026-12-19 \
+	ZLYME_DEFCONFIG=zlyme_my355_defconfig \
+	BR2_CONFIG="$work/coexist-cfg/.config" \
+	bash "$PACK" "$work/coexist-mismatch" >"$work/coexist-mismatch.out" 2>"$work/coexist-mismatch.err"
+then
+	fail "coexist tree packed under product defconfig name"
+fi
+
+# Mismatch between TARGET_DIR installed version and image_ver fails closed.
+mkdir -p "$work/bad-ver-target/usr/share/zlyme"
+printf 'zlyme44.6 (2026-12-19)\n' >"$work/bad-ver-target/usr/share/zlyme/version"
+seed_inputs "$work/coexist-badver"
+if env ZLYME_IMAGE_DATE=2026-12-19 \
+	TARGET_DIR="$work/bad-ver-target" \
+	ZLYME_DEFCONFIG=zlyme_my355_coexist_defconfig \
+	BR2_CONFIG="$work/coexist-cfg/.config" \
+	bash "$PACK" "$work/coexist-badver" >"$work/coexist-badver.out" 2>"$work/coexist-badver.err"
+then
+	fail "coexist packer accepted mismatched installed version zlyme44.6"
+fi
 
 # A leftover request is not created by the development hook. An already
 # queued request is a card inspection, not something this packer can see.

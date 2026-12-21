@@ -1,0 +1,410 @@
+# Development coexistence image. Not the product defconfig.
+# Keeps both zlyme-ui and NextUI installed, defaults boot to zlyme-ui,
+# stamps ZLYME_DEV_VERSION, packs post-update-dev.sh, and allows offline
+# fallback via /storage/.config/zlyme/dev-frontend (nextui.elf | zlyme-ui).
+# zlyme-migrate-45 is intentionally NOT selected or auto-invoked here.
+BR2_aarch64=y
+BR2_cortex_a55=y
+BR2_ZLYME_DEVICE_MY355=y
+
+# Cortex-A55 with CRC/crypto/fp/simd/rcpc. Userspace -O3 (BR2_OPTIMIZE_3);
+# pin known-bad packages back to -O2 in their .mk. Kernel stays -O2.
+BR2_TARGET_OPTIMIZATION="-pipe -fsigned-char -mcpu=cortex-a55+crc+crypto+fp+simd+rcpc"
+BR2_OPTIMIZE_3=y
+
+BR2_TOOLCHAIN_BUILDROOT_GLIBC=y
+BR2_TOOLCHAIN_BUILDROOT_CXX=y
+
+# Headers come from the kernel we build. Buildroot 2026.08.2 has no 7.3
+# series symbol. 7.1.x or later is the newest choice, and it selects
+# BR2_TOOLCHAIN_HEADERS_LATEST so the headers check accepts 7.3.7.
+# A missing series flag makes glibc fall back to uClibc. GCC stays on
+# the Buildroot 2026.08.2 default. glibc is that release's 2.44-57 snapshot.
+BR2_KERNEL_HEADERS_AS_KERNEL=y
+BR2_PACKAGE_HOST_LINUX_HEADERS_CUSTOM_7_1=y
+
+# ccache. Path comes from the environment (build.sh).
+BR2_CCACHE=y
+
+# Kernel/u-boot patches, in order. Later dirs build on earlier ones.
+BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_ZLYME_PATH)/board/my355/linux/patches/10-mainline $(BR2_EXTERNAL_ZLYME_PATH)/board/my355/linux/patches/20-rk3566 $(BR2_EXTERNAL_ZLYME_PATH)/board/my355/linux/patches/30-default $(BR2_EXTERNAL_ZLYME_PATH)/board/my355/uboot/patches $(BR2_EXTERNAL_ZLYME_PATH)/board/my355/patches $(BR2_EXTERNAL_ZLYME_PATH)/board/my355/product-patches"
+
+BR2_TARGET_GENERIC_HOSTNAME="zlyme"
+BR2_TARGET_GENERIC_ISSUE="Zlyme"
+
+# Zoneinfo for Settings. /etc/localtime is not a baked zone; post-build
+# points it at the persistent file on /storage.
+BR2_TARGET_TZ_INFO=y
+BR2_TARGET_LOCALTIME=""
+
+# Empty root password on serial. Bring-up only.
+BR2_TARGET_ENABLE_ROOT_LOGIN=y
+BR2_TARGET_GENERIC_ROOT_PASSWD=""
+
+# busybox init (S## scripts). No systemd. eudev for OTG, disks, BT HID.
+BR2_INIT_BUSYBOX=y
+BR2_ROOTFS_DEVICE_CREATION_DYNAMIC_EUDEV=y
+BR2_PACKAGE_EUDEV=y
+# HWDB is USB pretty-names; skip the extra udevd startup cost.
+# BR2_PACKAGE_EUDEV_ENABLE_HWDB is not set
+
+# Serial getty on ttyS2. Baud is already 1500000; "keep" leaves it alone.
+BR2_TARGET_GENERIC_GETTY_PORT="ttyS2"
+BR2_TARGET_GENERIC_GETTY_BAUDRATE_KEEP=y
+BR2_TARGET_GENERIC_GETTY_TERM="linux"
+
+# squashfs root stays read-only. /var is tmpfs (see fstab).
+# BR2_TARGET_GENERIC_REMOUNT_ROOTFS_RW is not set
+
+BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_ZLYME_PATH)/board/my355/fsoverlay"
+BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_ZLYME_PATH)/board/my355/post-build.sh"
+BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_ZLYME_PATH)/board/my355/post-image.sh"
+
+# Kernel 7.3.7. Hash is in board/my355/linux/patches/10-mainline/linux/linux.hash.
+BR2_LINUX_KERNEL=y
+BR2_LINUX_KERNEL_CUSTOM_VERSION=y
+BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="7.3.7"
+BR2_LINUX_KERNEL_USE_CUSTOM_CONFIG=y
+BR2_LINUX_KERNEL_CUSTOM_CONFIG_FILE="$(BR2_EXTERNAL_ZLYME_PATH)/board/my355/linux/linux.config"
+BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_ZLYME_PATH)/board/my355/linux/my355.fragment"
+BR2_LINUX_KERNEL_IMAGE=y
+BR2_PACKAGE_ZLYME_INITRAMFS=y
+BR2_PACKAGE_MY355_FW_INSTALLER=y
+BR2_PACKAGE_ZLYME_PRELOADER=y
+BR2_PACKAGE_MTD=y
+BR2_PACKAGE_MTD_FLASH_ERASE=y
+BR2_PACKAGE_MTD_NANDWRITE=y
+BR2_PACKAGE_MTD_MTDINFO=y
+# BR2_PACKAGE_MTD_FLASHCP is not set
+# BR2_PACKAGE_MTD_FLASH_LOCK is not set
+# BR2_PACKAGE_MTD_FLASH_UNLOCK is not set
+# BR2_PACKAGE_MTD_MTD_DEBUG is not set
+# BR2_PACKAGE_MTD_NANDDUMP is not set
+# BR2_PACKAGE_MTD_NANDTEST is not set
+# BR2_PACKAGE_MTD_UBIATTACH is not set
+# BR2_PACKAGE_MTD_UBICRC32 is not set
+# BR2_PACKAGE_MTD_UBIDETACH is not set
+# BR2_PACKAGE_MTD_UBIFORMAT is not set
+# BR2_PACKAGE_MTD_UBIHEALTHD is not set
+# BR2_PACKAGE_MTD_UBIMKVOL is not set
+# BR2_PACKAGE_MTD_UBINFO is not set
+# BR2_PACKAGE_MTD_UBINIZE is not set
+# BR2_PACKAGE_MTD_UBIRENAME is not set
+# BR2_PACKAGE_MTD_UBIRMVOL is not set
+# BR2_PACKAGE_MTD_UBIRSVOL is not set
+# BR2_PACKAGE_MTD_UBIUPDATEVOL is not set
+# BR2_PACKAGE_MTD_UBIBLOCK is not set
+
+# DTS tree (keeps rockchip/ so rk3566.dtsi resolves). dtb line is in board/my355/board.mk.
+BR2_LINUX_KERNEL_DTS_SUPPORT=y
+BR2_LINUX_KERNEL_CUSTOM_DTS_DIR="$(BR2_EXTERNAL_ZLYME_PATH)/board/my355/linux/dts"
+
+# mainline u-boot, Quartz64-A defconfig. Patches: no RK8XX power-on, SD boot order.
+BR2_TARGET_UBOOT=y
+BR2_TARGET_UBOOT_BUILD_SYSTEM_KCONFIG=y
+BR2_TARGET_UBOOT_CUSTOM_VERSION=y
+BR2_TARGET_UBOOT_CUSTOM_VERSION_VALUE="2026.10"
+BR2_TARGET_UBOOT_BOARD_DEFCONFIG="quartz64-a-rk3566"
+BR2_TARGET_UBOOT_NEEDS_DTC=y
+BR2_TARGET_UBOOT_NEEDS_OPENSSL=y
+BR2_TARGET_UBOOT_NEEDS_GNUTLS=y
+BR2_TARGET_UBOOT_USE_BINMAN=y
+BR2_TARGET_UBOOT_NEEDS_ROCKCHIP_RKBIN=y
+
+# idbloader + FIT, not the unified blob (genimage cannot span partitions).
+BR2_TARGET_UBOOT_FORMAT_CUSTOM=y
+BR2_TARGET_UBOOT_FORMAT_CUSTOM_NAME="u-boot.itb"
+BR2_TARGET_UBOOT_SPL=y
+BR2_TARGET_UBOOT_SPL_NAME="idbloader.img"
+
+# TPL + BL31 must be a matching pair (else "loader&trust unmatch!!!").
+# On a normal card boot Miyoo's NAND preloader already did DDR/SPL; only
+# BL31 from this pair runs. TPL matters for a bootrom-only card (idbloader).
+BR2_PACKAGE_ROCKCHIP_RKBIN=y
+BR2_PACKAGE_ROCKCHIP_RKBIN_TPL_FILENAME="bin/rk35/rk3566_ddr_1056MHz_v1.23.bin"
+BR2_PACKAGE_ROCKCHIP_RKBIN_BL31_FILENAME="bin/rk35/rk3568_bl31_v1.44.elf"
+
+BR2_TARGET_ROOTFS_SQUASHFS=y
+BR2_TARGET_ROOTFS_SQUASHFS4_ZSTD=y
+BR2_TARGET_ROOTFS_SQUASHFS_EXTREME_COMP=y
+BR2_TARGET_ROOTFS_SQUASHFS_BS_1024K=y
+# BR2_TARGET_ROOTFS_TAR is not set
+
+# Image assembly.
+BR2_PACKAGE_HOST_GENIMAGE=y
+BR2_PACKAGE_HOST_DOSFSTOOLS=y
+BR2_PACKAGE_HOST_MTOOLS=y
+
+# Connectivity. Real kmod: busybox modprobe ignores blacklist and softdep,
+# and this combo chip resets if WiFi and BT load in the wrong order.
+BR2_PACKAGE_BUSYBOX_SHOW_OTHERS=y
+BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_ZLYME_PATH)/board/my355/busybox.fragment"
+BR2_PACKAGE_KMOD=y
+BR2_PACKAGE_KMOD_TOOLS=y
+
+# RTL8733BU: WiFi driver, power GPIO, BT firmware.
+BR2_PACKAGE_RTL8733BU=y
+BR2_PACKAGE_RTL8733BU_POWER=y
+BR2_PACKAGE_RTL8723FU_FIRMWARE=y
+
+# regulatory.db for cfg80211 (no CRDA).
+BR2_PACKAGE_WIRELESS_REGDB=y
+
+# wpa_supplicant (WPA3/SAE). No NetworkManager.
+BR2_PACKAGE_WPA_SUPPLICANT=y
+BR2_PACKAGE_WPA_SUPPLICANT_NL80211=y
+BR2_PACKAGE_WPA_SUPPLICANT_WPA3=y
+BR2_PACKAGE_WPA_SUPPLICANT_CLI=y
+BR2_PACKAGE_WPA_SUPPLICANT_PASSPHRASE=y
+
+# iw, for bring-up.
+BR2_PACKAGE_IW=y
+
+# SSH (SFTP). Host key on tmpfs; rc.late starts S50sshd after the first frame.
+# The openssl CLI is required for `openssl passwd -6`. Without it the
+# library is built with no-apps and a set password cannot be hashed.
+BR2_PACKAGE_OPENSSL=y
+BR2_PACKAGE_LIBOPENSSL_BIN=y
+BR2_PACKAGE_OPENSSH=y
+
+# BlueZ: pairing, HID/HOG. Audio plugin comes with ALSA below. dbus is required.
+BR2_PACKAGE_BLUEZ5_UTILS=y
+BR2_PACKAGE_BLUEZ5_UTILS_CLIENT=y
+BR2_PACKAGE_BLUEZ5_UTILS_MONITOR=y
+BR2_PACKAGE_BLUEZ5_UTILS_PLUGINS_HID=y
+BR2_PACKAGE_BLUEZ5_UTILS_PLUGINS_HOG=y
+
+# exFAT tools. First boot formats the grown partition (Knulli S02resize).
+BR2_PACKAGE_EXFATPROGS=y
+# mke2fs for formatting a removable library card as ext4.
+BR2_PACKAGE_E2FSPROGS=y
+BR2_PACKAGE_PARTED=y
+BR2_PACKAGE_GPTFDISK=y
+BR2_PACKAGE_GPTFDISK_SGDISK=y
+
+# GPU: Mesa Panfrost GLES plus PanVK. KMSDRM + GBM + EGL, no X11.
+# Wayland is for the temporary Weston.
+# MESA3D_LLVM is required by Buildroot's panfrost options.
+# LLVM is not used in the GL client; see external.mk.
+# PanVK is the product image only. The default runtime stack stays libmali.
+BR2_PACKAGE_MESA3D=y
+BR2_PACKAGE_MESA3D_LLVM=y
+BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_PANFROST=y
+BR2_PACKAGE_MESA3D_VULKAN_DRIVER_PANFROST=y
+BR2_PACKAGE_MESA3D_OPENGL_EGL=y
+BR2_PACKAGE_MESA3D_OPENGL_ES=y
+BR2_PACKAGE_MESA3D_GBM=y
+
+# kmscube: KMSDRM + GBM + GLES smoke test.
+BR2_PACKAGE_KMSCUBE=y
+
+# Vulkan loader + headers. /etc/zlyme-gpu-env.sh points the loader at
+# mali_icd.json or Mesa's panfrost_icd.cortex-a55.json. Emulators pick
+# Vulkan or GLES themselves. Mali-G52 PanVK stays opt-in at runtime.
+BR2_PACKAGE_VULKAN_HEADERS=y
+BR2_PACKAGE_VULKAN_LOADER=y
+
+# Audio: PipeWire and WirePlumber in front of ALSA.
+# The versions are the selected Buildroot pin.
+# libpulse stays for native clients and for pipewire-pulse. The PulseAudio
+# daemon does not start. BlueZ A2DP belongs to PipeWire, not BlueALSA.
+# The minimal defconfig selects this same block.
+BR2_PACKAGE_ALSA_LIB=y
+
+# alsactl (S20alsa restores mixer state). The rest is bring-up.
+BR2_PACKAGE_ALSA_UTILS=y
+BR2_PACKAGE_ALSA_UTILS_ALSACTL=y
+BR2_PACKAGE_ALSA_UTILS_AMIXER=y
+BR2_PACKAGE_ALSA_UTILS_ALSAMIXER=y
+BR2_PACKAGE_ALSA_UTILS_APLAY=y
+BR2_PACKAGE_ALSA_UTILS_SPEAKER_TEST=y
+BR2_PACKAGE_ALSA_PLUGINS=y
+BR2_PACKAGE_PULSEAUDIO=y
+# BR2_PACKAGE_PULSEAUDIO_DAEMON is not set
+BR2_PACKAGE_PIPEWIRE=y
+BR2_PACKAGE_WIREPLUMBER=y
+BR2_PACKAGE_LUA=y
+BR2_PACKAGE_LUA_5_4=y
+BR2_PACKAGE_SBC=y
+# BR2_PACKAGE_BLUEZ_ALSA is not set
+BR2_PACKAGE_ZLYME_JACKD=y
+
+# zlyme_my355_defconfig = zlyme_my355_minimal plus emulators. Keep the shared lines in step.
+# SDL2: KMSDRM for the frontend. Wayland is only for a temporary Weston client.
+BR2_PACKAGE_SDL2=y
+BR2_PACKAGE_SDL2_OPENGLES=y
+BR2_PACKAGE_SDL2_KMSDRM=y
+BR2_PACKAGE_SDL2_WAYLAND=y
+# SDL3 is the Buildroot package, not a SONAME stub. No X11.
+BR2_PACKAGE_SDL3=y
+BR2_PACKAGE_SDL3_OPENGLES=y
+BR2_PACKAGE_SDL3_KMSDRM=y
+BR2_PACKAGE_SDL3_WAYLAND=y
+# Amiberry 8 loads images through SDL3_image.
+# zlyme-ui's SDL renderer includes SDL_image as well. The tracer is not started at boot.
+BR2_PACKAGE_SDL3_IMAGE=y
+BR2_PACKAGE_RMLUI=y
+BR2_PACKAGE_ZLYME_SESSION=y
+BR2_PACKAGE_ZLYME_UI=y
+BR2_PACKAGE_ZLYME_SYSTEMS=y
+BR2_PACKAGE_SDL3_TTF=y
+BR2_PACKAGE_SDL3_MIXER=y
+# PortMaster games often need cairo.
+BR2_PACKAGE_CAIRO=y
+BR2_PACKAGE_CAIRO_PNG=y
+BR2_PACKAGE_PCRE2=y
+
+BR2_PACKAGE_RETROARCH=y
+BR2_PACKAGE_LIBRETRO_GAMBATTE=y
+BR2_PACKAGE_LIBRETRO_GENESISPLUSGX=y
+
+# Flip gamepad. The retired ROCKNIX module is not built.
+BR2_PACKAGE_MIYOO_FLIP_GAMEPAD=y
+BR2_PACKAGE_RK3568_DMC=y
+
+# NextUI (my355). Not in the minimal image.
+
+BR2_PACKAGE_LIBPNG=y
+BR2_PACKAGE_FREETYPE=y
+# RetroArch 1.22 libchdr needs liblzma at runtime. curl was linked
+# against libzstd (squashfs is zstd too) but the .so was not on target.
+BR2_PACKAGE_XZ=y
+BR2_PACKAGE_ZSTD=y
+# PortMaster themes are JPEG. sdl2_image only enables jpg when this is y
+# at configure time; a later scummvm select does not rebuild it.
+BR2_PACKAGE_JPEG=y
+BR2_PACKAGE_SDL2_IMAGE=y
+BR2_PACKAGE_SDL2_TTF=y
+# X-Moto needs libSDL2_net-2.0.so.0 beside the SDL2 libraries above.
+BR2_PACKAGE_SDL2_NET=y
+# JVGS bundles SDL_mixer 1.2, which needs libmodplug.so.1.
+BR2_PACKAGE_LIBMODPLUG=y
+BR2_PACKAGE_NEXTUI=y
+BR2_PACKAGE_ZLYME_EMU_PAKS=y
+BR2_PACKAGE_ZLYME_ARTBOOK=y
+BR2_PACKAGE_ZLYME_HDMI=y
+# Starts after the first frame with auto_manage=false. zlyme-input sets ManageAllDevices.
+BR2_PACKAGE_INPUTPLUMBER=y
+BR2_PACKAGE_ZLYME_INPUT=y
+BR2_PACKAGE_MINUI_LIST=y
+BR2_PACKAGE_MINUI_PRESENTER=y
+BR2_PACKAGE_PICO8_DATA_EXTRACTOR=y
+BR2_PACKAGE_RUFFLE_HANDHELD=y
+BR2_PACKAGE_FDK_AAC=y
+BR2_PACKAGE_MUSIC_PLAYER=y
+BR2_PACKAGE_ZCRAPEGOAT=y
+BR2_PACKAGE_ZLYME_KEYLIDMON=y
+# MTP file transfer uses Buildroot's umtprd. The Tools PAK starts it.
+BR2_PACKAGE_UMTPRD=y
+BR2_PACKAGE_ZLYME_USB_TRANSFER=y
+
+# Libretro cores.
+BR2_PACKAGE_LIBRETRO_GPSP=y
+BR2_PACKAGE_LIBRETRO_BEETLE_SUPAFAUST=y
+BR2_PACKAGE_LIBRETRO_PCSX=y
+BR2_PACKAGE_LIBRETRO_PICODRIVE=y
+BR2_PACKAGE_LIBRETRO_NESTOPIA=y
+BR2_PACKAGE_LIBRETRO_STELLA=y
+BR2_PACKAGE_LIBRETRO_PROSYSTEM=y
+BR2_PACKAGE_LIBRETRO_A5200=y
+BR2_PACKAGE_LIBRETRO_ATARI800=y
+BR2_PACKAGE_LIBRETRO_HANDY=y
+BR2_PACKAGE_LIBRETRO_HATARI=y
+BR2_PACKAGE_LIBRETRO_BEETLE_NGP=y
+BR2_PACKAGE_LIBRETRO_BEETLE_WSWAN=y
+BR2_PACKAGE_LIBRETRO_BEETLE_VB=y
+BR2_PACKAGE_LIBRETRO_BEETLE_PCE_FAST=y
+BR2_PACKAGE_LIBRETRO_BEETLE_SUPERGRAFX=y
+BR2_PACKAGE_LIBRETRO_POKEMINI=y
+BR2_PACKAGE_LIBRETRO_O2EM=y
+BR2_PACKAGE_LIBRETRO_VECX=y
+BR2_PACKAGE_LIBRETRO_BLUEMSX=y
+BR2_PACKAGE_LIBRETRO_GEARCOLECO=y
+BR2_PACKAGE_LIBRETRO_FREEINTV=y
+BR2_PACKAGE_LIBRETRO_FBNEO=y
+BR2_PACKAGE_LIBRETRO_MAME2003_PLUS=y
+BR2_PACKAGE_LIBRETRO_NEOCD=y
+BR2_PACKAGE_LIBRETRO_OPERA=y
+BR2_PACKAGE_LIBRETRO_DOSBOX_PURE=y
+BR2_PACKAGE_LIBRETRO_TIC80=y
+BR2_PACKAGE_LIBRETRO_FAKE08=y
+BR2_PACKAGE_LIBRETRO_MUPEN64PLUS_NEXT=y
+BR2_PACKAGE_LIBRETRO_YABASANSHIRO=y
+BR2_PACKAGE_LIBRETRO_EASYRPG=y
+BR2_PACKAGE_LIBXMP=y
+BR2_PACKAGE_WILDMIDI=y
+BR2_PACKAGE_LIBRETRO_MKXP_Z=y
+BR2_PACKAGE_LIBZIP=y
+BR2_PACKAGE_LIBCURL=y
+BR2_PACKAGE_LIBCURL_CURL=y
+BR2_PACKAGE_CA_CERTIFICATES=y
+BR2_PACKAGE_PPSSPP=y
+BR2_PACKAGE_FLYCAST=y
+BR2_PACKAGE_MALI_KBASE=y
+BR2_PACKAGE_GPUDRIVER=y
+BR2_PACKAGE_LIBMALI=y
+BR2_PACKAGE_SAMBA4=y
+BR2_PACKAGE_PYTHON3=y
+BR2_PACKAGE_PYTHON3_PY_PYC=y
+BR2_PACKAGE_PYTHON3_SSL=y
+BR2_PACKAGE_PYTHON3_SQLITE=y
+BR2_PACKAGE_PYTHON3_PYEXPAT=y
+BR2_PACKAGE_PYTHON3_ZLIB=y
+BR2_PACKAGE_SYNCTHING=y
+BR2_PACKAGE_BOX64=y
+BR2_PACKAGE_ZLYME_ARMHF_RUNTIME=y
+BR2_PACKAGE_ZLYME_BOX86=y
+# PortMaster launch scripts are #!/bin/bash ([[ ]], process subst).
+BR2_PACKAGE_BASH=y
+BR2_PACKAGE_PORTMASTER=y
+BR2_PACKAGE_PORTMASTER_THEORA_COMPAT=y
+BR2_PACKAGE_PORTMASTER_XML2_COMPAT=y
+# Legacy PortMaster SONAMEs. OpenMP supplies libgomp for libsoxr.
+# X11 here is libraries only; the X server stays off.
+BR2_GCC_ENABLE_OPENMP=y
+BR2_PACKAGE_XORG7=y
+BR2_PACKAGE_XLIB_LIBX11=y
+BR2_PACKAGE_XLIB_LIBXEXT=y
+BR2_PACKAGE_XLIB_LIBXFIXES=y
+BR2_PACKAGE_LIBVDPAU=y
+BR2_PACKAGE_PANGO=y
+BR2_PACKAGE_SPEEX=y
+BR2_PACKAGE_LIBGCRYPT=y
+BR2_PACKAGE_PORTMASTER_ROCKNIX_COMPAT=y
+BR2_PACKAGE_SCUMMVM=y
+BR2_PACKAGE_HYPSEUS_SINGE=y
+BR2_PACKAGE_LIBRETRO_AMIBERRY=y
+# Header-only. The Amiberry libretro build uses the staged nlohmann headers.
+BR2_PACKAGE_JSON_FOR_MODERN_CPP=y
+BR2_PACKAGE_OPENBOR=y
+BR2_PACKAGE_MOONLIGHT=y
+BR2_PACKAGE_GZDOOM=y
+BR2_PACKAGE_WINE_AMD64=y
+BR2_PACKAGE_PICO8=y
+BR2_PACKAGE_DSPERATE=y
+# PS2 is the ARMSX2 libretro core. Qt6 and libaio were only consumed
+# by the AetherSX2 binary.
+# BR2_PACKAGE_AETHERSX2 is not set
+BR2_PACKAGE_LIBRETRO_ARMSX2=y
+# GameCube and Wii use the libretro core.
+BR2_PACKAGE_LIBRETRO_DOLPHIN=y
+
+# Temporary DRM Weston for clients that cannot use KMSDRM.
+# Not a boot service. No Xwayland: PortMaster's WestonPack brings its own.
+BR2_PACKAGE_WESTON=y
+BR2_PACKAGE_WESTON_DEFAULT_DRM=y
+BR2_PACKAGE_WESTON_DRM=y
+# BR2_PACKAGE_WESTON_SHELL_DESKTOP is not set
+# BR2_PACKAGE_WESTON_SHELL_FULLSCREEN is not set
+# BR2_PACKAGE_WESTON_SHELL_IVI is not set
+BR2_PACKAGE_WESTON_SHELL_KIOSK=y
+# BR2_PACKAGE_WESTON_SCREENSHARE is not set
+BR2_PACKAGE_WESTON_SIMPLE_CLIENTS=y
+# BR2_PACKAGE_WESTON_DEMO_CLIENTS is not set
+# BR2_PACKAGE_WESTON_XWAYLAND is not set
+
+BR2_PACKAGE_VTREE=y
+BR2_PACKAGE_LIBFUSE3=y
+
+# Development coexistence selector (my355 dev-only; never enable on product).
+BR2_ZLYME_DEV_COEXIST_ZLYME_UI=y

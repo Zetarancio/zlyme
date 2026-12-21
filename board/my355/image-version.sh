@@ -31,6 +31,16 @@ zlyme_dev_version() {
 zlyme_config_kind() {
 	_zlyme_cfg="${BR2_CONFIG:-}"
 	[ -n "$_zlyme_cfg" ] && [ -f "$_zlyme_cfg" ] || return 1
+	if grep -qx 'BR2_ZLYME_DEV_COEXIST_ZLYME_UI=y' "$_zlyme_cfg"; then
+		if grep -qx 'BR2_PACKAGE_ZLYME_UI=y' "$_zlyme_cfg" \
+			&& grep -qx 'BR2_PACKAGE_NEXTUI=y' "$_zlyme_cfg"
+		then
+			printf '%s\n' coexist
+			return 0
+		fi
+		echo "image-version: BR2_ZLYME_DEV_COEXIST_ZLYME_UI requires both ZLYME_UI and NEXTUI" >&2
+		return 1
+	fi
 	if grep -qx 'BR2_PACKAGE_ZLYME_UI=y' "$_zlyme_cfg" \
 		&& ! grep -qx 'BR2_PACKAGE_NEXTUI=y' "$_zlyme_cfg"
 	then
@@ -47,6 +57,7 @@ zlyme_config_kind() {
 zlyme_name_kind() {
 	case "$1" in
 		zlyme_my355_native_defconfig) printf '%s\n' native ;;
+		zlyme_my355_coexist_defconfig) printf '%s\n' coexist ;;
 		'') return 1 ;;
 		*) printf '%s\n' product ;;
 	esac
@@ -93,14 +104,18 @@ zlyme_identity_kind() {
 	printf '%s\n' "$_zlyme_kind"
 }
 
-zlyme_native_dev_candidate() {
+zlyme_dev_candidate() {
 	_zlyme_kind=$(zlyme_identity_kind) || return 1
-	[ "$_zlyme_kind" = native ]
+	[ "$_zlyme_kind" = native ] || [ "$_zlyme_kind" = coexist ]
+}
+
+zlyme_native_dev_candidate() {
+	zlyme_dev_candidate
 }
 
 zlyme_image_version() {
 	_zlyme_kind=$(zlyme_identity_kind) || return 1
-	if [ "$_zlyme_kind" = native ]; then
+	if [ "$_zlyme_kind" = native ] || [ "$_zlyme_kind" = coexist ]; then
 		zlyme_dev_version "${1:?}"
 	else
 		zlyme_product_version "${1:?}"

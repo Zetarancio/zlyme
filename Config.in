@@ -16,6 +16,19 @@ config BR2_PACKAGE_NEXTUI_PLATFORM
 	string
 	default "my355" if BR2_ZLYME_DEVICE_MY355
 
+config BR2_ZLYME_DEV_COEXIST_ZLYME_UI
+	bool "Development coexistence mode (default zlyme-ui alongside NextUI)"
+	default n
+	depends on BR2_ZLYME_DEVICE_MY355
+	depends on BR2_PACKAGE_NEXTUI
+	depends on BR2_PACKAGE_ZLYME_UI
+	help
+	  Development-only candidate mode for Phase 21 Miyoo Flip coexistence
+	  testing. Keeps both NextUI and zlyme-ui in the image, boots zlyme-ui
+	  by default, stamps ZLYME_DEV_VERSION, packs post-update-dev.sh, and
+	  honors a verified regular /storage/.config/zlyme/dev-frontend file
+	  (nextui.elf or zlyme-ui). Never enable on product defconfigs.
+
 menu "Zlyme"
 
 comment "Boot"
