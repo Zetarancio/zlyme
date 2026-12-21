@@ -1,9 +1,13 @@
 #include "overlays_panel.h"
 
 #include "os_status.h"
+#include "shell_model.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <sstream>
+#include <sys/stat.h>
+#include <unistd.h>
 
 namespace zlyme {
 namespace {
@@ -30,6 +34,23 @@ std::string label_of(const std::string& path) {
     return name;
 }
 
+bool preview_ready(const std::string& path) {
+    struct stat st {};
+    if (path.empty() || lstat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < 8)
+        return false;
+    FILE* in = std::fopen(path.c_str(), "rb");
+    if (in == nullptr)
+        return false;
+    unsigned char magic[4] = {};
+    const bool read = std::fread(magic, 1, 4, in) == 4;
+    std::fclose(in);
+    if (!read)
+        return false;
+    const bool png = magic[0] == 0x89 && magic[1] == 'P' && magic[2] == 'N' && magic[3] == 'G';
+    const bool jpeg = magic[0] == 0xff && magic[1] == 0xd8;
+    return png || jpeg;
+}
+
 }  // namespace
 
 OverlaysPanel::~OverlaysPanel() {
@@ -41,6 +62,7 @@ void OverlaysPanel::start(const std::function<void()>& wake, const std::vector<s
     if (thread_.joinable())
         thread_.join();
     busy_ = true;
+    cancel_.store(false);
     complete_.store(false);
     thread_ = std::thread([this, args, wake] {
         const std::string bin = status_tool("zlyme-overlays");
@@ -48,8 +70,9 @@ void OverlaysPanel::start(const std::function<void()>& wake, const std::vector<s
         for (const auto& arg : args)
             argv.push_back(arg.c_str());
         argv.push_back(nullptr);
-        const auto result = run_bounded(argv.data(), 20000, 64 * 1024);
-        pending_ = (result.started && result.finished && result.status == 0 && !result.killed)
+        const auto result = run_bounded(argv.data(), 200000, 64 * 1024, &cancel_);
+        pending_ = (result.started && result.finished && result.status == 0 && !result.killed &&
+                    !result.truncated && !result.io_error && !result.kill_failed && !result.wait_failed)
                        ? result.output
                        : std::string();
         complete_.store(true);
@@ -81,10 +104,8 @@ bool OverlaysPanel::pump(const std::function<void()>& wake) {
             rows_.push_back(label_of(path));
         message_ = rows_.empty() ? "No overlays for this system" : std::string();
     } else if (page_ == Page::Preview) {
-        if (pending_.empty() && preview_.empty())
-            message_ = "Preview failed";
-        else
-            message_.clear();
+        preview_ok_ = preview_ready(preview_);
+        message_ = preview_ok_ ? std::string() : "Preview failed";
     } else if (page_ == Page::Folders) {
         rows_ = lines_of(pending_);
         message_ = rows_.empty() ? "No ROM folder for this system" : std::string();
@@ -96,14 +117,21 @@ bool OverlaysPanel::pump(const std::function<void()>& wake) {
 }
 
 void OverlaysPanel::input(Action action, const std::function<void()>& wake) {
-    if (busy_)
+    if (busy_) {
+        if (action == Action::Back || action == Action::Menu)
+            cancel_.store(true);
         return;
+    }
     if (action == Action::Back || action == Action::Menu) {
         if (page_ == Page::Systems || page_ == Page::Message) {
             exit_ = true;
             return;
         }
         if (page_ == Page::Preview || page_ == Page::Folders) {
+            if (!preview_.empty())
+                unlink(preview_.c_str());
+            preview_.clear();
+            preview_ok_ = false;
             page_ = Page::Overlays;
             return;
         }
@@ -123,10 +151,18 @@ void OverlaysPanel::input(Action action, const std::function<void()>& wake) {
         start(wake, {"list", system_});
     } else if (page_ == Page::Overlays) {
         chosen_ = paths_[static_cast<std::size_t>(row_)];
-        preview_ = "/tmp/zlyme-overlay-preview.png";
+        preview_ok_ = false;
+        {
+            const auto dot = chosen_.find_last_of('.');
+            const std::string ext = dot == std::string::npos ? "png" : chosen_.substr(dot + 1);
+            preview_ = "/tmp/zlyme-overlay-preview-" + std::to_string(row_) + "." + ext;
+        }
+        unlink(preview_.c_str());
         page_ = Page::Preview;
         start(wake, {"preview", chosen_, preview_});
     } else if (page_ == Page::Preview) {
+        if (!preview_ok_)
+            return;
         page_ = Page::Folders;
         start(wake, {"folders", system_});
     } else if (page_ == Page::Folders) {
@@ -142,13 +178,14 @@ std::string OverlaysPanel::markup() const {
     if (busy_)
         body += "<div class=\"row\">Working</div>";
     if (!message_.empty())
-        body += "<div class=\"row\">" + message_ + "</div>";
-    if (page_ == Page::Preview && !busy_)
+        body += "<div class=\"row\">" + rml_text(message_) + "</div>";
+    if (page_ == Page::Preview && !busy_ && preview_ok_)
         body += "<div class=\"row selected\">Install this overlay</div>";
     const int count = static_cast<int>(rows_.size());
-    for (int i = 0; i < count && i < 8; ++i) {
+    int window = row_ > 7 ? row_ - 7 : 0;
+    for (int i = window; i < count && i < window + 8; ++i) {
         body += std::string("<div class=\"row") + (i == row_ ? " selected" : "") + "\">" +
-                rows_[static_cast<std::size_t>(i)] + "</div>";
+                rml_text(rows_[static_cast<std::size_t>(i)]) + "</div>";
     }
     return body;
 }

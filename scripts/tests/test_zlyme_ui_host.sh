@@ -835,7 +835,8 @@ png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', ihdr) + chunk(b'IDAT', zlib.compress
 open(sys.argv[1], 'wb').write(png)
 PY
 	cp "$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-overlays" "$work/zlyme-overlays"
-	chmod 0755 "$work/zlyme-overlays"
+	cp "$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-overlay" "$work/zlyme-overlay"
+	chmod 0755 "$work/zlyme-overlays" "$work/zlyme-overlay"
 	cat > "$f/overlays" <<EOF
 wait screen=library ready=1
 key left

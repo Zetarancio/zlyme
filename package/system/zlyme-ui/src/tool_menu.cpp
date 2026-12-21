@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -26,7 +27,8 @@ std::vector<Row> rows() {
         {"RetroArch", executable("/usr/bin/ra-run")},
         {"PortMaster", executable("/usr/bin/portmaster")},
         {"USB Transfer", usb_transfer_available()},
-        {"Overlays", executable(status_tool("zlyme-overlays").c_str())},
+        {"Overlays", executable(status_tool("zlyme-overlays").c_str()) &&
+                         executable(status_tool("zlyme-overlay").c_str())},
         {"ZcrapeGoat", executable("/usr/lib/zlyme/zcrapegoat/zcrapegoat")},
         {"Moonlight", executable("/usr/bin/moonlight")},
         {"Music Player", executable("/usr/lib/zlyme/music-player/musicplayer.elf")},
@@ -36,7 +38,9 @@ std::vector<Row> rows() {
     for (const auto& tool : tools) {
         auto pak = root + "/" + tool.first + ".pak/launch.sh";
         struct stat st{};
-        const bool available = tool.second && lstat(pak.c_str(), &st) == 0 && S_ISREG(st.st_mode);
+        const bool native_overlays = std::strcmp(tool.first, "Overlays") == 0;
+        const bool available = tool.second &&
+                               (native_overlays || (lstat(pak.c_str(), &st) == 0 && S_ISREG(st.st_mode)));
         result.push_back({tool.first, std::move(pak), available});
     }
     return result;
@@ -66,6 +70,13 @@ std::string tool_menu(Model& model, std::string& pending_return) {
     return body;
 }
 
+bool tool_available(int index) {
+    const auto available = rows();
+    if (index < 0 || static_cast<std::size_t>(index) >= available.size())
+        return false;
+    return available[static_cast<std::size_t>(index)].available;
+}
+
 bool launch_tool(int index) {
     const auto available = rows();
     if (index < 0 || static_cast<std::size_t>(index) >= available.size())
@@ -81,8 +92,12 @@ bool launch_tool(int index) {
     std::string token_line;
     if (!std::getline(token_in, token_line) || token_line != token)
         return false;
+#ifdef ZLYME_UI_HOST_TEST
     const auto* env = std::getenv("ZLYME_LAUNCH_FILE");
     const std::string dest = env && *env ? env : "/tmp/next";
+#else
+    const std::string dest = "/tmp/next";
+#endif
     std::string error;
     if (!write_launch_record(dest, row.pak, "", &error))
         return false;

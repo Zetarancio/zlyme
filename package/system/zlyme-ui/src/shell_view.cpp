@@ -476,8 +476,10 @@ void apply_nav_action(Action action, StatusWorker* worker) {
     }
     if (content && model.screen == Screen::Tools && action == Action::Confirm) {
         if (model.row == 3) {
-            model.screen = Screen::Overlays;
-            model.focus = Focus::Content;
+            if (tool_available(3)) {
+                model.screen = Screen::Overlays;
+                model.focus = Focus::Content;
+            }
         } else if (launch_tool(model.row))
             model.quit = true;
         dirty = true;
@@ -3924,8 +3926,12 @@ bool try_launch() {
     std::string token_line;
     if (!std::getline(token_in, token_line) || token_line != token)
         return false;
+#ifdef ZLYME_UI_HOST_TEST
     const char* dest_env = std::getenv("ZLYME_LAUNCH_FILE");
     const std::string dest = (dest_env != nullptr && dest_env[0] != '\0') ? dest_env : "/tmp/next";
+#else
+    const std::string dest = "/tmp/next";
+#endif
     const std::string key = game->library + "\n" + game->relative + "\n" + game->volume_id;
     const PrefView pref = preference_view(*game, library_view.seen, {});
     if (!pref.loaded)
@@ -4556,12 +4562,6 @@ void show_screen(Rml::ElementDocument* document) {
         else if (model.screen == Screen::Overlays && overlays_panel)
             body->SetInnerRML(overlays_panel->markup());
     }
-    if (model.screen == Screen::Overlays && overlays_panel && !overlays_panel->preview_path().empty()) {
-        if (Rml::Element* art = document->GetElementById("system-art")) {
-            art->SetAttribute("src", overlays_panel->preview_path());
-            art->SetClass("hidden", false);
-        }
-    }
     if (Rml::Element* body = document->GetElementById("settings-page-body"))
         body->SetInnerRML(settings_panel.markup());
     if (model.screen == Screen::Appearance && appearance_panel) {
@@ -4624,6 +4624,12 @@ void show_screen(Rml::ElementDocument* document) {
             art->SetClass("hidden", !game_show);
             if (game_show)
                 fit_game_art(art, game_path);
+        }
+        if (model.screen == Screen::Overlays && overlays_panel && !overlays_panel->preview_path().empty()) {
+            if (Rml::Element* art = document->GetElementById("system-art")) {
+                art->SetAttribute("src", overlays_panel->preview_path());
+                art->SetClass("hidden", false);
+            }
         }
     }
     frame_painted = false;

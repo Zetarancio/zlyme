@@ -18,7 +18,7 @@ public:
     bool pump(const std::function<void()>& wake);
     void input(Action action, const std::function<void()>& wake);
     std::string markup() const;
-    std::string preview_path() const { return preview_; }
+    std::string preview_path() const { return preview_ok_ ? preview_ : std::string(); }
     bool done() const { return exit_; }
     bool busy() const { return busy_; }
 
@@ -36,8 +36,10 @@ private:
     int row_ = 0;
     std::thread thread_;
     std::atomic<bool> complete_{false};
+    std::atomic<bool> cancel_{false};
     bool busy_ = false;
     bool exit_ = false;
+    bool preview_ok_ = false;
 };
 
 }  // namespace zlyme
