@@ -33,7 +33,7 @@ cfg=$work/storage/.config
 shared=$cfg/nextui/shared
 zlyme=$cfg/zlyme
 mkdir -p "$zlyme/miyoo-flip-gamepad" "$cfg/ssh" \
-	"$shared/vtree" "$shared/configs/gzdoom" \
+	"$shared/vtree" "$cfg/vtree" "$shared/configs/gzdoom" \
 	"$shared/Pico-8-native" \
 	"$work/storage/Roms/Ports" "$work/storage/Saves" "$work/storage/Bios" \
 	"$work/storage/Tools/my355/Extra.pak" \
@@ -47,6 +47,8 @@ printf '%s\n' 'TZifROME' > "$shared/localtime"
 printf '%s\n' 'Europe/Rome' > "$shared/localtime.zone"
 printf '%s\n' 'ShowHidden=false' 'FontFile=custom.ttf' > "$shared/vtree/config.ini"
 : > "$shared/vtree/.zlyme-vtree-v1"
+printf '%s\n' 'ShowHidden=false' 'FontFile=custom.ttf' > "$cfg/vtree/config.ini"
+: > "$cfg/vtree/.zlyme-vtree-v1"
 printf '%s\n' 'network={' > "$cfg/wpa_supplicant.conf"
 printf '%s\n' 'paired' > "$cfg/bluetooth.tar"
 printf '%s\n' 'off' > "$zlyme/hdmi"
@@ -86,6 +88,8 @@ test ! -e "$zlyme/ssh.password"
 test ! -e "$zlyme/undervolt"
 test ! -e "$shared/vtree/config.ini"
 test ! -e "$shared/vtree/.zlyme-vtree-v1"
+test ! -e "$cfg/vtree/config.ini"
+test ! -e "$cfg/vtree/.zlyme-vtree-v1"
 grep -q '^screentimeout=120$' "$shared/minuisettings.txt"
 grep -q '^suspendTimeout=600$' "$shared/minuisettings.txt"
 grep -q '^batteryperc=1$' "$shared/minuisettings.txt"

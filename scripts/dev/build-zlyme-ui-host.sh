@@ -21,15 +21,12 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$out" ] || fail "usage: $0 [--host-test] OUTPUT"
 
+# shellcheck disable=SC1091
+. "$ROOT/scripts/dev/zlyme-ui-host-libs.sh"
 pkg-config --exists sdl3 || fail "host SDL 3 is required"
-image_pc=
-for candidate in sdl3-image SDL3_image sdl3_image; do
-	if pkg-config --exists "$candidate"; then
-		image_pc=$candidate
-		break
-	fi
-done
-[ -n "$image_pc" ] || fail "host SDL3_image is required"
+zlyme_ui_host_resolve_image || fail "host SDL3_image is required"
+image_pc=$ZLYME_UI_HOST_IMAGE_PC
+image_libdir=$ZLYME_UI_HOST_IMAGE_LIBDIR
 pkg-config --exists freetype2 || fail "host FreeType is required"
 pkg-config --exists glib-2.0 || fail "host GLib is required"
 command -v cmake >/dev/null 2>&1 || fail "cmake is required"
@@ -40,6 +37,11 @@ rmlui=$ROOT/output/build/rmlui-$rmlui_pin
 [ -f "$rmlui/Include/RmlUi/Core/Core.h" ] || fail "pinned RmlUi source is not in output/build"
 
 cache=${ZLYME_UI_HOST_CACHE:-$ROOT/.cache/zlyme-ui-host}
+[ ! -L "$cache" ] || fail "host cache root is a symlink"
+case "$cache" in
+"$ROOT/.cache/zlyme-ui-host") ;;
+*) fail "host cache root must be $ROOT/.cache/zlyme-ui-host" ;;
+esac
 mkdir -p "$cache"
 rmlui_build=$cache/rmlui-$rmlui_pin
 if [ ! -f "$rmlui_build/librmlui.a" ]; then
@@ -69,4 +71,6 @@ c++ -std=c++17 -Wall -Wextra -Werror $host_define -DRMLUI_SDL_VERSION_MAJOR=3 \
 	"$rmlui/Backends/RmlUi_Renderer_SDL.cpp" \
 	"$rmlui/Backends/RmlUi_Backend_SDL_SDLrenderer.cpp" \
 	"$rmlui_build/librmlui.a" \
-	$(pkg-config --libs sdl3 "$image_pc" freetype2 glib-2.0) -pthread
+	$(pkg-config --libs sdl3 "$image_pc" freetype2 glib-2.0) -pthread \
+	-Wl,-rpath,"$image_libdir"
+zlyme_ui_host_check_binary "$out" || fail "host binary cannot load its shared libraries"

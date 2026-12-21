@@ -308,7 +308,7 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
         } else if (action == Action::Confirm && model->row == 3) {
             model->screen = Screen::Controllers;
             model->row = 0;
-            model->list_count = 1;
+            model->list_count = 7;
         } else if (action == Action::Confirm && model->row >= 4 && model->row <= 7) {
             model->settings_page = model->row;
             model->screen = Screen::SettingsPage;
@@ -343,7 +343,13 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
         return;
     }
     if (model->screen == Screen::Controllers) {
-        if (action == Action::Confirm && model->row == 0) {
+        if (model->list_count <= 0)
+            model->list_count = 7;
+        if (action == Action::Up && model->row > 0)
+            model->row -= 1;
+        else if (action == Action::Down && model->row + 1 < model->list_count)
+            model->row += 1;
+        else if (action == Action::Confirm && model->row == 0) {
             model->screen = Screen::ControllerValues;
             model->row = 0;
             model->list_count = 0;
@@ -352,6 +358,7 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
             model->row = 3;
             model->list_count = 8;
         }
+        reveal_selection(model);
         return;
     }
     if (model->screen == Screen::Appearance || model->screen == Screen::About ||
@@ -360,7 +367,7 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
             if (model->screen == Screen::ControllerValues) {
                 model->screen = Screen::Controllers;
                 model->row = 0;
-                model->list_count = 1;
+                model->list_count = 7;
                 return;
             }
             const int row = model->screen == Screen::Storage ? 2 : model->screen == Screen::About ? 1 : 0;

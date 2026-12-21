@@ -28,7 +28,8 @@ printf 'theme\n' > "$share/theme/Zlyme.ini"
 printf 'themeini\n' > "$share/theme.ini"
 
 run_seed() {
-	ZLYME_VTREE_TEST=1 ZLYME_VTREE_SHARE="$share" ZLYME_VTREE_RUN="$run" "$LAUNCH"
+	ZLYME_VTREE_TEST=1 ZLYME_VTREE_SHARE="$share" ZLYME_VTREE_RUN="$run" \
+		ZLYME_VTREE_LEGACY_RUN="$work/no-legacy" "$LAUNCH"
 }
 
 run_seed
@@ -73,5 +74,38 @@ run_seed
 test "$(readlink "$run/lang")" = "$share/lang"
 grep -q '^FontFile=old.ttf$' "$run/config.ini"
 grep -q '^ActiveTheme=Dark$' "$run/config.ini"
+
+# A legacy NextUI runtime folder is copied to the neutral owner once.
+legacy=$work/legacy
+neutral=$work/neutral
+rm -rf "$run"
+mkdir -p "$legacy"
+printf 'legacy\n' > "$legacy/config.ini"
+ZLYME_VTREE_TEST=1 ZLYME_VTREE_SHARE="$share" ZLYME_VTREE_RUN="$neutral" \
+	ZLYME_VTREE_LEGACY_RUN="$legacy" "$LAUNCH"
+grep -q '^legacy$' "$neutral/config.ini" || exit 1
+test -f "$legacy/config.ini"
+
+# An existing neutral folder is not overwritten by a later legacy copy.
+printf 'keep-neutral\n' > "$neutral/config.ini"
+printf 'legacy-again\n' > "$legacy/config.ini"
+ZLYME_VTREE_TEST=1 ZLYME_VTREE_SHARE="$share" ZLYME_VTREE_RUN="$neutral" \
+	ZLYME_VTREE_LEGACY_RUN="$legacy" "$LAUNCH"
+grep -q '^keep-neutral$' "$neutral/config.ini" || exit 1
+
+# A failed copy does not publish a partial neutral folder.
+rm -rf "$neutral"
+printf 'not-a-dir\n' > "$work/blocked-parent"
+ZLYME_VTREE_TEST=1 ZLYME_VTREE_SHARE="$share" ZLYME_VTREE_RUN="$work/blocked-parent/vtree" \
+	ZLYME_VTREE_LEGACY_RUN="$legacy" "$LAUNCH" >/dev/null 2>&1 || true
+test ! -e "$work/blocked-parent/vtree"
+
+# A symlink legacy folder is not copied.
+rm -rf "$neutral"
+ln -s "$legacy" "$work/legacy-link"
+ZLYME_VTREE_TEST=1 ZLYME_VTREE_SHARE="$share" ZLYME_VTREE_RUN="$neutral" \
+	ZLYME_VTREE_LEGACY_RUN="$work/legacy-link" "$LAUNCH"
+grep -q '^ShowHidden=true$' "$neutral/config.ini" || exit 1
+grep -q '^legacy-again$' "$neutral/config.ini" && exit 1
 
 echo "vtree config ok"

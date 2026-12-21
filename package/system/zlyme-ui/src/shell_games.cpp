@@ -91,7 +91,7 @@ TextKeyboard::Result TextKeyboard::input(Action action) {
             symbols_ = true;
         } else
             shift_ = true;
-    } else if (draft_.size() < 96) {
+    } else if (draft_.size() < 256) {
         const char* page = symbols_ ? kSymbols : shift_ ? kUpper : kLower;
         draft_.push_back(focused_ == 36 ? ' ' : page[focused_]);
     }

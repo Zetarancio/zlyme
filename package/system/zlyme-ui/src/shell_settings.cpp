@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cstdlib>
 #include <fcntl.h>
 #include <initializer_list>
 #include <optional>
@@ -466,7 +467,80 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
     case SettingsSection::Network:
         link_row(result, "Wi-Fi", link_label(wifi_link(cancel)), SettingsSection::WifiNetworks);
         link_row(result, "Bluetooth", link_label(bluetooth_link(cancel)), SettingsSection::Bluetooth);
+        {
+            const auto proxy = command("zlyme-proxy", {"get"}, cancel, kReadMs, 512);
+            const auto enabled = field(proxy, "enabled=");
+            link_row(result, "Proxy", enabled == "1" ? "On" : enabled == "0" ? "Off" : "Unavailable",
+                     SettingsSection::Proxy);
+        }
+        {
+            const auto ssh = command("zlyme-ssh-auth", {"status"}, cancel);
+            const auto state = ssh.output;
+            link_row(result, "SSH password",
+                     state.find("set") == 0 ? "Set" : state.find("empty") == 0 ? "Empty" : "Unavailable",
+                     SettingsSection::SshAuth);
+        }
+        {
+            const auto samba = command("zlyme-samba-auth", {"status"}, cancel);
+            const auto state = samba.output;
+            link_row(result, "Samba password",
+                     state.find("set") == 0 ? "Set" : state.find("default") == 0 ? "Default" : "Unavailable",
+                     SettingsSection::SambaAuth);
+        }
+        link_row(result, "Syncthing", "Account details stay in Syncthing", SettingsSection::Syncthing);
         break;
+    case SettingsSection::Proxy: {
+        const auto proxy = command("zlyme-proxy", {"get"}, cancel, kReadMs, 512);
+        const auto enabled = field(proxy, "enabled=");
+        row(result, "Enabled", enabled == "1" ? "Yes" : enabled == "0" ? "No" : "Unavailable",
+            enabled == "1" ? SettingsActionKind::ProxyDisable : SettingsActionKind::ProxyEnable);
+        const auto protocol = field(proxy, "protocol=");
+        row(result, "Protocol", protocol.empty() ? "Unavailable" : protocol,
+            SettingsActionKind::ProxyProtocol, protocol == "socks5" ? "http" : "socks5");
+        const auto host = field(proxy, "host=");
+        row(result, "Host", host.empty() ? "None" : host, SettingsActionKind::ProxySetHost);
+        const auto port = field(proxy, "port=");
+        row(result, "Port", port.empty() ? "None" : port, SettingsActionKind::ProxySetPort);
+        row(result, "Test", "Check the saved proxy", SettingsActionKind::ProxyTest);
+        break;
+    }
+    case SettingsSection::SshAuth: {
+        const auto ssh = command("zlyme-ssh-auth", {"status"}, cancel);
+        row(result, "SSH password",
+            ssh.output.find("set") == 0 ? "Set" : ssh.output.find("empty") == 0 ? "Empty" : "Unavailable");
+        row(result, "Password value", "Not shown");
+        row(result, "Set password", "Typed on this page; not shown", SettingsActionKind::SshSet);
+        row(result, "Clear password", "Restore the empty password", SettingsActionKind::SshClear);
+        break;
+    }
+    case SettingsSection::SambaAuth: {
+        const auto samba = command("zlyme-samba-auth", {"status"}, cancel);
+        row(result, "Samba password",
+            samba.output.find("set") == 0 ? "Set" : samba.output.find("default") == 0 ? "Default" : "Unavailable");
+        row(result, "Password value", "Not shown");
+        row(result, "Set password", "Typed on this page; not shown", SettingsActionKind::SambaSet);
+        break;
+    }
+    case SettingsSection::Syncthing: {
+        const char* conf = std::getenv("ZLYME_SYNCTHING_CONFIG");
+        const std::string path = (conf != nullptr && conf[0] != '\0')
+                                     ? conf
+                                     : "/storage/.config/syncthing/config.xml";
+        const auto about = command("zlyme-syncthing-gui", {"about", path}, cancel, kReadMs, 256);
+        std::string user = "Unavailable";
+        std::string password = "Unavailable";
+        if (ok(about)) {
+            const auto lines = split(no_final_newline(about.output), '\n');
+            if (lines.size() == 2 && display_record(lines[0], 128) && display_record(lines[1], 32)) {
+                user = std::string(lines[0]);
+                password = std::string(lines[1]);
+            }
+        }
+        row(result, "GUI user", user);
+        row(result, "GUI password", password);
+        row(result, "Radio", "Quick Menu owns the on/off toggle");
+        break;
+    }
     case SettingsSection::WifiNetworks: {
         const auto link = wifi_link(cancel);
         row(result, "Wi-Fi", link_label(link));
@@ -509,8 +583,27 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         link_row(result, "Time zone", zone.empty() ? "Current zone name unavailable" : zone,
                  SettingsSection::Timezone);
         const auto saved = saved_logs(cancel);
-        row(result, "Requested boot logs", log_label(saved));
+        if (saved)
+            row(result, "Requested boot logs", log_label(saved), SettingsActionKind::SystemSetFlag,
+                *saved ? "logs=off" : "logs=on");
+        else
+            row(result, "Requested boot logs", "Unavailable");
         row(result, "Logs this boot", log_label(effective_logs(cancel)));
+        const auto hdmi = one_line(command(kCtl, {"get", "hdmi"}, cancel));
+        if (hdmi == "on" || hdmi == "off")
+            row(result, "HDMI", hdmi, SettingsActionKind::SystemSetFlag, hdmi == "on" ? "hdmi=off" : "hdmi=on");
+        else
+            row(result, "HDMI", "Unavailable");
+        const auto led = one_line(command(kCtl, {"get", "led"}, cancel));
+        if (led == "battery" || led == "off" || led == "green" || led == "red")
+            row(result, "LED", led, SettingsActionKind::SystemSetFlag, led == "off" ? "led=battery" : "led=off");
+        else
+            row(result, "LED", "Unavailable");
+        const auto zram = one_line(command(kCtl, {"get", "zram"}, cancel));
+        if (zram == "on" || zram == "off")
+            row(result, "ZRAM", zram, SettingsActionKind::SystemSetFlag, zram == "on" ? "zram=off" : "zram=on");
+        else
+            row(result, "ZRAM", "Unavailable");
         break;
     }
     case SettingsSection::Timezone:
@@ -527,6 +620,8 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
             row(result, "Staged update", "Restart to commit");
         if (!field(status, "failed=").empty())
             row(result, "Update status", "Last update failed");
+        if (queued == "yes")
+            row(result, "Cancel queued update", "Unavailable until cancel is locked");
         break;
     }
     }
@@ -686,6 +781,126 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
             }
             return finish(SettingsOutcome::Failed, "Saved audio preference was not verified");
         }
+        break;
+    case SettingsActionKind::ProxyEnable:
+    case SettingsActionKind::ProxyDisable:
+    case SettingsActionKind::ProxyProtocol:
+    case SettingsActionKind::ProxySetHost:
+    case SettingsActionKind::ProxySetPort:
+        if (section == SettingsSection::Proxy) {
+            const auto current = command("zlyme-proxy", {"get"}, cancel, kReadMs, 512);
+            auto enabled = field(current, "enabled=");
+            auto protocol = field(current, "protocol=");
+            auto host = field(current, "host=");
+            auto port = field(current, "port=");
+            if (enabled != "0" && enabled != "1")
+                return finish(SettingsOutcome::Failed, "Current proxy state is unreadable");
+            if (action.kind == SettingsActionKind::ProxyEnable)
+                enabled = "1";
+            else if (action.kind == SettingsActionKind::ProxyDisable)
+                enabled = "0";
+            else if (action.kind == SettingsActionKind::ProxyProtocol) {
+                if (value != "http" && value != "socks5")
+                    return finish(SettingsOutcome::Failed, "Proxy protocol was not accepted");
+                protocol = value;
+            } else if (action.kind == SettingsActionKind::ProxySetHost) {
+                if (!display_record(value, 253))
+                    return finish(SettingsOutcome::Failed, "Proxy host was not accepted");
+                host = value;
+            } else if (action.kind == SettingsActionKind::ProxySetPort) {
+                if (value.empty() || value.size() > 5 ||
+                    !std::all_of(value.begin(), value.end(), [](unsigned char ch) { return ch >= '0' && ch <= '9'; }))
+                    return finish(SettingsOutcome::Failed, "Proxy port was not accepted");
+                port = value;
+            }
+            if (protocol != "http" && protocol != "socks5")
+                protocol = "http";
+            const auto changed = command("zlyme-proxy", {"set", enabled, protocol, host, port}, cancel);
+            const auto after = command("zlyme-proxy", {"get"}, cancel, kReadMs, 512);
+            if (ok(changed) && field(after, "enabled=") == enabled && field(after, "protocol=") == protocol &&
+                field(after, "host=") == host && field(after, "port=") == port)
+                return finish(SettingsOutcome::Verified, "Proxy configuration verified");
+            return finish(SettingsOutcome::Failed, "Proxy configuration was not verified");
+        }
+        break;
+    case SettingsActionKind::ProxyTest:
+        if (section == SettingsSection::Proxy) {
+            const auto tested = command("zlyme-proxy", {"test"}, cancel, 25000, 256);
+            if (ok(tested))
+                return finish(SettingsOutcome::Verified, "Proxy test succeeded");
+            return finish(SettingsOutcome::Failed, "Proxy test failed");
+        }
+        break;
+    case SettingsActionKind::SshSet:
+        if (section == SettingsSection::SshAuth) {
+            if (action.secret.empty() || action.secret.size() > 256)
+                return finish(SettingsOutcome::Failed, "SSH password was not accepted");
+            std::string secret = action.secret;
+            secret.push_back('\n');
+            const auto changed = command("zlyme-ssh-auth", {"set"}, cancel, 3500, 128, &secret);
+            secret.assign(secret.size(), '\0');
+            const auto status = command("zlyme-ssh-auth", {"status"}, cancel);
+            if (ok(changed) && status.output.find("set") == 0)
+                return finish(SettingsOutcome::Verified, "SSH password is set");
+            return finish(SettingsOutcome::Failed, "SSH password was not verified");
+        }
+        break;
+    case SettingsActionKind::SshClear:
+        if (section == SettingsSection::SshAuth) {
+            const auto changed = command("zlyme-ssh-auth", {"clear"}, cancel, 3500);
+            const auto status = command("zlyme-ssh-auth", {"status"}, cancel);
+            if (ok(changed) && status.output.find("empty") == 0)
+                return finish(SettingsOutcome::Verified, "SSH password is empty");
+            return finish(SettingsOutcome::Failed, "SSH password clear was not verified");
+        }
+        break;
+    case SettingsActionKind::SambaSet:
+        if (section == SettingsSection::SambaAuth) {
+            if (action.secret.empty() || action.secret.size() > 256)
+                return finish(SettingsOutcome::Failed, "Samba password was not accepted");
+            std::string secret = action.secret;
+            secret.push_back('\n');
+            const auto changed = command("zlyme-samba-auth", {"set"}, cancel, 8000, 128, &secret);
+            secret.assign(secret.size(), '\0');
+            const auto status = command("zlyme-samba-auth", {"status"}, cancel);
+            if (ok(changed) && (status.output.find("set") == 0 || status.output.find("default") == 0))
+                return finish(SettingsOutcome::Verified, "Samba password is set");
+            return finish(SettingsOutcome::Failed, "Samba password was not verified");
+        }
+        break;
+    case SettingsActionKind::SystemSetFlag:
+        if (section == SettingsSection::System) {
+            const auto eq = value.find('=');
+            if (eq == std::string::npos)
+                return finish(SettingsOutcome::Failed, "System setting was not accepted");
+            const auto name = value.substr(0, eq);
+            const auto next = value.substr(eq + 1);
+            if (name != "hdmi" && name != "led" && name != "zram" && name != "logs")
+                return finish(SettingsOutcome::Failed, "System setting was not accepted");
+            const auto current = one_line(command(kCtl, {"get", name}, cancel));
+            if (current.empty())
+                return finish(SettingsOutcome::Failed, "Current system setting is unreadable");
+            const auto changed = command(kCtl, {"set", name, next}, cancel);
+            CommandResult applied;
+            applied.started = true;
+            applied.finished = true;
+            applied.status = 0;
+            // HDMI overlay apply writes the boot filesystem. Keep the saved
+            // flag and leave that apply to the existing boot owner.
+            if (name == "led")
+                applied = command(kCtl, {"apply-led"}, cancel, 3500);
+            else if (name == "zram")
+                applied = command(kCtl, {"apply-zram"}, cancel, 3500);
+            else if (name == "logs")
+                applied = command(kCtl, {"apply-logs"}, cancel, 3500);
+            if (ok(changed) && ok(applied) && one_line(command(kCtl, {"get", name}, cancel)) == next)
+                return finish(SettingsOutcome::Verified, "System setting verified");
+            return finish(SettingsOutcome::Failed, "System setting was not verified");
+        }
+        break;
+    case SettingsActionKind::UpdateCancel:
+        if (section == SettingsSection::Update)
+            return finish(SettingsOutcome::Failed, "Queued update cancel is unavailable");
         break;
     case SettingsActionKind::SystemSetTimezone:
         if (section == SettingsSection::Timezone && zone_name(value) &&

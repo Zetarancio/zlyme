@@ -196,6 +196,15 @@ if "$OV" preview 'GB/480p/Author/Vanilla.png' "$work/trunc.png" 2>/dev/null; the
 fi
 write_png "$work/raw/GB/480p/Author/Vanilla.png"
 
+# A rejected install payload must not remain on the library.
+rm -f "$work/lib/Overlays/GB/Author_Vanilla.png" "$work/lib/Overlays/GB/Author_Vanilla.cfg"
+printf '\211PNG\r\n\032\ntruncated' > "$work/raw/GB/480p/Author/Vanilla.png"
+if "$OV" install 'GB/480p/Author/Vanilla.png' "$work/lib/Roms/Game Boy (GB)" 2>/dev/null; then
+	fail "install accepted a truncated PNG"
+fi
+[ ! -e "$work/lib/Overlays/GB/Author_Vanilla.png" ] || fail "failed install left the rejected image"
+write_png "$work/raw/GB/480p/Author/Vanilla.png"
+
 # Catalogue validity requires a JSON tree, not a path substring.
 printf '%s\n' 'not-json "path": "GB/480p/Author/Vanilla.png"' > "$work/substr.json"
 if ZLYME_OVERLAYS_TREE="$work/substr.json" "$OV" systems 2>/dev/null; then

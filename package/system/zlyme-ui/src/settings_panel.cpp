@@ -98,7 +98,13 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
         }
         if (result != TextKeyboard::Result::Submit)
             return true;
-        pending_.secret = keyboard_.finish();
+        auto typed = keyboard_.finish();
+        if (pending_.kind == SettingsActionKind::ProxySetHost ||
+            pending_.kind == SettingsActionKind::ProxySetPort)
+            pending_.value = typed;
+        else
+            pending_.secret = typed;
+        typed.assign(typed.size(), '\0');
         start(pending_, wake);
         pending_.secret.assign(pending_.secret.size(), '\0');
         pending_ = {};
@@ -133,6 +139,18 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
     } else if (selected.kind == SettingsActionKind::WifiConnectSecret) {
         pending_ = selected;
         keyboard_.open("Wi-Fi passphrase", {}, true, false);
+    } else if (selected.kind == SettingsActionKind::SshSet) {
+        pending_ = selected;
+        keyboard_.open("SSH password", {}, true, false);
+    } else if (selected.kind == SettingsActionKind::SambaSet) {
+        pending_ = selected;
+        keyboard_.open("Samba password", {}, true, false);
+    } else if (selected.kind == SettingsActionKind::ProxySetHost) {
+        pending_ = selected;
+        keyboard_.open("Proxy host", {}, false, true);
+    } else if (selected.kind == SettingsActionKind::ProxySetPort) {
+        pending_ = selected;
+        keyboard_.open("Proxy port", {}, false, false);
     } else if (selected.kind != SettingsActionKind::None) {
         start(selected, wake);
     }
@@ -145,6 +163,10 @@ std::string SettingsPanel::title() const {
     case SettingsSection::WifiNetworks: return "Wi-Fi networks";
     case SettingsSection::WifiCountry: return "Wi-Fi country";
     case SettingsSection::Bluetooth: return "Bluetooth";
+    case SettingsSection::Proxy: return "Proxy";
+    case SettingsSection::SshAuth: return "SSH password";
+    case SettingsSection::SambaAuth: return "Samba password";
+    case SettingsSection::Syncthing: return "Syncthing";
     case SettingsSection::Audio: return "Audio";
     case SettingsSection::System: return "System";
     case SettingsSection::Timezone: return "Timezone";

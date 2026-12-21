@@ -4,12 +4,19 @@
 #include <fcntl.h>
 #include <linux/input.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include <sys/ioctl.h>
 
 #define PAD_NAME "Miyoo Flip Gamepad"
-#define GAIN_FILE "/storage/.config/zlyme/miyoo-flip-gamepad/rumble.config"
+#define GAIN_FILE_DEFAULT "/storage/.config/zlyme/miyoo-flip-gamepad/rumble.config"
+
+static const char *gain_file(void)
+{
+	const char *path = getenv("ZLYME_RUMBLE_FILE");
+	return (path && path[0]) ? path : GAIN_FILE_DEFAULT;
+}
 
 static int has_ff(int fd, int code)
 {
@@ -69,7 +76,7 @@ static int set_gain(int fd, int pct)
 
 static int do_restore(int fd)
 {
-	FILE *f = fopen(GAIN_FILE, "r");
+	FILE *f = fopen(gain_file(), "r");
 	char body[128];
 	int pct = FF_DEFAULT_GAIN_PERCENT;
 	size_t n;
@@ -122,19 +129,57 @@ int main(int argc, char **argv)
 	int fd, pct, rc;
 
 	if (argc < 2) {
-		fprintf(stderr, "usage: %s gain PCT | restore | test\n", argv[0]);
+		fprintf(stderr, "usage: %s gain PCT | save PCT | show | restore | test\n", argv[0]);
 		return 2;
+	}
+	if (strcmp(argv[1], "show") == 0) {
+		FILE *in = fopen(gain_file(), "r");
+		char body[128];
+		int shown = FF_DEFAULT_GAIN_PERCENT;
+		size_t n = 0;
+		if (in) {
+			n = fread(body, 1, sizeof(body) - 1, in);
+			body[n] = 0;
+			fclose(in);
+			if (ff_parse_gain(body, &shown))
+				shown = FF_DEFAULT_GAIN_PERCENT;
+		}
+		printf("gain=%d\n", shown);
+		return 0;
 	}
 	fd = open_pad();
 	if (fd < 0) {
 		fprintf(stderr, "Miyoo Flip Gamepad FF is unavailable\n");
 		return 1;
 	}
-	if (strcmp(argv[1], "gain") == 0 && argc == 3) {
+	if ((strcmp(argv[1], "gain") == 0 || strcmp(argv[1], "save") == 0) && argc == 3) {
 		if (ff_parse_percent_token(argv[2], &pct)) {
 			fprintf(stderr, "gain must be an integer 0..100\n");
 			close(fd);
 			return 1;
+		}
+		if (strcmp(argv[1], "save") == 0) {
+			char tmp[512];
+			FILE *out;
+			if (snprintf(tmp, sizeof(tmp), "%s.tmp", gain_file()) >= (int)sizeof(tmp)) {
+				close(fd);
+				return 1;
+			}
+			out = fopen(tmp, "w");
+			if (!out || fprintf(out, "gain=%d\n", pct) < 0 || fclose(out) != 0) {
+				fprintf(stderr, "rumble.config was not written\n");
+				unlink(tmp);
+				close(fd);
+				return 1;
+			}
+			rc = set_gain(fd, pct);
+			if (rc != 0 || rename(tmp, gain_file()) != 0) {
+				unlink(tmp);
+				close(fd);
+				return 1;
+			}
+			close(fd);
+			return 0;
 		}
 		rc = set_gain(fd, pct);
 	} else if (strcmp(argv[1], "restore") == 0) {

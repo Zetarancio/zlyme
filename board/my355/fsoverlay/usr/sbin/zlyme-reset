@@ -50,6 +50,7 @@ reset_ui() {
 		ZLYME_TZ_FILE=$shared/localtime "$tz" ensure || rc=1
 	fi
 	rm -f "$shared/vtree/config.ini" "$shared/vtree/.zlyme-vtree-v1" || rc=1
+	rm -f "$cfg/vtree/config.ini" "$cfg/vtree/.zlyme-vtree-v1" || rc=1
 	card=${ZLYME_CARD_DEFAULTS:-/usr/sbin/zlyme-card-defaults}
 	if [ -x "$card" ]; then
 		SHARED_USERDATA_PATH=$shared \

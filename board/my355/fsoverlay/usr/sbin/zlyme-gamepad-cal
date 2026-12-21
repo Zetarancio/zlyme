@@ -305,11 +305,74 @@ show() {
 	cat "$dev/deadzone_right"
 }
 
+set_deadzone() {
+	left=$1
+	right=$2
+	case "$left$right" in
+	*[!0-9]* | "")
+		echo "deadzone must be 0..30" >&2
+		return 1
+		;;
+	esac
+	[ "$left" -le 30 ] && [ "$right" -le 30 ] || {
+		echo "deadzone must be 0..30" >&2
+		return 1
+	}
+	mkdir -p "$CAL_DIR" || return 1
+	tmp=$(mktemp "$CAL_DIR/deadzone.config.XXXXXX") || return 1
+	printf 'left=%s\nright=%s\n' "$left" "$right" > "$tmp" || {
+		rm -f "$tmp"
+		return 1
+	}
+	mv -f "$tmp" "$DZ_FILE" || {
+		rm -f "$tmp"
+		return 1
+	}
+	parse_deadzone "$DZ_FILE" >/dev/null || return 1
+	restore || {
+		echo "deadzone saved; active apply was not confirmed" >&2
+		return 1
+	}
+}
+
+deadzone_values() {
+	if [ -f "$DZ_FILE" ]; then
+		parse_deadzone "$DZ_FILE" | awk '{ print $2, $4 }'
+	else
+		printf '%s\n' '0 0'
+	fi
+}
+
+sticks() {
+	if [ -n "${ZLYME_STICKS_FILE:-}" ] && [ -r "$ZLYME_STICKS_FILE" ]; then
+		cat "$ZLYME_STICKS_FILE"
+		return 0
+	fi
+	dev=$(find_dev) || {
+		echo "stick test unavailable" >&2
+		return 1
+	}
+	[ -r "$dev/raw_axes" ] || {
+		echo "stick test unavailable" >&2
+		return 1
+	}
+	cat "$dev/raw_axes"
+}
+
 case "${1:-}" in
 restore) restore ;;
 show) show ;;
+set-deadzone)
+	[ "$#" -eq 3 ] || {
+		echo "usage: $0 set-deadzone LEFT RIGHT" >&2
+		exit 1
+	}
+	set_deadzone "$2" "$3"
+	;;
+sticks) sticks ;;
+deadzone) deadzone_values ;;
 *)
-	echo "usage: $0 {restore|show}" >&2
+	echo "usage: $0 {restore|show|set-deadzone|sticks|deadzone}" >&2
 	exit 1
 	;;
 esac

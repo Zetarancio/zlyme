@@ -8,12 +8,18 @@
 
 namespace zlyme {
 
-enum class SettingsSection { Network, WifiNetworks, WifiCountry, Bluetooth, Audio, System, Timezone, Update };
+enum class SettingsSection {
+    Network, WifiNetworks, WifiCountry, Bluetooth, Proxy, SshAuth, SambaAuth, Syncthing,
+    Audio, System, Timezone, Update
+};
 
 enum class SettingsActionKind {
     None, Open, WifiScan, WifiReconnect, WifiDisconnect, WifiSetCountry,
     WifiConnect, WifiConnectSecret, BluetoothScan, BluetoothPair, BluetoothConnect,
-    BluetoothDisconnect, AudioSetSink, SystemSetTimezone
+    BluetoothDisconnect, AudioSetSink, SystemSetTimezone,
+    ProxyEnable, ProxyDisable, ProxyProtocol, ProxySetHost, ProxySetPort, ProxyTest,
+    SshSet, SshClear, SambaSet,
+    SystemSetFlag, UpdateCancel
 };
 
 struct SettingsAction {

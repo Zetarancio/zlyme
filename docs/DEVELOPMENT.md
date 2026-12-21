@@ -448,7 +448,7 @@ Do not add optional work to `rcS` without a demonstrated dependency.
 
 `./scripts/dev/run-zlyme-ui-host.sh` builds the native shell for this x86-64 workstation and opens it in a desktop window. The helper `scripts/dev/build-zlyme-ui-host.sh` uses the same pinned RmlUi source and C++ sources as `scripts/tests/test_zlyme_ui_host.sh`. The preview binary defines `ZLYME_UI_HOST_TEST`. The product recipe does not.
 
-Prerequisites are host SDL 3, SDL3_image, FreeType, GLib, cmake, a C++17 compiler, Python 3, the pinned RmlUi tree under `output/build`, and a graphical session. The persistent build and fixtures live in `.cache/zlyme-ui-host`, which Git ignores.
+Prerequisites are host SDL 3, SDL3_image, FreeType, GLib, cmake, a C++17 compiler, Python 3, the pinned RmlUi tree under `output/build`, and a graphical session. The persistent build and fixtures live in `.cache/zlyme-ui-host`, which Git ignores. `scripts/dev/zlyme-ui-host-libs.sh` finds the `sdl3-image` pkg-config module, including a private `$HOME/.local/zlyme-sdl3-image-*` prefix, and checks that `libSDL3_image.so.0` is an x86-64 library. The host binary records that directory as RUNPATH. A missing SONAME, module, or directory is reported before the preview starts.
 
 ```text
 ./scripts/dev/run-zlyme-ui-host.sh
@@ -458,7 +458,7 @@ Prerequisites are host SDL 3, SDL3_image, FreeType, GLib, cmake, a C++17 compile
 ./scripts/dev/run-zlyme-ui-host.sh --renderer accelerated
 ```
 
-The preview keeps the 640×480 logical composition and normal keyboard or gamepad input. It does not pass `--demo`, an input script, a screenshot path, or a timeout. Fixtures, themes, settings, and command adapters stay inside the ignored cache. Dummy commands refuse device writes and are not Miyoo Flip acceptance. `--reset` recreates the fixtures. Theme files under `package/system/zlyme-ui/theme` are read on the next launch. `ZLYME_UI_HOST_THEME` can point at another theme directory.
+The preview keeps the 640×480 logical composition and normal keyboard or gamepad input. It does not pass `--demo`, an input script, a screenshot path, or a timeout. `--renderer software` selects the SDL `software` driver. `--renderer accelerated` selects `opengl`. Production rendering policy is unchanged. The cache root must resolve to `.cache/zlyme-ui-host` and must not be a symlink. `--reset` deletes only the fixture directory under that root. Search, return, error, receipt, overlay preview, and temporary files stay under the fixture root. Dummy commands refuse device writes and are not Miyoo Flip acceptance. Theme files under `package/system/zlyme-ui/theme` are read on the next launch. `ZLYME_UI_HOST_THEME` can point at another theme directory.
 
 ## Validation
 

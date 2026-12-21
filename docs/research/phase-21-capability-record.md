@@ -75,24 +75,24 @@ The nine approved Appearance removals stay removed: text size, show battery perc
 | set.g.wifi, set.wifi.scan, set.wifi.country | keep | 21F | Native `zlyme-wifi` scan snapshots, link, saved profiles, reconnect/disconnect and a bounded country choice list. A new secured network uses `connect-psk` with the passphrase on stdin. Association is confirmed against the selected SSID. |
 | set.g.bluetooth, set.bt.discover | keep | 21F | Native shows paired, connected, discovered and audio-route state separately. Discovery is a bounded scan. Pairing is a separate action and is not claimed cancellable. Quick Menu keeps the radio toggle. |
 | set.bt.rate | open | 21F | `dec.btrate`. Candidate to retire. |
-| set.g.proxy | keep | 21F | `zlyme-proxy`. |
-| set.g.passwords | keep | 21F | `zlyme-ssh-auth`, `zlyme-samba-auth`, Syncthing's own GUI. |
+| set.g.proxy | keep | 21F | Native Network reads and writes `zlyme-proxy`. Host, port and protocol are shown. A write is confirmed by a later `get`. |
+| set.g.passwords | keep | 21F | Native Network sets SSH and Samba passwords on stdin and reads presence from `status`. The password value is not shown. Syncthing GUI labels come from `zlyme-syncthing-gui about`. |
 | set.about | open | 21F | `dec.about`. |
 | set.g.display, set.hdmi | keep | 21F, 21I | `zlyme-ctl`, `zlyme-hdmi`. |
 | set.g.audio | redesign | 21F | Native sink rows call `zlyme-audio set`, read back the saved preference and report the active route separately. |
-| set.g.controllers, set.sticks | keep | 21F | Native Controllers opens read-only Values from `zlyme-input status` and `zlyme-gamepad-cal show`. Test Sticks, calibration, deadzone, rumble, `zlyme-input release`, and `reclaim` stay open. |
+| set.g.controllers, set.sticks | keep | 21F | Native Controllers shows Values, stick test, deadzone, rumble, release and reclaim. Calibration capture still needs the built-in pad. |
 | set.g.cleanup | keep | 21F, 21H | `zlyme-game-cleanup`. Known issue K2. |
 | set.g.ra, set.ra | redesign | 21F, 21H | Account state leaves the mixed settings file. Q1, `dec.ra-offline`. |
 | set.g.storage | keep | 21C3, 21F | Native Storage lists published library roots and volume identity. `zlyme-library-populate` and `zlyme-portmaster-root` stay the card helpers. Format and eject stay 21H. |
 | set.eject | keep, with a fix | 21H | Known issue K1. |
 | set.g.format, set.format | keep | 21H | `zlyme-storage-format`. |
-| set.g.misc | keep | 21F | Native System can select a packaged timezone and show requested and active logs. Boot-log writes, LED, sleep policy, time format and haptics remain open. |
+| set.g.misc | keep | 21F | Native System can select a packaged timezone and set HDMI, LED, ZRAM and requested boot logs through `zlyme-ctl`. Sleep policy, time format and haptics remain open. |
 | set.sleep | open | 21I | Charging exceptions were not traced. |
 | set.g.boot | keep | 21C2 | GPU, undervolt, ZRAM, OTG, HDMI port, second SD, logs. |
 | set.g.backup, set.backup | redesign | 21H | Q3 decided. Credentials stay in the configuration archive. Staged restore. K3 remains until 21H. |
 | set.g.reset, set.reset | keep | 21H | `zlyme-reset`. |
 | set.g.recovery, set.recovery | keep | 21F | `zlyme-preloader`. |
-| set.g.update, set.update | redesign of the queued row | 21F | `zlyme-update`. |
+| set.g.update, set.update | redesign of the queued row | 21F | Native Update reads `zlyme-update status`. Cancel stays unavailable until the helper has a lock and refuses a staged pending root. Apply and reboot stay unauthorized here. |
 | set.keyboard | redesign | 21F | Text entry in the new frontend. |
 | set.appearance.removed | retire | none | The nine controls above. |
 
@@ -105,8 +105,8 @@ The nine approved Appearance removals stay removed: text size, show battery perc
 | tool.overlays | redesign the screen | 21G | Native Overlays uses `zlyme-overlays` and `zlyme-overlay`. Availability does not depend on the card PAK. The NextUI pak still uses list and presenter and may fall back to insecure TLS. |
 | tool.zcrapegoat | app; presentation is replace | 21G | Keep the MIT-licensed tool behavior. Apostrophe presentation retires. |
 | tool.moonlight | app; UI provenance open | 21G | Engine stays. Native screens wait on the prebuilt UI and pairing-state provenance. |
-| tool.music | app; SDK coupling is replace | 21G | Keep playback and podcasts. Remove NextUI SDK calls without an engine rewrite. |
-| tool.files | app | 21G, 21H | State `st.app.vtree`. |
+| tool.music | app; SDK coupling is replace | 21G | Playback and podcasts stay. Runtime state is `/storage/.config/music-player`. The binary still compiles NextUI `api.c`, `platform.c`, `config.c`, `scaler.c`, `palette.c`, `utils.c` and `libmsettings`. That SDK extraction is not done. |
+| tool.files | app | 21G, 21H | VTree state is `/storage/.config/vtree`. A missing neutral folder copies `/storage/.config/nextui/shared/vtree` once and leaves the old folder. |
 | tool.portmaster | app | 21G | Engine root and game library stay separate. |
 | tool.retroarch | app | 21G | `ra-run` with no ROM. |
 | helpers.show | replace | 21C3, 21G | Message display. Native FLASH and first-party Tools errors use the session record when `ZLYME_SESSION_FRONTEND` is `zlyme-ui`. NextUI still calls `show.elf` when it is present. |

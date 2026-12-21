@@ -12,7 +12,7 @@ TREE_API="https://api.github.com/repos/${REPO_USER}/${REPO_NAME}/git/trees/${REP
 RAW_BASE="https://raw.githubusercontent.com/${REPO_USER}/${REPO_NAME}/${REPO_BRANCH}"
 CACHE=${ZLYME_OVERLAYS_CACHE:-/tmp/zlyme-overlays}
 TREE=${ZLYME_OVERLAYS_TREE:-$CACHE/tree.json}
-PATHS=$CACHE/paths.txt
+PATHS=$CACHE/paths.$$.txt
 RES=${ZLYME_OVERLAYS_RES:-480p}
 LIBS=${ZLYME_LIBRARIES_FILE:-/run/zlyme/libraries}
 VOLS=${ZLYME_LIBRARY_VOLUMES:-/run/zlyme/library-volumes}
@@ -77,7 +77,7 @@ cleanup_children() {
 		CURL_PID=
 		CURL_START=
 	fi
-	rm -f "$CURL_PIDFILE"
+	rm -f "$CURL_PIDFILE" "$PATHS" "$PATHS.tmp"
 	if [ -n "$WATCH_PID" ]; then
 		kill "$WATCH_PID" 2>/dev/null || true
 		wait "$WATCH_PID" 2>/dev/null || true
@@ -134,26 +134,27 @@ curl_get() {
 		echo "zlyme-overlays: no CA bundle" >&2
 		return 1
 	}
-	rm -f "$dst.tmp"
+	tmp=$dst.$$.tmp
+	rm -f "$tmp"
 	curl -fsSL --proto '=https' --connect-timeout 15 --max-time 180 --max-filesize "$max" \
-		--cacert "$ca" -o "$dst.tmp" "$url" &
+		--cacert "$ca" -o "$tmp" "$url" &
 	CURL_PID=$!
 	CURL_START=$(proc_starttime "$CURL_PID") || CURL_START=
 	printf '%s %s %s\n' "$CURL_PID" "$CURL_START" "$$" >"$CURL_PIDFILE"
 	if ! wait "$CURL_PID"; then
 		CURL_PID=
 		CURL_START=
-		rm -f "$CURL_PIDFILE" "$dst.tmp"
+		rm -f "$CURL_PIDFILE" "$tmp"
 		return 1
 	fi
 	CURL_PID=
 	CURL_START=
 	rm -f "$CURL_PIDFILE"
-	bounded_file "$dst.tmp" "$max" || {
-		rm -f "$dst.tmp"
+	bounded_file "$tmp" "$max" || {
+		rm -f "$tmp"
 		return 1
 	}
-	mv "$dst.tmp" "$dst"
+	mv "$tmp" "$dst"
 }
 
 has_control() {
@@ -273,6 +274,11 @@ if data.startswith(b"\xff\xd8"):
         if seglen < 2 or i + 2 + seglen > len(data):
             raise SystemExit(1)
         if marker in (0xc0, 0xc1, 0xc2):
+            if seglen < 8:
+                raise SystemExit(1)
+            height, width = struct.unpack(">HH", data[i+5:i+9])
+            if width < 1 or height < 1 or width > 4096 or height > 4096:
+                raise SystemExit(1)
             saw_sof = True
         i += 2 + seglen
     raise SystemExit(0 if saw_sof else 1)
@@ -287,8 +293,8 @@ download_repo_file() {
 	if [ -n "${ZLYME_OVERLAYS_RAW:-}" ]; then
 		[ -f "$ZLYME_OVERLAYS_RAW/$src" ] && [ ! -L "$ZLYME_OVERLAYS_RAW/$src" ] || return 1
 		bounded_file "$ZLYME_OVERLAYS_RAW/$src" "$FILE_MAX" || return 1
-		cp "$ZLYME_OVERLAYS_RAW/$src" "$dst.tmp"
-		mv "$dst.tmp" "$dst"
+		cp "$ZLYME_OVERLAYS_RAW/$src" "$dst.$$.tmp"
+		mv "$dst.$$.tmp" "$dst"
 		return 0
 	fi
 	url="${RAW_BASE}/$(printf '%s\n' "$src" | sed 's# #%20#g')"
@@ -446,14 +452,34 @@ do_install() {
 	mkdir -p "$dest" || return 1
 	png="$dest/${unique}.${ext}"
 	cfg="$dest/${unique}.cfg"
-	download_repo_file "$src" "$png" || return 1
-	bounded_file "$png" "$FILE_MAX" || return 1
-	image_ok "$png" || return 1
+	part="$png.$$.part"
+	download_repo_file "$src" "$part" || {
+		rm -f "$part" "$part.$$.tmp"
+		return 1
+	}
+	bounded_file "$part" "$FILE_MAX" || {
+		rm -f "$part"
+		return 1
+	}
+	image_ok "$part" || {
+		rm -f "$part"
+		return 1
+	}
+	mv "$part" "$png" || {
+		rm -f "$part"
+		return 1
+	}
 	if [ -n "$cfg_src" ] && download_repo_file "$cfg_src" "$cfg"; then
 		escaped=$(printf '%s\n' "$(basename "$png")" | sed -e 's/[\/&]/\\&/g')
 		sed -E "s|^([[:space:]]*overlay[0-9]+_overlay[[:space:]]*=[[:space:]]*).*$|\1${escaped}|" \
-			"$cfg" >"${cfg}.tmp" || return 1
-		mv "${cfg}.tmp" "$cfg" || return 1
+			"$cfg" >"${cfg}.$$.tmp" || {
+			rm -f "${cfg}.$$.tmp"
+			return 1
+		}
+		mv "${cfg}.$$.tmp" "$cfg" || {
+			rm -f "${cfg}.$$.tmp"
+			return 1
+		}
 	else
 		cat >"$cfg" <<EOF
 overlays = 1

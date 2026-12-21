@@ -474,6 +474,77 @@ void apply_nav_action(Action action, StatusWorker* worker) {
         dirty = true;
         return;
     }
+    if (content && model.screen == Screen::Controllers && action == Action::Confirm && model.row > 0) {
+        const std::string helper = status_tool("zlyme-gamepad-cal");
+        const std::string input = status_tool("zlyme-input");
+        const std::string rumble = status_tool("zlyme-gamepad-ff");
+        CommandResult result;
+        if (model.row == 1) {
+            const char* args[] = {helper.c_str(), "sticks", nullptr};
+            result = run_bounded(args, 1500, 256, nullptr);
+            session_error_text = result.started && result.finished && result.status == 0 && !result.output.empty()
+                                     ? rml_text(result.output)
+                                     : "Stick test unavailable";
+        } else if (model.row == 2) {
+            session_error_text = "Calibration capture needs the built-in pad";
+        } else if (model.row == 3) {
+            const char* read[] = {helper.c_str(), "deadzone", nullptr};
+            result = run_bounded(read, 1500, 64, nullptr);
+            int left = 0;
+            int right = 0;
+            const bool parsed = result.started && result.finished && result.status == 0 &&
+                                std::sscanf(result.output.c_str(), "%d %d", &left, &right) == 2 &&
+                                left >= 0 && left <= 30 && right >= 0 && right <= 30;
+            left = parsed ? (left + 5 > 30 ? 0 : left + 5) : 0;
+            right = parsed ? (right + 5 > 30 ? 0 : right + 5) : 0;
+            const std::string left_text = std::to_string(left);
+            const std::string right_text = std::to_string(right);
+            const char* set[] = {helper.c_str(), "set-deadzone", left_text.c_str(), right_text.c_str(), nullptr};
+            result = parsed ? run_bounded(set, 1500, 256, nullptr) : CommandResult{};
+            const char* again[] = {helper.c_str(), "show", nullptr};
+            const CommandResult after = run_bounded(again, 1500, 1024, nullptr);
+            const std::string want_left = "active-deadzone-left\n" + left_text;
+            const std::string want_right = "active-deadzone-right\n" + right_text;
+            session_error_text = parsed && result.started && result.finished && result.status == 0 &&
+                                         after.started && after.finished && after.status == 0 &&
+                                         after.output.find(want_left) != std::string::npos &&
+                                         after.output.find(want_right) != std::string::npos
+                                     ? "Deadzone verified"
+                                     : "Deadzone was not verified";
+        } else if (model.row == 4) {
+            const char* read[] = {rumble.c_str(), "show", nullptr};
+            result = run_bounded(read, 1500, 64, nullptr);
+            int gain = 40;
+            const bool parsed = result.started && result.finished && result.status == 0 &&
+                                std::sscanf(result.output.c_str(), "gain=%d", &gain) == 1 && gain >= 0 &&
+                                gain <= 100;
+            gain = parsed ? (gain + 10 > 100 ? 0 : gain + 10) : 40;
+            const std::string gain_text = std::to_string(gain);
+            const char* save[] = {rumble.c_str(), "save", gain_text.c_str(), nullptr};
+            result = parsed ? run_bounded(save, 1500, 128, nullptr) : CommandResult{};
+            const CommandResult after = run_bounded(read, 1500, 64, nullptr);
+            session_error_text = parsed && result.started && result.finished && result.status == 0 &&
+                                         after.started && after.finished && after.status == 0 &&
+                                         after.output.find("gain=" + gain_text) != std::string::npos
+                                     ? "Rumble verified"
+                                     : "Rumble was not verified";
+        } else if (model.row == 5 || model.row == 6) {
+            const char* verb = model.row == 5 ? "release" : "reclaim";
+            const char* args[] = {input.c_str(), verb, nullptr};
+            result = run_bounded(args, 3500, 128, nullptr);
+            const char* status[] = {input.c_str(), "status", nullptr};
+            const CommandResult after = run_bounded(status, 1500, 256, nullptr);
+            const bool released = after.output.find("builtin=released") != std::string::npos;
+            const bool virtual_pad = after.output.find("builtin=virtual") != std::string::npos;
+            session_error_text = result.started && result.finished && result.status == 0 && after.started &&
+                                         after.finished &&
+                                         ((model.row == 5 && released) || (model.row == 6 && virtual_pad))
+                                     ? (model.row == 5 ? "Built-in pad released" : "Built-in pad reclaimed")
+                                     : "Controller ownership was not verified";
+        }
+        dirty = true;
+        return;
+    }
     if (content && model.screen == Screen::Tools && action == Action::Confirm) {
         if (model.row == 3) {
             if (tool_available(3)) {
@@ -4572,8 +4643,14 @@ void show_screen(Rml::ElementDocument* document) {
         body->SetInnerRML(about_rml());
     if (Rml::Element* body = document->GetElementById("storage-body"))
         body->SetInnerRML(storage_rml());
-    if (Rml::Element* body = document->GetElementById("controllers-body"))
-        body->SetInnerRML(list_row("Values", model.row == 0));
+    if (Rml::Element* body = document->GetElementById("controllers-body")) {
+        const char* names[] = {"Values", "Test sticks", "Calibration", "Deadzone",
+                               "Rumble", "Release built-in", "Reclaim built-in"};
+        std::string rows;
+        for (int i = 0; i < 7; ++i)
+            rows += list_row(names[i], model.row == i);
+        body->SetInnerRML(rows);
+    }
     if (Rml::Element* body = document->GetElementById("controller-values-body"))
         body->SetInnerRML(controllers_rml());
     // Quick Menu shows its own level feedback. Do not retain a hardware HUD

@@ -6,6 +6,9 @@ set -eu
 mode=${1:-all}
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 fail() { echo "zlyme-ui host: $*" >&2; exit 1; }
+# shellcheck disable=SC1091
+. "$ROOT/scripts/dev/zlyme-ui-host-libs.sh"
+zlyme_ui_host_apply_runtime_path || fail "host SDL3_image runtime path is unavailable"
 command -v timeout >/dev/null 2>&1 || fail "timeout is required"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -18,13 +21,7 @@ if [ "$mode" = --compile-only ]; then
 	exit 0
 fi
 sh "$ROOT/scripts/dev/build-zlyme-ui-host.sh" --host-test "$work/zlyme-ui"
-image_pc=
-for candidate in sdl3-image SDL3_image sdl3_image; do
-	if pkg-config --exists "$candidate"; then
-		image_pc=$candidate
-		break
-	fi
-done
+image_pc=$ZLYME_UI_HOST_IMAGE_PC
 [ -n "$image_pc" ] || fail "host SDL3_image is required; build the selected source into a host prefix (no sudo needed)"
 command -v strings >/dev/null 2>&1 || fail "strings is required"
 strings "$work/zlyme-ui" | grep -F 'ZLYME_UI_SCRIPT' >/dev/null || fail "host build omitted the script interpreter"

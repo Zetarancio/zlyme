@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <sstream>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -55,8 +56,9 @@ bool preview_ready(const std::string& path) {
     SDL_Surface* surface = IMG_Load(path.c_str());
     if (surface == nullptr)
         return false;
+    const bool sized = surface->w >= 1 && surface->h >= 1 && surface->w <= 4096 && surface->h <= 4096;
     SDL_DestroySurface(surface);
-    return true;
+    return sized;
 }
 
 }  // namespace
@@ -163,7 +165,14 @@ void OverlaysPanel::input(Action action, const std::function<void()>& wake) {
         {
             const auto dot = chosen_.find_last_of('.');
             const std::string ext = dot == std::string::npos ? "png" : chosen_.substr(dot + 1);
-            preview_ = "/tmp/zlyme-overlay-preview-" + std::to_string(row_) + "." + ext;
+            std::string dir = "/tmp";
+#ifdef ZLYME_UI_HOST_TEST
+            if (const char* env = std::getenv("ZLYME_OVERLAY_PREVIEW_DIR")) {
+                if (env[0] != '\0')
+                    dir = env;
+            }
+#endif
+            preview_ = dir + "/zlyme-overlay-preview-" + std::to_string(row_) + "." + ext;
         }
         unlink(preview_.c_str());
         page_ = Page::Preview;
