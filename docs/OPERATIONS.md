@@ -293,6 +293,10 @@ On the 1 GiB Flip, a root-sized `--patch-from` decode has to map the installed s
 
 A tar is structurally acceptable only when `tar -tf` itself exits 0 and the complete listing contains the required members. A listing that prints those names and then fails is rejected before extraction. An incomplete download stays `*.tar.part`, which this script ignores. Failure leaves `FAILED` and does not replace `/boot/zlyme`. Clear a known failed attempt before starting another, and do not delete an unexplained failure just to retry. Manual bootloader writes and the 44.6 automatic migration both use the checked primary-card target. Recovery of a root the machine can still mount is a new full OTA, not an in-place patch of the live squashfs. If `cp -f` has already unlinked `/boot/zlyme` and the new copy is incomplete, the machine may not boot, and it then cannot apply an OTA by itself. Putting a new OTA on that card does not restore the root. The boot files have to be copied back from external media.
 
+### Dev coexistence frontend fallback and recovery
+
+On a `zlyme_my355_coexist_defconfig` image (containing `/usr/share/zlyme/coexist-dev` with exact body `mode=dev-coexist-zlyme-ui`), `zlyme-ui` starts by default. To switch back to NextUI offline from a host computer (or via SSH) without reinstalling firmware, write a regular non-symlink file `/storage/.config/zlyme/dev-frontend` containing the single line `nextui.elf` and reboot. Remove that file or write `zlyme-ui` to boot `zlyme-ui` again. Product (`zlyme_my355_defconfig`) and native-only (`zlyme_my355_native_defconfig`) images ignore this file, and malformed or symlinked files fail closed to `zlyme-ui`. To leave the coexistence candidate completely, queue a known-good `zlyme44.6` full OTA on the mounted SD card under `/storage/.update/` (never transferred over Wi-Fi/SSH), or restore `/boot/zlyme`, `Image.gz`, `rk3566-miyoo-flip.dtb`, and `overlays/` on `ZLYMEBOOT` from external media.
+
 ## Performance checks
 
 For performance-related changes capture more than average FPS.

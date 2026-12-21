@@ -59,6 +59,7 @@ The Miyoo Flip configurations are device-qualified:
 configs/zlyme_my355_minimal_defconfig
 configs/zlyme_my355_defconfig
 configs/zlyme_my355_native_defconfig
+configs/zlyme_my355_coexist_defconfig
 ```
 
 `./build.sh` with no `--config` builds the minimal image unless `ZLYME_DEFCONFIG` is set. That is the bring-up/debug base: the kernel, Wi-Fi, SSH, audio, and Mesa Panfrost, without the frontend, the gamepad module, `zlyme-keylidmon`, or the Mali stack. `post-build.sh` checks a package only when the active config selects it. `storage.sh.example` sets `ZLYME_DEFCONFIG=zlyme_my355_defconfig`.
@@ -79,6 +80,13 @@ ZLYME_OUTPUT=/home/ale/zlyme-native-clean-output \
 ```
 
 That image stamps `ZLYME_DEV_VERSION` (`zlyme21-dev`) in `/usr/share/zlyme/version`. `ZLYME_VERSION` stays the product name. The archived OTA packs `post-update-dev.sh`, which does not arm the zlyme44.6 bootloader write and does not repeat the product persistent-state cleanup. Release tooling rejects `zlyme21-dev`. A disagreeing configured tree and defconfig name fails the pack. Do not treat a retained incremental target as that candidate. The existing GitHub Build workflow is manual, but it hardcodes `zlyme_my355_defconfig` and does not inspect this native squashfs. Flip acceptance remains a separate authorization.
+
+`./build.sh --config zlyme_my355_coexist_defconfig` is the dev-only coexistence candidate for Phase 21 Flip testing. It enables `BR2_ZLYME_DEV_COEXIST_ZLYME_UI=y`, keeps both `zlyme-ui` and `nextui.elf` installed, stamps `ZLYME_DEV_VERSION` (`zlyme21-dev`), packs `post-update-dev.sh`, omits `zlyme-migrate-45` from boot/OTA, writes `/usr/share/zlyme/coexist-dev` alongside `/usr/share/zlyme/frontend`, and defaults boot to `zlyme-ui` while honoring a verified offline `/storage/.config/zlyme/dev-frontend` override (`nextui.elf` or `zlyme-ui`). Build it only in an isolated output tree:
+
+```bash
+ZLYME_OUTPUT=$PWD/output-coexist \
+./build.sh --config zlyme_my355_coexist_defconfig
+```
 
 Keep shared configuration decisions synchronized deliberately. Do not blindly copy the entire full defconfig over the minimal one.
 

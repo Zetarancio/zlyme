@@ -387,4 +387,10 @@ tree: package/system/zcrapegoat/src
 record: package/system/zcrapegoat/src/UPSTREAM
 ```
 
-Zlyme modifications after that import are ordinary commits in this repository. A later update compares a new pinned upstream revision with this tree and imports that revision. Do not follow upstream HEAD.
+Zlyme modifications after that import are ordinary commits in this repository. ZcrapeGoat now builds with Zlyme's standalone MIT SDL2 UI (`package/system/zcrapegoat/src/src/zg_ui.{h,c}`) rather than NextUI Apostrophe headers. A later update compares a new pinned upstream revision with this tree and imports that revision. Do not follow upstream HEAD.
+
+## Music Player and Moonlight UI
+
+`package/system/music-player` builds `nborodikhin/nextui-music-player` v1.17.0 (MIT) against Zlyme's standalone MIT SDL2 adapter (`package/system/music-player/zlyme_shim/`), removing its build and runtime dependency on NextUI SDK objects and `libmsettings`.
+
+Moonlight streaming uses `package/emulators/moonlight` (`moonlight-embedded` commit `a6bf7154a743d4f74a1b377e730f188352a1b80c`, GPL-3.0), storing pairing keys in `/storage/.config/moonlight/keydir`. Native Zlyme sessions launch the source-built MIT SDL2 UI `package/system/zlyme-moonlight-ui` (`/usr/lib/zlyme/moonlight/zlyme-moonlight-ui`, UI preferences in `/storage/.config/moonlight/ui.conf`). Retained NextUI coexistence sessions keep the MIT prebuilt `package/system/nextui/paks/Tools/Moonlight.pak/moonlight-pak` (SHA-256 `064dcf4003b6410d633e26b46663e0f8748f7016b115dab3068bcc8fd0f61869`, rebuilt from `richieszemeredi/nextui-moonlight-pak` v0.1.0 + Apostrophe at commit `a9879b7d`) until 21J1 retirement.
