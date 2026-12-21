@@ -39,7 +39,7 @@ zlyme_config_kind() {
 			return 0
 		fi
 		echo "image-version: BR2_ZLYME_DEV_COEXIST_ZLYME_UI requires both ZLYME_UI and NEXTUI" >&2
-		return 1
+		return 2
 	fi
 	if grep -qx 'BR2_PACKAGE_ZLYME_UI=y' "$_zlyme_cfg" \
 		&& ! grep -qx 'BR2_PACKAGE_NEXTUI=y' "$_zlyme_cfg"
@@ -81,7 +81,11 @@ zlyme_recorded_name() {
 zlyme_identity_kind() {
 	_zlyme_kind=
 	_zlyme_from_config=
-	if _zlyme_from_config=$(zlyme_config_kind); then
+	_zlyme_cfg_rc=0
+	_zlyme_from_config=$(zlyme_config_kind) || _zlyme_cfg_rc=$?
+	if [ "$_zlyme_cfg_rc" -eq 2 ]; then
+		return 1
+	elif [ "$_zlyme_cfg_rc" -eq 0 ]; then
 		_zlyme_kind=$_zlyme_from_config
 	fi
 	if _zlyme_recorded=$(zlyme_recorded_name); then

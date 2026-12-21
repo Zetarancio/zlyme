@@ -213,6 +213,14 @@ then
 	fail "coexist packer accepted mismatched installed version zlyme44.6"
 fi
 
+# Malformed coexist BR2_CONFIG (missing NEXTUI) must fail closed, never fall back to product 44.6.
+mkdir -p "$work/malformed-coexist"
+printf '%s\n' 'BR2_ZLYME_DEV_COEXIST_ZLYME_UI=y' 'BR2_PACKAGE_ZLYME_UI=y' >"$work/malformed-coexist/.config"
+if env -u ZLYME_DEFCONFIG BR2_CONFIG="$work/malformed-coexist/.config" \
+	sh -c '. "$0"; zlyme_image_version "$1"' "$ROOT/board/my355/image-version.sh" "$ROOT" >/dev/null 2>&1; then
+	fail "malformed coexist BR2_CONFIG fell back to product instead of failing closed"
+fi
+
 # A leftover request is not created by the development hook. An already
 # queued request is a card inspection, not something this packer can see.
 [ -x "$DEVPOST" ] || fail "development hook is not executable"

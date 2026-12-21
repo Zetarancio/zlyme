@@ -104,6 +104,7 @@ migrate_legacy() {
 	if [ -L "$lock" ]; then
 		return 1
 	fi
+	my_start=$(proc_starttime "$$" 2>/dev/null || true)
 	if ! mkdir "$lock" 2>/dev/null; then
 		waited=0
 		while [ "$waited" -lt 50 ]; do
@@ -111,21 +112,20 @@ migrate_legacy() {
 			if [ ! -d "$lock" ] || [ -L "$lock" ]; then
 				break
 			fi
-			if ! lock_alive "$lock"; then
+			if [ "$waited" -ge 10 ] && ! lock_alive "$lock"; then
 				break
 			fi
 			waited=$((waited + 1))
 			sleep 0.1
 		done
 		neutral_ready && return 0
-		if [ -d "$lock" ] && [ ! -L "$lock" ] && ! lock_alive "$lock"; then
+		if [ "$waited" -ge 10 ] && [ -d "$lock" ] && [ ! -L "$lock" ] && ! lock_alive "$lock"; then
 			rm -rf "$lock"
 		fi
 		neutral_ready && return 0
 		mkdir "$lock" 2>/dev/null || return 1
 	fi
-	my_start=$(proc_starttime "$$" 2>/dev/null || true)
-	printf '%s %s\n' "$$" "$my_start" > "$lock/pid" || {
+	printf '%s %s\n' "$$" "$my_start" > "$lock/pid.$$" && mv -f "$lock/pid.$$" "$lock/pid" || {
 		rm -rf "$lock"
 		return 1
 	}

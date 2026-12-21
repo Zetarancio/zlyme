@@ -105,10 +105,11 @@ proc_starttime() {
 
 LOCK_DIR="$RUN_DIR/migrate-45.lock"
 LOCK_HELD=0
+STAGING_OWNED=0
 STAGING_DIR="$TARGET_ROOT/.staging"
 
 cleanup() {
-	if [ -d "$STAGING_DIR" ] && [ ! -L "$STAGING_DIR" ]; then
+	if [ "$LOCK_HELD" = 1 ] && [ "$STAGING_OWNED" = 1 ] && [ -d "$STAGING_DIR" ] && [ ! -L "$STAGING_DIR" ]; then
 		rm -rf "$STAGING_DIR" 2>/dev/null || true
 	fi
 	if [ "$LOCK_HELD" = 1 ]; then
@@ -121,6 +122,7 @@ trap 'cleanup' EXIT INT TERM HUP
 acquire_lock() {
 	mkdir -p "$RUN_DIR" || die "cannot create $RUN_DIR"
 	[ ! -L "$RUN_DIR" ] || die "symlink refused: $RUN_DIR"
+	_my_start=$(proc_starttime "$$" 2>/dev/null || true)
 	_tries=0
 	while ! mkdir "$LOCK_DIR" 2>/dev/null; do
 		_tries=$((_tries + 1))
@@ -128,7 +130,10 @@ acquire_lock() {
 			read -r _lpid _lstart < "$LOCK_DIR/pid" 2>/dev/null || true
 			_alive=0
 			case "${_lpid:-}" in
-				''|*[!0-9]*) _alive=0 ;;
+				''|*[!0-9]*)
+					# Give a freshly created lock dir a brief grace window before reaping.
+					[ "$_tries" -ge 2 ] || _alive=1
+					;;
 				*)
 					if kill -0 "$_lpid" 2>/dev/null; then
 						if [ -n "${_lstart:-}" ]; then
@@ -148,8 +153,8 @@ acquire_lock() {
 		[ "$_tries" -lt 3 ] || die "another migration writer holds $LOCK_DIR"
 		sleep 1
 	done
-	_my_start=$(proc_starttime "$$" 2>/dev/null || true)
-	printf '%s %s\n' "$$" "${_my_start:-0}" > "$LOCK_DIR/pid"
+	printf '%s %s\n' "$$" "${_my_start:-0}" > "$LOCK_DIR/pid.$$"
+	mv -f "$LOCK_DIR/pid.$$" "$LOCK_DIR/pid"
 	LOCK_HELD=1
 }
 
@@ -287,6 +292,7 @@ fi
 # Clean any leftover interrupted staging / .ready files before starting fresh.
 mkdir -p "$TARGET_ROOT" || die "cannot create $TARGET_ROOT"
 [ ! -L "$STAGING_DIR" ] || die "symlink refused: $STAGING_DIR"
+STAGING_OWNED=1
 rm -rf "$STAGING_DIR"
 mkdir -p "$STAGING_DIR" || die "cannot create $STAGING_DIR"
 for _stale in "$TARGET_ROOT"/*.ready; do

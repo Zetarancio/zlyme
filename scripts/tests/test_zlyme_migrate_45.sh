@@ -88,15 +88,22 @@ qinfo=$(find "$c3/cfg/zlyme-ui" -name 'QUARANTINE.info' | head -n 1)
 grep -qx 'old-live-settings' "$(dirname "$qinfo")/zlyme-ui_settings.conf" || fail "quarantine snapshot missing prior bytes"
 [ ! -e "$c3/cfg/zlyme-ui/settings.conf.ready" ] || fail "stale .ready left behind"
 
-# 4. Higher target schema version refused read-only (exit 3).
+# 4. Higher target schema version refused read-only (exit 3), preserving existing .staging.
 c4="$work/higher"
-mkdir -p "$c4/cfg/nextui/shared" "$c4/cfg/zlyme-ui" "$c4/run"
+mkdir -p "$c4/cfg/nextui/shared" "$c4/cfg/zlyme-ui/.staging" "$c4/run"
 printf 'clock=1\n' > "$c4/cfg/nextui/shared/minuisettings.txt"
 printf 'schema_version=99\nstatus=committed\n' > "$c4/cfg/zlyme-ui/migration"
+printf 'keep-staging\n' > "$c4/cfg/zlyme-ui/.staging/marker"
 rc=0
 ZLYME_CONFIG_ROOT="$c4/cfg" ZLYME_RUN_DIR="$c4/run" sh "$TOOL" 2>/dev/null || rc=$?
 [ "$rc" -eq 3 ] || fail "higher schema returned $rc instead of 3"
 [ ! -e "$c4/cfg/zlyme-ui/settings.conf" ] || fail "higher schema wrote live files"
+[ -f "$c4/cfg/zlyme-ui/.staging/marker" ] || fail "higher schema deleted pre-existing .staging"
+# --status must also be strictly read-only and never delete .staging.
+rc=0
+ZLYME_CONFIG_ROOT="$c4/cfg" ZLYME_RUN_DIR="$c4/run" sh "$TOOL" --status >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 3 ] || fail "higher schema --status returned $rc instead of 3"
+[ -f "$c4/cfg/zlyme-ui/.staging/marker" ] || fail "--status deleted .staging"
 
 # 5. Corrupted inputs fail closed before touching live files.
 c5="$work/corrupt-dup"

@@ -19,6 +19,13 @@ br2_selected() {
 	grep -qx "${sym}=y" "${BR2_CONFIG}"
 }
 
+# Opt-in development flags must fail closed (unselected) when BR2_CONFIG is absent.
+br2_explicitly_selected() {
+	local sym=$1
+	[ -n "${BR2_CONFIG:-}" ] && [ -f "${BR2_CONFIG}" ] || return 1
+	grep -qx "${sym}=y" "${BR2_CONFIG}"
+}
+
 chmod_if() {
 	local f
 	for f in "$@"; do
@@ -401,7 +408,7 @@ rm -f "${TARGET_DIR}/usr/share/zlyme/retroarch/rgui-theme.cfg"
 # image selects NextUI and must not keep stale frontend or coexist markers.
 _frontend_marker="${TARGET_DIR}/usr/share/zlyme/frontend"
 _coexist_marker="${TARGET_DIR}/usr/share/zlyme/coexist-dev"
-if br2_selected BR2_ZLYME_DEV_COEXIST_ZLYME_UI; then
+if br2_explicitly_selected BR2_ZLYME_DEV_COEXIST_ZLYME_UI; then
 	if ! br2_selected BR2_PACKAGE_NEXTUI || ! br2_selected BR2_PACKAGE_ZLYME_UI; then
 		note "BR2_ZLYME_DEV_COEXIST_ZLYME_UI requires both NEXTUI and ZLYME_UI"
 	else
