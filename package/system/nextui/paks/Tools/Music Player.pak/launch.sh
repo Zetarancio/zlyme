@@ -24,7 +24,12 @@ state=$root/.config/music-player
 
 if [ "${ZLYME_MUSIC_DRY:-}" != 1 ] && [ ! -x "$APP" ]; then
 	echo "music-player: missing" >&2
-	command -v show.elf >/dev/null 2>&1 && show.elf "Music Player is not installed" 3
+	_marker=${ZLYME_FRONTEND_MARKER:-/usr/share/zlyme/frontend}
+	if [ -r "$_marker" ] && grep -qx 'name=zlyme-ui' "$_marker"; then
+		:
+	else
+		command -v show.elf >/dev/null 2>&1 && show.elf "Music Player is not installed" 3
+	fi
 	exit 1
 fi
 

@@ -19,7 +19,8 @@ fi
 APP=/usr/share/zlyme/rufflehandheld
 
 native_frontend() {
-	[ -r /usr/share/zlyme/frontend ] && grep -qx 'name=zlyme-ui' /usr/share/zlyme/frontend
+	_marker=${ZLYME_FRONTEND_MARKER:-/usr/share/zlyme/frontend}
+	[ -r "$_marker" ] && grep -qx 'name=zlyme-ui' "$_marker"
 }
 
 pak_error() {

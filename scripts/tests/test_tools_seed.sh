@@ -18,4 +18,26 @@ fi
 	fail "RetroArch.pak is missing from the Tools seed"
 [ -f "$ROOT/package/system/nextui/paks/Tools/Files.pak/launch.sh" ] ||
 	fail "Files.pak is missing from the Tools seed"
+
+# Native Tools errors use the session record. NextUI still toasts.
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/bin" "$work/marker"
+printf 'name=zlyme-ui\n' > "$work/marker/frontend"
+cat > "$work/bin/show.elf" <<'EOF'
+#!/bin/sh
+printf 'show\n' > "$SHOW_CALLED"
+EOF
+chmod +x "$work/bin/show.elf"
+# PortMaster reports a missing binary through msg().
+rc=0
+PATH="$work/bin:$PATH" SHOW_CALLED=$work/show-native ZLYME_FRONTEND_MARKER=$work/marker/frontend \
+	"$ROOT/package/system/nextui/paks/Tools/PortMaster.pak/launch.sh" >/dev/null 2>&1 || rc=$?
+[ "$rc" -ne 0 ] || fail "PortMaster continued without its binary"
+[ ! -e "$work/show-native" ] || fail "native PortMaster called show.elf"
+rc=0
+PATH="$work/bin:$PATH" SHOW_CALLED=$work/show-nextui ZLYME_FRONTEND_MARKER=$work/marker/missing \
+	"$ROOT/package/system/nextui/paks/Tools/PortMaster.pak/launch.sh" >/dev/null 2>&1 || rc=$?
+[ "$rc" -ne 0 ] || fail "PortMaster continued without its binary on NextUI"
+[ -e "$work/show-nextui" ] || fail "NextUI PortMaster skipped show.elf"
 echo "tools seed ok"

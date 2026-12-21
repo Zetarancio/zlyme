@@ -21,14 +21,20 @@ cd "$PAK_DIR" || exit 1
 catalog=$PAK_DIR/resources/systems.json
 if [ ! -r "$catalog" ]; then
 	echo "ZcrapeGoat catalog missing" >&2
-	command -v show.elf >/dev/null 2>&1 && show.elf "ZcrapeGoat catalog missing" 3
+	_marker=${ZLYME_FRONTEND_MARKER:-/usr/share/zlyme/frontend}
+	if ! { [ -r "$_marker" ] && grep -qx 'name=zlyme-ui' "$_marker"; }; then
+		command -v show.elf >/dev/null 2>&1 && show.elf "ZcrapeGoat catalog missing" 3
+	fi
 	exit 1
 fi
 export SCRAPEGOAT_SYSTEMS_JSON=$catalog
 
 if [ ! -e "$APP_BIN" ]; then
 	echo "ZcrapeGoat missing" >&2
-	command -v show.elf >/dev/null 2>&1 && show.elf "ZcrapeGoat is not installed" 3
+	_marker=${ZLYME_FRONTEND_MARKER:-/usr/share/zlyme/frontend}
+	if ! { [ -r "$_marker" ] && grep -qx 'name=zlyme-ui' "$_marker"; }; then
+		command -v show.elf >/dev/null 2>&1 && show.elf "ZcrapeGoat is not installed" 3
+	fi
 	exit 1
 fi
 
@@ -75,6 +81,9 @@ sleep 0.4
 st=$?
 if [ "$st" -ne 0 ]; then
 	echo "exit $st" >&2
-	command -v show.elf >/dev/null 2>&1 && show.elf "ZcrapeGoat failed ($st)" 3
+	_marker=${ZLYME_FRONTEND_MARKER:-/usr/share/zlyme/frontend}
+	if ! { [ -r "$_marker" ] && grep -qx 'name=zlyme-ui' "$_marker"; }; then
+		command -v show.elf >/dev/null 2>&1 && show.elf "ZcrapeGoat failed ($st)" 3
+	fi
 fi
 exit "$st"

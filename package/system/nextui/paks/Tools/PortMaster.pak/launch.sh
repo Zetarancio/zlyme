@@ -12,8 +12,16 @@ elif [ -r /usr/share/nextui/bin/pak-log.sh ]; then
 	. /usr/share/nextui/bin/pak-log.sh
 fi
 [ -r /usr/share/zlyme/pak-input.sh ] && . /usr/share/zlyme/pak-input.sh
+native_frontend() {
+	_marker=${ZLYME_FRONTEND_MARKER:-/usr/share/zlyme/frontend}
+	[ -r "$_marker" ] && grep -qx 'name=zlyme-ui' "$_marker"
+}
 msg() {
 	echo "$1"
+	# Native launches use the session ui-error contract.
+	if native_frontend; then
+		return 0
+	fi
 	if command -v show.elf >/dev/null 2>&1; then
 		show.elf "$1" 3
 	else

@@ -37,7 +37,10 @@ export XDG_CACHE_HOME="${XDG_CACHE_HOME:-/storage/.config}"
 
 if [ ! -e "./$APP_BIN" ]; then
 	echo "missing $APP_BIN"
-	command -v show.elf >/dev/null 2>&1 && show.elf "Moonlight UI missing" 3
+	_marker=${ZLYME_FRONTEND_MARKER:-/usr/share/zlyme/frontend}
+	if ! { [ -r "$_marker" ] && grep -qx 'name=zlyme-ui' "$_marker"; }; then
+		command -v show.elf >/dev/null 2>&1 && show.elf "Moonlight UI missing" 3
+	fi
 	exit 1
 fi
 
@@ -50,7 +53,10 @@ if [ -f /usr/share/nextui/res/font1.ttf ]; then
 fi
 if [ ! -e /usr/bin/moonlight ]; then
 	echo "missing /usr/bin/moonlight"
-	command -v show.elf >/dev/null 2>&1 && show.elf "Moonlight is not installed" 3
+	_marker=${ZLYME_FRONTEND_MARKER:-/usr/share/zlyme/frontend}
+	if ! { [ -r "$_marker" ] && grep -qx 'name=zlyme-ui' "$_marker"; }; then
+		command -v show.elf >/dev/null 2>&1 && show.elf "Moonlight is not installed" 3
+	fi
 	exit 1
 fi
 
