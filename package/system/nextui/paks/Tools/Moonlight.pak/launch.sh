@@ -1,8 +1,11 @@
 #!/bin/sh
-# UI from https://github.com/richieszemeredi/nextui-moonlight-pak (v0.1.0).
-# Streams with this image's /usr/bin/moonlight (moonlight-embedded).
+# Moonlight launcher.
+# Native Zlyme sessions run the source-built SDL2 UI (/usr/lib/zlyme/moonlight/zlyme-moonlight-ui)
+# storing UI preferences under /storage/.config/moonlight/ui.conf.
+# Retained NextUI coexistence sessions keep the legacy moonlight-pak fallback.
+# Both stream with this image's /usr/bin/moonlight (moonlight-embedded), whose
+# pairing keys remain in /storage/.config/moonlight/keydir.
 
-APP_BIN="moonlight-pak"
 PAK_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 PAK_NAME=$(basename "$PAK_DIR")
 PAK_NAME=${PAK_NAME%.pak}
@@ -19,11 +22,16 @@ elif [ -r /usr/share/nextui/bin/pak-log.sh ]; then
 	. /usr/share/nextui/bin/pak-log.sh
 fi
 
-cd "$PAK_DIR" || exit 1
-chmod +x "$PAK_DIR/$APP_BIN" 2>/dev/null || true
+is_native_session() {
+	if [ -n "${ZLYME_SESSION_FRONTEND:-}" ]; then
+		[ "$ZLYME_SESSION_FRONTEND" = zlyme-ui ]
+		return
+	fi
+	_marker=${ZLYME_FRONTEND_MARKER:-/usr/share/zlyme/frontend}
+	[ -r "$_marker" ] && grep -qx 'name=zlyme-ui' "$_marker"
+}
 
-echo "=== Launching $PAK_NAME ($APP_BIN) at $(date) ==="
-echo "platform=${PLATFORM:-unknown} device=${DEVICE:-unknown}"
+cd "$PAK_DIR" || exit 1
 
 export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-kmsdrm}"
 if [ -r /usr/share/zlyme/pak-input.sh ]; then
@@ -35,44 +43,46 @@ export PATH="/usr/bin:/usr/sbin:/bin:/sbin:${PATH:-}"
 export XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-/storage/.config}"
 export XDG_CACHE_HOME="${XDG_CACHE_HOME:-/storage/.config}"
 
-if [ ! -e "./$APP_BIN" ]; then
-	echo "missing $APP_BIN"
-	_native=0
-	if [ -n "${ZLYME_SESSION_FRONTEND:-}" ]; then
-		[ "$ZLYME_SESSION_FRONTEND" = zlyme-ui ] && _native=1
-	else
-		_marker=${ZLYME_FRONTEND_MARKER:-/usr/share/zlyme/frontend}
-		[ -r "$_marker" ] && grep -qx 'name=zlyme-ui' "$_marker" && _native=1
-	fi
-	if [ "$_native" != 1 ]; then
-		command -v show.elf >/dev/null 2>&1 && show.elf "Moonlight UI missing" 3
-	fi
-	exit 1
-fi
-
-# Prebuilt Apostrophe still looks at ./font.ttf and .system, not /usr/share/nextui.
-# Tools live on exFAT, so a symlink is not allowed — copy the file.
-if [ -f /usr/share/nextui/res/font1.ttf ]; then
-	mkdir -p "$PAK_DIR/res"
-	cp -f /usr/share/nextui/res/font1.ttf "$PAK_DIR/font.ttf"
-	cp -f /usr/share/nextui/res/font1.ttf "$PAK_DIR/res/font.ttf"
-fi
-if [ ! -e /usr/bin/moonlight ]; then
-	echo "missing /usr/bin/moonlight"
-	_native=0
-	if [ -n "${ZLYME_SESSION_FRONTEND:-}" ]; then
-		[ "$ZLYME_SESSION_FRONTEND" = zlyme-ui ] && _native=1
-	else
-		_marker=${ZLYME_FRONTEND_MARKER:-/usr/share/zlyme/frontend}
-		[ -r "$_marker" ] && grep -qx 'name=zlyme-ui' "$_marker" && _native=1
-	fi
-	if [ "$_native" != 1 ]; then
+MOONLIGHT_BIN="${ZLYME_MOONLIGHT_BIN:-/usr/bin/moonlight}"
+if [ ! -e "$MOONLIGHT_BIN" ]; then
+	echo "missing $MOONLIGHT_BIN" >&2
+	if ! is_native_session; then
 		command -v show.elf >/dev/null 2>&1 && show.elf "Moonlight is not installed" 3
 	fi
 	exit 1
 fi
 
-echo 1 >/tmp/stay_awake
+if is_native_session; then
+	NATIVE_UI="${ZLYME_MOONLIGHT_UI_BIN:-/usr/lib/zlyme/moonlight/zlyme-moonlight-ui}"
+	if [ ! -x "$NATIVE_UI" ]; then
+		echo "missing $NATIVE_UI" >&2
+		exit 1
+	fi
+	echo "=== Launching $PAK_NAME ($NATIVE_UI) at $(date) ==="
+	echo 1 >/tmp/stay_awake 2>/dev/null || true
+	command -v zlyme-governor >/dev/null 2>&1 && zlyme-governor play >/dev/null 2>&1 || true
+	exec "$NATIVE_UI" "$@"
+fi
+
+APP_BIN="moonlight-pak"
+chmod +x "$PAK_DIR/$APP_BIN" 2>/dev/null || true
+echo "=== Launching $PAK_NAME ($APP_BIN) at $(date) ==="
+echo "platform=${PLATFORM:-unknown} device=${DEVICE:-unknown}"
+
+if [ ! -e "./$APP_BIN" ]; then
+	echo "missing $APP_BIN" >&2
+	command -v show.elf >/dev/null 2>&1 && show.elf "Moonlight UI missing" 3
+	exit 1
+fi
+
+# Retained NextUI coexistence fallback: prebuilt Apostrophe expects ./font.ttf.
+if [ -f /usr/share/nextui/res/font1.ttf ]; then
+	mkdir -p "$PAK_DIR/res"
+	cp -f /usr/share/nextui/res/font1.ttf "$PAK_DIR/font.ttf"
+	cp -f /usr/share/nextui/res/font1.ttf "$PAK_DIR/res/font.ttf"
+fi
+
+echo 1 >/tmp/stay_awake 2>/dev/null || true
 sleep 0.4
 command -v zlyme-governor >/dev/null 2>&1 && zlyme-governor play >/dev/null 2>&1 || true
 command -v zlyme-bcsh >/dev/null 2>&1 && zlyme-bcsh >/dev/null 2>&1 || true

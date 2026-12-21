@@ -1,0 +1,9 @@
+config BR2_PACKAGE_ZLYME_MOONLIGHT_UI
+	bool "zlyme-moonlight-ui"
+	select BR2_PACKAGE_SDL2
+	select BR2_PACKAGE_SDL2_TTF
+	help
+	  Source-built SDL2/SDL2_ttf launcher UI for moonlight-embedded on Zlyme.
+	  Stores UI server and stream preferences at /storage/.config/moonlight/ui.conf
+	  without touching moonlight-embedded's /storage/.config/moonlight/keydir or
+	  NextUI/Apostrophe state.
