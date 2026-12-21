@@ -36,7 +36,7 @@ Exact parity with NextUI is not a requirement. A disposition is a plan, and the 
 | games.resume, fe.resume, fe.autoresume | retire | 21E, 21J1 | Do not maintain or port MinArch `.minui` last-slot files or `/tmp/resume_slot.txt`; MinArch is not built and `ra-run` does not load them. Native resume is absent, not a Phase 21 acceptance requirement. A future real savestate implementation needs a separate design. |
 | games.artwork, fe.art | keep | 21E | Art Book `(TAG).png` stays in that package. ZcrapeGoat `.media/<file>.png` stays beside the ROM. The native shell can enable `bglist.png` or `bg.png` beside the selected ROM. |
 | games.aliases, fe.alias, fe.ext | keep | 21E | `map.txt` is applied. The launcher tables live in `zlyme-systems`. No new cores. The 2026-12-13 inventory did not wire launch. Correction, 2026-12-14: the host shell can write a `ZLYME1` record and name an installed core in the companion file. That is not a device session. |
-| games.playlists, fe.cue | open | 21E | A cue or m3u is one row and its companion disc is hidden. Native Details lists a bounded set of validated m3u members and says when more cannot be shown. Launch still uses the playlist path. Individual-disc launch is a separate 21E gate. |
+| games.playlists, fe.cue | open | 21E | A cue or m3u is one row and its companion disc is hidden. Native Details lists a bounded set of validated m3u members. Launch uses the playlist unless a listed disc is selected; that disc path is the launch identity. |
 | fe.empty | open | 21E | The predicate was not read line by line. |
 | fe.merged | keep | 21E | Same-tag folders share one shell row. Identity stays the library plus the path. |
 | fe.last | redesign | 21E | Runtime state, `st.rt.last`. |
@@ -102,7 +102,7 @@ The nine approved Appearance removals stay removed: text size, show battery perc
 | --- | --- | --- | --- |
 | tool.settings | redesign | 21F | A rail, not a Tool tile. |
 | tool.usb | redesign the screen; command stays | 21G | Native status, Start and verified Stop over `zlyme-usb-transfer`; existing PAK group and detached reaper stay. Presenter remains for the legacy frontend. Device attachment and teardown still need acceptance. |
-| tool.overlays | redesign the screen | 21G | The existing shell PAK combines download, selection and assignment; its catalog can fall back to insecure TLS and has no independent verified list/preview/install contract. Native integration needs a bounded verified catalog and library-identity revalidation before assignment. List and presenter retire only after their callers do. |
+| tool.overlays | redesign the screen | 21G | Native Overlays uses `zlyme-overlays`. The NextUI pak still uses list and presenter and may fall back to insecure TLS. |
 | tool.zcrapegoat | app; presentation is replace | 21G | Keep the MIT-licensed tool behavior. Apostrophe presentation retires. |
 | tool.moonlight | app; UI provenance open | 21G | Engine stays. Native screens wait on the prebuilt UI and pairing-state provenance. |
 | tool.music | app; SDK coupling is replace | 21G | Keep playback and podcasts. Remove NextUI SDK calls without an engine rewrite. |
@@ -233,7 +233,7 @@ The importer reads legacy files and does not write them. A generation commits on
 | `libmsettings` | NextUI binaries, `zlyme-keylidmon`, minui-list, minui-presenter | keep; native UI does not link it |
 | `zlyme-game-cleanup` | NextUI settings and confirmed delete | keep; native UI does not call destructive cleanup |
 | compatibility `HOME` | stock launchers; session creates `/storage/.config/nextui/my355` | keep until 21H |
-| `minui-list`, `minui-presenter` | Overlays; USB Transfer on NextUI | keep until 21G |
+| `minui-list`, `minui-presenter` | NextUI Overlays.pak; USB Transfer on NextUI | keep until those NextUI callers retire |
 | Tools seed | `zlyme-session` copies `package/system/nextui/paks/Tools` | keep; do not copy that tree again |
 
 ### Known issues kept for their gates
