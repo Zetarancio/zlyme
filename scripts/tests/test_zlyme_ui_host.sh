@@ -341,7 +341,11 @@ pad back
 wait screen=settings row=0
 quit
 EOF
-	run_script features-games "$f/SD1" "$f/libs" "$f/gen" "$f/vol" "$f/games" pad
+	# Keep this visual baseline independent of Art Book fixtures created earlier
+	# by the full suite. The black-background assertion below stays unchanged.
+	mkdir -p "$f/empty-artbook"
+	ZLYME_ARTBOOK_DIR="$f/empty-artbook" \
+		run_script features-games "$f/SD1" "$f/libs" "$f/gen" "$f/vol" "$f/games" pad
 	grep -F 'ident=Roms/Game Boy (GB)/Élan.gb@uuid-b' "$work/features-games.err" >/dev/null ||
 		fail "search did not open Details for the matching second card"
 	python3 - "$visual_dir" <<'PY'
