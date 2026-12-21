@@ -30,7 +30,8 @@ std::vector<Row> rows() {
         {"Overlays", executable(status_tool("zlyme-overlays").c_str()) &&
                          executable(status_tool("zlyme-overlay").c_str())},
         {"ZcrapeGoat", executable("/usr/lib/zlyme/zcrapegoat/zcrapegoat")},
-        {"Moonlight", executable("/usr/bin/moonlight")},
+        {"Moonlight", executable("/usr/bin/moonlight") &&
+                      executable("/usr/lib/zlyme/moonlight/zlyme-moonlight-ui")},
         {"Music Player", executable("/usr/lib/zlyme/music-player/musicplayer.elf")},
         {"Files", executable("/usr/bin/vtree") || executable("/usr/share/vtree/vtree")}
     };
