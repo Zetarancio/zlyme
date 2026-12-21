@@ -6,7 +6,18 @@ set -eu
 mode=${1:-all}
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 fail() { echo "zlyme-ui host: $*" >&2; exit 1; }
-pkg-config --exists sdl3 || fail "host SDL 3 is required"
+command -v timeout >/dev/null 2>&1 || fail "timeout is required"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p /tmp/zlyme-ui-visual
+visual_dir=$(mktemp -d /tmp/zlyme-ui-visual/frames.XXXXXXXX)
+echo "zlyme-ui visual evidence: $visual_dir"
+if [ "$mode" = --compile-only ]; then
+	sh "$ROOT/scripts/dev/build-zlyme-ui-host.sh" "$work/zlyme-ui"
+	echo "native modules compile and link ok"
+	exit 0
+fi
+sh "$ROOT/scripts/dev/build-zlyme-ui-host.sh" --host-test "$work/zlyme-ui"
 image_pc=
 for candidate in sdl3-image SDL3_image sdl3_image; do
 	if pkg-config --exists "$candidate"; then
@@ -15,48 +26,6 @@ for candidate in sdl3-image SDL3_image sdl3_image; do
 	fi
 done
 [ -n "$image_pc" ] || fail "host SDL3_image is required; build the selected source into a host prefix (no sudo needed)"
-pkg-config --exists freetype2 || fail "host FreeType is required"
-pkg-config --exists glib-2.0 || fail "host GLib is required"
-command -v cmake >/dev/null 2>&1 || fail "cmake is required"
-command -v timeout >/dev/null 2>&1 || fail "timeout is required"
-rmlui=$ROOT/output/build/rmlui-ba95ffe8bfb6370efb2cdcca927eaad4710c5413
-[ -f "$rmlui/Include/RmlUi/Core/Core.h" ] || fail "pinned RmlUi source is not in output/build"
-host=/tmp/zlyme-rmlui-host
-if [ ! -f "$host/librmlui.a" ]; then
-	cmake -S "$rmlui" -B "$host" -DRMLUI_SAMPLES=OFF -DRMLUI_LUA_BINDINGS=OFF \
-		-DRMLUI_SVG_PLUGIN=OFF -DRMLUI_LOTTIE_PLUGIN=OFF -DBUILD_SHARED_LIBS=OFF
-	cmake --build "$host" -j"$(nproc)"
-fi
-src=$ROOT/package/system/zlyme-ui/src
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-mkdir -p /tmp/zlyme-ui-visual
-visual_dir=$(mktemp -d /tmp/zlyme-ui-visual/frames.XXXXXXXX)
-echo "zlyme-ui visual evidence: $visual_dir"
-host_define=-DZLYME_UI_HOST_TEST
-[ "$mode" != --compile-only ] || host_define=
-# shellcheck disable=SC2046
-c++ -std=c++17 -Wall -Wextra -Werror $host_define -DRMLUI_SDL_VERSION_MAJOR=3 \
-	-I"$src" -I"$rmlui/Include" -I"$rmlui/Backends" \
-	$(pkg-config --cflags sdl3 "$image_pc" freetype2 glib-2.0) \
-	-o "$work/zlyme-ui" \
-	"$src/shell_model.cpp" "$src/shell_view.cpp" "$src/os_status.cpp" "$src/tool_parse.cpp" \
-	"$src/probe_result.cpp" "$src/probe_notify.cpp" "$src/library.cpp" \
-	"$src/launch_record.cpp" "$src/prefs.cpp" "$src/text_store.cpp" "$src/recents.cpp" \
-	"$src/screenshot_path.cpp" "$src/frontend_ready.cpp" "$src/session_error.cpp" "$src/tracer.cpp" \
-	"$src/shell_art.cpp" "$src/shell_games.cpp" "$src/shell_settings.cpp" "$src/settings_panel.cpp" \
-	"$src/shell_tools.cpp" "$src/usb_panel.cpp" "$src/tool_menu.cpp" "$src/theme_loader.cpp" \
-	"$src/shell_appearance.cpp" "$src/appearance_panel.cpp" "$src/collection_store.cpp" \
-	"$src/overlays_panel.cpp" \
-	"$rmlui/Backends/RmlUi_Platform_SDL.cpp" \
-	"$rmlui/Backends/RmlUi_Renderer_SDL.cpp" \
-	"$rmlui/Backends/RmlUi_Backend_SDL_SDLrenderer.cpp" \
-	"$host/librmlui.a" \
-	$(pkg-config --libs sdl3 "$image_pc" freetype2 glib-2.0) -pthread
-if [ "$mode" = --compile-only ]; then
-	echo "native modules compile and link ok"
-	exit 0
-fi
 command -v strings >/dev/null 2>&1 || fail "strings is required"
 strings "$work/zlyme-ui" | grep -F 'ZLYME_UI_SCRIPT' >/dev/null || fail "host build omitted the script interpreter"
 strings "$work/zlyme-ui" | grep -F 'script shell failed' >/dev/null || fail "host build omitted script shell execution"
