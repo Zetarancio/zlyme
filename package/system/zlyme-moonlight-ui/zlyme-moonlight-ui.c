@@ -796,7 +796,7 @@ int main(void)
 	int sel = 0;
 
 	while (!g_quit) {
-		char sub[192];
+		char sub[320];
 		if (cfg.active_server >= 0 && cfg.active_server < cfg.server_count) {
 			snprintf(sub, sizeof(sub), "Active host: %s (%s)  |  %dx%d@%d %dMbps",
 			         cfg.servers[cfg.active_server].name,

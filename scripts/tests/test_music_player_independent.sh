@@ -137,7 +137,7 @@ if pkg-config --exists sdl2 SDL2_ttf SDL2_image 2>/dev/null; then
 	grep -qx 'audio:status' "$work/helper.log" || fail "GetAudioSink did not call zlyme-audio"
 	grep -qx 'brightness:blank' "$work/helper.log" || fail "PLAT_enableBacklight(0) did not call zlyme-brightness blank"
 	grep -qx 'brightness:unblank' "$work/helper.log" || fail "PLAT_enableBacklight(1) did not call zlyme-brightness unblank"
-	grep -qx 'wifi:status' "$work/helper.log" || fail "PLAT_wifiConnected did not call zlyme-wifi status"
+	grep -qx 'wifi:link' "$work/helper.log" || fail "PLAT_wifiConnected did not call zlyme-wifi link"
 	grep -qx 'wifi:enable' "$work/helper.log" || fail "PLAT_wifiEnable(true) did not call zlyme-wifi enable"
 else
 	echo "music-player-independent: host SDL2_ttf/SDL2_image absent; checking Buildroot target cross-compile" >&2

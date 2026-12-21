@@ -117,7 +117,10 @@ cleanup() {
 		LOCK_HELD=0
 	fi
 }
-trap 'cleanup' EXIT INT TERM HUP
+trap 'cleanup' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 
 acquire_lock() {
 	mkdir -p "$RUN_DIR" || die "cannot create $RUN_DIR"
@@ -149,13 +152,17 @@ acquire_lock() {
 				rm -rf "$LOCK_DIR" 2>/dev/null || true
 				continue
 			fi
+		elif [ ! -L "$LOCK_DIR" ] && [ "$_tries" -ge 2 ]; then
+			# Reap an orphaned lock directory whose writer died before writing pid.
+			rm -rf "$LOCK_DIR" 2>/dev/null || true
+			continue
 		fi
 		[ "$_tries" -lt 3 ] || die "another migration writer holds $LOCK_DIR"
 		sleep 1
 	done
+	LOCK_HELD=1
 	printf '%s %s\n' "$$" "${_my_start:-0}" > "$LOCK_DIR/pid.$$"
 	mv -f "$LOCK_DIR/pid.$$" "$LOCK_DIR/pid"
-	LOCK_HELD=1
 }
 
 manifest_schema() {
