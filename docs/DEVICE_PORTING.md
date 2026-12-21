@@ -192,6 +192,18 @@ Owns board LED behavior. Verbs: `apply`, `battery`, `green`, `red`, `amber`, `of
 
 Owns the root SSH password. Verbs: `get`, `status`, `set`, `clear`, `apply`. `status` prints `set` or `empty` and does not print the password. `set` reads the password on stdin. The plaintext file is `/storage/.config/zlyme/ssh.password`. A missing file is an empty password. `apply` bind-mounts a generated shadow from `/run` over `/etc/shadow` and replaces only the root field. `clear` restores the previous file and hash if the empty field cannot be written.
 
+### `zlyme-gamepad-cal`
+
+Owns built-in stick calibration and deadzone restore. Verbs: `restore`, `show`, `deadzone`, `set-deadzone LEFT RIGHT`, `sticks`. `deadzone` prints the saved left and right values. A missing file reports `0 0`. A malformed, duplicate or out-of-range file fails closed. `set-deadzone` writes the file, then restores it. A saved file with a failed apply is not success.
+
+### `zlyme-gamepad-ff`
+
+Owns rumble gain. Verbs: `gain PCT`, `save PCT`, `show`, `restore`, `test`. `show` prints `gain=0..100`. A missing file reports the product default of 40. A malformed file fails closed. `save` writes `rumble.config`, then applies the hardware gain. Status 2 means the preference was saved and the apply was not confirmed.
+
+### `zlyme-samba-auth`
+
+Owns the Samba account password. Verbs: `prepare`, `set`, `status`. `status` prints `default`, `set` or `unavailable` and does not print the password or the NT hash. `set` reads the password on stdin.
+
 ### `zlyme-halt`
 
 Owns safe shutdown/reboot details specific to the device/storage layout. `zlyme-halt [poweroff|reboot]` is exec'd by `nextui-session`.

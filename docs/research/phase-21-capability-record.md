@@ -80,7 +80,7 @@ The nine approved Appearance removals stay removed: text size, show battery perc
 | set.about | open | 21F | `dec.about`. |
 | set.g.display, set.hdmi | keep | 21F, 21I | `zlyme-ctl`, `zlyme-hdmi`. |
 | set.g.audio | redesign | 21F | Native sink rows call `zlyme-audio set`, read back the saved preference and report the active route separately. |
-| set.g.controllers, set.sticks | keep | 21F | Native Controllers shows Values, stick test, deadzone, rumble, release and reclaim. Calibration capture still needs the built-in pad. |
+| set.g.controllers, set.sticks | keep | 21F | Native Controllers shows Values, stick test, deadzone, rumble and reclaim on a bounded worker. Interactive Release is unavailable until a fail-safe recovery exists. Calibration capture still needs the built-in pad. |
 | set.g.cleanup | keep | 21F, 21H | `zlyme-game-cleanup`. Known issue K2. |
 | set.g.ra, set.ra | redesign | 21F, 21H | Account state leaves the mixed settings file. Q1, `dec.ra-offline`. |
 | set.g.storage | keep | 21C3, 21F | Native Storage lists published library roots and volume identity. `zlyme-library-populate` and `zlyme-portmaster-root` stay the card helpers. Format and eject stay 21H. |
@@ -106,7 +106,7 @@ The nine approved Appearance removals stay removed: text size, show battery perc
 | tool.zcrapegoat | app; presentation is replace | 21G | Keep the MIT-licensed tool behavior. Apostrophe presentation retires. |
 | tool.moonlight | app; UI provenance open | 21G | Engine stays. Native screens wait on the prebuilt UI and pairing-state provenance. |
 | tool.music | app; SDK coupling is replace | 21G | Playback and podcasts stay. Runtime state is `/storage/.config/music-player`. The binary still compiles NextUI `api.c`, `platform.c`, `config.c`, `scaler.c`, `palette.c`, `utils.c` and `libmsettings`. That SDK extraction is not done. |
-| tool.files | app | 21G, 21H | VTree state is `/storage/.config/vtree`. A missing neutral folder copies `/storage/.config/nextui/shared/vtree` once and leaves the old folder. |
+| tool.files | app | 21G, 21H | VTree state is `/storage/.config/vtree`. A missing neutral folder copies `/storage/.config/nextui/shared/vtree` once under a lock and leaves the old folder. The launcher copy retires when `zlyme-migrate-45` owns the 21H upgrade. |
 | tool.portmaster | app | 21G | Engine root and game library stay separate. |
 | tool.retroarch | app | 21G | `ra-run` with no ROM. |
 | helpers.show | replace | 21C3, 21G | Message display. Native FLASH and first-party Tools errors use the session record when `ZLYME_SESSION_FRONTEND` is `zlyme-ui`. NextUI still calls `show.elf` when it is present. |
