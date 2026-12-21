@@ -604,9 +604,18 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
         break;
     case SettingsActionKind::BluetoothScan:
         if (section == SettingsSection::Bluetooth) {
-            const auto scan = command(kBluetooth, {"scan"}, cancel, 12000, kListCap);
+            const auto scan = command(kBluetooth, {"scan"}, cancel, 24000, kListCap);
             auto result = read_settings(section, cancel);
-            if (!cancelled(cancel)) {
+            if (cancelled(cancel) || scan.killed || scan.status == 124) {
+                command(kBluetooth, {"scan-off"}, nullptr, 3000);
+            }
+            if (cancelled(cancel)) {
+                result.outcome = SettingsOutcome::Cancelled;
+                result.message = "Bluetooth discovery cancelled";
+            } else if (scan.killed || scan.status == 124) {
+                result.outcome = SettingsOutcome::Failed;
+                result.message = "Bluetooth discovery timed out";
+            } else {
                 const auto lines = split(no_final_newline(scan.output), '\n');
                 if (!ok(scan) || lines.empty() || lines[0] != "address\tpaired\ttrusted\tconnected\tname") {
                     result.outcome = SettingsOutcome::Failed;
@@ -614,7 +623,7 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
                 } else {
                     result.outcome = SettingsOutcome::Verified;
                     result.message = "Discovery finished; pairing is a separate action";
-                    for (size_t i = 1; i < lines.size() && i <= 16; ++i) {
+                    for (size_t i = 1; i < lines.size() && i <= 8; ++i) {
                         const auto columns = split(lines[i], '\t');
                         if (columns.size() != 5 || !bt_address(columns[0]) || !display_record(columns[4], 128))
                             continue;

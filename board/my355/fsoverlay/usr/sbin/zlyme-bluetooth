@@ -174,14 +174,66 @@ device_path() {
 
 # Bounded discovery. Scan runs for a fixed window, then stops. This does
 # not power the adapter; Quick Menu remains the radio toggle.
+_scan_live=0
+_scan_watch=
+_scan_on_pid=
+if [ -n "${ZLYME_BT_SCAN_PID:-}" ]; then
+	_scan_pidfile=$ZLYME_BT_SCAN_PID
+elif [ -d /run/zlyme ]; then
+	_scan_pidfile=/run/zlyme/bt-scan.pid
+else
+	_scan_pidfile=/tmp/zlyme-bt-scan.pid
+fi
+stop_scan_on() {
+	_pid=${1:-}
+	[ -n "$_pid" ] || [ ! -f "$_scan_pidfile" ] || _pid=$(cat "$_scan_pidfile" 2>/dev/null)
+	[ -n "$_pid" ] || return 0
+	kill "$_pid" 2>/dev/null || true
+	rm -f "$_scan_pidfile"
+}
+stop_discovery() {
+	[ "$_scan_live" = 1 ] || return 0
+	stop_scan_on "$_scan_on_pid"
+	timeout 2 "${_btctl:-bluetoothctl}" scan off >/dev/null 2>&1 || true
+	_scan_live=0
+	_scan_on_pid=
+	if [ -n "$_scan_watch" ]; then
+		kill "$_scan_watch" 2>/dev/null || true
+		_scan_watch=
+	fi
+}
+
 do_scan() {
 	hci=${ZLYME_BT_HCI:-/sys/class/bluetooth/hci0}
 	[ -d "$hci" ] || return 1
 	_btctl=${ZLYME_BT_CTL:-bluetoothctl}
+	trap 'stop_discovery' EXIT
+	trap 'stop_discovery; exit 143' TERM INT
 	# BlueZ 5.88 leaves a successful noninteractive "scan on" running.
 	# timeout 124 is that path. An immediate failure is not a finished scan.
+	# Mark discovery live before scan on so a cancel during start still stops it.
+	# Settings cancel uses SIGKILL, so a watchdog also stops discovery if this
+	# shell dies without running the trap.
+	_scan_live=1
+	_scan_parent=$$
+	(
+		while kill -0 "$_scan_parent" 2>/dev/null; do
+			sleep 0.2
+		done
+		stop_scan_on
+		timeout 2 "$_btctl" scan off >/dev/null 2>&1 || true
+	) &
+	_scan_watch=$!
 	_scan_rc=0
-	_scan_out=$(timeout 2 "$_btctl" scan on 2>&1) || _scan_rc=$?
+	_scan_outf=$(mktemp)
+	timeout 2 "$_btctl" scan on >"$_scan_outf" 2>&1 &
+	_scan_on_pid=$!
+	mkdir -p "$(dirname "$_scan_pidfile")" 2>/dev/null || true
+	printf '%s\n' "$_scan_on_pid" > "$_scan_pidfile" 2>/dev/null || true
+	wait "$_scan_on_pid" || _scan_rc=$?
+	_scan_out=$(cat "$_scan_outf")
+	rm -f "$_scan_outf"
+	_scan_on_pid=
 	if printf '%s\n' "$_scan_out" | grep -q 'Failed to'; then
 		return 1
 	fi
@@ -192,8 +244,14 @@ do_scan() {
 		return 1
 	fi
 	sleep 6
-	timeout 2 "$_btctl" scan off >/dev/null 2>&1 || true
+	stop_discovery
 	do_devices
+}
+
+do_scan_off() {
+	_btctl=${ZLYME_BT_CTL:-bluetoothctl}
+	stop_scan_on
+	timeout 2 "$_btctl" scan off >/dev/null 2>&1 || true
 }
 
 # Candidates, paired devices and live connections in one table.
@@ -207,14 +265,19 @@ do_devices() {
 	list=$(timeout 2 "$_btctl" devices 2>/dev/null) || return 1
 	printf 'address\tpaired\ttrusted\tconnected\tname\n'
 	_n=0
-	printf '%s\n' "$list" | awk '
+	_deadline=$(( $(date +%s) + 8 ))
+	_addrs=$(printf '%s\n' "$list" | awk '
 		$1 == "Device" && $2 ~ /^([0-9A-Fa-f][0-9A-Fa-f]:){5}[0-9A-Fa-f][0-9A-Fa-f]$/ {
 			print toupper($2)
 		}
-	' | while IFS= read -r _address; do
+	')
+	for _address in $_addrs; do
 		[ -n "$_address" ] || continue
 		_n=$((_n + 1))
-		[ "$_n" -le 16 ] || break
+		[ "$_n" -le 8 ] || break
+		if [ "$(date +%s)" -ge "$_deadline" ]; then
+			return 124
+		fi
 		_path=$(device_path "$_address")
 		_prop() {
 			timeout 1 "$dbus" --system --print-reply --dest=org.bluez "$_path" \
@@ -352,6 +415,7 @@ case "${1:-}" in
 	status) do_status ;;
 	paired) do_paired ;;
 	scan) do_scan ;;
+	scan-off) do_scan_off ;;
 	devices) do_devices ;;
 	pair)
 		[ $# -eq 2 ] || exit 1
