@@ -81,9 +81,9 @@ def shown(reps, zones, saved):
 
 
 def zone_root():
-    explicit = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else None
-    if explicit is not None:
-        return explicit
+    if len(sys.argv) > 1:
+        explicit = pathlib.Path(sys.argv[1]).resolve(strict=False)
+        return explicit if explicit.is_dir() else None
     target = ROOT / "output/target/usr/share/zoneinfo"
     if (target / "Europe/Berlin").is_file():
         return target
@@ -153,7 +153,7 @@ def main():
     for name in ("Europe/Berlin", "Europe/Rome", "Europe/Paris", "Europe/Amsterdam",
                  "America/Phoenix", "America/Denver", "Asia/Kathmandu",
                  "Pacific/Chatham", "Australia/Lord_Howe"):
-        times, which, offsets = load_zone(root / name)
+        times, which, offsets = load_zone(name, root)
         marks[name] = fingerprint(times, which, offsets)
     for name in ("Europe/Rome", "Europe/Paris", "Europe/Amsterdam"):
         if marks[name] != marks["Europe/Berlin"]:

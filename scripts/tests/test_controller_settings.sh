@@ -94,4 +94,13 @@ set -e
 grep -qx 'gain=50' "$work/rumble.config" || fail "save without a pad did not keep the preference"
 grep -q 'rumble saved' "$work/rumble.err" || fail "save without a pad did not say the preference was saved"
 
+# save creates missing parent directories on a fresh card.
+fresh_rumble="$work/fresh/nested/rumble.config"
+set +e
+ZLYME_RUMBLE_FILE="$fresh_rumble" "$ff" save 60 >/dev/null 2>"$work/fresh.err"
+rc=$?
+set -e
+[ "$rc" -eq 2 ] || fail "save into a fresh parent directory returned $rc"
+grep -qx 'gain=60' "$fresh_rumble" || fail "save into a fresh parent directory did not write gain=60"
+
 echo "controller-settings ok"

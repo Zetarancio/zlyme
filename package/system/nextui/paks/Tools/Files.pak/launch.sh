@@ -67,14 +67,29 @@ clear_migrating() {
 	rm -rf "$path"
 }
 
+proc_starttime() {
+	statfile="/proc/$1/stat"
+	[ -r "$statfile" ] || return 1
+	# Field 22 (after the last ')' of comm) is process starttime in clock ticks.
+	awk '{ sub(/^.*\)[ \t]+/, ""); print $20 }' "$statfile" 2>/dev/null
+}
+
 lock_alive() {
 	pidfile=$1/pid
 	[ -f "$pidfile" ] && [ ! -L "$pidfile" ] || return 1
-	pid=$(cat "$pidfile") || return 1
+	IFS=' ' read -r pid start _extra < "$pidfile" || return 1
 	case "$pid" in
 	'' | *[!0-9]*) return 1 ;;
 	esac
-	kill -0 "$pid" 2>/dev/null
+	kill -0 "$pid" 2>/dev/null || return 1
+	if [ -n "${start:-}" ]; then
+		case "$start" in
+		*[!0-9]*) return 1 ;;
+		esac
+		live_start=$(proc_starttime "$pid") || return 1
+		[ "$live_start" = "$start" ] || return 1
+	fi
+	return 0
 }
 
 migrate_legacy() {
@@ -109,7 +124,8 @@ migrate_legacy() {
 		neutral_ready && return 0
 		mkdir "$lock" 2>/dev/null || return 1
 	fi
-	printf '%s\n' "$$" > "$lock/pid" || {
+	my_start=$(proc_starttime "$$" 2>/dev/null || true)
+	printf '%s %s\n' "$$" "$my_start" > "$lock/pid" || {
 		rm -rf "$lock"
 		return 1
 	}

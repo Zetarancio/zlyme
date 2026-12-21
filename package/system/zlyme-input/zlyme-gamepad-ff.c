@@ -1,6 +1,7 @@
 #include "ff_gain.h"
 
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <linux/input.h>
 #include <stdio.h>
@@ -8,6 +9,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 
 #define PAD_NAME "Miyoo Flip Gamepad"
 #define GAIN_FILE_DEFAULT "/storage/.config/zlyme/miyoo-flip-gamepad/rumble.config"
@@ -124,6 +126,31 @@ static int do_test(int fd)
 	return 0;
 }
 
+static int ensure_parent_dir(const char *path)
+{
+	char dir[512];
+	char *slash;
+	char *p;
+
+	if (snprintf(dir, sizeof(dir), "%s", path) >= (int)sizeof(dir))
+		return -1;
+	slash = strrchr(dir, '/');
+	if (!slash || slash == dir)
+		return 0;
+	*slash = '\0';
+	for (p = dir + 1; *p; p++) {
+		if (*p == '/') {
+			*p = '\0';
+			if (mkdir(dir, 0755) != 0 && errno != EEXIST)
+				return -1;
+			*p = '/';
+		}
+	}
+	if (mkdir(dir, 0755) != 0 && errno != EEXIST)
+		return -1;
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	int fd, pct, rc;
@@ -137,8 +164,17 @@ int main(int argc, char **argv)
 		char body[128];
 		int shown = FF_DEFAULT_GAIN_PERCENT;
 		size_t n = 0;
+		if (!in && errno != ENOENT) {
+			fprintf(stderr, "rumble.config unreadable\n");
+			return 1;
+		}
 		if (in) {
 			n = fread(body, 1, sizeof(body) - 1, in);
+			if (ferror(in)) {
+				fclose(in);
+				fprintf(stderr, "rumble.config unreadable\n");
+				return 1;
+			}
 			body[n] = 0;
 			fclose(in);
 			if (n == 0 || ff_parse_gain(body, &shown)) {
@@ -151,17 +187,40 @@ int main(int argc, char **argv)
 	}
 	if (strcmp(argv[1], "save") == 0 && argc == 3) {
 		char tmp[512];
+		int tmp_fd;
 		FILE *out;
+		int sync_rc;
 		if (ff_parse_percent_token(argv[2], &pct)) {
 			fprintf(stderr, "gain must be an integer 0..100\n");
 			return 1;
 		}
-		if (snprintf(tmp, sizeof(tmp), "%s.tmp", gain_file()) >= (int)sizeof(tmp))
-			return 1;
-		out = fopen(tmp, "w");
-		if (!out || fprintf(out, "gain=%d\n", pct) < 0 || fclose(out) != 0) {
+		if (ensure_parent_dir(gain_file()) != 0 ||
+		    snprintf(tmp, sizeof(tmp), "%s.XXXXXX", gain_file()) >= (int)sizeof(tmp)) {
 			fprintf(stderr, "rumble.config was not written\n");
+			return 1;
+		}
+		tmp_fd = mkstemp(tmp);
+		if (tmp_fd < 0) {
+			fprintf(stderr, "rumble.config was not written\n");
+			return 1;
+		}
+		out = fdopen(tmp_fd, "w");
+		if (!out) {
+			close(tmp_fd);
 			unlink(tmp);
+			fprintf(stderr, "rumble.config was not written\n");
+			return 1;
+		}
+		if (fprintf(out, "gain=%d\n", pct) < 0 || fflush(out) != 0) {
+			fclose(out);
+			unlink(tmp);
+			fprintf(stderr, "rumble.config was not written\n");
+			return 1;
+		}
+		sync_rc = fsync(fileno(out));
+		if ((sync_rc != 0 && errno != EINVAL && errno != EROFS) || fclose(out) != 0) {
+			unlink(tmp);
+			fprintf(stderr, "rumble.config was not written\n");
 			return 1;
 		}
 		if (rename(tmp, gain_file()) != 0) {

@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Restore or show Miyoo Flip gamepad calibration.
 #
-# The kernel never opens these files. Settings writes each file by
-# creating a temporary file, fsyncing it, and renaming it into place.
-# This helper only reads them and restores them after the first frame.
+# The kernel never opens these files. Calibration and deadzone files are
+# written via a temporary file, best-effort sync (exFAT does not guarantee
+# power-failure-atomic metadata durability), and rename into place.
 #
 #   /storage/.config/zlyme/miyoo-flip-gamepad/joypad.config
 #   /storage/.config/zlyme/miyoo-flip-gamepad/joypad_right.config
@@ -324,6 +324,7 @@ set_deadzone() {
 		rm -f "$tmp"
 		return 1
 	}
+	sync "$tmp" 2>/dev/null || sync 2>/dev/null || true
 	mv -f "$tmp" "$DZ_FILE" || {
 		rm -f "$tmp"
 		return 1

@@ -158,4 +158,15 @@ test ! -d "$neutral/vtree"
 test ! -d "$neutral/neutral.migrating"
 test -f "$legacy/config.ini"
 
+# A stale lock whose PID was reused by another process (mismatched starttime) is reaped.
+rm -rf "$neutral" "$neutral.migrate-lock"
+mkdir -p "$neutral.migrate-lock"
+printf '%s %s\n' "$$" "999999999999" > "$neutral.migrate-lock/pid"
+printf 'legacy-reaped\n' > "$legacy/config.ini"
+ZLYME_VTREE_TEST=1 ZLYME_VTREE_SHARE="$share" ZLYME_VTREE_RUN="$neutral" \
+	ZLYME_VTREE_LEGACY_RUN="$legacy" "$LAUNCH"
+grep -q '^legacy-reaped$' "$neutral/config.ini" || exit 1
+test ! -e "$neutral.migrate-lock"
+test -f "$legacy/config.ini"
+
 echo "vtree config ok"
