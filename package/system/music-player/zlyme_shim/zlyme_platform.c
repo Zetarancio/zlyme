@@ -825,16 +825,44 @@ static uint32_t cbtn_to_btn(uint8_t button)
 	}
 }
 
+static void add_controller(int device_index)
+{
+	if (controller_count >= MAX_CONTROLLERS || !SDL_IsGameController(device_index))
+		return;
+	SDL_JoystickID id = SDL_JoystickGetDeviceInstanceID(device_index);
+	for (int i = 0; i < controller_count; i++) {
+		if (!controllers[i]) continue;
+		SDL_Joystick *j = SDL_GameControllerGetJoystick(controllers[i]);
+		if (j && SDL_JoystickInstanceID(j) == id)
+			return;
+	}
+	SDL_GameController *gc = SDL_GameControllerOpen(device_index);
+	if (gc)
+		controllers[controller_count++] = gc;
+}
+
+static void remove_controller(SDL_JoystickID id)
+{
+	for (int i = 0; i < controller_count; i++) {
+		if (!controllers[i]) continue;
+		SDL_Joystick *j = SDL_GameControllerGetJoystick(controllers[i]);
+		if (j && SDL_JoystickInstanceID(j) == id) {
+			SDL_GameControllerClose(controllers[i]);
+			for (int k = i; k + 1 < controller_count; k++)
+				controllers[k] = controllers[k + 1];
+			controllers[--controller_count] = NULL;
+			pad_mask = 0;
+			axis_mask = 0;
+			return;
+		}
+	}
+}
+
 static void open_all_controllers(void)
 {
 	int n = SDL_NumJoysticks();
-	for (int i = 0; i < n && controller_count < MAX_CONTROLLERS; i++) {
-		if (!SDL_IsGameController(i))
-			continue;
-		SDL_GameController *gc = SDL_GameControllerOpen(i);
-		if (gc)
-			controllers[controller_count++] = gc;
-	}
+	for (int i = 0; i < n && controller_count < MAX_CONTROLLERS; i++)
+		add_controller(i);
 }
 
 void PLAT_initInput(void)
@@ -916,11 +944,10 @@ void PAD_poll(void)
 			}
 			break;
 		case SDL_CONTROLLERDEVICEADDED:
-			if (controller_count < MAX_CONTROLLERS && SDL_IsGameController(ev.cdevice.which)) {
-				SDL_GameController *gc = SDL_GameControllerOpen(ev.cdevice.which);
-				if (gc)
-					controllers[controller_count++] = gc;
-			}
+			add_controller(ev.cdevice.which);
+			break;
+		case SDL_CONTROLLERDEVICEREMOVED:
+			remove_controller(ev.cdevice.which);
 			break;
 		default:
 			break;
@@ -1047,12 +1074,21 @@ int GetAudioSink(void)
 
 	const char *exe = helper_path("ZLYME_AUDIO_BIN", "/usr/sbin/zlyme-audio");
 	char *argv[] = { (char *)exe, "status", NULL };
-	char buf[256];
+	char buf[512];
 	if (run_helper_capture(exe, argv, buf, sizeof(buf)) == 0) {
-		if (strstr(buf, "bt") || strstr(buf, "bluez"))
-			cached_sink = AUDIO_SINK_BLUETOOTH;
-		else
-			cached_sink = AUDIO_SINK_DEFAULT;
+		cached_sink = AUDIO_SINK_DEFAULT;
+		char *line = buf;
+		while (line && *line) {
+			char *nl = strchr(line, '\n');
+			if (nl) *nl = '\0';
+			if (strncmp(line, "sink: ", 6) == 0) {
+				const char *v = line + 6;
+				if (strcmp(v, "bt") == 0 || strncmp(v, "bluez", 5) == 0)
+					cached_sink = AUDIO_SINK_BLUETOOTH;
+				break;
+			}
+			line = nl ? nl + 1 : NULL;
+		}
 	}
 	return cached_sink;
 }
@@ -1065,11 +1101,21 @@ static void refresh_wifi_status(void)
 	cached_wifi_at = now;
 
 	const char *exe = helper_path("ZLYME_WIFI_BIN", "/usr/sbin/zlyme-wifi");
-	char *argv[] = { (char *)exe, "status", NULL };
+	char *argv[] = { (char *)exe, "link", NULL };
 	char buf[256];
 	if (run_helper_capture(exe, argv, buf, sizeof(buf)) == 0) {
-		cached_wifi_enabled = (strstr(buf, "disabled") == NULL && strstr(buf, "off") == NULL);
-		cached_wifi_connected = (strstr(buf, "COMPLETED") != NULL || strstr(buf, "connected") != NULL);
+		char *nl = strpbrk(buf, "\r\n");
+		if (nl) *nl = '\0';
+		if (strcmp(buf, "wifi=connected") == 0) {
+			cached_wifi_enabled = true;
+			cached_wifi_connected = true;
+		} else if (strcmp(buf, "wifi=disconnected") == 0) {
+			cached_wifi_enabled = true;
+			cached_wifi_connected = false;
+		} else {
+			cached_wifi_enabled = false;
+			cached_wifi_connected = false;
+		}
 	} else {
 		cached_wifi_enabled = false;
 		cached_wifi_connected = false;

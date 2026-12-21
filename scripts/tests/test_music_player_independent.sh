@@ -30,7 +30,7 @@ echo "audio:\$*" >> "$work/helper.log"
 case "\$1" in
 getSystemVolume) echo "60" ;;
 setSystemVolume) exit 0 ;;
-status) echo "sink=bt" ;;
+status) printf 'sink: bt\npreference: bt\n' ;;
 *) exit 1 ;;
 esac
 EOF
@@ -43,7 +43,7 @@ cat > "$work/bin/zlyme-wifi" << EOF
 #!/bin/sh
 echo "wifi:\$*" >> "$work/helper.log"
 case "\$1" in
-status) echo "wpa_state=COMPLETED" ;;
+link) echo "wifi=connected" ;;
 enable|disable) exit 0 ;;
 *) exit 1 ;;
 esac

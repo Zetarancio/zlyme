@@ -44,15 +44,11 @@ export XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-/storage/.config}"
 export XDG_CACHE_HOME="${XDG_CACHE_HOME:-/storage/.config}"
 
 MOONLIGHT_BIN="${ZLYME_MOONLIGHT_BIN:-/usr/bin/moonlight}"
-if [ ! -e "$MOONLIGHT_BIN" ]; then
-	echo "missing $MOONLIGHT_BIN" >&2
-	if ! is_native_session; then
-		command -v show.elf >/dev/null 2>&1 && show.elf "Moonlight is not installed" 3
-	fi
-	exit 1
-fi
-
 if is_native_session; then
+	if [ ! -e "$MOONLIGHT_BIN" ]; then
+		echo "missing $MOONLIGHT_BIN" >&2
+		exit 1
+	fi
 	NATIVE_UI="${ZLYME_MOONLIGHT_UI_BIN:-/usr/lib/zlyme/moonlight/zlyme-moonlight-ui}"
 	if [ ! -x "$NATIVE_UI" ]; then
 		echo "missing $NATIVE_UI" >&2
@@ -72,6 +68,12 @@ echo "platform=${PLATFORM:-unknown} device=${DEVICE:-unknown}"
 if [ ! -e "./$APP_BIN" ]; then
 	echo "missing $APP_BIN" >&2
 	command -v show.elf >/dev/null 2>&1 && show.elf "Moonlight UI missing" 3
+	exit 1
+fi
+
+if [ ! -e "$MOONLIGHT_BIN" ]; then
+	echo "missing $MOONLIGHT_BIN" >&2
+	command -v show.elf >/dev/null 2>&1 && show.elf "Moonlight is not installed" 3
 	exit 1
 fi
 

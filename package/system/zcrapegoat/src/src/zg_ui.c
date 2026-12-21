@@ -135,6 +135,37 @@ static int read_battery(void)
 	return g_bat_pct;
 }
 
+static void add_pad(int device_index)
+{
+	if (g_pad_count >= MAX_PADS || !SDL_IsGameController(device_index))
+		return;
+	SDL_JoystickID id = SDL_JoystickGetDeviceInstanceID(device_index);
+	for (int i = 0; i < g_pad_count; i++) {
+		if (!g_pads[i]) continue;
+		SDL_Joystick *j = SDL_GameControllerGetJoystick(g_pads[i]);
+		if (j && SDL_JoystickInstanceID(j) == id)
+			return;
+	}
+	SDL_GameController *gc = SDL_GameControllerOpen(device_index);
+	if (gc)
+		g_pads[g_pad_count++] = gc;
+}
+
+static void remove_pad(SDL_JoystickID id)
+{
+	for (int i = 0; i < g_pad_count; i++) {
+		if (!g_pads[i]) continue;
+		SDL_Joystick *j = SDL_GameControllerGetJoystick(g_pads[i]);
+		if (j && SDL_JoystickInstanceID(j) == id) {
+			SDL_GameControllerClose(g_pads[i]);
+			for (int k = i; k + 1 < g_pad_count; k++)
+				g_pads[k] = g_pads[k + 1];
+			g_pads[--g_pad_count] = NULL;
+			return;
+		}
+	}
+}
+
 int ap_init(const ap_config *cfg)
 {
 	signal(SIGINT, on_signal);
@@ -185,13 +216,8 @@ int ap_init(const ap_config *cfg)
 
 	g_pad_count = 0;
 	int n = SDL_NumJoysticks();
-	for (int i = 0; i < n && g_pad_count < MAX_PADS; i++) {
-		if (SDL_IsGameController(i)) {
-			SDL_GameController *gc = SDL_GameControllerOpen(i);
-			if (gc)
-				g_pads[g_pad_count++] = gc;
-		}
-	}
+	for (int i = 0; i < n && g_pad_count < MAX_PADS; i++)
+		add_pad(i);
 	return AP_OK;
 }
 
@@ -432,11 +458,10 @@ static zg_ev translate_sdl_event(const SDL_Event *e)
 		default:                                  return EV_NONE;
 		}
 	case SDL_CONTROLLERDEVICEADDED:
-		if (g_pad_count < MAX_PADS && SDL_IsGameController(e->cdevice.which)) {
-			SDL_GameController *gc = SDL_GameControllerOpen(e->cdevice.which);
-			if (gc)
-				g_pads[g_pad_count++] = gc;
-		}
+		add_pad(e->cdevice.which);
+		return EV_NONE;
+	case SDL_CONTROLLERDEVICEREMOVED:
+		remove_pad(e->cdevice.which);
 		return EV_NONE;
 	default:
 		return EV_NONE;
@@ -456,11 +481,11 @@ static zg_ev wait_event(int timeout_ms)
 	return g_sig_quit ? EV_QUIT : EV_NONE;
 }
 
-static void draw_wrapped_lines(TTF_Font *font, const char *text, int x, int y,
-                               int max_w, int max_h, SDL_Color c, bool centered)
+static int draw_wrapped_lines(TTF_Font *font, const char *text, int x, int y,
+                              int max_w, int max_h, SDL_Color c, bool centered)
 {
 	if (!font || !text || !text[0])
-		return;
+		return y;
 	int line_h = TTF_FontLineSkip(font) + 2;
 	int cur_y = y;
 	const char *p = text;
@@ -520,6 +545,7 @@ static void draw_wrapped_lines(TTF_Font *font, const char *text, int x, int y,
 		}
 		p = nl ? nl + 1 : p + seg_len;
 	}
+	return cur_y;
 }
 
 ap_list_opts ap_list_default_opts(const char *title, ap_list_item *items, int count)
@@ -887,9 +913,8 @@ int ap_detail_screen(const ap_detail_opts *opts, ap_detail_result *result)
 				}
 				y += 6;
 			} else if (sec->type == AP_SECTION_DESCRIPTION && sec->description) {
-				draw_wrapped_lines(g_font_small, sec->description,
-				                   PAD_X + 4, y, SCREEN_W - PAD_X * 2 - 8, 200, COL_TEXT, false);
-				y += 26;
+				y = draw_wrapped_lines(g_font_small, sec->description,
+				                       PAD_X + 4, y, SCREEN_W - PAD_X * 2 - 8, 200, COL_TEXT, false) + 8;
 			}
 		}
 

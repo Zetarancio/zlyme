@@ -11,11 +11,13 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -91,6 +93,38 @@ static const char *find_font(void)
 	return NULL;
 }
 
+static void video_quit(void);
+
+static void add_pad(int device_index)
+{
+	if (g_pad_count >= MAX_PADS || !SDL_IsGameController(device_index))
+		return;
+	SDL_JoystickID id = SDL_JoystickGetDeviceInstanceID(device_index);
+	for (int i = 0; i < g_pad_count; i++) {
+		if (!g_pads[i]) continue;
+		SDL_Joystick *j = SDL_GameControllerGetJoystick(g_pads[i]);
+		if (j && SDL_JoystickInstanceID(j) == id)
+			return;
+	}
+	SDL_GameController *gc = SDL_GameControllerOpen(device_index);
+	if (gc) g_pads[g_pad_count++] = gc;
+}
+
+static void remove_pad(SDL_JoystickID id)
+{
+	for (int i = 0; i < g_pad_count; i++) {
+		if (!g_pads[i]) continue;
+		SDL_Joystick *j = SDL_GameControllerGetJoystick(g_pads[i]);
+		if (j && SDL_JoystickInstanceID(j) == id) {
+			SDL_GameControllerClose(g_pads[i]);
+			for (int k = i; k + 1 < g_pad_count; k++)
+				g_pads[k] = g_pads[k + 1];
+			g_pads[--g_pad_count] = NULL;
+			return;
+		}
+	}
+}
+
 static bool video_init(void)
 {
 	if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_JOYSTICK) < 0)
@@ -101,13 +135,17 @@ static bool video_init(void)
 	}
 	g_win = SDL_CreateWindow("Moonlight", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
 	                         SCREEN_W, SCREEN_H, SDL_WINDOW_SHOWN);
-	if (!g_win)
+	if (!g_win) {
+		video_quit();
 		return false;
+	}
 	g_ren = SDL_CreateRenderer(g_win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
 	if (!g_ren)
 		g_ren = SDL_CreateRenderer(g_win, -1, SDL_RENDERER_SOFTWARE);
-	if (!g_ren)
+	if (!g_ren) {
+		video_quit();
 		return false;
+	}
 	SDL_RenderSetLogicalSize(g_ren, SCREEN_W, SCREEN_H);
 	SDL_SetRenderDrawBlendMode(g_ren, SDL_BLENDMODE_BLEND);
 
@@ -117,16 +155,14 @@ static bool video_init(void)
 		g_body = TTF_OpenFont(fp, 17);
 		g_small = TTF_OpenFont(fp, 13);
 	}
-	if (!g_body)
+	if (!g_body) {
+		video_quit();
 		return false;
+	}
 
 	g_pad_count = 0;
-	for (int i = 0; i < SDL_NumJoysticks() && g_pad_count < MAX_PADS; i++) {
-		if (SDL_IsGameController(i)) {
-			SDL_GameController *gc = SDL_GameControllerOpen(i);
-			if (gc) g_pads[g_pad_count++] = gc;
-		}
-	}
+	for (int i = 0; i < SDL_NumJoysticks() && g_pad_count < MAX_PADS; i++)
+		add_pad(i);
 	return true;
 }
 
@@ -225,10 +261,10 @@ static ui_ev wait_ev(int ms)
 		default:                               return EV_NONE;
 		}
 	case SDL_CONTROLLERDEVICEADDED:
-		if (g_pad_count < MAX_PADS && SDL_IsGameController(e.cdevice.which)) {
-			SDL_GameController *gc = SDL_GameControllerOpen(e.cdevice.which);
-			if (gc) g_pads[g_pad_count++] = gc;
-		}
+		add_pad(e.cdevice.which);
+		return EV_NONE;
+	case SDL_CONTROLLERDEVICEREMOVED:
+		remove_pad(e.cdevice.which);
 		return EV_NONE;
 	default:
 		return EV_NONE;
@@ -312,12 +348,43 @@ static bool keyboard_prompt(const char *title, const char *initial, char *out, s
 	}
 }
 
+static void moonlight_keydir(char *out, size_t sz)
+{
+	const char *xdg = getenv("XDG_CONFIG_HOME");
+	if (!xdg || !xdg[0]) xdg = "/storage/.config";
+	char parent[PATH_MAX];
+	snprintf(parent, sizeof(parent), "%s/moonlight", xdg);
+	mkdir(parent, 0755);
+	snprintf(out, sz, "%s/moonlight/keydir", xdg);
+	mkdir(out, 0755);
+}
+
+static const char *moonlight_conf(void)
+{
+	const char *env = getenv("ZLYME_MOONLIGHT_CONF");
+	if (env && env[0] && access(env, R_OK) == 0)
+		return env;
+	if (access("/usr/share/moonlight/moonlight.conf", R_OK) == 0)
+		return "/usr/share/moonlight/moonlight.conf";
+	return NULL;
+}
+
+static void save_or_warn(const char *conf_path, const zml_config *cfg)
+{
+	if (zml_config_save(conf_path, cfg) != 0)
+		show_notice("Save Error", "Could not save Moonlight settings.", conf_path);
+}
+
 static void pair_host(const char *host)
 {
 	if (!zml_host_valid(host)) {
 		show_notice("Pair Host", "Invalid host address.", host);
 		return;
 	}
+	char keydir[PATH_MAX];
+	moonlight_keydir(keydir, sizeof(keydir));
+	const char *mconf = moonlight_conf();
+
 	int pipefd[2];
 	if (pipe(pipefd) != 0)
 		return;
@@ -335,7 +402,15 @@ static void pair_host(const char *host)
 		dup2(pipefd[1], STDERR_FILENO);
 		close(pipefd[0]);
 		close(pipefd[1]);
-		char *argv[] = { (char *)bin, "pair", (char *)host, NULL };
+		char *argv[10];
+		int ac = 0;
+		argv[ac++] = (char *)bin;
+		argv[ac++] = "pair";
+		if (mconf) { argv[ac++] = "-config"; argv[ac++] = (char *)mconf; }
+		argv[ac++] = "-keydir";
+		argv[ac++] = keydir;
+		argv[ac++] = (char *)host;
+		argv[ac] = NULL;
 		execv(bin, argv);
 		_exit(127);
 	}
@@ -353,23 +428,41 @@ static void pair_host(const char *host)
 	int wstatus = 0;
 
 	while (!done) {
-		char chunk[256];
-		ssize_t n = read(pipefd[0], chunk, sizeof(chunk) - 1);
-		if (n > 0) {
-			chunk[n] = '\0';
-			if (acc_len + (size_t)n < sizeof(acc)) {
-				memcpy(acc + acc_len, chunk, (size_t)n + 1);
-				acc_len += (size_t)n;
+		for (;;) {
+			char chunk[256];
+			ssize_t n = read(pipefd[0], chunk, sizeof(chunk) - 1);
+			if (n > 0) {
+				chunk[n] = '\0';
+				if (acc_len + (size_t)n < sizeof(acc)) {
+					memcpy(acc + acc_len, chunk, (size_t)n + 1);
+					acc_len += (size_t)n;
+				}
+				char parsed[16];
+				if (zml_parse_pin_line(acc, parsed, sizeof(parsed))) {
+					snprintf(pin, sizeof(pin), "%s", parsed);
+					snprintf(status_line, sizeof(status_line), "Enter PIN on your PC (%s)", host);
+				}
+				continue;
 			}
-			char parsed[16];
-			if (zml_parse_pin_line(acc, parsed, sizeof(parsed))) {
-				snprintf(pin, sizeof(pin), "%s", parsed);
-				snprintf(status_line, sizeof(status_line), "Enter PIN on your PC (%s)", host);
-			}
+			break;
 		}
 
 		pid_t wr = waitpid(pid, &wstatus, WNOHANG);
 		if (wr == pid) {
+			/* Drain any remaining bytes buffered before child closed stdout/stderr. */
+			for (;;) {
+				char chunk[256];
+				ssize_t n = read(pipefd[0], chunk, sizeof(chunk) - 1);
+				if (n > 0) {
+					chunk[n] = '\0';
+					if (acc_len + (size_t)n < sizeof(acc)) {
+						memcpy(acc + acc_len, chunk, (size_t)n + 1);
+						acc_len += (size_t)n;
+					}
+					continue;
+				}
+				break;
+			}
 			done = true;
 			break;
 		}
@@ -386,7 +479,7 @@ static void pair_host(const char *host)
 		if (ev == EV_B || ev == EV_QUIT) {
 			cancelled = true;
 			kill(pid, SIGTERM);
-			waitpid(pid, &wstatus, 0);
+			while (waitpid(pid, &wstatus, 0) < 0 && errno == EINTR) {}
 			break;
 		}
 	}
@@ -401,6 +494,10 @@ static void pair_host(const char *host)
 
 static int fetch_apps(const char *host, char apps[][ZML_APP_MAX], int max_apps)
 {
+	char keydir[PATH_MAX];
+	moonlight_keydir(keydir, sizeof(keydir));
+	const char *mconf = moonlight_conf();
+
 	int pipefd[2];
 	if (pipe(pipefd) != 0)
 		return -1;
@@ -418,7 +515,15 @@ static int fetch_apps(const char *host, char apps[][ZML_APP_MAX], int max_apps)
 		dup2(pipefd[1], STDERR_FILENO);
 		close(pipefd[0]);
 		close(pipefd[1]);
-		char *argv[] = { (char *)bin, "list", (char *)host, NULL };
+		char *argv[10];
+		int ac = 0;
+		argv[ac++] = (char *)bin;
+		argv[ac++] = "list";
+		if (mconf) { argv[ac++] = "-config"; argv[ac++] = (char *)mconf; }
+		argv[ac++] = "-keydir";
+		argv[ac++] = keydir;
+		argv[ac++] = (char *)host;
+		argv[ac] = NULL;
 		execv(bin, argv);
 		_exit(127);
 	}
@@ -434,7 +539,7 @@ static int fetch_apps(const char *host, char apps[][ZML_APP_MAX], int max_apps)
 	buf[used] = '\0';
 	close(pipefd[0]);
 	int st = 0;
-	waitpid(pid, &st, 0);
+	while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
 	return zml_parse_applist(buf, apps, max_apps);
 }
 
@@ -442,6 +547,12 @@ static void launch_stream(const zml_config *cfg, const char *host, const char *a
 {
 	if (!zml_host_valid(host) || !app || !app[0])
 		return;
+
+	char keydir[PATH_MAX];
+	moonlight_keydir(keydir, sizeof(keydir));
+	const char *mconf = moonlight_conf();
+	const char *mapping = (access("/usr/lib/gamecontrollerdb.txt", R_OK) == 0)
+	                      ? "/usr/lib/gamecontrollerdb.txt" : NULL;
 
 	video_quit();
 
@@ -454,15 +565,28 @@ static void launch_stream(const zml_config *cfg, const char *host, const char *a
 	pid_t pid = fork();
 	if (pid == 0) {
 		const char *bin = moonlight_bin();
-		char *argv[] = {
-			(char *)bin, "stream", (char *)host,
-			"-app", (char *)app,
-			"-width", w_s,
-			"-height", h_s,
-			"-fps", fps_s,
-			"-bitrate", br_s,
-			NULL
-		};
+		char *argv[24];
+		int ac = 0;
+		argv[ac++] = (char *)bin;
+		argv[ac++] = "stream";
+		if (mconf) { argv[ac++] = "-config"; argv[ac++] = (char *)mconf; }
+		argv[ac++] = "-keydir";
+		argv[ac++] = keydir;
+		argv[ac++] = "-platform";
+		argv[ac++] = "sdl";
+		if (mapping) { argv[ac++] = "-mapping"; argv[ac++] = (char *)mapping; }
+		argv[ac++] = "-app";
+		argv[ac++] = (char *)app;
+		argv[ac++] = "-width";
+		argv[ac++] = w_s;
+		argv[ac++] = "-height";
+		argv[ac++] = h_s;
+		argv[ac++] = "-fps";
+		argv[ac++] = fps_s;
+		argv[ac++] = "-bitrate";
+		argv[ac++] = br_s;
+		argv[ac++] = (char *)host;
+		argv[ac] = NULL;
 		execv(bin, argv);
 		_exit(127);
 	}
@@ -525,18 +649,25 @@ static void stream_menu(const zml_config *cfg)
 static void servers_menu(zml_config *cfg, const char *conf_path)
 {
 	int sel = cfg->active_server >= 0 ? cfg->active_server : 0;
+	int top = 0;
+	int vis = (SCREEN_H - HEADER_H - FOOTER_H - 16) / ROW_H;
+	if (vis < 1) vis = 1;
 	for (;;) {
 		if (sel >= cfg->server_count) sel = cfg->server_count > 0 ? cfg->server_count - 1 : 0;
+		if (sel < top) top = sel;
+		if (sel >= top + vis) top = sel - vis + 1;
+		if (top < 0) top = 0;
 		draw_chrome("Servers", "A: Set Active   X: Add   Y: Pair   START: Delete   B: Back");
 		int y = HEADER_H + 10;
 		if (cfg->server_count == 0) {
 			draw_txt(g_body, "No servers configured. Press X to add a host.",
 			         PAD_X, y + 16, SCREEN_W - PAD_X * 2, COL_MUTED, false);
 		} else {
-			for (int i = 0; i < cfg->server_count && i < 8; i++) {
+			for (int row = 0; row < vis && top + row < cfg->server_count; row++) {
+				int i = top + row;
 				bool is_sel = (i == sel);
 				fill_r(PAD_X, y, SCREEN_W - PAD_X * 2, ROW_H - 4,
-				       is_sel ? COL_ACCENT : ((i & 1) ? COL_CARD : COL_BG));
+				       is_sel ? COL_ACCENT : ((row & 1) ? COL_CARD : COL_BG));
 				char label[220];
 				snprintf(label, sizeof(label), "%s (%s)", cfg->servers[i].name, cfg->servers[i].host);
 				draw_txt(g_body, label, PAD_X + 12, y + 10, SCREEN_W - PAD_X * 2 - 110,
@@ -559,7 +690,7 @@ static void servers_menu(zml_config *cfg, const char *conf_path)
 			sel = (sel + 1 < cfg->server_count) ? sel + 1 : 0;
 		else if (cfg->server_count > 0 && ev == EV_A) {
 			cfg->active_server = sel;
-			zml_config_save(conf_path, cfg);
+			save_or_warn(conf_path, cfg);
 		} else if (ev == EV_X && cfg->server_count < ZML_MAX_SERVERS) {
 			char host[ZML_HOST_MAX] = {0};
 			if (keyboard_prompt("Host IP or Hostname", "", host, sizeof(host))) {
@@ -574,7 +705,7 @@ static void servers_menu(zml_config *cfg, const char *conf_path)
 					snprintf(cfg->servers[idx].host, ZML_HOST_MAX, "%s", host);
 					cfg->active_server = idx;
 					sel = idx;
-					zml_config_save(conf_path, cfg);
+					save_or_warn(conf_path, cfg);
 				}
 			}
 		} else if (cfg->server_count > 0 && ev == EV_Y) {
@@ -585,7 +716,7 @@ static void servers_menu(zml_config *cfg, const char *conf_path)
 			cfg->server_count--;
 			if (cfg->server_count == 0) cfg->active_server = -1;
 			else if (cfg->active_server >= cfg->server_count) cfg->active_server = cfg->server_count - 1;
-			zml_config_save(conf_path, cfg);
+			save_or_warn(conf_path, cfg);
 		}
 	}
 }
@@ -632,7 +763,7 @@ static void settings_menu(zml_config *cfg, const char *conf_path)
 			cfg->height = heights[res_i];
 			cfg->fps = fps_vals[fps_i];
 			cfg->bitrate = bitrates[br_i];
-			zml_config_save(conf_path, cfg);
+			save_or_warn(conf_path, cfg);
 			return;
 		}
 		if (ev == EV_UP)   sel = (sel + 2) % 3;

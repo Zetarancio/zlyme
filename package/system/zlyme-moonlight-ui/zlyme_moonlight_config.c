@@ -184,7 +184,9 @@ int zml_config_save(const char *path, const zml_config *cfg)
 		return -1;
 	}
 	int sync_rc = fsync(fileno(f));
-	if ((sync_rc != 0 && errno != EINVAL && errno != EROFS) || fclose(f) != 0) {
+	int sync_err = (sync_rc != 0) ? errno : 0;
+	int close_rc = fclose(f);
+	if ((sync_rc != 0 && sync_err != EINVAL && sync_err != EROFS) || close_rc != 0) {
 		unlink(tmp);
 		return -1;
 	}
