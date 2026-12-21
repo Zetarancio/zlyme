@@ -33,7 +33,7 @@ Exact parity with NextUI is not a requirement. A disposition is a plan, and the 
 | games.collections, fe.collection | keep | 21E | `<library>/Collections/*.txt`, one path per line, file order. Missing and ambiguous lines are kept as such. Native add and confirmed remove write that same format. Removing a row does not delete the ROM or saves. |
 | games.recents, fe.recents | redesign | 21E, 21H | State `st.fe.recents`. |
 | games.favorites | redesign | 21E | Favorites are `<library>/Collections/Favorites.txt` in the existing collection format. No separate database. |
-| games.resume, fe.resume, fe.autoresume | open | 21E | `dec.resume`. Candidate to retire. Native resume stays disabled: last-slot `.minui` files and `/tmp/resume_slot.txt` are NextUI/minarch state, and `ra-run` does not consume them. |
+| games.resume, fe.resume, fe.autoresume | retire | 21E, 21J1 | Do not maintain or port MinArch `.minui` last-slot files or `/tmp/resume_slot.txt`; MinArch is not built and `ra-run` does not load them. Native resume is absent, not a Phase 21 acceptance requirement. A future real savestate implementation needs a separate design. |
 | games.artwork, fe.art | keep | 21E | Art Book `(TAG).png` stays in that package. ZcrapeGoat `.media/<file>.png` stays beside the ROM. The native shell can enable `bglist.png` or `bg.png` beside the selected ROM. |
 | games.aliases, fe.alias, fe.ext | keep | 21E | `map.txt` is applied. The launcher tables live in `zlyme-systems`. No new cores. The 2026-12-13 inventory did not wire launch. Correction, 2026-12-14: the host shell can write a `ZLYME1` record and name an installed core in the companion file. That is not a device session. |
 | games.playlists, fe.cue | open | 21E | A cue or m3u is one row and its companion disc is hidden. Native Details lists a bounded set of validated m3u members and says when more cannot be shown. Launch still uses the playlist path. Individual-disc launch is a separate 21E gate. |
@@ -274,7 +274,7 @@ Engineering decisions, each with a recommended default in the review ledger:
 | dec.identity | Game identity across cards. | 21E |
 | dec.recents | History rows for an absent library. | 21E |
 | dec.favorites | Favorites use `<library>/Collections/Favorites.txt`. | 21E |
-| dec.resume | Resume and automatic resume. Native resume stays disabled until a launch path can load a real savestate. History is not that state. Cue/M3U identity, card UUID and replaced volumes remain unresolved with that missing launch contract. | 21E |
+| dec.resume | Retire the unused MinArch/NextUI resume-slot convention. History is not a resumable state. A future native resume requires a real emulator load contract, cue/M3U identity and durable volume checks; it is not a Phase 21 requirement. | 21E, 21J1 |
 | dec.notify | In-game notification choices. | 21F |
 | dec.ra-offline | Cache may be dropped at 21J1. The ledger stays until no pending unlock remains, or the user confirms. | 21F, 21J1 |
 | dec.diag | Separate radio diagnostic switches. | 21F |

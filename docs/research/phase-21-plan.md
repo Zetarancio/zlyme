@@ -16,6 +16,18 @@ The 21A2 matrix and the 21A2.1 ledger are a discovery instrument and an implemen
 
 The IDs, dispositions, open decisions, and owning gates are in the [capability and state record](phase-21-capability-record.md).
 
+## Single-frontend exit decision, 2026-12-21
+
+The maintainer confirms that Phase 21 finishes with **ZlymeUI as Zlyme's only frontend**. The Linux distribution, device policy, service commands, emulator launcher and PAK lifecycle must not depend on NextUI or MinUI; ZlymeUI consumes those frontend-independent interfaces. This is a migration decision, not a claim about the current product image. Do not invent a speculative multi-frontend framework.
+
+MinArch is not built or used. Stop MinArch support and maintenance, including the `.minui` last-slot and `/tmp/resume_slot.txt` convention; do not port that protocol. Real native resume can be considered separately only with an emulator path that actually loads compatible savestates and validates durable game/volume identity. It is not a Phase 21 acceptance dependency. Do not delete user saves or old files merely because an old reader is retired.
+
+Freeze NextUI as a temporary dependency of the published 44.6/product development baseline and as a historical behavior reference. No new NextUI fork features, parity patches or frontend-specific compatibility accommodations. A proven release-critical security, safety or persistent-data defect affecting an already released image needs separately scoped and authorized remediation; it is not permission for parallel frontend development. Further implementation moves retained behavior into neutral `zlyme-*` owners or native ZlymeUI, not more branches in NextUI-owned scripts.
+
+At Phase 21 exit the product builds and boots only ZlymeUI, with no NextUI, MinUI, MinArch, Apostrophe, `libmsettings`, `show.elf`, list/presenter, frontend aliases or legacy-only runtime dependencies. Shared emulator and Tool implementations have neutral owners and paths, one state writer, and no active dependence on `/usr/share/nextui`, `minuisettings.txt` or compatibility HOME. Keep ROMs, BIOS, saves, collections, artwork, application state and bounded **read-only** migration inputs where needed. License, provenance, recovery and historical evidence remain subject to WRITING retention, not automatic deletion. Prove contraction through source callers, configured package graph, ELF/linkage, packed-rootfs paths, host regressions and authorized Flip verification. Current-state ARCHITECTURE must continue to describe the actual branch until code changes.
+
+Do not block ZlymeUI features on new NextUI compatibility fixes. Remaining neutral runtime work belongs to 21C; replacement Tools and stored state to 21G/21H; final legacy removal and absence proof to 21J1; integrated hardware acceptance to 21I. A source-only 21C milestone cannot waive clean packed-image, hardware safety, recovery or release gates. Continue focused tests and incremental package builds; full image, OTA, device writes, merge and publication retain their separate authorization.
+
 ## 21A1 first local task
 
 Verify physical checkout, clean/dirty state and refs, read AGENTS and relevant canonical docs. Use a single local implementation writer on the phase branch. Keep release and development output trees separate; do not overwrite accepted artifacts or reuse a running build output.
