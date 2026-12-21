@@ -74,17 +74,24 @@ void OverlaysPanel::start(const std::function<void()>& wake, const std::vector<s
     busy_ = true;
     cancel_.store(false);
     complete_.store(false);
+    failed_ = false;
+    killed_ = false;
+    leave_on_cancel_ = false;
     thread_ = std::thread([this, args, wake] {
         const std::string bin = status_tool("zlyme-overlays");
         std::vector<const char*> argv{bin.c_str()};
         for (const auto& arg : args)
             argv.push_back(arg.c_str());
         argv.push_back(nullptr);
+        // Catalogue and image downloads keep their own curl bounds.
+        // This ceiling only stops a helper that ignores cancellation.
         const auto result = run_bounded(argv.data(), 200000, 64 * 1024, &cancel_);
-        pending_ = (result.started && result.finished && result.status == 0 && !result.killed &&
-                    !result.truncated && !result.io_error && !result.kill_failed && !result.wait_failed)
-                       ? result.output
-                       : std::string();
+        const bool ok = result.started && result.finished && result.status == 0 && !result.killed &&
+                        !result.truncated && !result.io_error && !result.kill_failed && !result.wait_failed &&
+                        !cancel_.load();
+        pending_ = ok ? result.output : std::string();
+        killed_ = result.killed && !cancel_.load();
+        failed_ = !ok && !result.killed && !cancel_.load();
         complete_.store(true);
         wake();
     });
@@ -93,8 +100,9 @@ void OverlaysPanel::start(const std::function<void()>& wake, const std::vector<s
 void OverlaysPanel::open(const std::function<void()>& wake) {
     exit_ = false;
     page_ = Page::Systems;
+    pending_page_ = Page::Systems;
     row_ = 0;
-    message_ = "Loading overlays";
+    message_ = "Loading catalogue";
     start(wake, {"systems"});
 }
 
@@ -104,6 +112,23 @@ bool OverlaysPanel::pump(const std::function<void()>& wake) {
         return false;
     thread_.join();
     busy_ = false;
+    if (cancel_.load()) {
+        if (leave_on_cancel_)
+            exit_ = true;
+        else
+            message_ = "Cancelled";
+        row_ = rows_.empty() ? 0 : std::min(row_, static_cast<int>(rows_.size()) - 1);
+        return true;
+    }
+    if (failed_ || killed_) {
+        message_ = killed_ ? "Request stopped"
+                 : page_ == Page::Systems && rows_.empty() ? "Catalogue unavailable"
+                 : page_ == Page::Preview ? "Preview failed"
+                 : page_ == Page::Message ? "Install failed"
+                                          : "Request failed";
+        return true;
+    }
+    page_ = pending_page_;
     if (page_ == Page::Systems) {
         rows_ = lines_of(pending_);
         message_ = rows_.empty() ? "Overlay catalogue unavailable" : std::string();
@@ -128,8 +153,18 @@ bool OverlaysPanel::pump(const std::function<void()>& wake) {
 
 void OverlaysPanel::input(Action action, const std::function<void()>& wake) {
     if (busy_) {
-        if (action == Action::Back || action == Action::Menu)
+        if (action == Action::Up && row_ > 0)
+            --row_;
+        if (action == Action::Down && row_ + 1 < static_cast<int>(rows_.size()))
+            ++row_;
+        if (action == Action::Back || action == Action::Menu) {
             cancel_.store(true);
+            message_ = "Cancelling";
+            // Leave only when this job is the systems catalogue or a finished
+            // install. A list, preview, or folder request keeps its page.
+            if ((page_ == Page::Systems && pending_page_ == Page::Systems) || page_ == Page::Message)
+                leave_on_cancel_ = true;
+        }
         return;
     }
     if (action == Action::Back || action == Action::Menu) {
@@ -145,7 +180,8 @@ void OverlaysPanel::input(Action action, const std::function<void()>& wake) {
             page_ = Page::Overlays;
             return;
         }
-        page_ = Page::Systems;
+        pending_page_ = Page::Systems;
+        message_ = "Loading overlays";
         start(wake, {"systems"});
         return;
     }
@@ -157,7 +193,8 @@ void OverlaysPanel::input(Action action, const std::function<void()>& wake) {
         return;
     if (page_ == Page::Systems) {
         system_ = rows_[static_cast<std::size_t>(row_)];
-        page_ = Page::Overlays;
+        pending_page_ = Page::Overlays;
+        message_ = "Loading overlays";
         start(wake, {"list", system_});
     } else if (page_ == Page::Overlays) {
         chosen_ = paths_[static_cast<std::size_t>(row_)];
@@ -175,15 +212,18 @@ void OverlaysPanel::input(Action action, const std::function<void()>& wake) {
             preview_ = dir + "/zlyme-overlay-preview-" + std::to_string(row_) + "." + ext;
         }
         unlink(preview_.c_str());
-        page_ = Page::Preview;
+        pending_page_ = Page::Preview;
+        message_ = "Loading preview";
         start(wake, {"preview", chosen_, preview_});
     } else if (page_ == Page::Preview) {
         if (!preview_ok_)
             return;
-        page_ = Page::Folders;
+        pending_page_ = Page::Folders;
+        message_ = "Loading folders";
         start(wake, {"folders", system_});
     } else if (page_ == Page::Folders) {
-        page_ = Page::Message;
+        pending_page_ = Page::Message;
+        message_ = "Installing";
         start(wake, {"install", chosen_, rows_[static_cast<std::size_t>(row_)]});
     } else if (page_ == Page::Message) {
         exit_ = true;
@@ -193,7 +233,7 @@ void OverlaysPanel::input(Action action, const std::function<void()>& wake) {
 std::string OverlaysPanel::markup() const {
     std::string body;
     if (busy_)
-        body += "<div class=\"row\">Working</div>";
+        body += "<div class=\"row\">" + rml_text(message_.empty() ? "Loading" : message_) + "</div>";
     if (!message_.empty())
         body += "<div class=\"row\">" + rml_text(message_) + "</div>";
     if (page_ == Page::Preview && !busy_ && preview_ok_)

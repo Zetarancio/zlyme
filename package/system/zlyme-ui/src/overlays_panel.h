@@ -21,6 +21,7 @@ public:
     std::string preview_path() const { return preview_ok_ ? preview_ : std::string(); }
     bool done() const { return exit_; }
     bool busy() const { return busy_; }
+    int row() const { return row_; }
 
 private:
     enum class Page { Systems, Overlays, Preview, Folders, Message };
@@ -33,6 +34,7 @@ private:
     std::string message_;
     std::string pending_;
     Page page_ = Page::Systems;
+    Page pending_page_ = Page::Systems;
     int row_ = 0;
     std::thread thread_;
     std::atomic<bool> complete_{false};
@@ -40,6 +42,9 @@ private:
     bool busy_ = false;
     bool exit_ = false;
     bool preview_ok_ = false;
+    bool failed_ = false;
+    bool killed_ = false;
+    bool leave_on_cancel_ = false;
 };
 
 }  // namespace zlyme

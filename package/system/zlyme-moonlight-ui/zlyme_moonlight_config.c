@@ -3,10 +3,13 @@
 
 #include <ctype.h>
 #include <errno.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 void zml_config_defaults(zml_config *cfg)
@@ -250,4 +253,52 @@ int zml_parse_applist(const char *text, char apps[][ZML_APP_MAX], int max_apps)
 		p = nl ? nl + 1 : p + len;
 	}
 	return count;
+}
+
+int zml_reap_child(pid_t pid, int timeout_ms, int *status)
+{
+	struct timespec start;
+	int signaled = 0;
+	if (pid <= 0 || timeout_ms < 1)
+		return -1;
+	if (clock_gettime(CLOCK_MONOTONIC, &start) != 0)
+		return -1;
+	for (;;) {
+		int st = 0;
+		pid_t wr = waitpid(pid, &st, WNOHANG);
+		if (wr == pid) {
+			if (status)
+				*status = st;
+			return signaled ? -1 : 0;
+		}
+		if (wr < 0 && errno != EINTR)
+			return -1;
+		struct timespec now;
+		if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
+			return -1;
+		long elapsed = (long)(now.tv_sec - start.tv_sec) * 1000L +
+		               (long)(now.tv_nsec - start.tv_nsec) / 1000000L;
+		long limit = (long)timeout_ms + (signaled ? 300L : 0L);
+		if (elapsed >= limit) {
+			if (!signaled) {
+				kill(-pid, SIGTERM);
+				kill(pid, SIGTERM);
+				signaled = 1;
+			} else {
+				kill(-pid, SIGKILL);
+				kill(pid, SIGKILL);
+				for (int i = 0; i < 30; i++) {
+					if (waitpid(pid, &st, WNOHANG) == pid)
+						break;
+					struct timespec pause = {0, 10 * 1000 * 1000};
+					nanosleep(&pause, NULL);
+				}
+				if (status)
+					*status = st;
+				return -1;
+			}
+		}
+		struct timespec pause = {0, 20 * 1000 * 1000};
+		nanosleep(&pause, NULL);
+	}
 }

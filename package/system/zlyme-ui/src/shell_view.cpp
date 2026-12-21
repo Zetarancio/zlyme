@@ -148,6 +148,7 @@ std::atomic<bool> quick_press_pending{false};
 std::atomic<int> quick_deferred{0};
 std::atomic<int> host_overlap{0};
 std::string host_shot_path;
+std::uint64_t usb_painted_at = 0;
 std::string host_box_path;
 Rml::ElementDocument* host_document = nullptr;
 #endif
@@ -354,6 +355,46 @@ Status begin_pending(void* /*ctx*/) {
 }
 
 std::string session_error_text;
+enum class PowerAsk { None, Shutdown, Reboot };
+PowerAsk power_ask = PowerAsk::None;
+
+bool arm_power_flag(const char* name) {
+    if (std::strcmp(name, "poweroff") != 0 && std::strcmp(name, "reboot") != 0)
+        return false;
+    const char* dir = "/tmp";
+#ifdef ZLYME_UI_HOST_TEST
+    // Host tests never create the real session flags.
+    const char* env = std::getenv("ZLYME_UI_POWER_DIR");
+    if (env == nullptr || env[0] == '\0')
+        return false;
+    dir = env;
+#endif
+    struct stat st {};
+    if (lstat(dir, &st) != 0 || S_ISLNK(st.st_mode) || !S_ISDIR(st.st_mode))
+        return false;
+    const std::string path = std::string(dir) + "/" + name;
+    if (lstat(path.c_str(), &st) == 0 && (S_ISLNK(st.st_mode) || !S_ISREG(st.st_mode)))
+        return false;
+    const std::string tmp = path + ".tmp";
+    const int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0644);
+    if (fd < 0)
+        return false;
+    const char mark = '\n';
+    if (write(fd, &mark, 1) != 1 || fsync(fd) != 0) {
+        close(fd);
+        unlink(tmp.c_str());
+        return false;
+    }
+    if (close(fd) != 0) {
+        unlink(tmp.c_str());
+        return false;
+    }
+    if (rename(tmp.c_str(), path.c_str()) != 0) {
+        unlink(tmp.c_str());
+        return false;
+    }
+    return true;
+}
 UsbPanel* usb_panel = nullptr;
 AppearancePanel* appearance_panel = nullptr;
 
@@ -448,14 +489,22 @@ OverlaysPanel* overlays_panel = nullptr;
 
 void apply_nav_action(Action action, StatusWorker* worker) {
     if (overlays_panel) {
-        const auto type = worker ? worker->event_type() : 0;
-        overlays_panel->input(action, [type] { wake_shell(type); });
         if (overlays_panel->done()) {
+            overlays_panel = nullptr;
             model.screen = Screen::Tools;
             model.focus = Focus::Content;
+            dirty = true;
+        } else {
+            const auto type = worker ? worker->event_type() : 0;
+            overlays_panel->input(action, [type] { wake_shell(type); });
+            if (overlays_panel->done()) {
+                overlays_panel = nullptr;
+                model.screen = Screen::Tools;
+                model.focus = Focus::Content;
+            }
+            dirty = true;
+            return;
         }
-        dirty = true;
-        return;
     }
     if (usb_panel) {
         const auto type = worker ? worker->event_type() : 0;
@@ -523,9 +572,38 @@ void apply_nav_action(Action action, StatusWorker* worker) {
         dirty = true;
         return;
     }
+    if (content && model.screen == Screen::Quick && power_ask != PowerAsk::None) {
+        if (action == Action::Confirm) {
+            selection_held = false;
+            const bool shutdown = power_ask == PowerAsk::Shutdown;
+            if (arm_power_flag(shutdown ? "poweroff" : "reboot"))
+                model.quit = true;
+            else
+                session_error_text = shutdown ? "Shutdown was not armed" : "Reboot was not armed";
+            power_ask = PowerAsk::None;
+            dirty = true;
+            return;
+        }
+        power_ask = PowerAsk::None;
+        if (action == Action::Back) {
+            dirty = true;
+            return;
+        }
+    }
     if (content && model.screen == Screen::Quick) {
         const bool slider = model.row == 0 || model.row == 1;
         const bool tile = model.row >= 2 && model.row <= 6;
+        if (model.row == 7 && action == Action::Confirm) {
+            session_error_text = "Sleep stays with the power button and the lid";
+            dirty = true;
+            return;
+        }
+        if ((model.row == 8 || model.row == 9) && action == Action::Confirm) {
+            selection_held = false;
+            power_ask = model.row == 8 ? PowerAsk::Shutdown : PowerAsk::Reboot;
+            dirty = true;
+            return;
+        }
         if (slider && (action == Action::Left || action == Action::Right)) {
             start_quick(model.row, action == Action::Left ? -1 : 1);
             dirty = true;
@@ -555,8 +633,10 @@ void apply_nav_action(Action action, StatusWorker* worker) {
         appearance_panel->start_visit();
     if (was_focus == Focus::Rail && model.focus == Focus::Content && model.screen == Screen::Games)
         reapply_saved_game();
-    if (was == Screen::Quick && model.screen != Screen::Quick)
+    if (was == Screen::Quick && model.screen != Screen::Quick) {
+        power_ask = PowerAsk::None;
         sync_lists();
+    }
     if (was == Screen::Controllers && model.screen != Screen::Controllers) {
         ++controller_action_visit;
         if (controller_action_state != nullptr && !controller_action_state->writing)
@@ -4587,11 +4667,16 @@ std::string quick_panel() {
     const char* icons[] = {"q-sleep.png", "q-power.png", "q-reboot.png"};
     for (int i = 0; i < 3; ++i) {
         const bool focused = content && model.row == 7 + i;
+        const char* detail = "Power button";
+        if (i == 1)
+            detail = power_ask == PowerAsk::Shutdown ? "Confirm" : "Power off";
+        else if (i == 2)
+            detail = power_ask == PowerAsk::Reboot ? "Confirm" : "Restart";
         body += std::string("<div class=\"q-tile power");
         if (focused)
             body += " focused";
         body += "\"><img class=\"q-icon\" src=\"" + std::string(icons[i]) + "\"/><div class=\"q-label\">" +
-                rml_text(power[i]) + "</div></div>";
+                rml_text(power[i]) + "</div><div class=\"q-state\">" + rml_text(detail) + "</div></div>";
     }
     body += "</div>";
     return body;
@@ -4743,9 +4828,16 @@ void show_screen(Rml::ElementDocument* document) {
         } else if (model.row <= 6) {
             primary_key = "A";
             primary = "Toggle";
-        } else {
+        } else if (power_ask != PowerAsk::None) {
+            primary_key = "A";
+            primary = "Confirm";
+            back = "Cancel";
+        } else if (model.row == 7) {
             primary_key = "";
             primary = "";
+        } else {
+            primary_key = "A";
+            primary = "Confirm";
         }
     }
     else if (model.screen == Screen::Status) {
@@ -5125,6 +5217,15 @@ bool script_matches(const std::string& cond) {
     if (key == "overlays")
         return overlays_panel && ((value == "ready" && !overlays_panel->busy()) ||
                                   (value == "busy" && overlays_panel->busy()));
+    if (key == "orow")
+        return overlays_panel && std::to_string(overlays_panel->row()) == value;
+    if (key == "power") {
+        if (power_ask == PowerAsk::Shutdown)
+            return value == "ask-shutdown";
+        if (power_ask == PowerAsk::Reboot)
+            return value == "ask-reboot";
+        return value == "none";
+    }
     if (key == "theme" && appearance_panel)
         return appearance_panel->theme_id() == value;
     if (key == "recents")
@@ -5235,7 +5336,11 @@ bool script_matches(const std::string& cond) {
                 return value == "Adjust";
             if (model.row <= 6)
                 return value == "Toggle";
-            return value == "none";
+            if (power_ask != PowerAsk::None)
+                return value == "Confirm";
+            if (model.row == 7)
+                return value == "none";
+            return value == "Confirm";
         }
         return false;
     }
@@ -5621,8 +5726,12 @@ std::string script_trace() {
             hint = "Adjust";
         else if (model.row <= 6)
             hint = "Toggle";
-        else
+        else if (power_ask != PowerAsk::None)
+            hint = "Confirm";
+        else if (model.row == 7)
             hint = "none";
+        else
+            hint = "Confirm";
     } else if (model.screen == Screen::Details)
         hint = "Launch";
     return " held=" + std::string(selection_held ? "1" : "0") + " serial=" + std::to_string(library_serial) +
@@ -5697,13 +5806,40 @@ int usb_display(Rml::Context* context, Rml::ElementDocument* document,
             break;
         if (dirty) {
             body->SetInnerRML(panel.markup());
+            std::string primary_key;
+            std::string primary;
+            std::string back_label;
+            panel.prompts(&primary_key, &primary, &back_label);
+            auto hint = [&](const char* id, const std::string& key, const std::string& label) {
+                if (Rml::Element* element = document->GetElementById(id)) {
+                    if (key.empty())
+                        element->SetInnerRML("");
+                    else
+                        element->SetInnerRML("<span class=\"key\">" + rml_text(key) + "</span> " + rml_text(label));
+                }
+            };
+            hint("hint-primary", primary_key, primary);
+            hint("hint-back", "B", back_label);
+            hint("hint-menu", "", "");
             dirty = false;
+#ifdef ZLYME_UI_HOST_TEST
+            usb_painted_at = SDL_GetTicks();
+#endif
         }
         context->Update();
         Backend::BeginFrame();
         context->Render();
         std::string err;
         bool captured = false;
+#ifdef ZLYME_UI_HOST_TEST
+        if (!host_shot_path.empty() && SDL_GetTicks() - usb_painted_at >= 150) {
+            if (!(present(true, host_shot_path, &captured, &err) && captured)) {
+                status = 1;
+                break;
+            }
+            host_shot_path.clear();
+        } else
+#endif
         if (!present(false, {}, &captured, &err)) {
             status = 1;
             break;
@@ -6006,6 +6142,10 @@ int shell_main(int argc, char** argv) {
                 settings_panel.enter(model.settings_page);
             else if (model.screen != Screen::Quick || model.quick_from != Screen::SettingsPage)
                 settings_panel.leave();
+            if (overlays_panel != nullptr && overlays_panel->done() && model.screen != Screen::Overlays) {
+                overlays_panel = nullptr;
+                dirty = true;
+            }
             if (model.screen == Screen::Overlays) {
                 if (overlays_panel == nullptr) {
                     static OverlaysPanel panel;
@@ -6014,7 +6154,7 @@ int shell_main(int argc, char** argv) {
                     dirty = true;
                 } else if (overlays_panel->pump([type = worker.event_type()] { wake_shell(type); }))
                     dirty = true;
-                if (overlays_panel->done()) {
+                if (overlays_panel != nullptr && overlays_panel->done()) {
                     overlays_panel = nullptr;
                     model.screen = Screen::Tools;
                     dirty = true;

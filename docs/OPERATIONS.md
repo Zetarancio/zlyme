@@ -297,6 +297,8 @@ A tar is structurally acceptable only when `tar -tf` itself exits 0 and the comp
 
 On a `zlyme_my355_coexist_defconfig` image (containing `/usr/share/zlyme/coexist-dev` with exact body `mode=dev-coexist-zlyme-ui`), `zlyme-ui` starts by default. To switch back to NextUI offline from a host computer (or via SSH) without reinstalling firmware, write a regular non-symlink file `/storage/.config/zlyme/dev-frontend` containing the single line `nextui.elf` and reboot. Remove that file or write `zlyme-ui` to boot `zlyme-ui` again. Product (`zlyme_my355_defconfig`) and native-only (`zlyme_my355_native_defconfig`) images ignore this file, and malformed or symlinked files fail closed to `zlyme-ui`. To leave the coexistence candidate completely, queue a known-good `zlyme44.6` full OTA on the mounted SD card under `/storage/.update/` (never transferred over Wi-Fi/SSH), or restore `/boot/zlyme`, `Image.gz`, `rk3566-miyoo-flip.dtb`, and `overlays/` on `ZLYMEBOOT` from external media.
 
+Read-only radio checks, when a shell is available, are `zlyme-wifi link`, `zlyme-wifi status`, `zlyme-bluetooth status`, `ls /sys/class/net/wlan0 /sys/class/bluetooth/hci0`, and `pidof wpa_supplicant bluetoothd`. `wifi=off` is the saved-independent link with an interface and no live supplicant. `wifi=unavailable` means the interface is absent. `bluetooth=unavailable` means `hci0` is absent. `bluetooth=unknown` means the adapter is present and BlueZ did not answer. These commands do not enable a radio, associate, or pair. Do not copy logs or images off the device over the network.
+
 ## Performance checks
 
 For performance-related changes capture more than average FPS.

@@ -94,12 +94,48 @@ do_scanlist() {
 	cli scan_results | awk -F '\t' 'NR > 1 && $5 != "" { print $5 }' | sort -u
 }
 
-# SCAN acknowledges a request, not completion. Return the supplicant's
-# current snapshot after the same collection window as scanlist.
+# SCAN acknowledges a request, not completion. Classify the radio before
+# asking, then poll a short window for a parseable snapshot. A header with
+# no station rows is a completed scan, not a missing snapshot.
 do_scan_details() {
-	cli_ok scan || return 1
-	sleep 2
-	bounded_cli scan_results
+	_reason=
+	_link=$(do_link || true)
+	case "$_link" in
+		wifi=off) _reason=radio-off ;;
+		wifi=unavailable) _reason=adapter-missing ;;
+		wifi=connected|wifi=disconnected) ;;
+		*) _reason=service-unavailable ;;
+	esac
+	if [ -z "$_reason" ]; then
+		_reply=$(bounded_cli scan) || _reason=request-timed-out
+		if [ -z "$_reason" ] && [ "$_reply" != OK ]; then
+			_reason=request-refused
+		fi
+	fi
+	if [ -z "$_reason" ]; then
+		# SCAN only accepts the request. The first scan_results line can be
+		# the previous cache, including an empty one. Wait out the same
+		# collection window as scanlist, then read once.
+		_wait=${ZLYME_WIFI_SCAN_WAIT:-2}
+		case "$_wait" in
+			''|*[!0-9]*) _wait=2 ;;
+		esac
+		if [ "$_wait" -gt 5 ]; then
+			_wait=5
+		fi
+		sleep "$_wait"
+		_out=$(bounded_cli scan_results) || _reason=request-timed-out
+		if [ -z "$_reason" ]; then
+			_header=$(printf '%s\n' "$_out" | head -n 1)
+			if [ "$_header" = "bssid / frequency / signal level / flags / ssid" ]; then
+				printf '%s\n' "$_out"
+				return 0
+			fi
+			_reason=malformed
+		fi
+	fi
+	printf 'wifi-scan=%s\n' "$_reason"
+	return 1
 }
 
 net_services() {

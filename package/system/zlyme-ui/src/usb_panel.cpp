@@ -35,6 +35,13 @@ bool UsbPanel::pump(std::uint64_t now, const std::function<void()>& wake) {
             view_.outcome == UsbOutcome::Verified && !view_.requires_stop)
             exit_ = true;
         exit_after_stop_ = false;
+        if (stop_pending_ && !exit_) {
+            stop_pending_ = false;
+            if (view_.requires_stop) {
+                start(UsbAction::Stop, wake);
+                return true;
+            }
+        }
         if (back_pending_) {
             back_pending_ = false;
             if (!exit_)
@@ -59,7 +66,9 @@ std::optional<std::uint64_t> UsbPanel::deadline() const {
 
 void UsbPanel::input(Action action, const std::function<void()>& wake) {
     if (thread_.joinable()) {
-        if ((action == Action::Back || action == Action::Quit) && action_ != UsbAction::Stop)
+        if (action == Action::Confirm && view_.requires_stop && action_ == UsbAction::Status)
+            stop_pending_ = true;
+        else if ((action == Action::Back || action == Action::Quit) && action_ != UsbAction::Stop)
             back_pending_ = true;
         return;
     }
@@ -71,16 +80,37 @@ void UsbPanel::input(Action action, const std::function<void()>& wake) {
             start(UsbAction::Stop, wake);
         }
     } else if (action == Action::Confirm) {
-        if (!view_.requires_stop && view_.state == UsbState::Off)
+        if (view_.requires_stop)
+            start(UsbAction::Stop, wake);
+        else if (view_.state == UsbState::Off)
             start(UsbAction::Start, wake);
-        else if (!view_.requires_stop && view_.state == UsbState::Unknown)
+        else if (view_.state == UsbState::Unknown)
             start(UsbAction::Status, wake);
     }
 }
 
+void UsbPanel::prompts(std::string* primary_key, std::string* primary, std::string* back) const {
+    *primary_key = "";
+    *primary = "";
+    *back = view_.requires_stop ? "Stop" : "Back";
+    if (thread_.joinable() && action_ != UsbAction::Status)
+        return;
+    if (view_.requires_stop) {
+        *primary_key = "A";
+        *primary = "Stop";
+    } else if (view_.state == UsbState::Off) {
+        *primary_key = "A";
+        *primary = "Start";
+    } else if (!view_.requires_stop && view_.state == UsbState::Unknown) {
+        *primary_key = "A";
+        *primary = "Refresh";
+    }
+}
+
 std::string UsbPanel::markup() const {
-    const auto line = [](const std::string& value) {
-        return "<div class=\"line\">" + rml_text(value) + "</div>";
+    const auto row = [](const std::string& value, bool selected) {
+        return std::string("<div class=\"row") + (selected ? " selected" : "") + "\">" + rml_text(value) +
+               "</div>";
     };
     const char* state = "Unknown";
     switch (view_.state) {
@@ -98,26 +128,33 @@ std::string UsbPanel::markup() const {
     case UsbHost::Suspended: host = "suspended"; break;
     case UsbHost::Unknown: break;
     }
-    std::string result = line("Connect your computer to the lower USB-C port.") + line(state) +
-                         line(std::string("Host: ") + host);
-    if (thread_.joinable() && action_ != UsbAction::Status)
-        result += line(action_ == UsbAction::Start ? "Starting…" : "Stopping…");
-    else if (!view_.message.empty())
-        result += line(view_.message);
+    const bool working = thread_.joinable() && action_ != UsbAction::Status;
+    const bool start = !working && !view_.requires_stop && view_.state == UsbState::Off;
+    const bool refresh = !working && !view_.requires_stop && view_.state == UsbState::Unknown;
+    const bool stop = !working && view_.requires_stop;
+    std::string result = row("Lower USB-C port", false);
+    result += row(std::string("State · ") + state, false);
+    result += row(std::string("Host · ") + host, false);
+    if (working)
+        result += row(action_ == UsbAction::Start ? "Starting" : "Stopping", true);
+    else if (start)
+        result += row("Start", true);
+    else if (refresh)
+        result += row("Refresh", true);
+    else if (stop)
+        result += row("Stop", true);
+    if (!view_.message.empty())
+        result += row(view_.message, false);
     for (std::size_t i = 0; i < view_.exports.size() && i < 3; ++i) {
         const auto& item = view_.exports[i];
-        result += line(item.name + (item.access == UsbAccess::ReadOnly ? " (read only)" : " (read/write)"));
+        result += row(item.name + (item.access == UsbAccess::ReadOnly ? " · read only" : " · read/write"), false);
     }
     if (view_.exports_truncated || view_.volumes_skipped || view_.exports.size() > 3)
-        result += line("Some volumes are not listed or not exported");
-    if (view_.state == UsbState::Off && !view_.requires_stop)
-        result += line("A Start   B Back");
-    else if (view_.state == UsbState::Unknown && !view_.requires_stop)
-        result += line("A Refresh   B Back");
-    else if (!view_.requires_stop)
-        result += line("Another session owns this transfer. B Back");
-    else
-        result += line("B Stop");
+        result += row("Some volumes are not listed or not exported", false);
+    if (!working && !view_.requires_stop && view_.state != UsbState::Off && view_.state != UsbState::Unknown)
+        result += row("Another session owns this transfer", false);
+    if (view_.state == UsbState::Partial)
+        result += row("Cleanup is incomplete", false);
     return result;
 }
 

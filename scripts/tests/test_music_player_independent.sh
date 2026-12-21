@@ -54,7 +54,9 @@ chmod +x "$work/bin/zlyme-audio" "$work/bin/zlyme-brightness" "$work/bin/zlyme-w
 cat > "$work/harness.c" << 'EOF'
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "api.h"
 #include "config.h"
 #include "msettings.h"
@@ -103,6 +105,18 @@ int main(void) {
 	assert(PLAT_wifiConnected());
 	PLAT_wifiEnable(true);
 
+	const char *slow = getenv("ZLYME_AUDIO_SLOW");
+	if (slow && slow[0]) {
+		setenv("ZLYME_AUDIO_BIN", slow, 1);
+		SDL_Delay(1100);
+		struct timespec a, b;
+		clock_gettime(CLOCK_MONOTONIC, &a);
+		(void)GetVolume();
+		clock_gettime(CLOCK_MONOTONIC, &b);
+		long ms = (long)(b.tv_sec - a.tv_sec) * 1000L + (long)(b.tv_nsec - a.tv_nsec) / 1000000L;
+		assert(ms < 3500);
+	}
+
 	PAD_init();
 	PAD_poll();
 	PAD_reset();
@@ -139,6 +153,18 @@ if pkg-config --exists sdl2 SDL2_ttf SDL2_image 2>/dev/null; then
 	grep -qx 'brightness:unblank' "$work/helper.log" || fail "PLAT_enableBacklight(1) did not call zlyme-brightness unblank"
 	grep -qx 'wifi:link' "$work/helper.log" || fail "PLAT_wifiConnected did not call zlyme-wifi link"
 	grep -qx 'wifi:enable' "$work/helper.log" || fail "PLAT_wifiEnable(true) did not call zlyme-wifi enable"
+	cat > "$work/bin/zlyme-audio-slow" << EOF
+#!/bin/sh
+sleep 8
+echo 10
+EOF
+	chmod +x "$work/bin/zlyme-audio-slow"
+	SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
+		ZLYME_AUDIO_BIN="$work/bin/zlyme-audio" \
+		ZLYME_AUDIO_SLOW="$work/bin/zlyme-audio-slow" \
+		ZLYME_BRIGHTNESS_BIN="$work/bin/zlyme-brightness" \
+		ZLYME_WIFI_BIN="$work/bin/zlyme-wifi" \
+		"$work/mp_shim_test"
 else
 	echo "music-player-independent: host SDL2_ttf/SDL2_image absent; checking Buildroot target cross-compile" >&2
 	target_cc="$ROOT/output/host/bin/aarch64-buildroot-linux-gnu-gcc"

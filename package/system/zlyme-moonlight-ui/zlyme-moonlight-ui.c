@@ -19,6 +19,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <SDL2/SDL.h>
@@ -479,7 +480,7 @@ static void pair_host(const char *host)
 		if (ev == EV_B || ev == EV_QUIT) {
 			cancelled = true;
 			kill(pid, SIGTERM);
-			while (waitpid(pid, &wstatus, 0) < 0 && errno == EINTR) {}
+			zml_reap_child(pid, 1500, &wstatus);
 			break;
 		}
 	}
@@ -508,6 +509,8 @@ static int fetch_apps(const char *host, char apps[][ZML_APP_MAX], int max_apps)
 		return -1;
 	}
 	if (pid == 0) {
+		if (setpgid(0, 0) != 0)
+			_exit(127);
 		const char *bin = moonlight_bin();
 		int devnull = open("/dev/null", O_RDONLY);
 		if (devnull >= 0) { dup2(devnull, STDIN_FILENO); close(devnull); }
@@ -527,19 +530,51 @@ static int fetch_apps(const char *host, char apps[][ZML_APP_MAX], int max_apps)
 		execv(bin, argv);
 		_exit(127);
 	}
+	setpgid(pid, pid);
 	close(pipefd[1]);
+	int flags = fcntl(pipefd[0], F_GETFL, 0);
+	if (flags >= 0)
+		fcntl(pipefd[0], F_SETFL, flags | O_NONBLOCK);
 	char buf[8192];
 	size_t used = 0;
-	while (used + 1 < sizeof(buf)) {
-		ssize_t n = read(pipefd[0], buf + used, sizeof(buf) - 1 - used);
-		if (n > 0) used += (size_t)n;
-		else if (n < 0 && errno == EINTR) continue;
-		else break;
+	struct timespec start;
+	clock_gettime(CLOCK_MONOTONIC, &start);
+	int st = 0;
+	bool stopped = false;
+	while (!stopped) {
+		if (used + 1 < sizeof(buf)) {
+			ssize_t n = read(pipefd[0], buf + used, sizeof(buf) - 1 - used);
+			if (n > 0)
+				used += (size_t)n;
+		}
+		pid_t wr = waitpid(pid, &st, WNOHANG);
+		if (wr == pid) {
+			while (used + 1 < sizeof(buf)) {
+				ssize_t n = read(pipefd[0], buf + used, sizeof(buf) - 1 - used);
+				if (n > 0)
+					used += (size_t)n;
+				else
+					break;
+			}
+			stopped = true;
+			break;
+		}
+		struct timespec now;
+		clock_gettime(CLOCK_MONOTONIC, &now);
+		long elapsed = (long)(now.tv_sec - start.tv_sec) * 1000L +
+		               (long)(now.tv_nsec - start.tv_nsec) / 1000000L;
+		ui_ev ev = wait_ev(20);
+		if (ev == EV_B || ev == EV_QUIT || elapsed >= 8000) {
+			kill(pid, SIGTERM);
+			zml_reap_child(pid, 500, &st);
+			close(pipefd[0]);
+			return -1;
+		}
 	}
 	buf[used] = '\0';
 	close(pipefd[0]);
-	int st = 0;
-	while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+	if (!WIFEXITED(st) || WEXITSTATUS(st) != 0)
+		return -1;
 	return zml_parse_applist(buf, apps, max_apps);
 }
 
@@ -591,6 +626,8 @@ static void launch_stream(const zml_config *cfg, const char *host, const char *a
 		_exit(127);
 	}
 	if (pid > 0) {
+		/* moonlight stream owns the display until it exits. This wait is
+		 * the session, not a status probe, so it is not on the list timeout. */
 		int st = 0;
 		while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
 	}

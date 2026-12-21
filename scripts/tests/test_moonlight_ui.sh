@@ -12,6 +12,8 @@ cat > "$work/test_cfg.c" << 'EOF'
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #include "zlyme_moonlight_config.h"
 
 int main(int argc, char **argv) {
@@ -56,6 +58,16 @@ int main(int argc, char **argv) {
 	assert(n == 2);
 	assert(strcmp(apps[0], "Steam Big Picture") == 0);
 	assert(strcmp(apps[1], "Desktop") == 0);
+
+	pid_t pid = fork();
+	assert(pid >= 0);
+	if (pid == 0) {
+		sleep(30);
+		_exit(0);
+	}
+	int st = 0;
+	assert(zml_reap_child(pid, 200, &st) == -1);
+	assert(waitpid(pid, &st, WNOHANG) == -1);
 	return 0;
 }
 EOF

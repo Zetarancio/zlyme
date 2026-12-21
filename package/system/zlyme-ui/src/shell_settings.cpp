@@ -198,9 +198,33 @@ void wifi_profiles(SettingsResult& result, std::atomic<bool>* cancel) {
         row(result, "Saved networks", "No saved profiles reported");
 }
 
+const char* wifi_scan_failure(const CommandResult& response) {
+    if (response.killed || response.status == 124)
+        return "Wi-Fi scan timed out";
+    if (!response.started)
+        return "Wi-Fi scan could not start";
+    const auto text = no_final_newline(response.output);
+    const auto line = split(text, '\n');
+    if (!line.empty()) {
+        if (line[0] == "wifi-scan=radio-off")
+            return "Wi-Fi is off. Enable it from Quick Menu";
+        if (line[0] == "wifi-scan=adapter-missing")
+            return "Wi-Fi adapter is missing";
+        if (line[0] == "wifi-scan=service-unavailable")
+            return "Wi-Fi service did not answer";
+        if (line[0] == "wifi-scan=request-refused")
+            return "Wi-Fi scan was refused";
+        if (line[0] == "wifi-scan=request-timed-out")
+            return "Wi-Fi scan timed out";
+        if (line[0] == "wifi-scan=malformed")
+            return "Wi-Fi scan snapshot was not usable";
+    }
+    return "Wi-Fi scan snapshot was not usable";
+}
+
 bool wifi_scan_rows(SettingsResult& result, const CommandResult& response) {
     const auto lines = split(no_final_newline(response.output), '\n');
-    if (!ok(response) || lines[0] != "bssid / frequency / signal level / flags / ssid")
+    if (!ok(response) || lines.empty() || lines[0] != "bssid / frequency / signal level / flags / ssid")
         return false;
     std::set<std::string_view> names;
     for (size_t i = 1; i < lines.size(); ++i) {
@@ -565,7 +589,16 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
     }
     case SettingsSection::Bluetooth: {
         const auto link = bluetooth_link(cancel);
-        row(result, "Bluetooth", link_label(link));
+        const char* bluetooth = "Service did not answer";
+        if (link == LinkState::Connected)
+            bluetooth = "Connected";
+        else if (link == LinkState::Disconnected)
+            bluetooth = "Disconnected";
+        else if (link == LinkState::Off)
+            bluetooth = "Off · enable from Quick Menu";
+        else if (link == LinkState::Unavailable)
+            bluetooth = "Adapter not present";
+        row(result, "Bluetooth", bluetooth);
         if (radio_up(link)) {
             const auto audio = command(kAudio, {"status"}, cancel);
             const auto sink = field(audio, "sink: ");
@@ -646,12 +679,12 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
         return read_settings(section, cancel);
     case SettingsActionKind::WifiScan:
         if (section == SettingsSection::WifiNetworks) {
-            auto scan = command(kWifi, {"scan-details"}, cancel, 4500, kListCap);
+            auto scan = command(kWifi, {"scan-details"}, cancel, 9000, kListCap);
             auto result = read_settings(section, cancel);
             if (!cancelled(cancel)) {
                 if (!wifi_scan_rows(result, scan)) {
                     result.outcome = SettingsOutcome::Failed;
-                    result.message = "Wi-Fi scan snapshot unavailable";
+                    result.message = wifi_scan_failure(scan);
                 } else {
                     result.outcome = SettingsOutcome::Verified;
                     result.message = "Read the current Wi-Fi scan snapshot";

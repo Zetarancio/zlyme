@@ -4,6 +4,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <sys/types.h>
 
 #define ZML_MAX_SERVERS 16
 #define ZML_NAME_MAX    64
@@ -33,5 +34,7 @@ int zml_config_save(const char *path, const zml_config *cfg);
 bool zml_host_valid(const char *host);
 bool zml_parse_pin_line(const char *line, char *pin_out, size_t pin_sz);
 int zml_parse_applist(const char *text, char apps[][ZML_APP_MAX], int max_apps);
+/* 0 when the child exits inside timeout_ms. -1 after SIGTERM and SIGKILL. */
+int zml_reap_child(pid_t pid, int timeout_ms, int *status);
 
 #endif /* ZLYME_MOONLIGHT_CONFIG_H */

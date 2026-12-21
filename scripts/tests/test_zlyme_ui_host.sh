@@ -217,6 +217,7 @@ run_script() {
 		ZLYME_RA_USER_CORES="$work/user-cores" \
 		ZLYME_PICO_RUNTIME="$work/pico-runtime.sh" \
 		ZLYME_UI_LAUNCH_TOKEN="$token" \
+		ZLYME_UI_POWER_DIR="${ZLYME_UI_POWER_DIR:-}" \
 		ZLYME_UI_LAUNCH_TOKEN_FILE="$work/token" \
 		ZLYME_UI_CLOCK="${ZLYME_UI_CLOCK:-}" \
 		ZLYME_UI_STATUS_INTERVAL_MS="${ZLYME_UI_STATUS_INTERVAL_MS:-}" \
@@ -475,6 +476,7 @@ EOF
 	touch "$work/zlyme-usb-transfer.failed"
 	cat > "$f/usb" <<EOF
 wait screen=usb usb=off
+shot $visual_dir/usb-off.png
 key confirm
 wait usb=waiting
 shell printf 'bound\n' > "$work/zlyme-usb-transfer.state"
@@ -485,6 +487,7 @@ key back
 wait usb=off
 EOF
 	run_script features-usb "$f/SD1" "$f/libs" "$f/gen" "$f/vol" "$f/usb" key --usb-transfer
+	[ -f "$visual_dir/usb-off.png" ] || fail "USB Transfer did not capture the Games-style screen"
 	[ -f "$work/zlyme-usb-transfer.stopped" ] || fail "USB tool returned before verified Stop"
 	grep -qx bound "$work/zlyme-usb-transfer.state" || fail "USB tool disturbed the next owner's transfer"
 	# Malformed custom layout falls back without rewriting the saved theme.
@@ -838,6 +841,189 @@ EOF
 	grep -R minui-list "$work/features-overlays.err" && fail "native Overlays invoked minui-list"
 	echo "feature batch: themes, Games, Settings and USB Transfer ok"
 }
+
+correction_batch() {
+	mkdir -p "$work/corr-card/Roms/Game Boy (GB)" "$work/power-flags"
+	printf 'a\n' > "$work/corr-card/Roms/Game Boy (GB)/alpha.gb"
+	printf '%s\n' "$work/corr-card" > "$work/corr-libs"
+	printf '%s\n' 1 > "$work/corr-gen"
+	printf '%s\t%s\n' "$work/corr-card" uuid-corr > "$work/corr-vol"
+	cat > "$work/power-nav.txt" << 'EOF'
+wait screen=library ready=1
+key confirm
+wait screen=games ready=1 row=0
+key menu
+wait screen=quick row=0 power=none
+key down
+key down
+key down
+key down
+wait screen=quick row=7 power=none
+key confirm
+wait err=1 power=none
+key confirm
+wait err=0 power=none
+key right
+wait row=8
+key confirm
+wait power=ask-shutdown hint=Confirm
+key back
+wait power=none screen=quick row=8
+key left
+key right
+key down
+wait power=none
+quit
+EOF
+	ZLYME_UI_POWER_DIR="$work/power-flags" \
+		run_script power-nav "$work/corr-card" "$work/corr-libs" "$work/corr-gen" "$work/corr-vol" "$work/power-nav.txt" key
+	[ ! -e "$work/power-flags/poweroff" ] || fail "navigation or Sleep armed shutdown"
+	[ ! -e "$work/power-flags/reboot" ] || fail "navigation or Sleep armed reboot"
+	[ ! -e /tmp/poweroff ] || fail "host test created /tmp/poweroff"
+	[ ! -e /tmp/reboot ] || fail "host test created /tmp/reboot"
+	cat > "$work/power-arm.txt" << 'EOF'
+wait screen=library ready=1
+key confirm
+wait screen=games ready=1 row=0
+key menu
+wait screen=quick
+key down
+key down
+key down
+key down
+key right
+wait row=8 power=none
+key confirm
+wait power=ask-shutdown
+key confirm
+EOF
+	ZLYME_UI_POWER_DIR="$work/power-flags" \
+		run_script power-arm "$work/corr-card" "$work/corr-libs" "$work/corr-gen" "$work/corr-vol" "$work/power-arm.txt" key
+	[ -f "$work/power-flags/poweroff" ] || fail "confirmed shutdown did not arm the session flag"
+	[ ! -e "$work/power-flags/reboot" ] || fail "shutdown also armed reboot"
+	[ ! -L "$work/power-flags/poweroff" ] || fail "shutdown flag is a symlink"
+	rm -f "$work/power-flags/poweroff"
+	cat > "$work/power-reboot.txt" << 'EOF'
+wait screen=library ready=1
+key confirm
+wait screen=games ready=1
+key menu
+wait screen=quick
+key down
+key down
+key down
+key down
+key right
+key right
+wait row=9
+key confirm
+wait power=ask-reboot
+key left
+wait power=none row=8
+key right
+wait row=9 power=none
+key confirm
+wait power=ask-reboot
+key confirm
+EOF
+	ZLYME_UI_POWER_DIR="$work/power-flags" \
+		run_script power-reboot "$work/corr-card" "$work/corr-libs" "$work/corr-gen" "$work/corr-vol" "$work/power-reboot.txt" key
+	[ -f "$work/power-flags/reboot" ] || fail "confirmed reboot did not arm the session flag"
+	[ ! -e "$work/power-flags/poweroff" ] || fail "reboot also armed shutdown"
+
+	mkdir -p "$work/ov-raw/GB/480p/Author" "$work/ov-raw/GBA/480p/Author" "$work/corr-card/Roms/Game Boy (GB)"
+	printf '%s\n' '{"tree":[{"path":"GB/480p/Author/Vanilla.png","type":"blob"},{"path":"GBA/480p/Author/Vanilla.png","type":"blob"}]}' > "$work/ov-tree.json"
+	cp "$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-overlays" "$work/zlyme-overlays.real"
+	chmod 0755 "$work/zlyme-overlays.real"
+	cp "$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-overlay" "$work/zlyme-overlay"
+	chmod 0755 "$work/zlyme-overlay"
+	cat > "$work/zlyme-overlays" << EOF
+#!/bin/sh
+if [ "\$1" = list ]; then
+	sleep 30 &
+	child=\$!
+	printf '%s\n' "\$child" > "$work/ov-sleep.pid"
+	parent=\$\$
+	(
+		while kill -0 "\$parent" 2>/dev/null; do
+			sleep 0.2
+		done
+		kill "\$child" 2>/dev/null || true
+	) &
+	wait "\$child"
+	exit 0
+fi
+exec "$work/zlyme-overlays.real" "\$@"
+EOF
+	chmod 0755 "$work/zlyme-overlays"
+	cat > "$work/ov-cancel.txt" << 'EOF'
+wait screen=library ready=1
+key left
+key down
+key right
+wait screen=tools
+key down
+key down
+key down
+key confirm
+wait screen=overlays
+wait overlays=ready orow=0
+key down
+wait orow=1
+key up
+wait orow=0
+key confirm
+wait overlays=busy
+key down
+wait orow=1
+key back
+wait overlays=ready
+key back
+wait screen=tools
+quit
+EOF
+	ZLYME_OVERLAYS_TREE="$work/ov-tree.json" \
+	ZLYME_OVERLAYS_CACHE="$work/ov-cache" \
+	ZLYME_OVERLAY_BIN="$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-overlay" \
+		run_script ov-cancel "$work/corr-card" "$work/corr-libs" "$work/corr-gen" "$work/corr-vol" "$work/ov-cancel.txt" key
+	if [ -f "$work/ov-sleep.pid" ]; then
+		_sleep=$(cat "$work/ov-sleep.pid")
+		if kill -0 "$_sleep" 2>/dev/null; then
+			sleep 1
+		fi
+		if kill -0 "$_sleep" 2>/dev/null; then
+			kill "$_sleep" 2>/dev/null || true
+			fail "cancelled overlay list left a sleep running"
+		fi
+	fi
+	rm -f "$work/zlyme-overlays"
+	cp "$work/zlyme-overlays.real" "$work/zlyme-overlays"
+	chmod 0755 "$work/zlyme-overlays"
+	cat > "$work/ov-miss.txt" << 'EOF'
+wait screen=library ready=1
+key left
+key down
+key right
+wait screen=tools
+key down
+key down
+key down
+key confirm
+wait screen=overlays overlays=ready
+key back
+wait screen=tools
+quit
+EOF
+	ZLYME_OVERLAYS_TREE="$work/missing-tree.json" \
+	ZLYME_OVERLAYS_CACHE="$work/ov-cache-miss" \
+		run_script ov-miss "$work/corr-card" "$work/corr-libs" "$work/corr-gen" "$work/corr-vol" "$work/ov-miss.txt" key
+	echo "correction batch: power handoff and overlay cancel ok"
+}
+
+if [ "$mode" = --corrections ]; then
+	correction_batch
+	exit 0
+fi
 
 if [ "$mode" = --features ]; then
 	feature_batch
@@ -3996,5 +4182,6 @@ if elapsed >= 1400:
     raise SystemExit("elapsed %d ms" % elapsed)
 PY
 
+correction_batch
 feature_batch
 echo "zlyme-ui host ok"

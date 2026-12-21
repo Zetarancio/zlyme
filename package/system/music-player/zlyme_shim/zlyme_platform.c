@@ -76,18 +76,36 @@ static const char *helper_path(const char *env_override, const char *fallback)
 	return fallback;
 }
 
-static int run_helper_capture(const char *exe, char *const argv[], char *out, size_t out_sz)
+static long helper_elapsed_ms(const struct timespec *start)
+{
+	struct timespec now;
+	if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
+		return 0;
+	return (long)(now.tv_sec - start->tv_sec) * 1000L +
+	       (long)(now.tv_nsec - start->tv_nsec) / 1000000L;
+}
+
+/* Status helpers are bounded. enable/disable may wait for the adapter. */
+static int run_helper_capture(const char *exe, char *const argv[], char *out, size_t out_sz,
+                              int timeout_ms)
 {
 	int pipefd[2];
 	pid_t pid;
 	int status = 0;
+	int signaled = 0;
+	struct timespec start;
 
 	if (out && out_sz > 0)
 		out[0] = '\0';
-	if (!exe || access(exe, X_OK) != 0)
+	if (!exe || access(exe, X_OK) != 0 || timeout_ms < 1)
 		return -1;
 	if (pipe(pipefd) != 0)
 		return -1;
+	if (fcntl(pipefd[0], F_SETFL, O_NONBLOCK) != 0) {
+		close(pipefd[0]);
+		close(pipefd[1]);
+		return -1;
+	}
 
 	pid = fork();
 	if (pid < 0) {
@@ -96,6 +114,8 @@ static int run_helper_capture(const char *exe, char *const argv[], char *out, si
 		return -1;
 	}
 	if (pid == 0) {
+		if (setpgid(0, 0) != 0)
+			_exit(127);
 		int devnull = open("/dev/null", O_RDWR);
 		if (devnull >= 0) {
 			dup2(devnull, STDIN_FILENO);
@@ -108,26 +128,59 @@ static int run_helper_capture(const char *exe, char *const argv[], char *out, si
 		execv(exe, argv);
 		_exit(127);
 	}
+	setpgid(pid, pid);
 	close(pipefd[1]);
-	if (out && out_sz > 1) {
-		size_t used = 0;
-		while (used + 1 < out_sz) {
+	if (clock_gettime(CLOCK_MONOTONIC, &start) != 0) {
+		kill(pid, SIGKILL);
+		close(pipefd[0]);
+		while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+		return -1;
+	}
+	size_t used = 0;
+	for (;;) {
+		if (out && out_sz > 1 && used + 1 < out_sz) {
 			ssize_t n = read(pipefd[0], out + used, out_sz - 1 - used);
-			if (n > 0) {
+			if (n > 0)
 				used += (size_t)n;
-			} else if (n < 0 && errno == EINTR) {
-				continue;
+		} else {
+			char discard[64];
+			(void)read(pipefd[0], discard, sizeof(discard));
+		}
+		pid_t wr = waitpid(pid, &status, WNOHANG);
+		if (wr == pid)
+			break;
+		if (wr < 0 && errno != EINTR) {
+			close(pipefd[0]);
+			return -1;
+		}
+		long elapsed = helper_elapsed_ms(&start);
+		int limit = timeout_ms + (signaled ? 300 : 0);
+		if (elapsed >= limit) {
+			if (!signaled) {
+				kill(-pid, SIGTERM);
+				signaled = 1;
 			} else {
-				break;
+				kill(-pid, SIGKILL);
+				for (int i = 0; i < 30; i++) {
+					if (waitpid(pid, &status, WNOHANG) == pid)
+						break;
+					struct timespec pause = {0, 10 * 1000 * 1000};
+					nanosleep(&pause, NULL);
+				}
+				close(pipefd[0]);
+				if (out && out_sz > 0)
+					out[used < out_sz ? used : out_sz - 1] = '\0';
+				return -1;
 			}
 		}
-		out[used] = '\0';
+		struct timespec pause = {0, 20 * 1000 * 1000};
+		nanosleep(&pause, NULL);
 	}
 	close(pipefd[0]);
-	while (waitpid(pid, &status, 0) < 0) {
-		if (errno != EINTR)
-			return -1;
-	}
+	if (out && out_sz > 0)
+		out[used < out_sz ? used : out_sz - 1] = '\0';
+	if (signaled)
+		return -1;
 	if (WIFEXITED(status))
 		return WEXITSTATUS(status);
 	return -1;
@@ -1012,7 +1065,7 @@ void PLAT_enableBacklight(int enable)
 {
 	const char *exe = helper_path("ZLYME_BRIGHTNESS_BIN", "/usr/sbin/zlyme-brightness");
 	char *argv[] = { (char *)exe, (char *)(enable ? "unblank" : "blank"), NULL };
-	run_helper_capture(exe, argv, NULL, 0);
+	run_helper_capture(exe, argv, NULL, 0, 2000);
 }
 
 void PLAT_audioDeviceWatchRegister(AudioDeviceWatchCallback cb)   { (void)cb; }
@@ -1037,7 +1090,7 @@ int GetVolume(void)
 	const char *exe = helper_path("ZLYME_AUDIO_BIN", "/usr/sbin/zlyme-audio");
 	char *argv[] = { (char *)exe, "getSystemVolume", NULL };
 	char buf[64];
-	if (run_helper_capture(exe, argv, buf, sizeof(buf)) == 0) {
+	if (run_helper_capture(exe, argv, buf, sizeof(buf), 2000) == 0) {
 		int pct = -1;
 		if (sscanf(buf, "%d", &pct) == 1 && pct >= 0 && pct <= 100)
 			cached_volume = (pct + 2) / 5;
@@ -1056,7 +1109,7 @@ void SetVolume(int volume)
 	snprintf(pct_str, sizeof(pct_str), "%d", volume * 5);
 	const char *exe = helper_path("ZLYME_AUDIO_BIN", "/usr/sbin/zlyme-audio");
 	char *argv[] = { (char *)exe, "setSystemVolume", pct_str, NULL };
-	run_helper_capture(exe, argv, NULL, 0);
+	run_helper_capture(exe, argv, NULL, 0, 2000);
 }
 
 void SetRawVolume(int volume)
@@ -1075,7 +1128,7 @@ int GetAudioSink(void)
 	const char *exe = helper_path("ZLYME_AUDIO_BIN", "/usr/sbin/zlyme-audio");
 	char *argv[] = { (char *)exe, "status", NULL };
 	char buf[512];
-	if (run_helper_capture(exe, argv, buf, sizeof(buf)) == 0) {
+	if (run_helper_capture(exe, argv, buf, sizeof(buf), 2000) == 0) {
 		cached_sink = AUDIO_SINK_DEFAULT;
 		char *line = buf;
 		while (line && *line) {
@@ -1103,7 +1156,7 @@ static void refresh_wifi_status(void)
 	const char *exe = helper_path("ZLYME_WIFI_BIN", "/usr/sbin/zlyme-wifi");
 	char *argv[] = { (char *)exe, "link", NULL };
 	char buf[256];
-	if (run_helper_capture(exe, argv, buf, sizeof(buf)) == 0) {
+	if (run_helper_capture(exe, argv, buf, sizeof(buf), 2000) == 0) {
 		char *nl = strpbrk(buf, "\r\n");
 		if (nl) *nl = '\0';
 		if (strcmp(buf, "wifi=connected") == 0) {
@@ -1141,6 +1194,6 @@ void PLAT_wifiEnable(bool on)
 {
 	const char *exe = helper_path("ZLYME_WIFI_BIN", "/usr/sbin/zlyme-wifi");
 	char *argv[] = { (char *)exe, (char *)(on ? "enable" : "disable"), NULL };
-	run_helper_capture(exe, argv, NULL, 0);
+	run_helper_capture(exe, argv, NULL, 0, 8000);
 	cached_wifi_at = 0;
 }
