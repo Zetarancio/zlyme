@@ -1,0 +1,211 @@
+#!/bin/sh
+# Neutral overlay catalogue, preview and install. Presentation stays with
+# the caller. NextUI Overlays.pak is not this owner.
+set -eu
+
+REPO_USER=LoveRetro
+REPO_NAME=nextui-community-overlays
+REPO_BRANCH=main
+TREE_API="https://api.github.com/repos/${REPO_USER}/${REPO_NAME}/git/trees/${REPO_BRANCH}?recursive=1"
+RAW_BASE="https://raw.githubusercontent.com/${REPO_USER}/${REPO_NAME}/${REPO_BRANCH}"
+CACHE=${ZLYME_OVERLAYS_CACHE:-/tmp/zlyme-overlays}
+TREE=${ZLYME_OVERLAYS_TREE:-$CACHE/tree.json}
+PATHS=$CACHE/paths.txt
+RES=${ZLYME_OVERLAYS_RES:-480p}
+LIBS=${ZLYME_LIBRARIES_FILE:-/run/zlyme/libraries}
+OVERLAY=${ZLYME_OVERLAY_BIN:-/usr/sbin/zlyme-overlay}
+
+mkdir -p "$CACHE"
+
+curl_get() {
+	url=$1
+	dst=$2
+	CURL="curl -fsSL --connect-timeout 15 --max-time 180"
+	for ca in /etc/ssl/certs/ca-certificates.crt \
+		/etc/pki/tls/certs/ca-bundle.crt \
+		/etc/ssl/cert.pem; do
+		if [ -f "$ca" ]; then
+			CURL="$CURL --cacert $ca"
+			# shellcheck disable=SC2086
+			$CURL -o "$dst" "$url"
+			return
+		fi
+	done
+	echo "zlyme-overlays: no CA bundle" >&2
+	return 1
+}
+
+load_tree() {
+	if [ -n "${ZLYME_OVERLAYS_TREE:-}" ]; then
+		[ -r "$TREE" ] || return 1
+	elif [ ! -s "$TREE" ]; then
+		curl_get "$TREE_API" "$TREE" || return 1
+	fi
+	tr ',' '\n' <"$TREE" |
+		grep -oE '"path": *"[^"]+"' |
+		sed -E 's/"path": *"//; s/"$//' >"$PATHS"
+	[ -s "$PATHS" ]
+}
+
+safe_repo_path() {
+	case "$1" in
+	"" | /* | *..* | *\\*) return 1 ;;
+	esac
+	printf '%s\n' "$1" | grep -Eq '^[A-Z][A-Z0-9]+/[0-9]+p/[^/]+/.+\.(png|jpg|jpeg)$'
+}
+
+do_systems() {
+	load_tree || return 1
+	grep -E "^[A-Z][A-Z0-9]+/${RES}/[^/]+/.+\.(png|jpg|jpeg)$" "$PATHS" |
+		awk -F/ '{ print $1 }' |
+		sort -u
+}
+
+do_list() {
+	sys=$1
+	load_tree || return 1
+	grep -E "^${sys}/${RES}/[^/]+/.+\.(png|jpg|jpeg)$" "$PATHS" | sort
+}
+
+download_repo_file() {
+	src=$1
+	dst=$2
+	if [ -n "${ZLYME_OVERLAYS_RAW:-}" ]; then
+		[ -f "$ZLYME_OVERLAYS_RAW/$src" ] || return 1
+		cp "$ZLYME_OVERLAYS_RAW/$src" "$dst"
+		return 0
+	fi
+	url="${RAW_BASE}/$(printf '%s\n' "$src" | sed 's# #%20#g')"
+	curl_get "$url" "$dst.tmp" || return 1
+	mv "$dst.tmp" "$dst"
+}
+
+do_preview() {
+	src=$1
+	dst=$2
+	safe_repo_path "$src" || return 1
+	download_repo_file "$src" "$dst"
+}
+
+expand_tags() {
+	sys=$1
+	case "$sys" in
+	GBA) cands="GBA MGBA GPSP VBA VBANEXT" ;;
+	GB) cands="GB GAMBATTE SAMEBOY MGB" ;;
+	GBC) cands="GBC GAMBATTE SAMEBOY MGB" ;;
+	FC) cands="FC NES FCEUMM NESTOPIA QUICKNES" ;;
+	SFC) cands="SFC SNES SNES9X SUPA" ;;
+	MD) cands="MD GEN GENESIS PICODRIVE BLASTEM" ;;
+	PS) cands="PS PSX PCSXREARMED DUCKSTATION SWANSTATION" ;;
+	*) cands=$sys ;;
+	esac
+	active=
+	roots=/storage
+	[ -f "$LIBS" ] && roots=$(cat "$LIBS")
+	for c in $cands; do
+		found=0
+		for root in $roots; do
+			[ -n "$root" ] || continue
+			for d in "$root/Roms/"*"($c)"; do
+				[ -d "$d" ] && found=1
+			done
+		done
+		[ "$found" = 1 ] && active="$active $c"
+	done
+	active=${active# }
+	[ -n "$active" ] || active=$sys
+	printf '%s\n' "$active"
+}
+
+do_folders() {
+	sys=$1
+	tags=$(expand_tags "$sys")
+	roots=/storage
+	[ -f "$LIBS" ] && roots=$(cat "$LIBS")
+	printf '%s\n' "$roots" | while IFS= read -r root; do
+		[ -n "$root" ] || continue
+		for tag in $tags; do
+			for d in "$root/Roms/"*"($tag)"; do
+				[ -d "$d" ] && printf '%s\n' "$d"
+			done
+		done
+	done | awk 'NF && !seen[$0]++'
+}
+
+dest_stem() {
+	printf '%s\n' "$1" | sed -E 's#^[^/]+/[^/]+/##' | sed 's#/#_#g' |
+		sed -E 's/\.(png|PNG|jpg|JPG|jpeg|JPEG)$//'
+}
+
+library_of() {
+	content=$1
+	roots=/storage
+	[ -f "$LIBS" ] && roots=$(cat "$LIBS")
+	for root in $roots; do
+		case "$content" in
+		"$root" | "$root"/*)
+			printf '%s\n' "$root"
+			return
+			;;
+		esac
+	done
+	case "$content" in
+	/mnt/sd2 | /mnt/sd2/*) printf '%s\n' /mnt/sd2 ;;
+	/mnt/media/*/*) printf '%s\n' "$content" | awk -F/ '{ print "/" $2 "/" $3 "/" $4 }' ;;
+	*) printf '%s\n' /storage ;;
+	esac
+}
+
+do_install() {
+	src=$1
+	content=$2
+	safe_repo_path "$src" || return 1
+	[ -d "$content" ] || return 1
+	load_tree || return 1
+	grep -Fxq "$src" "$PATHS" || return 1
+	sys=$(printf '%s\n' "$src" | awk -F/ '{ print $1 }')
+	base=$(basename "$src")
+	ext=${base##*.}
+	stem=${base%.*}
+	unique=$(dest_stem "$src")
+	cfg_src=$(dirname "$src")/"${stem}.cfg"
+	grep -Fxq "$cfg_src" "$PATHS" || cfg_src=
+	library=$(library_of "$content")
+	tag=$(expand_tags "$sys" | awk '{ print $1 }')
+	[ -n "$tag" ] || tag=$sys
+	dest="$library/Overlays/$tag"
+	mkdir -p "$dest" || return 1
+	png="$dest/${unique}.${ext}"
+	cfg="$dest/${unique}.cfg"
+	download_repo_file "$src" "$png" || return 1
+	if [ -n "$cfg_src" ] && download_repo_file "$cfg_src" "$cfg"; then
+		escaped=$(printf '%s\n' "$(basename "$png")" | sed -e 's/[\/&]/\\&/g')
+		sed -E "s|^([[:space:]]*overlay[0-9]+_overlay[[:space:]]*=[[:space:]]*).*$|\1${escaped}|" \
+			"$cfg" >"${cfg}.tmp" && mv "${cfg}.tmp" "$cfg"
+	else
+		cat >"$cfg" <<EOF
+overlays = 1
+overlay0_overlay = $(basename "$png")
+overlay0_full_screen = true
+overlay0_descs = 0
+EOF
+	fi
+	assign_cfg="$library/.zlyme/overlays/$(printf '%s' "$content" | tr '/ ' '__').cfg"
+	if [ -x "$OVERLAY" ]; then
+		"$OVERLAY" write-cfg "$assign_cfg" "$cfg" || return 1
+		"$OVERLAY" assign "$content" "$assign_cfg" || return 1
+	fi
+	printf 'installed %s\n' "$content"
+}
+
+case "${1:-}" in
+systems) do_systems ;;
+list) [ -n "${2:-}" ] || exit 2; do_list "$2" ;;
+preview) [ -n "${2:-}" ] && [ -n "${3:-}" ] || exit 2; do_preview "$2" "$3" ;;
+folders) [ -n "${2:-}" ] || exit 2; do_folders "$2" ;;
+install) [ -n "${2:-}" ] && [ -n "${3:-}" ] || exit 2; do_install "$2" "$3" ;;
+*)
+	echo "usage: $0 {systems|list SYSTEM|preview PATH DEST|folders SYSTEM|install PATH DIR}" >&2
+	exit 2
+	;;
+esac

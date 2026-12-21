@@ -1,5 +1,6 @@
 #include "tool_menu.h"
 #include "launch_record.h"
+#include "os_status.h"
 #include "shell_tools.h"
 
 #include <algorithm>
@@ -25,7 +26,7 @@ std::vector<Row> rows() {
         {"RetroArch", executable("/usr/bin/ra-run")},
         {"PortMaster", executable("/usr/bin/portmaster")},
         {"USB Transfer", usb_transfer_available()},
-        {"Overlays", executable("/usr/bin/minui-list") && executable("/usr/bin/minui-presenter")},
+        {"Overlays", executable(status_tool("zlyme-overlays").c_str())},
         {"ZcrapeGoat", executable("/usr/lib/zlyme/zcrapegoat/zcrapegoat")},
         {"Moonlight", executable("/usr/bin/moonlight")},
         {"Music Player", executable("/usr/lib/zlyme/music-player/musicplayer.elf")},
