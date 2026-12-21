@@ -390,7 +390,8 @@ bool markup_ok(std::string_view bytes) {
                 value = rest.substr(0, end);
                 rest.remove_prefix(end + 1);
             }
-            if (contains_ci(attr, "on") && attr.size() > 2)
+            if (attr.size() > 2 && (attr[0] == 'o' || attr[0] == 'O') &&
+                (attr[1] == 'n' || attr[1] == 'N'))
                 return false;
             if (attr == "data-event" || contains_ci(value, "javascript:"))
                 return false;

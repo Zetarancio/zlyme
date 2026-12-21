@@ -113,6 +113,39 @@ TextResult collection_add(const std::string& owner, const std::string& name, con
     return publish_bytes(path, body, ".collection.XXXXXX", true, false, false, nullptr, error);
 }
 
+bool collection_line_at(const std::string& owner, const std::string& name, int index, std::string* line) {
+    if (!collection_name_ok(name) || index < 0 || line == nullptr)
+        return false;
+    std::string body;
+    if (read_regular(file_for(owner, name), &body, kMaxBytes) != TextRead::Ok)
+        return false;
+    int row = 0;
+    std::string current;
+    auto take = [&](bool last) {
+        if (!current.empty() && current.back() == '\r')
+            current.pop_back();
+        if (current.empty() && !last)
+            return false;
+        if (current.empty())
+            return false;
+        if (row == index) {
+            *line = current;
+            return true;
+        }
+        ++row;
+        current.clear();
+        return false;
+    };
+    for (char ch : body) {
+        if (ch == '\n') {
+            if (take(false))
+                return true;
+        } else
+            current.push_back(ch);
+    }
+    return take(true);
+}
+
 TextResult collection_remove_at(const std::string& owner, const std::string& name, int index,
                                 const std::string& expected_line, std::string* error) {
     if (!collection_name_ok(name) || index < 0 || expected_line.empty()) {
@@ -131,15 +164,19 @@ TextResult collection_remove_at(const std::string& owner, const std::string& nam
     int row = 0;
     std::string current;
     bool removed = false;
+    bool changed = false;
     auto flush = [&](bool last) {
+        if (changed)
+            return;
         if (!current.empty() && current.back() == '\r')
             current.pop_back();
-        if (current.empty() && !last)
+        if (current.empty() && !last) {
+            next.push_back('\n');
             return;
+        }
         if (!removed && row == index) {
             if (current != expected_line) {
-                removed = false;
-                row = -2;
+                changed = true;
                 current.clear();
                 return;
             }
@@ -163,9 +200,9 @@ TextResult collection_remove_at(const std::string& owner, const std::string& nam
     }
     if (!current.empty())
         flush(true);
-    if (row == -2 || !removed) {
+    if (changed || !removed) {
         if (error)
-            *error = row == -2 ? "collection row changed" : "collection row missing";
+            *error = changed ? "collection row changed" : "collection row missing";
         return TextResult::Rejected;
     }
     return publish_bytes(path, next, ".collection.XXXXXX", true, false, false, nullptr, error);

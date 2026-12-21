@@ -65,6 +65,8 @@ struct CollectionEntry {
     std::string library;
     std::string relative;
     std::string name;
+    // Exact collection-file line, including an absolute or missing path.
+    std::string line;
     bool missing = false;
     bool ambiguous = false;
 };

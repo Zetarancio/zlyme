@@ -780,6 +780,7 @@ LibraryView scan_libraries(const std::string& registry, const std::string& gener
                 CollectionEntry entry;
                 entry.collection = collection;
                 entry.owner = root.path;
+                entry.line = line;
                 if (volumes.kind == SidecarKind::Present) {
                     const auto owned = volumes.ids.find(root.path);
                     if (owned != volumes.ids.end())

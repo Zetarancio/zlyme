@@ -550,6 +550,25 @@ PY
 	printf 'theme\tescape\nfont\tatkinson\nweight\tbold\npalette\ttheme\nrecents\ton\nfolder-backgrounds\ton\nprompts\ttext\nend\n' > "$work/appearance.tsv"
 	printf '%s\n' 'wait screen=library ready=1 theme=default' quit > "$f/escape"
 	run_script features-escape "$f/SD1" "$f/libs" "$f/gen" "$f/vol" "$f/escape" key
+	mkdir -p "$work/themes/dupid"
+	cp "$ROOT/package/system/zlyme-ui/theme/fixtures/harbor/"* "$work/themes/dupid/"
+	printf 'id=dupid\nname=Dup\nauthor=Zlyme contributors\nlicense=MIT\ntheme_api=1\nlayout=custom\nbadge=none\n' > "$work/themes/dupid/theme.manifest"
+	python3 - "$work/themes/dupid/shell.rml" <<'PY'
+from pathlib import Path
+import sys
+path = Path(sys.argv[1])
+path.write_text(path.read_text().replace('id="stage"', 'id="rail"', 1))
+PY
+	printf 'theme\tdupid\nfont\tatkinson\nweight\tbold\npalette\ttheme\nrecents\ton\nfolder-backgrounds\ton\nprompts\ttext\nend\n' > "$work/appearance.tsv"
+	printf '%s\n' 'wait screen=library ready=1 theme=default' quit > "$f/dupid"
+	run_script features-dupid "$f/SD1" "$f/libs" "$f/gen" "$f/vol" "$f/dupid" key
+	mkdir -p "$work/themes/cssabs"
+	cp "$ROOT/package/system/zlyme-ui/theme/fixtures/harbor/"* "$work/themes/cssabs/"
+	printf 'id=cssabs\nname=CssAbs\nauthor=Zlyme contributors\nlicense=MIT\ntheme_api=1\nlayout=custom\nbadge=none\n' > "$work/themes/cssabs/theme.manifest"
+	printf '\nbody { background-image: url(/etc/passwd); }\n' >> "$work/themes/cssabs/shell.rcss"
+	printf 'theme\tcssabs\nfont\tatkinson\nweight\tbold\npalette\ttheme\nrecents\ton\nfolder-backgrounds\ton\nprompts\ttext\nend\n' > "$work/appearance.tsv"
+	printf '%s\n' 'wait screen=library ready=1 theme=default' quit > "$f/cssabs"
+	run_script features-cssabs "$f/SD1" "$f/libs" "$f/gen" "$f/vol" "$f/cssabs" key
 
 	# Favorites use the existing collection file and keep the ROM.
 	cat > "$f/favorite" <<EOF
@@ -569,6 +588,85 @@ EOF
 	grep -F 'Roms/Game Boy (GB)/0 Start.gb' "$f/SD1/Collections/Favorites.txt" ||
 		fail "favorite was not written to the library collection"
 	[ -f "$f/SD1/Roms/Game Boy (GB)/0 Start.gb" ] || fail "favorite write removed the ROM"
+
+	# Confirm rechecks the stored line, including an absolute path, and fails closed on edit.
+	printf '%s\n' "$f/SD1/Roms/Game Boy (GB)/0 Start.gb" > "$f/SD1/Collections/Favorites.txt"
+	cat > "$f/unfav" <<EOF
+wait screen=library ready=1
+key confirm
+wait screen=collections
+key confirm
+wait screen=collection
+key confirm
+wait screen=details
+key aux
+wait picker=confirm
+key confirm
+wait picker=none
+quit
+EOF
+	run_script features-unfav "$f/SD1" "$f/libs" "$f/gen" "$f/vol" "$f/unfav" key
+	grep -Fq '0 Start.gb' "$f/SD1/Collections/Favorites.txt" &&
+		fail "absolute favorite line was not removed"
+	[ -f "$f/SD1/Roms/Game Boy (GB)/0 Start.gb" ] || fail "favorite removal deleted the ROM"
+	printf '%s\n' 'Roms/Game Boy (GB)/0 Start.gb' 'Roms/Game Boy (GB)/Élan.gb' > "$f/SD1/Collections/Favorites.txt"
+	cat > "$f/unfav-edit" <<EOF
+wait screen=library ready=1
+key confirm
+wait screen=collections
+key confirm
+wait screen=collection
+key confirm
+wait screen=details
+key aux
+wait picker=confirm
+shell printf '%s\n' 'Roms/Game Boy (GB)/Élan.gb' > "\$CARD/Collections/Favorites.txt"
+key confirm
+wait picker=confirm
+quit
+EOF
+	run_script features-unfav-edit "$f/SD1" "$f/libs" "$f/gen" "$f/vol" "$f/unfav-edit" key
+	grep -qx 'Roms/Game Boy (GB)/Élan.gb' "$f/SD1/Collections/Favorites.txt" ||
+		fail "an edited favorite line was removed"
+	printf '%s\n' 'Roms/Game Boy (GB)/0 Start.gb' > "$f/SD1/Collections/Favorites.txt"
+	cat > "$f/unfav-vol" <<EOF
+wait screen=library ready=1
+key confirm
+wait screen=collections
+key confirm
+wait screen=collection
+key confirm
+wait screen=details
+key aux
+wait picker=confirm
+shell printf '%s\t%s\n' "\$CARD" uuid-replaced > "\$VOL"
+key confirm
+wait picker=confirm
+quit
+EOF
+	run_script features-unfav-vol "$f/SD1" "$f/libs" "$f/gen" "$f/vol" "$f/unfav-vol" key
+	grep -Fq '0 Start.gb' "$f/SD1/Collections/Favorites.txt" ||
+		fail "a replaced volume still removed the favorite"
+	printf '%s\t%s\n' "$f/SD1" uuid-a "$f/SD2" uuid-b > "$f/vol"
+	chmod 555 "$f/SD1/Collections"
+	cat > "$f/unfav-fail" <<EOF
+wait screen=library ready=1
+key confirm
+wait screen=collections
+key confirm
+wait screen=collection
+key confirm
+wait screen=details
+key aux
+wait picker=confirm
+key confirm
+wait picker=confirm
+quit
+EOF
+	run_script features-unfav-fail "$f/SD1" "$f/libs" "$f/gen" "$f/vol" "$f/unfav-fail" key
+	chmod 755 "$f/SD1/Collections"
+	grep -Fq '0 Start.gb' "$f/SD1/Collections/Favorites.txt" ||
+		fail "a failed favorite publication removed the line"
 
 	# Search context survives a launch return when the catalog identity still matches.
 	printf 'query=elan\nrow=1\nlibrary=%s\nrelative=Roms/Game Boy (GB)/Élan.gb\nvolume=uuid-b\norigin_screen=2\norigin_row=-1\norigin_focus=1\norigin_system=0\norigin_place=2\norigin_tag=GB\norigin_held=1\n' "$f/SD2" > "$work/ui-search"

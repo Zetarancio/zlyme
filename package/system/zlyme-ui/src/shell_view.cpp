@@ -1755,6 +1755,8 @@ struct GamesNavigation {
     std::string confirm_name;
     int confirm_index = -1;
     std::string confirm_line;
+    std::string confirm_owner_volume;
+    std::string confirm_volume;
     GameRow confirm_game;
     Model origin;
     std::uint64_t origin_serial = 0;
@@ -1897,14 +1899,37 @@ bool games_action(Action action) {
             return true;
         std::string error;
         TextResult published = TextResult::Rejected;
+        const std::string live_owner =
+            volume_id_of(library_volumes_path(registry_path()), nav.confirm_owner);
+        std::string live_line;
+        const bool line_ok = nav.confirm_index < 0 ||
+                             collection_line_at(nav.confirm_owner, nav.confirm_name, nav.confirm_index,
+                                                &live_line);
+        if (nav.confirm_index >= 0 &&
+            (live_owner != nav.confirm_owner_volume || !line_ok || live_line != nav.confirm_line)) {
+            nav.confirm_text = "Collection changed. The ROM and saves stay.";
+            return true;
+        }
+        if (nav.confirm_index >= 0 && !nav.confirm_volume.empty()) {
+            const std::string live_game =
+                volume_id_of(library_volumes_path(registry_path()), nav.confirm_game.library);
+            if (live_game != nav.confirm_volume) {
+                nav.confirm_text = "Collection changed. The ROM and saves stay.";
+                return true;
+            }
+        }
         if (nav.confirm_index >= 0)
             published = collection_remove_at(nav.confirm_owner, nav.confirm_name, nav.confirm_index,
                                              nav.confirm_line, &error);
         else
             published = collection_add(nav.confirm_owner, nav.confirm_name, nav.confirm_game, &error);
-        nav.confirm = false;
-        if (published == TextResult::Published || published == TextResult::Uncertain)
+        if (published == TextResult::Published || published == TextResult::Uncertain) {
+            nav.confirm = false;
             library_retry = true;
+            return true;
+        }
+        nav.confirm_text = error.empty() ? "Collection was not saved. The ROM and saves stay."
+                                         : error + ". The ROM and saves stay.";
         return true;
     }
     if (nav.keyboard.active()) {
@@ -2006,43 +2031,58 @@ bool games_action(Action action) {
             nav.confirm_name = name;
             nav.confirm_index = model.collection_row;
             nav.confirm_line.clear();
+            nav.confirm_owner_volume.clear();
+            nav.confirm_volume.clear();
+            nav.confirm_game = GameRow{};
             int seen = 0;
             for (const auto& entry : library_view.collections) {
                 if (entry.owner != owner || entry.collection != name)
                     continue;
                 if (seen == model.collection_row) {
-                    if (entry.missing || entry.ambiguous)
-                        nav.confirm_line = entry.name;
-                    else {
-                        GameRow game;
-                        game.library = entry.library;
-                        game.relative = entry.relative;
-                        game.path = entry.library + "/" + entry.relative;
-                        nav.confirm_line = collection_line_for(game, owner);
-                    }
+                    nav.confirm_line = entry.line;
+                    nav.confirm_owner_volume = entry.owner_volume;
+                    nav.confirm_volume = entry.volume_id;
+                    nav.confirm_game.library = entry.library;
+                    nav.confirm_game.relative = entry.relative;
+                    nav.confirm_game.volume_id = entry.volume_id;
                     break;
                 }
                 ++seen;
             }
-            if (nav.confirm_line.empty())
+            if (nav.confirm_line.empty() &&
+                !collection_line_at(owner, name, model.collection_row, &nav.confirm_line))
                 return true;
+            if (nav.confirm_owner_volume.empty())
+                nav.confirm_owner_volume =
+                    volume_id_of(library_volumes_path(registry_path()), owner);
             nav.confirm_text = "Remove from " + name + "? The ROM and saves stay.";
         } else if (collection_contains(library_view, game->library, kFavoritesName, *game)) {
             nav.confirm_name = kFavoritesName;
             nav.confirm_index = 0;
+            nav.confirm_line.clear();
+            nav.confirm_owner_volume.clear();
+            nav.confirm_volume = game->volume_id;
+            nav.confirm_game = *game;
             // Find the matching Favorites row so removal keeps other lines.
             int index = 0;
             for (const auto& entry : library_view.collections) {
                 if (entry.owner != game->library || entry.collection != kFavoritesName)
                     continue;
                 if (!entry.missing && !entry.ambiguous && entry.library == game->library &&
-                    entry.relative == game->relative) {
+                    entry.relative == game->relative && entry.volume_id == game->volume_id) {
                     nav.confirm_index = index;
+                    nav.confirm_line = entry.line;
+                    nav.confirm_owner_volume = entry.owner_volume;
                     break;
                 }
                 ++index;
             }
-            nav.confirm_line = collection_line_for(*game, game->library);
+            if (nav.confirm_line.empty() &&
+                !collection_line_at(game->library, kFavoritesName, nav.confirm_index, &nav.confirm_line))
+                return true;
+            if (nav.confirm_owner_volume.empty())
+                nav.confirm_owner_volume =
+                    volume_id_of(library_volumes_path(registry_path()), game->library);
             nav.confirm_text = "Remove from Favorites? The ROM and saves stay.";
         } else {
             nav.confirm_name = kFavoritesName;
