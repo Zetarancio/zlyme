@@ -17,6 +17,11 @@ std::string collection_line_for(const GameRow& game, const std::string& owner);
 
 TextResult collection_add(const std::string& owner, const std::string& name, const GameRow& game,
                           std::string* error = nullptr);
+// Re-read the live file immediately before publish. A changed selected
+// row and an unrelated file edit stay distinct failures.
+TextResult collection_add_checked(const std::string& owner, const std::string& name, const GameRow& game,
+                                  const std::string& expected_owner_volume,
+                                  const std::string& expected_game_volume, std::string* error = nullptr);
 bool collection_line_at(const std::string& owner, const std::string& name, int index, std::string* line);
 TextResult collection_remove_at(const std::string& owner, const std::string& name, int index,
                                 const std::string& expected_line, std::string* error = nullptr);

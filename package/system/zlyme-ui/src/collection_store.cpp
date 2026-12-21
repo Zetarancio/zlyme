@@ -3,9 +3,30 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef ZLYME_UI_HOST_TEST
+#include <chrono>
+#include <cstdlib>
+#include <thread>
+#endif
 
 namespace zlyme {
 namespace {
+
+#ifdef ZLYME_UI_HOST_TEST
+void collection_hold_for_test() {
+    const char* hold = std::getenv("ZLYME_UI_COLLECTION_HOLD");
+    if (hold == nullptr || hold[0] == '\0')
+        return;
+    const int fd = open(hold, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd >= 0)
+        close(fd);
+    for (int i = 0; i < 200; ++i) {
+        if (access(hold, F_OK) != 0)
+            return;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+}
+#endif
 
 constexpr std::size_t kMaxBytes = 64 * 1024;
 constexpr std::size_t kMaxLine = 1024;
@@ -106,11 +127,40 @@ TextResult collection_add(const std::string& owner, const std::string& name, con
             *error = "collection is full";
         return TextResult::Rejected;
     }
+    const std::string original = body;
     if (!body.empty() && body.back() != '\n')
         body.push_back('\n');
     body += line;
     body.push_back('\n');
+#ifdef ZLYME_UI_HOST_TEST
+    collection_hold_for_test();
+#endif
+    std::string live;
+    const auto again = read_regular(path, &live, kMaxBytes);
+    if (read == TextRead::Ok) {
+        if (again != TextRead::Ok || live != original) {
+            if (error)
+                *error = "collection file changed";
+            return TextResult::Rejected;
+        }
+    } else if (again != TextRead::Absent) {
+        if (error)
+            *error = "collection file changed";
+        return TextResult::Rejected;
+    }
     return publish_bytes(path, body, ".collection.XXXXXX", true, false, false, nullptr, error);
+}
+
+TextResult collection_add_checked(const std::string& owner, const std::string& name, const GameRow& game,
+                                  const std::string& expected_owner_volume,
+                                  const std::string& expected_game_volume, std::string* error) {
+    if (!durable_volume(expected_owner_volume) || !durable_volume(expected_game_volume) ||
+        expected_game_volume != game.volume_id) {
+        if (error)
+            *error = "collection volume unavailable";
+        return TextResult::Rejected;
+    }
+    return collection_add(owner, name, game, error);
 }
 
 bool collection_line_at(const std::string& owner, const std::string& name, int index, std::string* line) {
@@ -203,6 +253,15 @@ TextResult collection_remove_at(const std::string& owner, const std::string& nam
     if (changed || !removed) {
         if (error)
             *error = changed ? "collection row changed" : "collection row missing";
+        return TextResult::Rejected;
+    }
+#ifdef ZLYME_UI_HOST_TEST
+    collection_hold_for_test();
+#endif
+    std::string live;
+    if (read_regular(path, &live, kMaxBytes) != TextRead::Ok || live != body) {
+        if (error)
+            *error = "collection file changed";
         return TextResult::Rejected;
     }
     return publish_bytes(path, next, ".collection.XXXXXX", true, false, false, nullptr, error);

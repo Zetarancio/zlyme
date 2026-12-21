@@ -1910,19 +1910,28 @@ bool games_action(Action action) {
             nav.confirm_text = "Collection changed. The ROM and saves stay.";
             return true;
         }
-        if (nav.confirm_index >= 0 && !nav.confirm_volume.empty()) {
+        if (!durable_volume(live_owner) || live_owner != nav.confirm_owner_volume) {
+            nav.confirm_text = "Collection changed. The ROM and saves stay.";
+            return true;
+        }
+        if (!nav.confirm_volume.empty()) {
             const std::string live_game =
                 volume_id_of(library_volumes_path(registry_path()), nav.confirm_game.library);
-            if (live_game != nav.confirm_volume) {
+            if (!durable_volume(live_game) || live_game != nav.confirm_volume) {
                 nav.confirm_text = "Collection changed. The ROM and saves stay.";
                 return true;
             }
+        }
+        if (nav.confirm_index < 0 && !durable_volume(nav.confirm_volume)) {
+            nav.confirm_text = "Collection changed. The ROM and saves stay.";
+            return true;
         }
         if (nav.confirm_index >= 0)
             published = collection_remove_at(nav.confirm_owner, nav.confirm_name, nav.confirm_index,
                                              nav.confirm_line, &error);
         else
-            published = collection_add(nav.confirm_owner, nav.confirm_name, nav.confirm_game, &error);
+            published = collection_add_checked(nav.confirm_owner, nav.confirm_name, nav.confirm_game,
+                                               nav.confirm_owner_volume, nav.confirm_volume, &error);
         if (published == TextResult::Published || published == TextResult::Uncertain) {
             nav.confirm = false;
             library_retry = true;
@@ -2087,9 +2096,27 @@ bool games_action(Action action) {
         } else {
             nav.confirm_name = kFavoritesName;
             nav.confirm_index = -1;
-            const auto published = collection_add(game->library, kFavoritesName, *game, nullptr);
+            nav.confirm_game = *game;
+            nav.confirm_owner = game->library;
+            nav.confirm_volume = game->volume_id;
+            nav.confirm_owner_volume =
+                volume_id_of(library_volumes_path(registry_path()), game->library);
+            const std::string live_game =
+                volume_id_of(library_volumes_path(registry_path()), game->library);
+            if (!durable_volume(nav.confirm_owner_volume) || live_game != game->volume_id) {
+                nav.confirm = true;
+                nav.confirm_text = "Collection changed. The ROM and saves stay.";
+                return true;
+            }
+            const auto published =
+                collection_add_checked(game->library, kFavoritesName, *game, nav.confirm_owner_volume,
+                                       game->volume_id, nullptr);
             if (published == TextResult::Published || published == TextResult::Uncertain)
                 library_retry = true;
+            else {
+                nav.confirm = true;
+                nav.confirm_text = "Collection was not saved. The ROM and saves stay.";
+            }
             return true;
         }
         nav.confirm = true;

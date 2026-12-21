@@ -588,6 +588,22 @@ EOF
 	grep -F 'Roms/Game Boy (GB)/0 Start.gb' "$f/SD1/Collections/Favorites.txt" ||
 		fail "favorite was not written to the library collection"
 	[ -f "$f/SD1/Roms/Game Boy (GB)/0 Start.gb" ] || fail "favorite write removed the ROM"
+	rm -f "$f/SD1/Collections/Favorites.txt"
+	cat > "$f/fav-swap" <<EOF
+wait screen=library ready=1
+key confirm
+wait screen=games
+key confirm
+wait screen=details
+shell printf '%s\t%s\n' "\$CARD" uuid-replaced > "\$VOL"
+key aux
+wait picker=confirm
+quit
+EOF
+	run_script features-fav-swap "$f/SD1" "$f/libs" "$f/gen" "$f/vol" "$f/fav-swap" key
+	[ ! -f "$f/SD1/Collections/Favorites.txt" ] ||
+		fail "a replaced volume still wrote a favorite"
+	printf '%s\t%s\n' "$f/SD1" uuid-a "$f/SD2" uuid-b > "$f/vol"
 
 	# Confirm rechecks the stored line, including an absolute path, and fails closed on edit.
 	printf '%s\n' "$f/SD1/Roms/Game Boy (GB)/0 Start.gb" > "$f/SD1/Collections/Favorites.txt"
@@ -648,6 +664,30 @@ EOF
 	grep -Fq '0 Start.gb' "$f/SD1/Collections/Favorites.txt" ||
 		fail "a replaced volume still removed the favorite"
 	printf '%s\t%s\n' "$f/SD1" uuid-a "$f/SD2" uuid-b > "$f/vol"
+	printf '%s\n' 'Roms/Game Boy (GB)/0 Start.gb' 'Roms/Game Boy (GB)/Élan.gb' > "$f/SD1/Collections/Favorites.txt"
+	hold=$f/collection-hold
+	rm -f "$hold"
+	cat > "$f/unfav-race" <<EOF
+wait screen=library ready=1
+key confirm
+wait screen=collections
+key confirm
+wait screen=collection
+key confirm
+wait screen=details
+key aux
+wait picker=confirm
+shell ( while [ ! -f "\$ZLYME_UI_COLLECTION_HOLD" ]; do sleep 0.05; done; printf '%s\n' 'Roms/Game Boy (GB)/0 Start.gb' 'Roms/Game Boy (GB)/Élan.gb' 'missing-keep.bin' > "\$CARD/Collections/Favorites.txt"; rm -f "\$ZLYME_UI_COLLECTION_HOLD" ) &
+key confirm
+wait picker=confirm
+quit
+EOF
+	HOLD=$hold ZLYME_UI_COLLECTION_HOLD=$hold \
+		run_script features-unfav-race "$f/SD1" "$f/libs" "$f/gen" "$f/vol" "$f/unfav-race" key
+	grep -qx 'missing-keep.bin' "$f/SD1/Collections/Favorites.txt" ||
+		fail "an unrelated collection edit was overwritten"
+	grep -Fq '0 Start.gb' "$f/SD1/Collections/Favorites.txt" ||
+		fail "a concurrent collection edit removed the selected line"
 	chmod 555 "$f/SD1/Collections"
 	cat > "$f/unfav-fail" <<EOF
 wait screen=library ready=1
