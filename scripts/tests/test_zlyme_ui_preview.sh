@@ -15,7 +15,6 @@ fi
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-ln -s "$work/elsewhere" "$ROOT/.cache/zlyme-ui-host-link-test" 2>/dev/null || true
 if ZLYME_UI_HOST_CACHE="$work/outside" "$PREVIEW" --reset --print-renderer >/dev/null 2>&1; then
 	fail "preview accepted a cache root outside the allowed directory"
 fi
@@ -71,6 +70,5 @@ if HOME="$fake/empty" env -u LD_LIBRARY_PATH -u PKG_CONFIG_PATH \
 	fail "an absent private prefix was accepted"
 fi
 rm -rf "$fake"
-rm -f "$ROOT/.cache/zlyme-ui-host-link-test"
 
 echo "preview launcher ok"
