@@ -46,6 +46,20 @@ bool line_matches(const std::string& line, const GameRow& game, const std::strin
     return game.library == owner && game.relative == line;
 }
 
+bool volumes_match(const std::string& volumes_file, const std::string& owner,
+                   const std::string& game_library, const std::string& expected_owner,
+                   const std::string& expected_game) {
+    if (volumes_file.empty())
+        return true;
+    const std::string live_owner = volume_id_of(volumes_file, owner);
+    if (!durable_volume(live_owner) || live_owner != expected_owner)
+        return false;
+    if (expected_game.empty())
+        return true;
+    const std::string live_game = volume_id_of(volumes_file, game_library.empty() ? owner : game_library);
+    return durable_volume(live_game) && live_game == expected_game;
+}
+
 }  // namespace
 
 bool collection_name_ok(const std::string& name) {
@@ -74,7 +88,9 @@ bool collection_contains(const LibraryView& view, const std::string& owner, cons
 }
 
 TextResult collection_add(const std::string& owner, const std::string& name, const GameRow& game,
-                          std::string* error) {
+                          std::string* error, const std::string& volumes_file,
+                          const std::string& expected_owner_volume,
+                          const std::string& expected_game_volume) {
     if (!collection_name_ok(name) || owner.empty() || owner.front() != '/' || game.relative.empty()) {
         if (error)
             *error = "invalid collection";
@@ -148,19 +164,39 @@ TextResult collection_add(const std::string& owner, const std::string& name, con
             *error = "collection file changed";
         return TextResult::Rejected;
     }
+    if (!volumes_match(volumes_file, owner, game.library, expected_owner_volume, expected_game_volume)) {
+        if (error)
+            *error = "collection volume unavailable";
+        return TextResult::Rejected;
+    }
     return publish_bytes(path, body, ".collection.XXXXXX", true, false, false, nullptr, error);
 }
 
 TextResult collection_add_checked(const std::string& owner, const std::string& name, const GameRow& game,
                                   const std::string& expected_owner_volume,
-                                  const std::string& expected_game_volume, std::string* error) {
+                                  const std::string& expected_game_volume, std::string* error,
+                                  const std::string& volumes_file) {
     if (!durable_volume(expected_owner_volume) || !durable_volume(expected_game_volume) ||
         expected_game_volume != game.volume_id) {
         if (error)
             *error = "collection volume unavailable";
         return TextResult::Rejected;
     }
-    return collection_add(owner, name, game, error);
+    if (!volumes_match(volumes_file, owner, game.library, expected_owner_volume, expected_game_volume)) {
+        if (error)
+            *error = "collection volume unavailable";
+        return TextResult::Rejected;
+    }
+    const auto added = collection_add(owner, name, game, error, volumes_file, expected_owner_volume,
+                                      expected_game_volume);
+    if (added != TextResult::Published && added != TextResult::Uncertain)
+        return added;
+    if (!volumes_match(volumes_file, owner, game.library, expected_owner_volume, expected_game_volume)) {
+        if (error)
+            *error = "collection volume unavailable";
+        return TextResult::Uncertain;
+    }
+    return added;
 }
 
 bool collection_line_at(const std::string& owner, const std::string& name, int index, std::string* line) {
@@ -197,7 +233,9 @@ bool collection_line_at(const std::string& owner, const std::string& name, int i
 }
 
 TextResult collection_remove_at(const std::string& owner, const std::string& name, int index,
-                                const std::string& expected_line, std::string* error) {
+                                const std::string& expected_line, std::string* error,
+                                const std::string& volumes_file, const std::string& expected_owner_volume,
+                                const std::string& expected_game_volume, const std::string& game_library) {
     if (!collection_name_ok(name) || index < 0 || expected_line.empty()) {
         if (error)
             *error = "invalid collection";
@@ -264,7 +302,20 @@ TextResult collection_remove_at(const std::string& owner, const std::string& nam
             *error = "collection file changed";
         return TextResult::Rejected;
     }
-    return publish_bytes(path, next, ".collection.XXXXXX", true, false, false, nullptr, error);
+    if (!volumes_match(volumes_file, owner, game_library, expected_owner_volume, expected_game_volume)) {
+        if (error)
+            *error = "collection volume unavailable";
+        return TextResult::Rejected;
+    }
+    const auto published = publish_bytes(path, next, ".collection.XXXXXX", true, false, false, nullptr, error);
+    if (published != TextResult::Published && published != TextResult::Uncertain)
+        return published;
+    if (!volumes_match(volumes_file, owner, game_library, expected_owner_volume, expected_game_volume)) {
+        if (error)
+            *error = "collection volume unavailable";
+        return TextResult::Uncertain;
+    }
+    return published;
 }
 
 }  // namespace zlyme
