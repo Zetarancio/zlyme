@@ -178,7 +178,19 @@ do_scan() {
 	hci=${ZLYME_BT_HCI:-/sys/class/bluetooth/hci0}
 	[ -d "$hci" ] || return 1
 	_btctl=${ZLYME_BT_CTL:-bluetoothctl}
-	timeout 2 "$_btctl" scan on >/dev/null 2>&1 || return 1
+	# BlueZ 5.88 leaves a successful noninteractive "scan on" running.
+	# timeout 124 is that path. An immediate failure is not a finished scan.
+	_scan_rc=0
+	_scan_out=$(timeout 2 "$_btctl" scan on 2>&1) || _scan_rc=$?
+	if printf '%s\n' "$_scan_out" | grep -q 'Failed to'; then
+		return 1
+	fi
+	if [ "$_scan_rc" -ne 0 ] && [ "$_scan_rc" -ne 124 ]; then
+		return 1
+	fi
+	if [ "$_scan_rc" -eq 124 ] && ! printf '%s\n' "$_scan_out" | grep -q 'Discovery started'; then
+		return 1
+	fi
 	sleep 6
 	timeout 2 "$_btctl" scan off >/dev/null 2>&1 || true
 	do_devices

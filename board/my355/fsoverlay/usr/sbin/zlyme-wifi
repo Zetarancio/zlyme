@@ -290,7 +290,10 @@ do_connect_psk() {
 		echo "zlyme-wifi: passphrase must be 8-63 characters" >&2
 		return 1
 	}
-	do_connect "$ssid" "$psk"
+	if ! do_connect "$ssid" "$psk"; then
+		psk=
+		return 1
+	fi
 	psk=
 }
 
