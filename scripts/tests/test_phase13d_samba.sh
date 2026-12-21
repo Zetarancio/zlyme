@@ -312,6 +312,8 @@ fi
 h1=$(hash_of "$store")
 [ "$h1" != "$h0" ] || fail "password did not change"
 grep -q "$h1" "$ZLYME_SAMBA_RUNTIME/private/nt.hash" || fail "live hash was not updated"
+[ "$("$auth" status)" = set ] || fail "status did not report a changed password"
+"$auth" status | grep -F "$secret" && fail "status printed the password"
 
 # Ordinary start keeps the changed hash and does not create the account again.
 : > "$ZLYME_SAMBA_LOG.argv"

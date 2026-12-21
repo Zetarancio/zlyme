@@ -259,10 +259,13 @@ printf '%s' "$clear_err" | grep -F -q "$keep" && fail "clear failure logged the 
 verify "$keep" "$(root_field)" || fail "clear failure left a hash that does not match"
 mv "$work/shadow.src.hidden" "$work/shadow.src"
 auth clear
+[ "$(auth status)" = empty ] || fail "status did not report an empty password"
 [ ! -e "$cfg/zlyme/ssh.password" ] || fail "clear after recovery left the password"
 [ "$(root_field)" = "" ] || fail "clear after recovery left a hash"
 others_match || fail "clear after recovery changed another account"
 printf '%s' "$pw2" | auth set
+[ "$(auth status)" = set ] || fail "status did not report a set password"
+auth status | grep -F -q "$pw2" && fail "status printed the password"
 
 # Settings reset and factory reset clear it and restore the empty field.
 export ZLYME_RESET_ROOT="$work"

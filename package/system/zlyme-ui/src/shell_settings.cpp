@@ -840,7 +840,7 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
             const auto changed = command("zlyme-ssh-auth", {"set"}, cancel, 3500, 128, &secret);
             secret.assign(secret.size(), '\0');
             const auto status = command("zlyme-ssh-auth", {"status"}, cancel);
-            if (ok(changed) && status.output.find("set") == 0)
+            if (ok(changed) && ok(status) && status.output.find("set") == 0)
                 return finish(SettingsOutcome::Verified, "SSH password is set");
             return finish(SettingsOutcome::Failed, "SSH password was not verified");
         }
@@ -849,7 +849,7 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
         if (section == SettingsSection::SshAuth) {
             const auto changed = command("zlyme-ssh-auth", {"clear"}, cancel, 3500);
             const auto status = command("zlyme-ssh-auth", {"status"}, cancel);
-            if (ok(changed) && status.output.find("empty") == 0)
+            if (ok(changed) && ok(status) && status.output.find("empty") == 0)
                 return finish(SettingsOutcome::Verified, "SSH password is empty");
             return finish(SettingsOutcome::Failed, "SSH password clear was not verified");
         }
@@ -863,7 +863,10 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
             const auto changed = command("zlyme-samba-auth", {"set"}, cancel, 8000, 128, &secret);
             secret.assign(secret.size(), '\0');
             const auto status = command("zlyme-samba-auth", {"status"}, cancel);
-            if (ok(changed) && (status.output.find("set") == 0 || status.output.find("default") == 0))
+            const bool default_password = action.secret == "zlyme";
+            if (ok(changed) && ok(status) &&
+                ((default_password && status.output.find("default") == 0) ||
+                 (!default_password && status.output.find("set") == 0)))
                 return finish(SettingsOutcome::Verified, "Samba password is set");
             return finish(SettingsOutcome::Failed, "Samba password was not verified");
         }
@@ -893,8 +896,11 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
                 applied = command(kCtl, {"apply-zram"}, cancel, 3500);
             else if (name == "logs")
                 applied = command(kCtl, {"apply-logs"}, cancel, 3500);
-            if (ok(changed) && ok(applied) && one_line(command(kCtl, {"get", name}, cancel)) == next)
+            const bool saved = ok(changed) && one_line(command(kCtl, {"get", name}, cancel)) == next;
+            if (saved && ok(applied))
                 return finish(SettingsOutcome::Verified, "System setting verified");
+            if (saved)
+                return finish(SettingsOutcome::Failed, "System setting was saved; runtime apply was not verified");
             return finish(SettingsOutcome::Failed, "System setting was not verified");
         }
         break;

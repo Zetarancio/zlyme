@@ -50,16 +50,114 @@ set_ini() {
 	fi
 }
 
-seed_vtree() {
-	if [ ! -e "$RUN" ] && [ ! -L "$RUN" ] && [ -d "$LEGACY_RUN" ] && [ ! -L "$LEGACY_RUN" ]; then
-		mkdir -p "$(dirname "$RUN")"
-		tmp=$RUN.migrating
-		rm -rf "$tmp"
-		if cp -a "$LEGACY_RUN" "$tmp" && [ -f "$tmp/config.ini" ]; then
-			mv "$tmp" "$RUN"
+neutral_ready() {
+	[ -d "$RUN" ] && [ ! -L "$RUN" ]
+}
+
+legacy_ready() {
+	[ -d "$LEGACY_RUN" ] && [ ! -L "$LEGACY_RUN" ] &&
+		[ -f "$LEGACY_RUN/config.ini" ] && [ ! -L "$LEGACY_RUN/config.ini" ]
+}
+
+clear_migrating() {
+	path=$1
+	[ -e "$path" ] || [ -L "$path" ] || return 0
+	[ -L "$path" ] && return 1
+	[ -d "$path" ] || return 1
+	rm -rf "$path"
+}
+
+lock_alive() {
+	pidfile=$1/pid
+	[ -f "$pidfile" ] && [ ! -L "$pidfile" ] || return 1
+	pid=$(cat "$pidfile") || return 1
+	case "$pid" in
+	'' | *[!0-9]*) return 1 ;;
+	esac
+	kill -0 "$pid" 2>/dev/null
+}
+
+migrate_legacy() {
+	# Temporary launcher copy until zlyme-migrate-45 owns the 21H upgrade.
+	# Do not overwrite a neutral folder, follow a symlink, or delete the
+	# legacy source. A leftover migrating directory is not published.
+	neutral_ready && return 0
+	[ ! -e "$RUN" ] && [ ! -L "$RUN" ] || return 1
+	legacy_ready || return 0
+	mkdir -p "$(dirname "$RUN")" || return 1
+	lock=$RUN.migrate-lock
+	if [ -L "$lock" ]; then
+		return 1
+	fi
+	if ! mkdir "$lock" 2>/dev/null; then
+		waited=0
+		while [ "$waited" -lt 50 ]; do
+			neutral_ready && return 0
+			if [ ! -d "$lock" ] || [ -L "$lock" ]; then
+				break
+			fi
+			if ! lock_alive "$lock"; then
+				break
+			fi
+			waited=$((waited + 1))
+			sleep 0.1
+		done
+		neutral_ready && return 0
+		if [ -d "$lock" ] && [ ! -L "$lock" ] && ! lock_alive "$lock"; then
+			rm -rf "$lock"
+		fi
+		neutral_ready && return 0
+		mkdir "$lock" 2>/dev/null || return 1
+	fi
+	printf '%s\n' "$$" > "$lock/pid" || {
+		rm -rf "$lock"
+		return 1
+	}
+	if [ -e "$RUN" ] || [ -L "$RUN" ]; then
+		rm -rf "$lock"
+		return 0
+	fi
+	clear_migrating "$RUN.migrating" || {
+		rm -rf "$lock"
+		return 1
+	}
+	tmp=$RUN.migrating.$$
+	clear_migrating "$tmp" || {
+		rm -rf "$lock"
+		return 1
+	}
+	mkdir "$tmp" || {
+		rm -rf "$lock"
+		return 1
+	}
+	if cp -a "$LEGACY_RUN/." "$tmp" && [ -f "$tmp/config.ini" ] && [ ! -L "$tmp/config.ini" ]; then
+		if [ ! -e "$RUN" ] && [ ! -L "$RUN" ]; then
+			mv "$tmp" "$RUN" || rm -rf "$tmp"
 		else
 			rm -rf "$tmp"
 		fi
+	else
+		rm -rf "$tmp"
+	fi
+	rm -rf "$lock"
+	neutral_ready
+}
+
+seed_vtree() {
+	if [ -L "$RUN" ]; then
+		echo "vtree runtime path is a symlink" >&2
+		exit 1
+	fi
+	migrate_legacy || true
+	if [ -e "$RUN" ] && ! neutral_ready; then
+		echo "vtree runtime path is not a directory" >&2
+		exit 1
+	fi
+	# A usable legacy folder must publish before defaults are seeded.
+	# Otherwise a later launch would treat the default folder as migrated.
+	if legacy_ready && ! neutral_ready; then
+		echo "vtree migration did not publish" >&2
+		exit 1
 	fi
 	mkdir -p "$RUN/theme"
 	if [ ! -f "$RUN/config.ini" ]; then

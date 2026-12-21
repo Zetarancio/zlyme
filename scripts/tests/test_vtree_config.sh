@@ -108,4 +108,54 @@ ZLYME_VTREE_TEST=1 ZLYME_VTREE_SHARE="$share" ZLYME_VTREE_RUN="$neutral" \
 grep -q '^ShowHidden=true$' "$neutral/config.ini" || exit 1
 grep -q '^legacy-again$' "$neutral/config.ini" && exit 1
 
+# A leftover migrating directory is not published as the runtime folder.
+rm -rf "$neutral"
+mkdir -p "$neutral.migrating"
+printf 'partial\n' > "$neutral.migrating/config.ini"
+printf 'legacy-final\n' > "$legacy/config.ini"
+ZLYME_VTREE_TEST=1 ZLYME_VTREE_SHARE="$share" ZLYME_VTREE_RUN="$neutral" \
+	ZLYME_VTREE_LEGACY_RUN="$legacy" "$LAUNCH"
+grep -q '^legacy-final$' "$neutral/config.ini" || exit 1
+test ! -e "$neutral.migrating"
+test -f "$legacy/config.ini"
+
+# A symlink runtime path is refused.
+rm -rf "$neutral"
+ln -s "$legacy" "$neutral"
+if ZLYME_VTREE_TEST=1 ZLYME_VTREE_SHARE="$share" ZLYME_VTREE_RUN="$neutral" \
+	ZLYME_VTREE_LEGACY_RUN="$legacy" "$LAUNCH" >/dev/null 2>&1; then
+	exit 1
+fi
+test -L "$neutral"
+
+# A failed migration does not seed defaults over a usable legacy folder.
+rm -rf "$neutral" "$neutral.migrate-lock"
+printf 'legacy-retry\n' > "$legacy/config.ini"
+ln -s "$work/missing-lock" "$neutral.migrate-lock"
+if ZLYME_VTREE_TEST=1 ZLYME_VTREE_SHARE="$share" ZLYME_VTREE_RUN="$neutral" \
+	ZLYME_VTREE_LEGACY_RUN="$legacy" "$LAUNCH" >/dev/null 2>&1; then
+	exit 1
+fi
+test ! -e "$neutral"
+test -f "$legacy/config.ini"
+rm -f "$neutral.migrate-lock"
+
+# Simultaneous launches publish one complete neutral folder.
+rm -rf "$neutral" "$neutral.migrate-lock"
+printf 'legacy-concurrent\n' > "$legacy/config.ini"
+ZLYME_VTREE_TEST=1 ZLYME_VTREE_SHARE="$share" ZLYME_VTREE_RUN="$neutral" \
+	ZLYME_VTREE_LEGACY_RUN="$legacy" "$LAUNCH" &
+first=$!
+ZLYME_VTREE_TEST=1 ZLYME_VTREE_SHARE="$share" ZLYME_VTREE_RUN="$neutral" \
+	ZLYME_VTREE_LEGACY_RUN="$legacy" "$LAUNCH" &
+second=$!
+wait "$first"
+wait "$second"
+test -d "$neutral"
+test ! -L "$neutral"
+grep -q '^legacy-concurrent$' "$neutral/config.ini" || exit 1
+test ! -d "$neutral/vtree"
+test ! -d "$neutral/neutral.migrating"
+test -f "$legacy/config.ini"
+
 echo "vtree config ok"
