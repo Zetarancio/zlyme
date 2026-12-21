@@ -480,6 +480,8 @@ Collection publication, Overlays retirement slice and disc launch, 2026-12-21. T
 
 Native Overlays repair, 2026-12-21. This does not close 21C, 21D, 21E, 21F or 21G. `zlyme-overlays` now requires the assignment helper, a listed library, a durable volume, a bounded HTTPS catalogue and a verified image before it reports install success. Native Overlays no longer depends on the card PAK. Catalogue labels are escaped, the list windows past eight rows, and a failed preview cannot start install. NextUI Overlays.pak still uses list and presenter. These host results are not Flip acceptance.
 
+Host preview and overlay identity, 2026-12-21. This does not close 21C, 21D, 21E, 21F or 21G. `./scripts/dev/run-zlyme-ui-host.sh` opens the native shell on the workstation with isolated fixtures. Overlay folder search now covers every published library. Catalogue input is a JSON tree. Preview requires a decoded PNG or JPEG. Curl cleanup uses process identity rather than a shared pid file. These host results are not Flip acceptance.
+
 ## Consolidation before further screen expansion
 
 The maintainer authorizes an earlier development cutover within Phase 21. Follow engineering principle 27 (expand, migrate, contract). This changes the sequencing, not the acceptance bar or published firmware. The current development baseline and released main are distinct. Architecture and Maintenance reconciliation is accepted. Continue the bounded runtime extraction before new features or broad refactoring; maintain current-document ownership as the source changes. The earlier discovery and implementation records describe their recorded checkpoints, not the remaining sequence.

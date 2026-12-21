@@ -444,6 +444,22 @@ Classify work as:
 
 Do not add optional work to `rcS` without a demonstrated dependency.
 
+## Host UI preview
+
+`./scripts/dev/run-zlyme-ui-host.sh` builds the native shell for this x86-64 workstation and opens it in a desktop window. The helper `scripts/dev/build-zlyme-ui-host.sh` uses the same pinned RmlUi source and C++ sources as `scripts/tests/test_zlyme_ui_host.sh`. The preview binary defines `ZLYME_UI_HOST_TEST`. The product recipe does not.
+
+Prerequisites are host SDL 3, SDL3_image, FreeType, GLib, cmake, a C++17 compiler, Python 3, the pinned RmlUi tree under `output/build`, and a graphical session. The persistent build and fixtures live in `.cache/zlyme-ui-host`, which Git ignores.
+
+```text
+./scripts/dev/run-zlyme-ui-host.sh
+./scripts/dev/run-zlyme-ui-host.sh --reset
+./scripts/dev/run-zlyme-ui-host.sh --rebuild
+./scripts/dev/run-zlyme-ui-host.sh --renderer software
+./scripts/dev/run-zlyme-ui-host.sh --renderer accelerated
+```
+
+The preview keeps the 640×480 logical composition and normal keyboard or gamepad input. It does not pass `--demo`, an input script, a screenshot path, or a timeout. Fixtures, themes, settings, and command adapters stay inside the ignored cache. Dummy commands refuse device writes and are not Miyoo Flip acceptance. `--reset` recreates the fixtures. Theme files under `package/system/zlyme-ui/theme` are read on the next launch. `ZLYME_UI_HOST_THEME` can point at another theme directory.
+
 ## Validation
 
 Before committing a Buildroot/package change, run the narrowest relevant validation.
