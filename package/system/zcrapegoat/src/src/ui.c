@@ -7,8 +7,7 @@
 #include "zlyme_paths.h"
 #include "systems.h"
 
-#include "apostrophe.h"
-#include "apostrophe_widgets.h"
+#include "zg_ui.h"
 
 #include <errno.h>
 #include <dirent.h>

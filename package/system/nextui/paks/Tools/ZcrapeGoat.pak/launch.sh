@@ -80,11 +80,11 @@ if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
 	mkdir -p "$XDG_RUNTIME_DIR"
 fi
 
-# Apostrophe still looks at ./font.ttf. Tools live on exFAT, so copy the file.
-if [ -f /usr/share/nextui/res/font1.ttf ]; then
-	mkdir -p "$PAK_DIR/res"
-	cp -f /usr/share/nextui/res/font1.ttf "$PAK_DIR/font.ttf"
-	cp -f /usr/share/nextui/res/font1.ttf "$PAK_DIR/res/font.ttf"
+# ZcrapeGoat resolves Zlyme's neutral UI font directly from /usr/share/zlyme/ui.
+if [ -f /usr/share/zlyme/ui/AtkinsonHyperlegible-Regular.ttf ]; then
+	export ZLYME_ZCRAPEGOAT_FONT="${ZLYME_ZCRAPEGOAT_FONT:-/usr/share/zlyme/ui/AtkinsonHyperlegible-Regular.ttf}"
+elif [ -f /usr/share/zlyme/ui/DejaVuSans.ttf ]; then
+	export ZLYME_ZCRAPEGOAT_FONT="${ZLYME_ZCRAPEGOAT_FONT:-/usr/share/zlyme/ui/DejaVuSans.ttf}"
 fi
 
 command -v zlyme-governor >/dev/null 2>&1 && zlyme-governor play >/dev/null 2>&1 || true

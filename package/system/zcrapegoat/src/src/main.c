@@ -1,13 +1,10 @@
 /* ScrapeGoat — A ScreenScraper.fr artwork scraper and Libretro cheat
- * downloader for NextUI handhelds.
+ * downloader for handhelds.
  *
- * This file provides the Apostrophe UI implementation and program entry point.
+ * This file provides the program entry point and standalone SDL2 UI setup.
  */
 
-#define AP_IMPLEMENTATION
-#include "apostrophe.h"
-#define AP_WIDGETS_IMPLEMENTATION
-#include "apostrophe_widgets.h"
+#include "zg_ui.h"
 
 #include "daemon.h"
 #include "device.h"
@@ -96,13 +93,11 @@ int main(int argc, char *argv[]) {
         fprintf(stderr, "scrapegoat: warning: dev credentials not set\n");
     }
 
-    /* Initialize Apostrophe UI */
+    /* Initialize standalone ZcrapeGoat SDL2 UI */
     ap_config cfg = {0};
     cfg.window_title = "ZcrapeGoat";
     cfg.log_path = NULL;
-    cfg.is_nextui = true;
-    /* zlyme-governor owns clocks. Apostrophe's my355 path is a no-op,
-     * and the default preset does not ask it to change anything. */
+    cfg.is_nextui = false;
     cfg.cpu_speed = AP_CPU_SPEED_DEFAULT;
 
 #ifndef PLATFORM_MAC
