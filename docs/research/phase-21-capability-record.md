@@ -33,7 +33,7 @@ Exact parity with NextUI is not a requirement. A disposition is a plan, and the 
 | games.collections, fe.collection | keep | 21E | `<library>/Collections/*.txt`, one path per line, file order. Missing and ambiguous lines are kept as such. Native add and confirmed remove write that same format. Removing a row does not delete the ROM or saves. |
 | games.recents, fe.recents | redesign | 21E, 21H | State `st.fe.recents`. |
 | games.favorites | redesign | 21E | Favorites are `<library>/Collections/Favorites.txt` in the existing collection format. No separate database. |
-| games.resume, fe.resume, fe.autoresume | open | 21E | `dec.resume`. Candidate to retire. |
+| games.resume, fe.resume, fe.autoresume | open | 21E | `dec.resume`. Candidate to retire. Native resume stays disabled: last-slot `.minui` files and `/tmp/resume_slot.txt` are NextUI/minarch state, and `ra-run` does not consume them. |
 | games.artwork, fe.art | keep | 21E | Art Book `(TAG).png` stays in that package. ZcrapeGoat `.media/<file>.png` stays beside the ROM. The native shell can enable `bglist.png` or `bg.png` beside the selected ROM. |
 | games.aliases, fe.alias, fe.ext | keep | 21E | `map.txt` is applied. The launcher tables live in `zlyme-systems`. No new cores. The 2026-12-13 inventory did not wire launch. Correction, 2026-12-14: the host shell can write a `ZLYME1` record and name an installed core in the companion file. That is not a device session. |
 | games.playlists, fe.cue | open | 21E | A cue or m3u is one row and its companion disc is hidden. Native Details lists a bounded set of validated m3u members and says when more cannot be shown. Launch still uses the playlist path. Individual-disc launch is a separate 21E gate. |
@@ -109,7 +109,7 @@ The nine approved Appearance removals stay removed: text size, show battery perc
 | tool.files | app | 21G, 21H | State `st.app.vtree`. |
 | tool.portmaster | app | 21G | Engine root and game library stay separate. |
 | tool.retroarch | app | 21G | `ra-run` with no ROM. |
-| helpers.show | replace | 21C3, 21G | Message display. Native FLASH and first-party Tools errors use the session record. NextUI still calls `show.elf` when it is present. |
+| helpers.show | replace | 21C3, 21G | Message display. Native FLASH and first-party Tools errors use the session record when `ZLYME_SESSION_FRONTEND` is `zlyme-ui`. NextUI still calls `show.elf` when it is present. |
 | helpers.nextval | retire | 21G | JSON export of NextUI settings. Its consumers need a neutral theme input first. |
 | helpers.presenter, helpers.list | replace | 21G | Stock callers use a subset of the flags. Flags no stock caller uses are not a requirement. |
 | apostrophe.headers | replace | 21G | ZcrapeGoat compiles against them. |
@@ -224,6 +224,18 @@ The importer reads legacy files and does not write them. A generation commits on
 | O15 | `zlyme-input` installs one SDL mapping file at `/usr/lib/gamecontrollerdb.txt`. Session, RetroArch, PortMaster, Pico-8, VTree, and the pinned NextUI platform use that path. The former `/usr/share/zlyme/gamecontrollerdb.txt` copy has no consumer and is not installed. The minimal image does not select `zlyme-input`. Miyoo, virtual Xbox, and retrogame lines are Zlyme mappings. The four Switch Pro lines stay the SDL_GameControllerDB entries named in the file. | 21C |
 | O16 | `zlyme-input` installs `/usr/sbin/zlyme-gamepad-ff` and owns `ff_gain.c`. `settings.elf` compiles that same file. The helper does not link `libmsettings`. Gain stays `gain=0..100` in `/storage/.config/zlyme/miyoo-flip-gamepad/rumble.config`. The minimal image does not select `zlyme-input`. | 21C |
 
+21C live consumers, 2026-12-21. This is a source inventory, not a retirement.
+
+| helper | live consumers | disposition |
+| --- | --- | --- |
+| `show.elf` | NextUI session reject/fail toasts; FLASH, Files, PortMaster, Music Player, Moonlight, ZcrapeGoat when the session frontend is NextUI | keep until those NextUI callers retire |
+| `zlyme-bcsh` | standalone emulator and Moonlight launchers | keep until DRM/HDMI/panel behavior is accepted on hardware |
+| `libmsettings` | NextUI binaries, `zlyme-keylidmon`, minui-list, minui-presenter | keep; native UI does not link it |
+| `zlyme-game-cleanup` | NextUI settings and confirmed delete | keep; native UI does not call destructive cleanup |
+| compatibility `HOME` | stock launchers; session creates `/storage/.config/nextui/my355` | keep until 21H |
+| `minui-list`, `minui-presenter` | Overlays; USB Transfer on NextUI | keep until 21G |
+| Tools seed | `zlyme-session` copies `package/system/nextui/paks/Tools` | keep; do not copy that tree again |
+
 ### Known issues kept for their gates
 
 These are shipped behavior, read from source. None was changed in 21A.
@@ -262,7 +274,7 @@ Engineering decisions, each with a recommended default in the review ledger:
 | dec.identity | Game identity across cards. | 21E |
 | dec.recents | History rows for an absent library. | 21E |
 | dec.favorites | Favorites use `<library>/Collections/Favorites.txt`. | 21E |
-| dec.resume | Resume and automatic resume. | 21E |
+| dec.resume | Resume and automatic resume. Native resume stays disabled until a launch path can load a real savestate. History is not that state. Cue/M3U identity, card UUID and replaced volumes remain unresolved with that missing launch contract. | 21E |
 | dec.notify | In-game notification choices. | 21F |
 | dec.ra-offline | Cache may be dropped at 21J1. The ledger stays until no pending unlock remains, or the user confirms. | 21F, 21J1 |
 | dec.diag | Separate radio diagnostic switches. | 21F |
@@ -286,5 +298,5 @@ These are recommendations. None is shipped, and none is implemented.
 | dec.writer | Frontend reset, import, and restore share one writer. | 21H |
 | dec.package | One package, `package/system/zlyme-ui/`, in this repository. No private build dependency. | 21A5 |
 | dec.import | Per-file license manifest before any private source or asset is copied. | 21A5 |
-| dec.tools | Native screens. Apostrophe, presenter, list, and `nextval.elf` retire with the NextUI frontend. `show.elf` stays with the NextUI package until its remaining callers have a replacement. A native `zlyme-session` no longer calls it: a rejected launch or failed pak uses `/run/zlyme/ui-error`. Native FLASH and those Tools skip it. NextUI still calls it while that frontend is active. Files, PortMaster, Music Player, Moonlight, and ZcrapeGoat stay on 21G. Settings, USB Transfer, Overlays, and RetroArch Tools paks do not call it. It is not a permanent neutral package. | 21G, 21J1 |
+| dec.tools | Native screens. Apostrophe, presenter, list, and `nextval.elf` retire with the NextUI frontend. `show.elf` stays with the NextUI package until its remaining callers have a replacement. A native `zlyme-session` no longer calls it: a rejected launch or failed pak uses `/run/zlyme/ui-error`. FLASH and those Tools skip it when the session frontend is `zlyme-ui`. NextUI still calls it while that frontend is active. Files, PortMaster, Music Player, Moonlight, and ZcrapeGoat stay on 21G. Settings, USB Transfer, Overlays, and RetroArch Tools paks do not call it. It is not a permanent neutral package. | 21G, 21J1 |
 | dec.adapters | Fixed paths and argument vectors over the commands that exist. No shell-string adapter. | 21C1, 21F |
