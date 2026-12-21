@@ -26,7 +26,8 @@ enum class Screen {
     Tools,
     SettingsPage,
     Search,
-    Usb
+    Usb,
+    Overlays
 };
 
 constexpr int kHomeCount = 4;

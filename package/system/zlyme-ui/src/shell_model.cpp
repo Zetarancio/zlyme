@@ -103,7 +103,7 @@ enum class RailStop { Games, Tools, Settings, Quick };
 RailStop rail_stop(Screen screen) {
     if (screen == Screen::Quick)
         return RailStop::Quick;
-    if (screen == Screen::Tools)
+    if (screen == Screen::Tools || screen == Screen::Overlays)
         return RailStop::Tools;
     if (settings_family(screen))
         return RailStop::Settings;

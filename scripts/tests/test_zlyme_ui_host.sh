@@ -47,6 +47,7 @@ c++ -std=c++17 -Wall -Wextra -Werror $host_define -DRMLUI_SDL_VERSION_MAJOR=3 \
 	"$src/shell_art.cpp" "$src/shell_games.cpp" "$src/shell_settings.cpp" "$src/settings_panel.cpp" \
 	"$src/shell_tools.cpp" "$src/usb_panel.cpp" "$src/tool_menu.cpp" "$src/theme_loader.cpp" \
 	"$src/shell_appearance.cpp" "$src/appearance_panel.cpp" "$src/collection_store.cpp" \
+	"$src/overlays_panel.cpp" \
 	"$rmlui/Backends/RmlUi_Platform_SDL.cpp" \
 	"$rmlui/Backends/RmlUi_Renderer_SDL.cpp" \
 	"$rmlui/Backends/RmlUi_Backend_SDL_SDLrenderer.cpp" \
@@ -688,6 +689,29 @@ EOF
 		fail "an unrelated collection edit was overwritten"
 	grep -Fq '0 Start.gb' "$f/SD1/Collections/Favorites.txt" ||
 		fail "a concurrent collection edit removed the selected line"
+	printf '%s\n' 'Roms/Game Boy (GB)/0 Start.gb' > "$f/SD1/Collections/Favorites.txt"
+	hold=$f/collection-vol-hold
+	rm -f "$hold"
+	cat > "$f/unfav-vol-race" <<EOF
+wait screen=library ready=1
+key confirm
+wait screen=collections
+key confirm
+wait screen=collection
+key confirm
+wait screen=details
+key aux
+wait picker=confirm
+shell ( while [ ! -f "\$ZLYME_UI_COLLECTION_HOLD" ]; do sleep 0.05; done; printf '%s\t%s\n' "\$CARD" uuid-replaced > "\$VOL"; rm -f "\$ZLYME_UI_COLLECTION_HOLD" ) &
+key confirm
+wait picker=confirm
+quit
+EOF
+	HOLD=$hold ZLYME_UI_COLLECTION_HOLD=$hold \
+		run_script features-unfav-vol-race "$f/SD1" "$f/libs" "$f/gen" "$f/vol" "$f/unfav-vol-race" key
+	grep -Fq '0 Start.gb' "$f/SD1/Collections/Favorites.txt" ||
+		fail "a volume change during publication still removed the favorite"
+	printf '%s\t%s\n' "$f/SD1" uuid-a "$f/SD2" uuid-b > "$f/vol"
 	chmod 555 "$f/SD1/Collections"
 	cat > "$f/unfav-fail" <<EOF
 wait screen=library ready=1
@@ -794,6 +818,53 @@ EOF
 	run_script features-join "$f/SD1" "$f/libs" "$f/gen" "$f/vol" "$f/join" key
 	grep -qx aaaaaaaa "$work/zlyme-wifi.psk-seen" || fail "secured join did not read the passphrase from stdin"
 	grep -q aaaaaaaa "$work/features-join.err" && fail "passphrase leaked into the shell log"
+
+	# Native Overlays uses zlyme-overlays, not minui-list or minui-presenter.
+	mkdir -p "$work/ov-raw/GB/480p/Author" "$f/SD1/Roms/Game Boy (GB)"
+	printf '%s\n' '{"tree":[{"path":"GB/480p/Author/Vanilla.png","type":"blob"}]}' > "$work/ov-tree.json"
+	python3 - "$work/ov-raw/GB/480p/Author/Vanilla.png" <<'PY'
+import struct, zlib, sys
+def chunk(tag, data):
+    return struct.pack('>I', len(data)) + tag + data + struct.pack('>I', zlib.crc32(tag + data) & 0xffffffff)
+ihdr = struct.pack('>IIBBBBB', 1, 1, 8, 2, 0, 0, 0)
+png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', ihdr) + chunk(b'IDAT', zlib.compress(b'\x00\xff\x00\x00')) + chunk(b'IEND', b'')
+open(sys.argv[1], 'wb').write(png)
+PY
+	cp "$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-overlays" "$work/zlyme-overlays"
+	chmod 0755 "$work/zlyme-overlays"
+	cat > "$f/overlays" <<EOF
+wait screen=library ready=1
+key left
+key down
+key right
+wait screen=tools
+key down
+key down
+key down
+key confirm
+wait screen=overlays
+wait overlays=ready
+key confirm
+wait overlays=ready
+key confirm
+wait overlays=ready
+key confirm
+wait overlays=ready
+key confirm
+wait overlays=ready
+key confirm
+wait screen=tools
+quit
+EOF
+	export ZLYME_OVERLAYS_TREE="$work/ov-tree.json"
+	export ZLYME_OVERLAYS_RAW="$work/ov-raw"
+	export ZLYME_OVERLAYS_CACHE="$work/ov-cache"
+	export ZLYME_OVERLAY_BIN="$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-overlay"
+	export ZLYME_OVERLAY_DB="$work/ov.tsv"
+	run_script features-overlays "$f/SD1" "$f/libs" "$f/gen" "$f/vol" "$f/overlays" key
+	unset ZLYME_OVERLAYS_TREE ZLYME_OVERLAYS_RAW ZLYME_OVERLAYS_CACHE ZLYME_OVERLAY_BIN ZLYME_OVERLAY_DB
+	[ -f "$f/SD1/Overlays/GB/Author_Vanilla.png" ] || fail "native Overlays did not install the fixture"
+	grep -R minui-list "$work/features-overlays.err" && fail "native Overlays invoked minui-list"
 	echo "feature batch: themes, Games, Settings and USB Transfer ok"
 }
 
@@ -2895,7 +2966,7 @@ ZLYME_UI_SESSION=1 ZLYME_UI_ERROR="$work/ui-error" ZLYME_UI_RETURN="$work/ui-ret
 assert_no_launch "session error dismiss on Details"
 
 # An m3u stays one row. Details lists only validated discs. Launch keeps
-# the playlist path. A cue does not list its tracks as discs.
+# the playlist path unless a disc is selected. A cue does not list its tracks as discs.
 mkdir -p "$work/m3u-card/Roms/Sony PlayStation (PS)" "$work/paks/PS.pak"
 printf 'disc1\n' > "$work/m3u-card/Roms/Sony PlayStation (PS)/Disc1.img"
 printf 'disc2\n' > "$work/m3u-card/Roms/Sony PlayStation (PS)/Disc2.img"
@@ -2931,6 +3002,20 @@ grep -F 'rom='"$work/m3u-card/Roms/Sony PlayStation (PS)/List.m3u" "$work/next.m
 	|| fail "the m3u launch metadata named another disc ($(cat "$work/next.meta"))"
 [ -s "$visual_dir/m3u-details.png" ] || fail "the m3u details screenshot was not written"
 echo "zlyme-ui m3u details: $visual_dir/m3u-details.png"
+cat > "$work/m3u-disc.txt" << EOF
+wait screen=library ready=1
+key confirm
+wait screen=games ready=1
+key down
+key confirm
+wait screen=details held=0 discs=Disc1.img|Disc2.img
+key down
+key confirm
+EOF
+run_script m3u-disc "$work/m3u-card" "$work/m3u-libs" "$work/m3u-gen" "$work/m3u-vol" "$work/m3u-disc.txt" key
+assert_launch "m3u selected disc" "$work/m3u-card/Roms/Sony PlayStation (PS)/Disc1.img"
+grep -F 'relative=Roms/Sony PlayStation (PS)/Disc1.img' "$work/next.meta" >/dev/null \
+	|| fail "the selected disc launch did not keep the disc identity ($(cat "$work/next.meta"))"
 
 # A long playlist keeps Launch and Back inside the 640×480 panel.
 mkdir -p "$work/long-card/Roms/Sony PlayStation (PS)"

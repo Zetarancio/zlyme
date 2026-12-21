@@ -18,6 +18,7 @@
 #include "theme_loader.h"
 #include "settings_panel.h"
 #include "tool_menu.h"
+#include "overlays_panel.h"
 #include "usb_panel.h"
 #include "stick_nav.h"
 
@@ -430,7 +431,19 @@ void apply_note(const Note& note, std::vector<OpenPad>* pads, StatusWorker* work
     apply_nav_action(action, worker);
 }
 
+OverlaysPanel* overlays_panel = nullptr;
+
 void apply_nav_action(Action action, StatusWorker* worker) {
+    if (overlays_panel) {
+        const auto type = worker ? worker->event_type() : 0;
+        overlays_panel->input(action, [type] { wake_shell(type); });
+        if (overlays_panel->done()) {
+            model.screen = Screen::Tools;
+            model.focus = Focus::Content;
+        }
+        dirty = true;
+        return;
+    }
     if (usb_panel) {
         const auto type = worker ? worker->event_type() : 0;
         usb_panel->input(action, [type] { wake_shell(type); });
@@ -462,7 +475,10 @@ void apply_nav_action(Action action, StatusWorker* worker) {
         return;
     }
     if (content && model.screen == Screen::Tools && action == Action::Confirm) {
-        if (launch_tool(model.row))
+        if (model.row == 3) {
+            model.screen = Screen::Overlays;
+            model.focus = Focus::Content;
+        } else if (launch_tool(model.row))
             model.quit = true;
         dirty = true;
         return;
@@ -677,6 +693,7 @@ int selected_entry_seen = -1;
 bool return_pending = false;
 GenerationKind selected_kind = GenerationKind::Absent;
 int selected_generation = 0;
+int selected_disc = -1;
 std::thread watch_thread;
 int watch_wake = -1;
 std::thread osd_watch_thread;
@@ -833,6 +850,7 @@ void apply_return_record() {
     selected_generation = library_view.generation;
     if (system < 0 || row < 0) {
         selection_held = true;
+        selected_disc = -1;
         model.screen = Screen::Details;
         model.back_screen = Screen::Games;
         return;
@@ -1890,6 +1908,21 @@ void restore_search_context() {
 
 bool games_action(Action action) {
     auto& nav = games_nav;
+    if (model.screen == Screen::Details && (action == Action::Up || action == Action::Down)) {
+        std::lock_guard<std::mutex> lock(library_mu);
+        const GameRow* game = selected_game();
+        if (game != nullptr) {
+            const PlaylistView listed = current_playlist(*game);
+            const int count = static_cast<int>(listed.discs.size());
+            if (count > 0) {
+                if (action == Action::Down && selected_disc + 1 < count)
+                    ++selected_disc;
+                if (action == Action::Up && selected_disc >= 0)
+                    --selected_disc;
+            }
+        }
+        return true;
+    }
     if (nav.confirm) {
         if (action == Action::Back || action == Action::Menu) {
             nav.confirm = false;
@@ -1926,14 +1959,21 @@ bool games_action(Action action) {
             nav.confirm_text = "Collection changed. The ROM and saves stay.";
             return true;
         }
+        const std::string volumes = library_volumes_path(registry_path());
         if (nav.confirm_index >= 0)
             published = collection_remove_at(nav.confirm_owner, nav.confirm_name, nav.confirm_index,
-                                             nav.confirm_line, &error);
+                                             nav.confirm_line, &error, volumes, nav.confirm_owner_volume,
+                                             nav.confirm_volume, nav.confirm_game.library);
         else
             published = collection_add_checked(nav.confirm_owner, nav.confirm_name, nav.confirm_game,
-                                               nav.confirm_owner_volume, nav.confirm_volume, &error);
-        if (published == TextResult::Published || published == TextResult::Uncertain) {
+                                               nav.confirm_owner_volume, nav.confirm_volume, &error, volumes);
+        if (published == TextResult::Published) {
             nav.confirm = false;
+            library_retry = true;
+            return true;
+        }
+        if (published == TextResult::Uncertain) {
+            nav.confirm_text = "Collection write is uncertain. The ROM and saves stay.";
             library_retry = true;
             return true;
         }
@@ -2110,12 +2150,14 @@ bool games_action(Action action) {
             }
             const auto published =
                 collection_add_checked(game->library, kFavoritesName, *game, nav.confirm_owner_volume,
-                                       game->volume_id, nullptr);
-            if (published == TextResult::Published || published == TextResult::Uncertain)
+                                       game->volume_id, nullptr, library_volumes_path(registry_path()));
+            if (published == TextResult::Published)
                 library_retry = true;
             else {
                 nav.confirm = true;
-                nav.confirm_text = "Collection was not saved. The ROM and saves stay.";
+                nav.confirm_text = published == TextResult::Uncertain
+                                       ? "Collection write is uncertain. The ROM and saves stay."
+                                       : "Collection was not saved. The ROM and saves stay.";
             }
             return true;
         }
@@ -2164,6 +2206,7 @@ bool games_action(Action action) {
             return true;
         model.search_row = model.row;
         nav.search.row = model.row;
+        selected_disc = -1;
         model.screen = Screen::Details;
         model.back_screen = Screen::Search;
         model.system_index = system;
@@ -2488,6 +2531,8 @@ std::string detail_rml() {
             line("emulator " + selected + " · " + suffix);
     }
     const PlaylistView listed = current_playlist(*game);
+    if (selected_disc >= static_cast<int>(listed.discs.size()))
+        selected_disc = -1;
     const auto game_dot = game->path.find_last_of('.');
     std::string game_ext = game_dot == std::string::npos ? std::string() : game->path.substr(game_dot + 1);
     for (char& ch : game_ext)
@@ -2502,10 +2547,10 @@ std::string detail_rml() {
     else if (playlist && listed.malformed)
         line("playlist unreadable");
     else if (playlist && (!listed.discs.empty() || listed.truncated)) {
-        line("Discs");
+        line(selected_disc < 0 ? "Discs · playlist" : "Discs · selected");
         const int shown = std::min(static_cast<int>(listed.discs.size()), kPlaylistMaxShow);
         for (int i = 0; i < shown; ++i)
-            line(listed.discs[static_cast<size_t>(i)]);
+            line((i == selected_disc ? "> " : "") + listed.discs[static_cast<size_t>(i)]);
         if (listed.truncated || static_cast<int>(listed.discs.size()) > kPlaylistMaxShow)
             line("more discs not shown");
     }
@@ -3054,6 +3099,7 @@ bool open_collection_entry() {
         model.system_index = system;
         model.row = row;
         model.back_screen = Screen::Collection;
+        selected_disc = -1;
         model.screen = Screen::Details;
         return true;
     }
@@ -3088,6 +3134,7 @@ bool open_recent_entry() {
         selected_relative = game->relative;
         selected_volume = game->volume_id;
         model.back_screen = Screen::Recents;
+        selected_disc = -1;
         model.screen = Screen::Details;
         return true;
     }
@@ -3851,6 +3898,20 @@ bool try_launch() {
         return false;
     if (!launch_still_valid(*game))
         return false;
+    GameRow launch = *game;
+    if (selected_disc >= 0) {
+        const PlaylistView listed = current_playlist(*game);
+        if (selected_disc >= static_cast<int>(listed.discs.size()))
+            return false;
+        const std::string member = listed.discs[static_cast<std::size_t>(selected_disc)];
+        const auto slash = game->path.find_last_of('/');
+        if (slash == std::string::npos)
+            return false;
+        launch.path = game->path.substr(0, slash + 1) + member;
+        launch.relative = game->relative.substr(0, game->relative.find_last_of('/') + 1) + member;
+        if (!rom_file_ok(launch))
+            return false;
+    }
     const std::string pak = pak_root() + "/" + game->tag + ".pak/launch.sh";
     struct stat st;
     if (lstat(pak.c_str(), &st) != 0 || !S_ISREG(st.st_mode) || S_ISLNK(st.st_mode))
@@ -3917,7 +3978,7 @@ bool try_launch() {
         emulator = shown;
     std::string error;
     write_search_restore();
-    if (!write_launch_record(dest, pak, game->path, &error))
+    if (!write_launch_record(dest, pak, launch.path, &error))
         return false;
     const std::string meta_path = dest + ".meta";
     std::string meta_tmp = meta_path + ".XXXXXX";
@@ -3926,10 +3987,10 @@ bool try_launch() {
         unlink(dest.c_str());
         return false;
     }
-    const std::string meta = std::string("token=") + token + "\nexe=" + pak + "\nrom=" + game->path +
+    const std::string meta = std::string("token=") + token + "\nexe=" + pak + "\nrom=" + launch.path +
                              "\nvolume=" + game->volume_id + "\ngeneration=" +
                              std::to_string(library_view.generation) + "\nlibrary=" + game->library +
-                             "\nrelative=" + game->relative + "\nemulator=" + emulator + "\n";
+                             "\nrelative=" + launch.relative + "\nemulator=" + emulator + "\n";
     if (write(meta_fd, meta.data(), meta.size()) != static_cast<ssize_t>(meta.size())) {
         close(meta_fd);
         unlink(meta_tmp.c_str());
@@ -4324,7 +4385,7 @@ void show_screen(Rml::ElementDocument* document) {
     page("details", model.screen == Screen::Details);
     page("status", model.screen == Screen::Status);
     page("quick", model.screen == Screen::Quick);
-    page("tools", model.screen == Screen::Tools);
+    page("tools", model.screen == Screen::Tools || model.screen == Screen::Overlays);
     page("settings", model.screen == Screen::Settings);
     page("settings-page", model.screen == Screen::SettingsPage);
     page("appearance", model.screen == Screen::Appearance);
@@ -4366,8 +4427,8 @@ void show_screen(Rml::ElementDocument* document) {
     }
     if (Rml::Element* nav = document->GetElementById("rail-tools")) {
         nav->SetClass("unavailable", false);
-        nav->SetClass("active", model.screen == Screen::Tools);
-        nav->SetClass("focused", rail && model.screen == Screen::Tools);
+        nav->SetClass("active", model.screen == Screen::Tools || model.screen == Screen::Overlays);
+        nav->SetClass("focused", rail && (model.screen == Screen::Tools || model.screen == Screen::Overlays));
     }
     std::string heading = "Zlyme";
     std::string count;
@@ -4405,6 +4466,8 @@ void show_screen(Rml::ElementDocument* document) {
         heading = "Quick";
     else if (model.screen == Screen::Tools)
         heading = "Tools";
+    else if (model.screen == Screen::Overlays)
+        heading = "Overlays";
     else if (model.screen == Screen::Settings)
         heading = "Settings";
     else if (model.screen == Screen::SettingsPage)
@@ -4487,9 +4550,18 @@ void show_screen(Rml::ElementDocument* document) {
         body->SetInnerRML(quick_panel());
     if (Rml::Element* body = document->GetElementById("settings-body"))
         body->SetInnerRML(settings_rml());
-    if (Rml::Element* body = document->GetElementById("tools-body"))
+    if (Rml::Element* body = document->GetElementById("tools-body")) {
         if (model.screen == Screen::Tools)
             body->SetInnerRML(tool_menu(model, pending_tool_return));
+        else if (model.screen == Screen::Overlays && overlays_panel)
+            body->SetInnerRML(overlays_panel->markup());
+    }
+    if (model.screen == Screen::Overlays && overlays_panel && !overlays_panel->preview_path().empty()) {
+        if (Rml::Element* art = document->GetElementById("system-art")) {
+            art->SetAttribute("src", overlays_panel->preview_path());
+            art->SetClass("hidden", false);
+        }
+    }
     if (Rml::Element* body = document->GetElementById("settings-page-body"))
         body->SetInnerRML(settings_panel.markup());
     if (model.screen == Screen::Appearance && appearance_panel) {
@@ -4649,6 +4721,8 @@ const char* screen_name() {
         return "quick";
     if (model.screen == Screen::Tools)
         return "tools";
+    if (model.screen == Screen::Overlays)
+        return "overlays";
     if (model.screen == Screen::Settings)
         return "settings";
     if (model.screen == Screen::SettingsPage)
@@ -4809,6 +4883,9 @@ bool script_matches(const std::string& cond) {
                (value == "bound" && usb.state == UsbState::Bound) ||
                (value == "failed" && usb.outcome == UsbOutcome::Failed);
     }
+    if (key == "overlays")
+        return overlays_panel && ((value == "ready" && !overlays_panel->busy()) ||
+                                  (value == "busy" && overlays_panel->busy()));
     if (key == "theme" && appearance_panel)
         return appearance_panel->theme_id() == value;
     if (key == "recents")
@@ -5687,6 +5764,20 @@ int shell_main(int argc, char** argv) {
                 settings_panel.enter(model.settings_page);
             else if (model.screen != Screen::Quick || model.quick_from != Screen::SettingsPage)
                 settings_panel.leave();
+            if (model.screen == Screen::Overlays) {
+                if (overlays_panel == nullptr) {
+                    static OverlaysPanel panel;
+                    overlays_panel = &panel;
+                    overlays_panel->open([type = worker.event_type()] { wake_shell(type); });
+                    dirty = true;
+                } else if (overlays_panel->pump([type = worker.event_type()] { wake_shell(type); }))
+                    dirty = true;
+                if (overlays_panel->done()) {
+                    overlays_panel = nullptr;
+                    model.screen = Screen::Tools;
+                    dirty = true;
+                }
+            }
             if (settings_panel.pump([type = worker.event_type()] { wake_shell(type); })) {
                 // The timezone owner replaces /etc/localtime. localtime_r
                 // alone does not refresh glibc's cached zone.
