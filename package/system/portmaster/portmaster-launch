@@ -13,9 +13,18 @@ fi
 DEST_PREPARE=${ZLYME_PM_PREPARE:-/usr/sbin/zlyme-portmaster-prepare}
 DEST_ROOT=${ZLYME_PM_ROOT_BIN:-/usr/sbin/zlyme-portmaster-root}
 
+is_native_session() {
+	if [ -n "${ZLYME_SESSION_FRONTEND:-}" ]; then
+		[ "$ZLYME_SESSION_FRONTEND" = zlyme-ui ]
+		return
+	fi
+	_marker=${ZLYME_FRONTEND_MARKER:-/usr/share/zlyme/frontend}
+	[ -r "$_marker" ] && grep -qx 'name=zlyme-ui' "$_marker"
+}
+
 msg() {
 	echo "$1"
-	if command -v show.elf >/dev/null 2>&1; then
+	if ! is_native_session && command -v show.elf >/dev/null 2>&1; then
 		show.elf "$1" 3
 	fi
 }
@@ -60,8 +69,13 @@ export PYSDL2_DLL_PATH=/usr/lib
 export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-kmsdrm}"
 export SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT="${SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT:-0x045e/0x028e}"
 export SDL_GAMECONTROLLERCONFIG_FILE=/usr/lib/gamecontrollerdb.txt
-export LD_LIBRARY_PATH="${SYSTEM_PATH:-/usr/share/nextui}/lib:/usr/lib:${LD_LIBRARY_PATH:-}"
-export PATH="${SYSTEM_PATH:-/usr/share/nextui}/bin:/usr/bin:/usr/sbin:/bin:/sbin${PATH:+:$PATH}"
+if is_native_session; then
+	export LD_LIBRARY_PATH="/usr/lib:${LD_LIBRARY_PATH:-}"
+	export PATH="/usr/bin:/usr/sbin:/bin:/sbin${PATH:+:$PATH}"
+else
+	export LD_LIBRARY_PATH="${SYSTEM_PATH:-/usr/share/nextui}/lib:/usr/lib:${LD_LIBRARY_PATH:-}"
+	export PATH="${SYSTEM_PATH:-/usr/share/nextui}/bin:/usr/bin:/usr/sbin:/bin:/sbin${PATH:+:$PATH}"
+fi
 export PYTHONDONTWRITEBYTECODE=1
 export PYTHONUNBUFFERED=1
 export PYTHONPATH="$root/exlibs:$root/pylibs${PYTHONPATH:+:$PYTHONPATH}"

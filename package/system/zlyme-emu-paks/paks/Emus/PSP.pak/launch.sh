@@ -57,7 +57,7 @@ then
 fi
 unset _ppsspp_binds
 command -v zlyme-governor >/dev/null 2>&1 && zlyme-governor emu "$EMU_TAG" >/dev/null 2>&1 || true
-command -v zlyme-bcsh >/dev/null 2>&1 && zlyme-bcsh >/dev/null 2>&1 || true
+[ "${ZLYME_SESSION_FRONTEND:-}" != zlyme-ui ] && command -v zlyme-bcsh >/dev/null 2>&1 && zlyme-bcsh >/dev/null 2>&1 || true
 # Assets live next to this prefix; cwd USERDATA_PATH has none.
 if [ -d /usr/share/ppsspp/assets ]; then
 	cd /usr/share/ppsspp || true
