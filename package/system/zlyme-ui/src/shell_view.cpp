@@ -117,6 +117,8 @@ std::string controllers_rml();
 void paint_hud(Rml::ElementDocument* document);
 void seed_osd();
 void apply_nav_action(Action action, StatusWorker* worker);
+void request_controller_action(int row, StatusWorker* worker);
+void take_controller_action();
 void wake_shell(std::uint32_t event_type);
 bool games_action(Action action);
 void paint_game_picker(Rml::ElementDocument* document);
@@ -160,6 +162,17 @@ bool frame_painted = false;
 int frame_nodes = 0;
 std::atomic<bool> accept_pad{false};
 StatusWorker* active_worker = nullptr;
+struct ControllerActionState {
+    std::mutex mu;
+    std::atomic<bool> done{false};
+    std::uint64_t visit = 0;
+    bool writing = false;
+    std::string message;
+};
+std::thread controller_action_thread;
+std::shared_ptr<ControllerActionState> controller_action_state;
+std::atomic<bool> controller_action_cancel{false};
+std::uint64_t controller_action_visit = 1;
 
 enum class PadNote { Up, Down, Left, Right, Confirm, Back, Menu, Search, Aux, Added, Removed };
 
@@ -475,72 +488,14 @@ void apply_nav_action(Action action, StatusWorker* worker) {
         return;
     }
     if (content && model.screen == Screen::Controllers && action == Action::Confirm && model.row > 0) {
-        const std::string helper = status_tool("zlyme-gamepad-cal");
-        const std::string input = status_tool("zlyme-input");
-        const std::string rumble = status_tool("zlyme-gamepad-ff");
-        CommandResult result;
-        if (model.row == 1) {
-            const char* args[] = {helper.c_str(), "sticks", nullptr};
-            result = run_bounded(args, 1500, 256, nullptr);
-            session_error_text = result.started && result.finished && result.status == 0 && !result.output.empty()
-                                     ? rml_text(result.output)
-                                     : "Stick test unavailable";
-        } else if (model.row == 2) {
+        if (model.row == 2) {
             session_error_text = "Calibration capture needs the built-in pad";
-        } else if (model.row == 3) {
-            const char* read[] = {helper.c_str(), "deadzone", nullptr};
-            result = run_bounded(read, 1500, 64, nullptr);
-            int left = 0;
-            int right = 0;
-            const bool parsed = result.started && result.finished && result.status == 0 &&
-                                std::sscanf(result.output.c_str(), "%d %d", &left, &right) == 2 &&
-                                left >= 0 && left <= 30 && right >= 0 && right <= 30;
-            left = parsed ? (left + 5 > 30 ? 0 : left + 5) : 0;
-            right = parsed ? (right + 5 > 30 ? 0 : right + 5) : 0;
-            const std::string left_text = std::to_string(left);
-            const std::string right_text = std::to_string(right);
-            const char* set[] = {helper.c_str(), "set-deadzone", left_text.c_str(), right_text.c_str(), nullptr};
-            result = parsed ? run_bounded(set, 1500, 256, nullptr) : CommandResult{};
-            const char* again[] = {helper.c_str(), "show", nullptr};
-            const CommandResult after = run_bounded(again, 1500, 1024, nullptr);
-            const std::string want_left = "active-deadzone-left\n" + left_text;
-            const std::string want_right = "active-deadzone-right\n" + right_text;
-            session_error_text = parsed && result.started && result.finished && result.status == 0 &&
-                                         after.started && after.finished && after.status == 0 &&
-                                         after.output.find(want_left) != std::string::npos &&
-                                         after.output.find(want_right) != std::string::npos
-                                     ? "Deadzone verified"
-                                     : "Deadzone was not verified";
-        } else if (model.row == 4) {
-            const char* read[] = {rumble.c_str(), "show", nullptr};
-            result = run_bounded(read, 1500, 64, nullptr);
-            int gain = 40;
-            const bool parsed = result.started && result.finished && result.status == 0 &&
-                                std::sscanf(result.output.c_str(), "gain=%d", &gain) == 1 && gain >= 0 &&
-                                gain <= 100;
-            gain = parsed ? (gain + 10 > 100 ? 0 : gain + 10) : 40;
-            const std::string gain_text = std::to_string(gain);
-            const char* save[] = {rumble.c_str(), "save", gain_text.c_str(), nullptr};
-            result = parsed ? run_bounded(save, 1500, 128, nullptr) : CommandResult{};
-            const CommandResult after = run_bounded(read, 1500, 64, nullptr);
-            session_error_text = parsed && result.started && result.finished && result.status == 0 &&
-                                         after.started && after.finished && after.status == 0 &&
-                                         after.output.find("gain=" + gain_text) != std::string::npos
-                                     ? "Rumble verified"
-                                     : "Rumble was not verified";
-        } else if (model.row == 5 || model.row == 6) {
-            const char* verb = model.row == 5 ? "release" : "reclaim";
-            const char* args[] = {input.c_str(), verb, nullptr};
-            result = run_bounded(args, 3500, 128, nullptr);
-            const char* status[] = {input.c_str(), "status", nullptr};
-            const CommandResult after = run_bounded(status, 1500, 256, nullptr);
-            const bool released = after.output.find("builtin=released") != std::string::npos;
-            const bool virtual_pad = after.output.find("builtin=virtual") != std::string::npos;
-            session_error_text = result.started && result.finished && result.status == 0 && after.started &&
-                                         after.finished &&
-                                         ((model.row == 5 && released) || (model.row == 6 && virtual_pad))
-                                     ? (model.row == 5 ? "Built-in pad released" : "Built-in pad reclaimed")
-                                     : "Controller ownership was not verified";
+        } else if (model.row == 5) {
+            session_error_text = "Release is unavailable";
+        } else if (controller_action_state != nullptr) {
+            session_error_text = "Controller action pending";
+        } else {
+            request_controller_action(model.row, worker);
         }
         dirty = true;
         return;
@@ -602,6 +557,11 @@ void apply_nav_action(Action action, StatusWorker* worker) {
         reapply_saved_game();
     if (was == Screen::Quick && model.screen != Screen::Quick)
         sync_lists();
+    if (was == Screen::Controllers && model.screen != Screen::Controllers) {
+        ++controller_action_visit;
+        if (controller_action_state != nullptr && !controller_action_state->writing)
+            controller_action_cancel.store(true);
+    }
     if (was == Screen::Details && model.screen != Screen::Details && model.screen != Screen::Quick)
         abandon_launch();
     if (was != Screen::Quick && model.screen == Screen::Quick)
@@ -1104,6 +1064,11 @@ void stop_library() {
         controllers_thread.join();
     controllers_state.reset();
     controllers_ready = false;
+    if (controller_action_state != nullptr && !controller_action_state->writing)
+        controller_action_cancel.store(true);
+    if (controller_action_thread.joinable())
+        controller_action_thread.join();
+    controller_action_state.reset();
     settings_panel.stop();
 }
 
@@ -1397,6 +1362,197 @@ void request_controllers(StatusWorker* worker) {
         }
         state->done.store(true);
         state->cv.notify_all();
+        wake_shell(event_type);
+    });
+}
+
+bool parse_deadzone_pair(const std::string& text, int* left, int* right) {
+    std::string trimmed = text;
+    while (!trimmed.empty() && (trimmed.back() == '\n' || trimmed.back() == '\r'))
+        trimmed.pop_back();
+    int parsed_left = -1;
+    int parsed_right = -1;
+    char extra = 0;
+    if (std::sscanf(trimmed.c_str(), "%d %d%c", &parsed_left, &parsed_right, &extra) != 2)
+        return false;
+    if (parsed_left < 0 || parsed_left > 30 || parsed_right < 0 || parsed_right > 30)
+        return false;
+    *left = parsed_left;
+    *right = parsed_right;
+    return true;
+}
+
+bool saved_deadzone_from_show(const std::string& output, int* left, int* right) {
+    std::string line;
+    bool in_file = false;
+    bool have_left = false;
+    bool have_right = false;
+    int parsed_left = -1;
+    int parsed_right = -1;
+    auto take = [&](const std::string& row) {
+        if (row.compare(0, 19, "persistent-deadzone") == 0) {
+            in_file = true;
+            return;
+        }
+        if (!in_file)
+            return;
+        if (row == "active-deadzone-left" || row.compare(0, 7, "driver ") == 0) {
+            in_file = false;
+            return;
+        }
+        if (row.compare(0, 5, "left=") == 0 && !have_left) {
+            parsed_left = std::atoi(row.c_str() + 5);
+            have_left = row.size() > 5;
+        } else if (row.compare(0, 6, "right=") == 0 && !have_right) {
+            parsed_right = std::atoi(row.c_str() + 6);
+            have_right = row.size() > 6;
+        } else if (row != "(none)") {
+            have_left = false;
+            have_right = false;
+            in_file = false;
+        }
+    };
+    for (char ch : output) {
+        if (ch == '\n') {
+            take(line);
+            line.clear();
+        } else if (line.size() < 160) {
+            line.push_back(ch);
+        } else {
+            return false;
+        }
+    }
+    if (!line.empty())
+        take(line);
+    if (!have_left || !have_right || parsed_left < 0 || parsed_left > 30 || parsed_right < 0 ||
+        parsed_right > 30)
+        return false;
+    *left = parsed_left;
+    *right = parsed_right;
+    return true;
+}
+
+std::string run_controller_action(int row, std::atomic<bool>* cancel) {
+    const std::string helper = status_tool("zlyme-gamepad-cal");
+    const std::string input = status_tool("zlyme-input");
+    const std::string rumble = status_tool("zlyme-gamepad-ff");
+    if (row == 1) {
+        const char* args[] = {helper.c_str(), "sticks", nullptr};
+        const CommandResult result = run_bounded(args, 1500, 256, cancel);
+        if (command_complete(result) && result.status == 0 && !result.output.empty())
+            return rml_text(result.output);
+        return "Stick test unavailable";
+    }
+    if (row == 3) {
+        const char* read[] = {helper.c_str(), "deadzone", nullptr};
+        const CommandResult current = run_bounded(read, 1500, 64, cancel);
+        int left = 0;
+        int right = 0;
+        if (!command_complete(current) || current.status != 0 ||
+            !parse_deadzone_pair(current.output, &left, &right))
+            return "Deadzone is unreadable";
+        left = left + 5 > 30 ? 0 : left + 5;
+        right = right + 5 > 30 ? 0 : right + 5;
+        const std::string left_text = std::to_string(left);
+        const std::string right_text = std::to_string(right);
+        const char* set[] = {helper.c_str(), "set-deadzone", left_text.c_str(), right_text.c_str(), nullptr};
+        const CommandResult written = run_bounded(set, 1500, 256, cancel);
+        const char* again[] = {helper.c_str(), "show", nullptr};
+        const CommandResult after = run_bounded(again, 1500, 1024, cancel);
+        int saved_left = -1;
+        int saved_right = -1;
+        const bool saved = command_complete(after) && after.status == 0 &&
+                           saved_deadzone_from_show(after.output, &saved_left, &saved_right) &&
+                           saved_left == left && saved_right == right;
+        const std::string want_left = "active-deadzone-left\n" + left_text;
+        const std::string want_right = "active-deadzone-right\n" + right_text;
+        const bool active = command_complete(after) && after.status == 0 &&
+                            after.output.find(want_left) != std::string::npos &&
+                            after.output.find(want_right) != std::string::npos;
+        if (saved && command_complete(written) && written.status == 0 && active)
+            return "Deadzone saved and applied";
+        if (saved)
+            return "Deadzone saved; active apply was not verified";
+        return "Deadzone was not verified";
+    }
+    if (row == 4) {
+        const char* read[] = {rumble.c_str(), "show", nullptr};
+        const CommandResult current = run_bounded(read, 1500, 64, cancel);
+        int gain = -1;
+        const bool parsed = command_complete(current) && current.status == 0 &&
+                            std::sscanf(current.output.c_str(), "gain=%d", &gain) == 1 && gain >= 0 &&
+                            gain <= 100;
+        if (!parsed)
+            return "Rumble is unreadable";
+        gain = gain + 10 > 100 ? 0 : gain + 10;
+        const std::string gain_text = std::to_string(gain);
+        const char* save[] = {rumble.c_str(), "save", gain_text.c_str(), nullptr};
+        const CommandResult written = run_bounded(save, 1500, 128, cancel);
+        const CommandResult after = run_bounded(read, 1500, 64, cancel);
+        const bool saved = command_complete(after) && after.status == 0 &&
+                           after.output.find("gain=" + gain_text) != std::string::npos;
+        if (saved && command_complete(written) && written.status == 0)
+            return "Rumble saved and applied";
+        if (saved && command_complete(written) && written.status == 2)
+            return "Rumble saved; hardware apply was not confirmed";
+        if (saved)
+            return "Rumble saved; hardware apply was not confirmed";
+        return "Rumble was not verified";
+    }
+    if (row == 6) {
+        const char* args[] = {input.c_str(), "reclaim", nullptr};
+        const CommandResult result = run_bounded(args, 3500, 128, cancel);
+        const char* status[] = {input.c_str(), "status", nullptr};
+        const CommandResult after = run_bounded(status, 1500, 256, cancel);
+        if (!command_complete(after) || after.status != 0)
+            return "Controller ownership was not verified";
+        if (after.output.find("builtin=virtual") != std::string::npos && command_complete(result) &&
+            result.status == 0)
+            return "Built-in pad reclaimed";
+        if (after.output.find("builtin=released") != std::string::npos)
+            return "Built-in pad is released";
+        return "Controller ownership was not verified";
+    }
+    return "Controller action was not accepted";
+}
+
+void take_controller_action() {
+    if (controller_action_state == nullptr || !controller_action_state->done.load())
+        return;
+    std::string message;
+    std::uint64_t visit = 0;
+    {
+        std::lock_guard<std::mutex> lock(controller_action_state->mu);
+        message = controller_action_state->message;
+        visit = controller_action_state->visit;
+    }
+    if (controller_action_thread.joinable())
+        controller_action_thread.join();
+    controller_action_state.reset();
+    controller_action_cancel.store(false);
+    if (visit == controller_action_visit && model.screen == Screen::Controllers)
+        session_error_text = message;
+    dirty = true;
+}
+
+void request_controller_action(int row, StatusWorker* worker) {
+    if (controller_action_state != nullptr)
+        return;
+    if (controller_action_thread.joinable())
+        controller_action_thread.join();
+    controller_action_cancel.store(false);
+    auto state = std::make_shared<ControllerActionState>();
+    state->visit = controller_action_visit;
+    state->writing = row == 3 || row == 4 || row == 6;
+    controller_action_state = state;
+    const Uint32 event_type = worker != nullptr ? worker->event_type() : 0;
+    controller_action_thread = std::thread([state, row, event_type] {
+        const std::string message = run_controller_action(row, &controller_action_cancel);
+        {
+            std::lock_guard<std::mutex> lock(state->mu);
+            state->message = message;
+        }
+        state->done.store(true);
         wake_shell(event_type);
     });
 }
@@ -4645,7 +4801,7 @@ void show_screen(Rml::ElementDocument* document) {
         body->SetInnerRML(storage_rml());
     if (Rml::Element* body = document->GetElementById("controllers-body")) {
         const char* names[] = {"Values", "Test sticks", "Calibration", "Deadzone",
-                               "Rumble", "Release built-in", "Reclaim built-in"};
+                               "Rumble", "Release unavailable", "Reclaim built-in"};
         std::string rows;
         for (int i = 0; i < 7; ++i)
             rows += list_row(names[i], model.row == i);
@@ -5103,6 +5259,8 @@ bool script_matches(const std::string& cond) {
     }
     if (key == "err")
         return (session_error_text.empty() ? "0" : "1") == value;
+    if (key == "job")
+        return (controller_action_state != nullptr ? "pending" : "idle") == value;
     if (key == "errmsg")
         return session_error_text == value;
     if (key == "focus")
@@ -5767,6 +5925,7 @@ int shell_main(int argc, char** argv) {
             take_library();
             take_playlist();
             take_controllers();
+            take_controller_action();
             if (appearance.pump()) {
                 const std::string next_root = appearance.theme().root().empty() ? theme_dir() : appearance.theme().root();
                 if (next_root != loaded_theme_root) {
@@ -5963,6 +6122,18 @@ int shell_main(int argc, char** argv) {
                     host_shot_path.clear();
             } else
 #endif
+#ifdef ZLYME_UI_HOST_TEST
+            if (const char* probe = std::getenv("ZLYME_UI_PROBE")) {
+                if (probe[0] != '\0') {
+                    if (FILE* out = std::fopen(probe, "w")) {
+                        std::fprintf(out, "screen=%s row=%d err=%d job=%s\n", screen_name(), model.row,
+                                     session_error_text.empty() ? 0 : 1,
+                                     controller_action_state != nullptr ? "pending" : "idle");
+                        std::fclose(out);
+                    }
+                }
+            }
+#endif
                 frame_ok = present(want_shot, screenshot, &shot, &err);
             if (!frame_ok) {
                 std::cerr << "zlyme-ui: " << err << '\n';
@@ -6069,7 +6240,7 @@ int shell_main(int argc, char** argv) {
             // Event type 0 cannot wake the wait. A minute deadline must not
             // hide that poll, or a scan that finished without an event.
             const bool playlist_ready_wait = playlist_state != nullptr || playlist_obsolete_state != nullptr;
-            const bool controllers_wait = controllers_state != nullptr;
+            const bool controllers_wait = controllers_state != nullptr || controller_action_state != nullptr;
             const bool poll = worker.event_type() == 0 || worker.busy() || library_scanning.load() ||
                               library_refresh.load() || scan_ready || playlist_ready_wait || controllers_wait ||
                               quick_expect.load() || pico_expect.load() ||

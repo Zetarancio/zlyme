@@ -20,12 +20,38 @@ printf 'left=7\nright=9\n' >"$work/cal/deadzone.config"
 got=$(ZLYME_CAL_DIR="$work/cal" ZLYME_GAMEPAD_SYS="$work/sys" "$CAL" deadzone)
 [ "$got" = "7 9" ] || fail "deadzone reader did not keep the saved values"
 
-# A failed apply is not success.
+# A missing file uses the product default of 0 0.
+rm -f "$work/cal/deadzone.config"
+got=$(ZLYME_CAL_DIR="$work/cal" ZLYME_GAMEPAD_SYS="$work/sys" "$CAL" deadzone)
+[ "$got" = "0 0" ] || fail "missing deadzone file did not report 0 0"
+
+# Malformed, duplicate and out-of-range files fail closed.
+printf 'left=7\nright=9\nleft=1\n' >"$work/cal/deadzone.config"
+if ZLYME_CAL_DIR="$work/cal" ZLYME_GAMEPAD_SYS="$work/sys" "$CAL" deadzone >/dev/null 2>&1; then
+	fail "duplicate deadzone keys were accepted"
+fi
+printf 'left=abc\nright=9\n' >"$work/cal/deadzone.config"
+if ZLYME_CAL_DIR="$work/cal" ZLYME_GAMEPAD_SYS="$work/sys" "$CAL" deadzone >/dev/null 2>&1; then
+	fail "malformed deadzone field was accepted"
+fi
+printf 'left=31\nright=9\n' >"$work/cal/deadzone.config"
+if ZLYME_CAL_DIR="$work/cal" ZLYME_GAMEPAD_SYS="$work/sys" "$CAL" deadzone >/dev/null 2>&1; then
+	fail "out-of-range deadzone was accepted"
+fi
+printf 'left=7\nright=9\n' >"$work/cal/deadzone.config"
+
+# A failed apply is not success. Removing the sysfs file is not enough:
+# a writable fixture directory recreates it. Make the pad directory
+# refuse the write.
 rm -f "$work/sys/pad/deadzone_left"
+chmod 0555 "$work/sys/pad"
 if ZLYME_CAL_DIR="$work/cal" ZLYME_GAMEPAD_SYS="$work/sys" "$CAL" set-deadzone 12 14; then
+	chmod 0755 "$work/sys/pad"
 	fail "set-deadzone succeeded after apply failed"
 fi
+chmod 0755 "$work/sys/pad"
 grep -qx 'left=12' "$work/cal/deadzone.config" || fail "failed apply lost the saved deadzone write"
+printf '0\n' >"$work/sys/pad/deadzone_left"
 
 # Product stick read uses raw_axes, not only a fixture file.
 sticks=$(ZLYME_CAL_DIR="$work/cal" ZLYME_GAMEPAD_SYS="$work/sys" "$CAL" sticks)
@@ -35,5 +61,37 @@ sticks=$(ZLYME_CAL_DIR="$work/cal" ZLYME_GAMEPAD_SYS="$work/sys" "$CAL" sticks)
 if ZLYME_CAL_DIR="$work/cal" ZLYME_GAMEPAD_SYS="$work/missing" "$CAL" sticks >/dev/null 2>&1; then
 	fail "sticks succeeded without a pad"
 fi
+
+cc=${CC:-gcc}
+ff=$work/zlyme-gamepad-ff
+"$cc" -Wall -Wextra -I"$ROOT/package/system/zlyme-input" \
+	-o "$ff" "$ROOT/package/system/zlyme-input/zlyme-gamepad-ff.c" \
+	"$ROOT/package/system/zlyme-input/ff_gain.c"
+
+# Missing rumble.config reports the product default. A malformed file fails closed.
+got=$(ZLYME_RUMBLE_FILE="$work/rumble.config" "$ff" show)
+[ "$got" = "gain=40" ] || fail "missing rumble.config did not report the default"
+printf 'gain=25\n' >"$work/rumble.config"
+got=$(ZLYME_RUMBLE_FILE="$work/rumble.config" "$ff" show)
+[ "$got" = "gain=25" ] || fail "saved rumble gain was not reported"
+printf 'gain=abc\n' >"$work/rumble.config"
+if ZLYME_RUMBLE_FILE="$work/rumble.config" "$ff" show >/dev/null 2>&1; then
+	fail "malformed rumble.config was accepted"
+fi
+printf 'gain=10\ngain=20\n' >"$work/rumble.config"
+if ZLYME_RUMBLE_FILE="$work/rumble.config" "$ff" show >/dev/null 2>&1; then
+	fail "duplicate rumble keys were accepted"
+fi
+
+# save writes the preference even when the pad is absent, and does not
+# report a hardware apply.
+printf 'gain=25\n' >"$work/rumble.config"
+set +e
+ZLYME_RUMBLE_FILE="$work/rumble.config" "$ff" save 50 >/dev/null 2>"$work/rumble.err"
+rc=$?
+set -e
+[ "$rc" -eq 2 ] || fail "save without a pad did not distinguish a saved preference"
+grep -qx 'gain=50' "$work/rumble.config" || fail "save without a pad did not keep the preference"
+grep -q 'rumble saved' "$work/rumble.err" || fail "save without a pad did not say the preference was saved"
 
 echo "controller-settings ok"

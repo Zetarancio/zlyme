@@ -185,6 +185,7 @@ show)
 	set -- $(cat "$dz")
 	printf "%s\n" "driver preview" "persistent-left preview" "x_min=0" "x_max=0" \
 		"persistent-right preview" "persistent-deadzone preview" \
+		"left=$1" "right=$2" \
 		"active-deadzone-left" "$1" "active-deadzone-right" "$2"
 	;;
 set-deadzone) printf "%s %s\n" "$2" "$3" > "$dz" ;;

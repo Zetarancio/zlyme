@@ -141,10 +141,45 @@ int main(int argc, char **argv)
 			n = fread(body, 1, sizeof(body) - 1, in);
 			body[n] = 0;
 			fclose(in);
-			if (ff_parse_gain(body, &shown))
-				shown = FF_DEFAULT_GAIN_PERCENT;
+			if (n == 0 || ff_parse_gain(body, &shown)) {
+				fprintf(stderr, "rumble.config invalid\n");
+				return 1;
+			}
 		}
 		printf("gain=%d\n", shown);
+		return 0;
+	}
+	if (strcmp(argv[1], "save") == 0 && argc == 3) {
+		char tmp[512];
+		FILE *out;
+		if (ff_parse_percent_token(argv[2], &pct)) {
+			fprintf(stderr, "gain must be an integer 0..100\n");
+			return 1;
+		}
+		if (snprintf(tmp, sizeof(tmp), "%s.tmp", gain_file()) >= (int)sizeof(tmp))
+			return 1;
+		out = fopen(tmp, "w");
+		if (!out || fprintf(out, "gain=%d\n", pct) < 0 || fclose(out) != 0) {
+			fprintf(stderr, "rumble.config was not written\n");
+			unlink(tmp);
+			return 1;
+		}
+		if (rename(tmp, gain_file()) != 0) {
+			fprintf(stderr, "rumble.config was not written\n");
+			unlink(tmp);
+			return 1;
+		}
+		fd = open_pad();
+		if (fd < 0) {
+			fprintf(stderr, "rumble saved; Miyoo Flip Gamepad FF is unavailable\n");
+			return 2;
+		}
+		rc = set_gain(fd, pct);
+		close(fd);
+		if (rc != 0) {
+			fprintf(stderr, "rumble saved; hardware gain was not applied\n");
+			return 2;
+		}
 		return 0;
 	}
 	fd = open_pad();
@@ -152,34 +187,11 @@ int main(int argc, char **argv)
 		fprintf(stderr, "Miyoo Flip Gamepad FF is unavailable\n");
 		return 1;
 	}
-	if ((strcmp(argv[1], "gain") == 0 || strcmp(argv[1], "save") == 0) && argc == 3) {
+	if (strcmp(argv[1], "gain") == 0 && argc == 3) {
 		if (ff_parse_percent_token(argv[2], &pct)) {
 			fprintf(stderr, "gain must be an integer 0..100\n");
 			close(fd);
 			return 1;
-		}
-		if (strcmp(argv[1], "save") == 0) {
-			char tmp[512];
-			FILE *out;
-			if (snprintf(tmp, sizeof(tmp), "%s.tmp", gain_file()) >= (int)sizeof(tmp)) {
-				close(fd);
-				return 1;
-			}
-			out = fopen(tmp, "w");
-			if (!out || fprintf(out, "gain=%d\n", pct) < 0 || fclose(out) != 0) {
-				fprintf(stderr, "rumble.config was not written\n");
-				unlink(tmp);
-				close(fd);
-				return 1;
-			}
-			rc = set_gain(fd, pct);
-			if (rc != 0 || rename(tmp, gain_file()) != 0) {
-				unlink(tmp);
-				close(fd);
-				return 1;
-			}
-			close(fd);
-			return 0;
 		}
 		rc = set_gain(fd, pct);
 	} else if (strcmp(argv[1], "restore") == 0) {
