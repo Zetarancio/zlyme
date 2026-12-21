@@ -644,10 +644,34 @@ static void confirm_exec(const char *marks, size_t used, int bad)
 	}
 	if (pending == NULL || confirmed == NULL || pending[0] == '\0' || confirmed[0] == '\0')
 		return;
-	if (lstat(pending, &st) != 0 || S_ISLNK(st.st_mode) || !S_ISREG(st.st_mode))
-		return;
-	if (rename(pending, confirmed) != 0)
-		return;
+	{
+		int fd = open(pending, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+		int confirmed_fd;
+		struct stat after;
+
+		if (fd < 0)
+			return;
+		if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+			close(fd);
+			return;
+		}
+		if (rename(pending, confirmed) != 0) {
+			close(fd);
+			return;
+		}
+		confirmed_fd = open(confirmed, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+		if (confirmed_fd < 0 || fstat(confirmed_fd, &after) != 0 ||
+		    !S_ISREG(after.st_mode) || after.st_dev != st.st_dev ||
+		    after.st_ino != st.st_ino) {
+			if (confirmed_fd >= 0)
+				close(confirmed_fd);
+			close(fd);
+			unlink(confirmed);
+			return;
+		}
+		close(confirmed_fd);
+		close(fd);
+	}
 }
 
 static void drain_exec(int *fd, char *marks, size_t *used, int *bad)
