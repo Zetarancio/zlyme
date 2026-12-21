@@ -19,6 +19,10 @@ fi
 APP=/usr/share/zlyme/rufflehandheld
 
 native_frontend() {
+	if [ -n "${ZLYME_SESSION_FRONTEND:-}" ]; then
+		[ "$ZLYME_SESSION_FRONTEND" = zlyme-ui ]
+		return
+	fi
 	_marker=${ZLYME_FRONTEND_MARKER:-/usr/share/zlyme/frontend}
 	[ -r "$_marker" ] && grep -qx 'name=zlyme-ui' "$_marker"
 }

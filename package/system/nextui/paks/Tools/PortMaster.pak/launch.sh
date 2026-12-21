@@ -13,6 +13,10 @@ elif [ -r /usr/share/nextui/bin/pak-log.sh ]; then
 fi
 [ -r /usr/share/zlyme/pak-input.sh ] && . /usr/share/zlyme/pak-input.sh
 native_frontend() {
+	if [ -n "${ZLYME_SESSION_FRONTEND:-}" ]; then
+		[ "$ZLYME_SESSION_FRONTEND" = zlyme-ui ]
+		return
+	fi
 	_marker=${ZLYME_FRONTEND_MARKER:-/usr/share/zlyme/frontend}
 	[ -r "$_marker" ] && grep -qx 'name=zlyme-ui' "$_marker"
 }

@@ -40,4 +40,14 @@ PATH="$work/bin:$PATH" SHOW_CALLED=$work/show-nextui ZLYME_FRONTEND_MARKER=$work
 	"$ROOT/package/system/nextui/paks/Tools/PortMaster.pak/launch.sh" >/dev/null 2>&1 || rc=$?
 [ "$rc" -ne 0 ] || fail "PortMaster continued without its binary on NextUI"
 [ -e "$work/show-nextui" ] || fail "NextUI PortMaster skipped show.elf"
+rc=0
+PATH="$work/bin:$PATH" SHOW_CALLED=$work/show-override-nextui \
+	ZLYME_SESSION_FRONTEND=nextui.elf ZLYME_FRONTEND_MARKER=$work/marker/frontend \
+	"$ROOT/package/system/nextui/paks/Tools/PortMaster.pak/launch.sh" >/dev/null 2>&1 || rc=$?
+[ -e "$work/show-override-nextui" ] || fail "NextUI override on a native marker skipped show.elf"
+rc=0
+PATH="$work/bin:$PATH" SHOW_CALLED=$work/show-override-native \
+	ZLYME_SESSION_FRONTEND=zlyme-ui ZLYME_FRONTEND_MARKER=$work/marker/missing \
+	"$ROOT/package/system/nextui/paks/Tools/PortMaster.pak/launch.sh" >/dev/null 2>&1 || rc=$?
+[ ! -e "$work/show-override-native" ] || fail "native override on a product marker called show.elf"
 echo "tools seed ok"

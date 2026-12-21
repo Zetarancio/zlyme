@@ -21,8 +21,14 @@ cd "$PAK_DIR" || exit 1
 catalog=$PAK_DIR/resources/systems.json
 if [ ! -r "$catalog" ]; then
 	echo "ZcrapeGoat catalog missing" >&2
-	_marker=${ZLYME_FRONTEND_MARKER:-/usr/share/zlyme/frontend}
-	if ! { [ -r "$_marker" ] && grep -qx 'name=zlyme-ui' "$_marker"; }; then
+	_native=0
+	if [ -n "${ZLYME_SESSION_FRONTEND:-}" ]; then
+		[ "$ZLYME_SESSION_FRONTEND" = zlyme-ui ] && _native=1
+	else
+		_marker=${ZLYME_FRONTEND_MARKER:-/usr/share/zlyme/frontend}
+		[ -r "$_marker" ] && grep -qx 'name=zlyme-ui' "$_marker" && _native=1
+	fi
+	if [ "$_native" != 1 ]; then
 		command -v show.elf >/dev/null 2>&1 && show.elf "ZcrapeGoat catalog missing" 3
 	fi
 	exit 1
@@ -31,8 +37,14 @@ export SCRAPEGOAT_SYSTEMS_JSON=$catalog
 
 if [ ! -e "$APP_BIN" ]; then
 	echo "ZcrapeGoat missing" >&2
-	_marker=${ZLYME_FRONTEND_MARKER:-/usr/share/zlyme/frontend}
-	if ! { [ -r "$_marker" ] && grep -qx 'name=zlyme-ui' "$_marker"; }; then
+	_native=0
+	if [ -n "${ZLYME_SESSION_FRONTEND:-}" ]; then
+		[ "$ZLYME_SESSION_FRONTEND" = zlyme-ui ] && _native=1
+	else
+		_marker=${ZLYME_FRONTEND_MARKER:-/usr/share/zlyme/frontend}
+		[ -r "$_marker" ] && grep -qx 'name=zlyme-ui' "$_marker" && _native=1
+	fi
+	if [ "$_native" != 1 ]; then
 		command -v show.elf >/dev/null 2>&1 && show.elf "ZcrapeGoat is not installed" 3
 	fi
 	exit 1
@@ -81,8 +93,14 @@ sleep 0.4
 st=$?
 if [ "$st" -ne 0 ]; then
 	echo "exit $st" >&2
-	_marker=${ZLYME_FRONTEND_MARKER:-/usr/share/zlyme/frontend}
-	if ! { [ -r "$_marker" ] && grep -qx 'name=zlyme-ui' "$_marker"; }; then
+	_native=0
+	if [ -n "${ZLYME_SESSION_FRONTEND:-}" ]; then
+		[ "$ZLYME_SESSION_FRONTEND" = zlyme-ui ] && _native=1
+	else
+		_marker=${ZLYME_FRONTEND_MARKER:-/usr/share/zlyme/frontend}
+		[ -r "$_marker" ] && grep -qx 'name=zlyme-ui' "$_marker" && _native=1
+	fi
+	if [ "$_native" != 1 ]; then
 		command -v show.elf >/dev/null 2>&1 && show.elf "ZcrapeGoat failed ($st)" 3
 	fi
 fi

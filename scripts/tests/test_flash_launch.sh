@@ -100,5 +100,22 @@ PATH="$work/bin:$PATH" SHOW_CALLED=$work/show-called-nextui ZLYME_RUFFLE_DRY=0 \
 	"$pak" >/dev/null 2>"$work/noswf-nextui.err" || rc=$?
 [ "$rc" -ne 0 ] || fail "FLASH accepted a missing SWF on NextUI"
 [ -e "$work/show-called-nextui" ] || fail "NextUI FLASH skipped show.elf"
+# Session selection wins over the image marker.
+rc=0
+PATH="$work/bin:$PATH" SHOW_CALLED=$work/show-override-nextui ZLYME_RUFFLE_DRY=0 \
+	ZLYME_SESSION_FRONTEND=nextui.elf ZLYME_FRONTEND_MARKER=$work/frontend/frontend \
+	ZLYME_STATE_ROOT=$work/os ZLYME_LAUNCH_PREP_SH=$ROOT/package/system/zlyme-session/launch-prep.sh \
+	ZLYME_LIBRARY_SH=$libsh ZLYME_LIBRARIES_FILE=$work/libs \
+	"$pak" >/dev/null 2>"$work/noswf-override.err" || rc=$?
+[ "$rc" -ne 0 ] || fail "FLASH accepted a missing SWF under NextUI override"
+[ -e "$work/show-override-nextui" ] || fail "NextUI override on a native marker skipped show.elf"
+rc=0
+PATH="$work/bin:$PATH" SHOW_CALLED=$work/show-override-native ZLYME_RUFFLE_DRY=0 \
+	ZLYME_SESSION_FRONTEND=zlyme-ui ZLYME_FRONTEND_MARKER=$work/frontend/missing \
+	ZLYME_STATE_ROOT=$work/os ZLYME_LAUNCH_PREP_SH=$ROOT/package/system/zlyme-session/launch-prep.sh \
+	ZLYME_LIBRARY_SH=$libsh ZLYME_LIBRARIES_FILE=$work/libs \
+	"$pak" >/dev/null 2>"$work/noswf-native-override.err" || rc=$?
+[ "$rc" -ne 0 ] || fail "FLASH accepted a missing SWF under native override"
+[ ! -e "$work/show-override-native" ] || fail "native override on a product marker called show.elf"
 
 echo "flash launch ok"

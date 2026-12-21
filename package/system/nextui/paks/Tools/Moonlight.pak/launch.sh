@@ -37,8 +37,14 @@ export XDG_CACHE_HOME="${XDG_CACHE_HOME:-/storage/.config}"
 
 if [ ! -e "./$APP_BIN" ]; then
 	echo "missing $APP_BIN"
-	_marker=${ZLYME_FRONTEND_MARKER:-/usr/share/zlyme/frontend}
-	if ! { [ -r "$_marker" ] && grep -qx 'name=zlyme-ui' "$_marker"; }; then
+	_native=0
+	if [ -n "${ZLYME_SESSION_FRONTEND:-}" ]; then
+		[ "$ZLYME_SESSION_FRONTEND" = zlyme-ui ] && _native=1
+	else
+		_marker=${ZLYME_FRONTEND_MARKER:-/usr/share/zlyme/frontend}
+		[ -r "$_marker" ] && grep -qx 'name=zlyme-ui' "$_marker" && _native=1
+	fi
+	if [ "$_native" != 1 ]; then
 		command -v show.elf >/dev/null 2>&1 && show.elf "Moonlight UI missing" 3
 	fi
 	exit 1
@@ -53,8 +59,14 @@ if [ -f /usr/share/nextui/res/font1.ttf ]; then
 fi
 if [ ! -e /usr/bin/moonlight ]; then
 	echo "missing /usr/bin/moonlight"
-	_marker=${ZLYME_FRONTEND_MARKER:-/usr/share/zlyme/frontend}
-	if ! { [ -r "$_marker" ] && grep -qx 'name=zlyme-ui' "$_marker"; }; then
+	_native=0
+	if [ -n "${ZLYME_SESSION_FRONTEND:-}" ]; then
+		[ "$ZLYME_SESSION_FRONTEND" = zlyme-ui ] && _native=1
+	else
+		_marker=${ZLYME_FRONTEND_MARKER:-/usr/share/zlyme/frontend}
+		[ -r "$_marker" ] && grep -qx 'name=zlyme-ui' "$_marker" && _native=1
+	fi
+	if [ "$_native" != 1 ]; then
 		command -v show.elf >/dev/null 2>&1 && show.elf "Moonlight is not installed" 3
 	fi
 	exit 1

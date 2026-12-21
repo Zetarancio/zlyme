@@ -152,6 +152,9 @@ export PIPEWIRE_RUNTIME_DIR="${PIPEWIRE_RUNTIME_DIR:-/run/zlyme/pipewire}"
 unset PULSE_RUNTIME_PATH || true
 export HOME=$USERDATA_PATH
 export XDG_CONFIG_HOME=/storage/.config
+# Paks read the frontend this session actually selected. The image
+# marker alone is not that selection: ZLYME_FRONTEND can override it.
+export ZLYME_SESSION_FRONTEND=$(basename "$frontend")
 # S15 creates these directories in a background seed. A pak that cds to
 # HOME must not race that seed. The paths stay the compatibility HOME.
 # A failed create is checked again before a pak starts. Session startup
