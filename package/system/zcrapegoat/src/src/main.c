@@ -12,6 +12,7 @@
 #include "screenscraper.h"
 #include "systems.h"
 #include "ui.h"
+#include "zlyme_paths.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -68,28 +69,187 @@ int main(int argc, char *argv[]) {
     if (argc > 1 && strcmp(argv[1], "--queue-status") == 0) {
         queue_item *items = calloc(QUEUE_MAX_ITEMS, sizeof(*items));
         queue_stats stats;
-        int count;
+        int skipped = 0;
+        queue_snap_state snap;
+        daemon_owner owner;
+        const char *state = "malformed";
         if (items == NULL)
             return 1;
-        count = daemon_read_queue(items, QUEUE_MAX_ITEMS, &stats);
+        snap = daemon_inspect_queue(items, QUEUE_MAX_ITEMS, &stats, &skipped);
+        owner = daemon_probe_owner();
         free(items);
-        printf("running=%d\n", daemon_is_running() ? 1 : 0);
-        printf("total=%d\n", count);
+        if (snap == QUEUE_SNAP_OK)
+            state = "ok";
+        else if (snap == QUEUE_SNAP_EMPTY)
+            state = "empty";
+        else if (snap == QUEUE_SNAP_ABSENT)
+            state = "absent";
+        else if (snap == QUEUE_SNAP_UNREADABLE)
+            state = "unreadable";
+        else if (snap == QUEUE_SNAP_OVERSIZED)
+            state = "oversized";
+        printf("state=%s\n", state);
+        printf("owner=%s\n", owner == DAEMON_OWNER_RUNNING ? "running" :
+                              owner == DAEMON_OWNER_STALE ? "stale" : "idle");
+        printf("running=%d\n", owner == DAEMON_OWNER_RUNNING ? 1 : 0);
+        printf("total=%d\n", stats.total);
         printf("done=%d\n", stats.done);
         printf("failed=%d\n", stats.failed);
         printf("pending=%d\n", stats.pending);
-        return 0;
+        printf("skipped=%d\n", skipped);
+        return (snap == QUEUE_SNAP_OK || snap == QUEUE_SNAP_EMPTY) ? 0 : 2;
     }
     if (argc > 1 && strcmp(argv[1], "--queue-stop") == 0) {
-        if (!daemon_is_running()) {
-            puts("running=0");
-            return 0;
+        daemon_owner owner = daemon_probe_owner();
+        if (owner != DAEMON_OWNER_RUNNING) {
+            printf("owner=%s\n", owner == DAEMON_OWNER_STALE ? "stale" : "idle");
+            puts("requested=0");
+            return 2;
         }
         if (!daemon_request_stop()) {
             fputs("queue stop failed\n", stderr);
             return 1;
         }
-        puts("running=1");
+        puts("owner=running");
+        puts("requested=1");
+        return 0;
+    }
+    if (argc > 1 && strcmp(argv[1], "--libraries") == 0) {
+        zlyme_strlist roots = {0};
+        if (zlyme_library_roots(&roots) != 0)
+            return 1;
+        for (int i = 0; i < roots.count; i++)
+            printf("%s\n", roots.item[i]);
+        zlyme_strlist_free(&roots);
+        return 0;
+    }
+    if (argc > 2 && strcmp(argv[1], "--consoles") == 0) {
+        console_dir *dirs = NULL;
+        int count;
+        if (systems_init() != 0)
+            return 1;
+        count = scan_console_dirs(false, &dirs);
+        if (count < 0) {
+            systems_shutdown();
+            return 1;
+        }
+        for (int i = 0; i < count; i++) {
+            const char *owner = zlyme_library_of(dirs[i].path);
+            if (owner && strcmp(owner, argv[2]) == 0)
+                printf("%s\t%s\n", dirs[i].tag, dirs[i].path);
+        }
+        free(dirs);
+        systems_shutdown();
+        return 0;
+    }
+    if (argc > 5 && strcmp(argv[1], "--queue-prepare") == 0) {
+        console_dir *dirs = NULL;
+        console_dir *chosen = NULL;
+        queue_item *items;
+        int count;
+        int added = 0;
+        int force = strcmp(argv[5], "1") == 0;
+        if (daemon_probe_owner() == DAEMON_OWNER_RUNNING) {
+            fputs("queue owner is running\n", stderr);
+            return 2;
+        }
+        if (systems_init() != 0)
+            return 1;
+        queue_init();
+        count = scan_console_dirs(false, &dirs);
+        for (int i = 0; i < count; i++) {
+            const char *owner = zlyme_library_of(dirs[i].path);
+            if (owner && strcmp(owner, argv[2]) == 0 && strcmp(dirs[i].path, argv[3]) == 0)
+                chosen = &dirs[i];
+        }
+        if (!chosen) {
+            free(dirs);
+            queue_shutdown();
+            systems_shutdown();
+            fputs("console is not in the selected library\n", stderr);
+            return 2;
+        }
+        if (strcmp(argv[4], "artwork") == 0)
+            added = force ? queue_add_all_artwork_forced(chosen, false)
+                          : queue_add_all_artwork(chosen, false);
+        else if (strcmp(argv[4], "cheat") == 0)
+            added = force ? queue_add_all_cheats_forced(chosen, false)
+                          : queue_add_all_cheats(chosen, false);
+        else if (strcmp(argv[4], "manual") == 0)
+            added = force ? queue_add_all_manuals_forced(chosen, false)
+                          : queue_add_all_manuals(chosen, false);
+        else {
+            free(dirs);
+            queue_shutdown();
+            systems_shutdown();
+            return 2;
+        }
+        items = calloc(QUEUE_MAX_ITEMS, sizeof(*items));
+        if (!items) {
+            free(dirs);
+            queue_shutdown();
+            systems_shutdown();
+            return 1;
+        }
+        count = queue_snapshot(items, QUEUE_MAX_ITEMS);
+        if (daemon_store_queue(items, count) != 0) {
+            free(items);
+            free(dirs);
+            queue_shutdown();
+            systems_shutdown();
+            return 1;
+        }
+        printf("prepared=%d\n", added);
+        printf("total=%d\n", count);
+        free(items);
+        free(dirs);
+        queue_shutdown();
+        systems_shutdown();
+        return 0;
+    }
+    if (argc > 1 && strcmp(argv[1], "--queue-start") == 0) {
+        queue_item *items = calloc(QUEUE_MAX_ITEMS, sizeof(*items));
+        queue_stats stats;
+        queue_snap_state snap;
+        if (!items)
+            return 1;
+        if (daemon_probe_owner() == DAEMON_OWNER_RUNNING) {
+            free(items);
+            fputs("queue owner is running\n", stderr);
+            return 2;
+        }
+        snap = daemon_inspect_queue(items, QUEUE_MAX_ITEMS, &stats, NULL);
+        if (snap != QUEUE_SNAP_OK || stats.pending <= 0) {
+            free(items);
+            fputs("queue is not ready to start\n", stderr);
+            return 2;
+        }
+        if (daemon_launch(items, stats.total) != 0) {
+            free(items);
+            return 1;
+        }
+        free(items);
+        puts("started=1");
+        return 0;
+    }
+    if (argc > 1 && strcmp(argv[1], "--queue-items") == 0) {
+        queue_item *items = calloc(QUEUE_MAX_ITEMS, sizeof(*items));
+        queue_stats stats;
+        queue_snap_state snap;
+        if (!items)
+            return 1;
+        snap = daemon_inspect_queue(items, QUEUE_MAX_ITEMS, &stats, NULL);
+        if (snap != QUEUE_SNAP_OK && snap != QUEUE_SNAP_EMPTY) {
+            free(items);
+            return 2;
+        }
+        for (int i = 0; i < stats.total; i++)
+            printf("%u\t%s\t%s\n", items[i].id, items[i].rom_display,
+                   items[i].status == QUEUE_DONE ? "done" :
+                   items[i].status == QUEUE_ERROR ? "error" :
+                   items[i].status == QUEUE_NOT_FOUND ? "not_found" :
+                   items[i].status == QUEUE_SKIPPED ? "skipped" : "pending");
+        free(items);
         return 0;
     }
     if (argc > 1 && strcmp(argv[1], "--credential-status") == 0) {

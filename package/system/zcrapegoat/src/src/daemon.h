@@ -10,6 +10,31 @@
 /* Returns true if a background daemon is currently running. */
 bool daemon_is_running(void);
 
+typedef enum {
+    DAEMON_OWNER_IDLE = 0,
+    DAEMON_OWNER_RUNNING,
+    DAEMON_OWNER_STALE
+} daemon_owner;
+
+/* Non-destructive owner check. Does not unlink pid, lock, or queue files. */
+daemon_owner daemon_probe_owner(void);
+
+typedef enum {
+    QUEUE_SNAP_OK = 0,
+    QUEUE_SNAP_EMPTY,
+    QUEUE_SNAP_ABSENT,
+    QUEUE_SNAP_UNREADABLE,
+    QUEUE_SNAP_MALFORMED,
+    QUEUE_SNAP_OVERSIZED
+} queue_snap_state;
+
+/* Read queue.json without rewriting it. skipped_out may be NULL. */
+queue_snap_state daemon_inspect_queue(queue_item *out, int max_items, queue_stats *stats_out,
+                                      int *skipped_out);
+
+/* Write the current queue snapshot. Does not start the daemon. */
+int daemon_store_queue(const queue_item *items, int count);
+
 /* ── State I/O ───────────────────────────────────────────── */
 
 /* Read the daemon's current queue state from disk.

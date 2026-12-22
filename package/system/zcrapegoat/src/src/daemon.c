@@ -264,6 +264,62 @@ static int deserialize_queue(const char *path, queue_item *out, int max_items) {
 
 /* ── Detection ───────────────────────────────────────────── */
 
+static bool daemon_pid_is_daemon(pid_t pid) {
+    char path[64];
+    char buf[256];
+    int fd;
+    ssize_t n;
+
+    snprintf(path, sizeof(path), "/proc/%d/cmdline", (int)pid);
+    fd = open(path, O_RDONLY);
+    if (fd < 0)
+        return false;
+    n = read(fd, buf, sizeof(buf) - 1);
+    close(fd);
+    if (n <= 0)
+        return false;
+    buf[n] = '\0';
+    for (ssize_t i = 0; i < n; i++) {
+        if (buf[i] == '\0')
+            buf[i] = ' ';
+    }
+    return strstr(buf, "--daemon") != NULL;
+}
+
+daemon_owner daemon_probe_owner(void) {
+    char lock_path[PATH_MAX];
+    char pid_path[PATH_MAX];
+    int lock_fd;
+    FILE *f;
+    pid_t pid = 0;
+
+    daemon_lock_path(lock_path, sizeof(lock_path));
+    lock_fd = open(lock_path, O_RDWR);
+    if (lock_fd >= 0) {
+        if (flock(lock_fd, LOCK_EX | LOCK_NB) == 0) {
+            flock(lock_fd, LOCK_UN);
+            close(lock_fd);
+            return DAEMON_OWNER_IDLE;
+        }
+        close(lock_fd);
+    }
+
+    daemon_pid_path(pid_path, sizeof(pid_path));
+    f = fopen(pid_path, "r");
+    if (!f)
+        return lock_fd < 0 ? DAEMON_OWNER_IDLE : DAEMON_OWNER_STALE;
+    if (fscanf(f, "%d", &pid) != 1 || pid <= 0) {
+        fclose(f);
+        return DAEMON_OWNER_STALE;
+    }
+    fclose(f);
+    if (kill(pid, 0) != 0 && errno != EPERM)
+        return DAEMON_OWNER_STALE;
+    if (!daemon_pid_is_daemon(pid))
+        return DAEMON_OWNER_STALE;
+    return DAEMON_OWNER_RUNNING;
+}
+
 bool daemon_is_running(void) {
     char pid_path[PATH_MAX];
     daemon_pid_path(pid_path, sizeof(pid_path));
@@ -289,6 +345,120 @@ bool daemon_is_running(void) {
 }
 
 /* ── State I/O ───────────────────────────────────────────── */
+
+int daemon_store_queue(const queue_item *items, int count) {
+    char dir[PATH_MAX];
+    char path[PATH_MAX];
+
+    daemon_dir(dir, sizeof(dir));
+    mkdirs(dir);
+    daemon_queue_path(path, sizeof(path));
+    return serialize_queue(path, items, count);
+}
+
+queue_snap_state daemon_inspect_queue(queue_item *out, int max_items, queue_stats *stats_out,
+                                      int *skipped_out) {
+    char path[PATH_MAX];
+    FILE *f;
+    long fsize;
+    char *data;
+    size_t bytes_read;
+    cJSON *arr;
+    int n;
+    int skipped = 0;
+
+    if (stats_out)
+        memset(stats_out, 0, sizeof(*stats_out));
+    if (skipped_out)
+        *skipped_out = 0;
+    daemon_queue_path(path, sizeof(path));
+    f = fopen(path, "rb");
+    if (!f)
+        return errno == ENOENT ? QUEUE_SNAP_ABSENT : QUEUE_SNAP_UNREADABLE;
+    if (fseek(f, 0, SEEK_END) != 0) {
+        fclose(f);
+        return QUEUE_SNAP_UNREADABLE;
+    }
+    fsize = ftell(f);
+    if (fsize < 0) {
+        fclose(f);
+        return QUEUE_SNAP_UNREADABLE;
+    }
+    if (fsize == 0) {
+        fclose(f);
+        return QUEUE_SNAP_MALFORMED;
+    }
+    if (fsize > 8 * 1024 * 1024) {
+        fclose(f);
+        return QUEUE_SNAP_OVERSIZED;
+    }
+    if (fseek(f, 0, SEEK_SET) != 0) {
+        fclose(f);
+        return QUEUE_SNAP_UNREADABLE;
+    }
+    data = malloc((size_t)fsize + 1);
+    if (!data) {
+        fclose(f);
+        return QUEUE_SNAP_UNREADABLE;
+    }
+    bytes_read = fread(data, 1, (size_t)fsize, f);
+    fclose(f);
+    if (bytes_read != (size_t)fsize) {
+        free(data);
+        return QUEUE_SNAP_UNREADABLE;
+    }
+    data[bytes_read] = '\0';
+    arr = cJSON_Parse(data);
+    free(data);
+    if (!arr || !cJSON_IsArray(arr)) {
+        cJSON_Delete(arr);
+        return QUEUE_SNAP_MALFORMED;
+    }
+    n = cJSON_GetArraySize(arr);
+    if (n > max_items) {
+        cJSON_Delete(arr);
+        return QUEUE_SNAP_OVERSIZED;
+    }
+    for (int i = 0; i < n; i++) {
+        cJSON *obj = cJSON_GetArrayItem(arr, i);
+        cJSON *status = obj ? cJSON_GetObjectItem(obj, "status") : NULL;
+        const char *text = (status && cJSON_IsString(status)) ? status->valuestring : NULL;
+        if (!cJSON_IsObject(obj) || !text ||
+            (strcmp(text, "idle") != 0 && strcmp(text, "searching") != 0 &&
+             strcmp(text, "downloading") != 0 && strcmp(text, "cloning") != 0 &&
+             strcmp(text, "matching") != 0 && strcmp(text, "done") != 0 &&
+             strcmp(text, "not_found") != 0 && strcmp(text, "error") != 0 &&
+             strcmp(text, "skipped") != 0)) {
+            cJSON_Delete(arr);
+            return QUEUE_SNAP_MALFORMED;
+        }
+    }
+    cJSON_Delete(arr);
+    n = deserialize_queue(path, out, max_items);
+    if (stats_out) {
+        stats_out->total = n;
+        for (int i = 0; i < n; i++) {
+            switch (out[i].status) {
+            case QUEUE_DONE:
+                stats_out->done++;
+                break;
+            case QUEUE_NOT_FOUND:
+            case QUEUE_ERROR:
+                stats_out->failed++;
+                break;
+            case QUEUE_SKIPPED:
+                skipped++;
+                break;
+            default:
+                stats_out->pending++;
+                break;
+            }
+        }
+    }
+    if (skipped_out)
+        *skipped_out = skipped;
+    return n == 0 ? QUEUE_SNAP_EMPTY : QUEUE_SNAP_OK;
+}
 
 int daemon_read_queue(queue_item *out, int max_items, queue_stats *stats_out) {
     char path[PATH_MAX];
@@ -323,20 +493,35 @@ int daemon_read_queue(queue_item *out, int max_items, queue_stats *stats_out) {
 
 static bool daemon_write_command(const char *command) {
     char path[PATH_MAX];
-    daemon_control_path(path, sizeof(path));
-
+    char dir[PATH_MAX];
     char tmp[PATH_MAX];
-    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    int fd;
+    size_t len;
+    ssize_t wrote;
 
-    FILE *f = fopen(tmp, "w");
-    if (f) {
-        fputs(command, f);
-        fclose(f);
-        if (rename(tmp, path) == 0)
-            return true;
+    daemon_control_path(path, sizeof(path));
+    daemon_dir(dir, sizeof(dir));
+    mkdirs(dir);
+    snprintf(tmp, sizeof(tmp), "%s/daemon.control.XXXXXX", dir);
+    fd = mkstemp(tmp);
+    if (fd < 0)
+        return false;
+    len = strlen(command);
+    wrote = write(fd, command, len);
+    if (wrote != (ssize_t)len || fsync(fd) != 0) {
+        close(fd);
         unlink(tmp);
+        return false;
     }
-    return false;
+    if (close(fd) != 0) {
+        unlink(tmp);
+        return false;
+    }
+    if (rename(tmp, path) != 0) {
+        unlink(tmp);
+        return false;
+    }
+    return true;
 }
 
 bool daemon_request_stop(void) {
