@@ -105,7 +105,7 @@ The nine approved Appearance removals stay removed: text size, show battery perc
 | tool.overlays | redesign the screen | 21G | Native Overlays uses `zlyme-overlays` and `zlyme-overlay`. Availability does not depend on the card PAK. The NextUI pak still uses list and presenter and may fall back to insecure TLS. |
 | tool.zcrapegoat | app; presentation is replace | 21G | Keep the MIT-licensed tool behavior. Apostrophe presentation retires. |
 | tool.moonlight | app; UI provenance open | 21G | Engine stays. Native screens wait on the prebuilt UI and pairing-state provenance. |
-| tool.music | app; SDK coupling is replace | 21G | Playback and podcasts stay. Runtime state is `/storage/.config/music-player`. The binary still compiles NextUI `api.c`, `platform.c`, `config.c`, `scaler.c`, `palette.c`, `utils.c` and `libmsettings`. That SDK extraction is not done. |
+| tool.music | app; SDK coupling is replace | 21G | Playback and podcasts stay. Runtime state is `/storage/.config/music-player`. `package/system/music-player/music-player.mk` builds against `zlyme_shim` and records no NextUI SDK or `libmsettings` dependency. The earlier 2026-12-13 finding that the binary still compiled NextUI `api.c`, `platform.c`, `config.c`, `scaler.c`, `palette.c`, `utils.c` and `libmsettings` is dated history. The separate SDL2 screen is not yet a nested ZlymeUI page. |
 | tool.files | app | 21G, 21H | VTree state is `/storage/.config/vtree`. A missing neutral folder copies `/storage/.config/nextui/shared/vtree` once under a lock and leaves the old folder. The launcher copy retires when `zlyme-migrate-45` owns the 21H upgrade. |
 | tool.portmaster | app | 21G | Engine root and game library stay separate. |
 | tool.retroarch | app | 21G | `ra-run` with no ROM. |
@@ -294,6 +294,10 @@ The maintainer installed the local coexistence OTA built from `f3a56dad7cdd31770
 ## Shared native presentation, 2026-12-22
 
 That two-list layout was rejected. A setting is now one row: label on the left, only the current value on the right. Left and Right change the value. Confirm saves it. Calibration capture remains unavailable until pad release and reclaim fail closed. Music Player, ZcrapeGoat and Moonlight still draw their own SDL2 screens and are not part of this presentation. No Flip frame of the new layout has been accepted.
+
+## First-party Tool boundary, 2026-12-22
+
+No nested ZlymeUI Tool page was added. Music Player keeps playback inside `musicplayer.elf` and `zlyme_shim`. ZcrapeGoat keeps its queue, daemon and ScreenScraper client inside the SDL2 program built by `zcrapegoat.mk`. Moonlight keeps server list, PIN pairing and DRM handoff inside `zlyme-moonlight-ui`, which execs `/usr/bin/moonlight` and leaves `keydir` to that client. A nested page would have to own pairing PIN display, process lifetime and display release. That boundary is not a separate command today. USB Transfer and Overlays stay in ZlymeUI. RetroArch, PortMaster and VTree stay external.
 
 ## 21A4 decisions
 
