@@ -25,6 +25,11 @@ void daemon_op_unlock(int fd);
 
 /* Hex SHA-256 of the current queue file. Returns 0 on success. */
 int daemon_queue_identity(char *out, size_t out_len);
+const char *daemon_inspect_identity(void);
+int daemon_store_volume(const char *library, const char *volume);
+int daemon_read_volume(char *library, size_t library_len, char *volume, size_t volume_len);
+int daemon_bind_path_volume(const char *rom_path);
+int daemon_path_volume_ok(const char *rom_path);
 
 typedef enum {
     QUEUE_SNAP_OK = 0,

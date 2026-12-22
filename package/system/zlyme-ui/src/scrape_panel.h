@@ -54,7 +54,9 @@ private:
         std::string library;
         std::string console;
         std::string mode;
+        std::string volume;
         bool force = false;
+        int prepared_total = 0;
         std::string owner;
         std::string message;
         std::vector<std::string> lines;
@@ -84,7 +86,14 @@ private:
     std::string library_;
     std::string console_;
     std::string mode_ = "artwork";
+    std::string volume_;
+    std::string prepared_library_;
+    std::string prepared_console_;
+    std::string prepared_mode_;
+    std::string prepared_volume_;
+    std::string reviewed_identity_;
     bool force_ = false;
+    bool prepared_force_ = false;
     bool replace_ = false;
     std::string message_;
     std::vector<std::string> choices_;

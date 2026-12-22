@@ -27,12 +27,12 @@ MoonlightPanel::~MoonlightPanel() { stop(); }
 
 void MoonlightPanel::enter() {
     leave();
-    if (thread_.joinable())
-        thread_.join();
-    job_.reset();
+    ++visit_;
     active_ = true;
     fallback_ = false;
     ready_ = false;
+    list_ok_ = false;
+    selecting_ = false;
     row_ = 0;
     servers_.clear();
     selected_host_.clear();
@@ -54,16 +54,42 @@ bool MoonlightPanel::pump(const std::function<void()>& wake) {
     bool changed = false;
     if (job_ && job_->done.load() && thread_.joinable()) {
         thread_.join();
-        if (active_) {
-            ready_ = true;
-            servers_ = job_->ok ? job_->lines : std::vector<std::string>{};
-            message_ = job_->message;
+        if (active_ && job_->visit == visit_) {
+            if (job_->selecting) {
+                selecting_ = false;
+                if (job_->ok) {
+                    selected_host_ = job_->host;
+                    fallback_ = true;
+                } else {
+                    message_ = "Server was not selected";
+                }
+            } else {
+                ready_ = true;
+                list_ok_ = job_->ok;
+                servers_ = job_->ok ? job_->lines : std::vector<std::string>{};
+                message_ = job_->message;
+            }
             changed = true;
         }
         job_.reset();
     }
-    if (active_ && !ready_ && !thread_.joinable()) {
+    if (active_ && selecting_ && !thread_.joinable()) {
         auto job = std::make_shared<Job>();
+        job->visit = visit_;
+        job->selecting = true;
+        job->host = selected_host_;
+        job_ = job;
+        thread_ = std::thread([job, wake] {
+            const std::string bin = moonlight_bin();
+            const char* args[] = {bin.c_str(), "--select-server", job->host.c_str(), nullptr};
+            const CommandResult result = run_bounded(args, 1500, 128, nullptr);
+            job->ok = complete(result) && result.status == 0;
+            job->done.store(true);
+            wake();
+        });
+    } else if (active_ && !ready_ && !thread_.joinable()) {
+        auto job = std::make_shared<Job>();
+        job->visit = visit_;
         job_ = job;
         thread_ = std::thread([job, wake] {
             const std::string bin = moonlight_bin();
@@ -88,7 +114,7 @@ bool MoonlightPanel::pump(const std::function<void()>& wake) {
     return changed;
 }
 
-bool MoonlightPanel::input(Action action) {
+bool MoonlightPanel::input(Action action, const std::function<void()>& wake) {
     if (!active_)
         return false;
     if (action == Action::Back) {
@@ -97,27 +123,29 @@ bool MoonlightPanel::input(Action action) {
     }
     if (action == Action::Menu)
         return false;
-    if ((action == Action::Up || action == Action::Down) && !servers_.empty()) {
-        const int count = static_cast<int>(servers_.size());
-        row_ = (row_ + (action == Action::Down ? 1 : count - 1)) % count;
+    const int extra = list_ok_ ? 1 : 0;
+    if ((action == Action::Up || action == Action::Down) && ready_) {
+        const int count = static_cast<int>(servers_.size()) + extra;
+        if (count > 0)
+            row_ = (row_ + (action == Action::Down ? 1 : count - 1)) % count;
         return true;
     }
     if (action == Action::Confirm) {
-        if (!ready_ || servers_.empty())
+        if (!ready_ || selecting_)
             return true;
+        if (!list_ok_)
+            return true;
+        if (servers_.empty() || row_ == static_cast<int>(servers_.size())) {
+            fallback_ = true;
+            return true;
+        }
         if (row_ >= 0 && static_cast<std::size_t>(row_) < servers_.size()) {
             const std::string& line = servers_[static_cast<std::size_t>(row_)];
             const auto tab = line.find('\t');
             selected_host_ = tab == std::string::npos ? line : line.substr(tab + 1);
-            const std::string bin = moonlight_bin();
-            const char* args[] = {bin.c_str(), "--select-server", selected_host_.c_str(), nullptr};
-            const CommandResult result = run_bounded(args, 1500, 128, nullptr);
-            if (!complete(result) || result.status != 0) {
-                message_ = "Server was not selected";
-                return true;
-            }
+            selecting_ = true;
+            pump(wake);
         }
-        fallback_ = true;
         return true;
     }
     return action == Action::Left || action == Action::Right;
@@ -135,6 +163,14 @@ std::string MoonlightPanel::markup() const {
         item.selected = i == row_;
         rows.push_back(item);
     }
+    if (ready_ && list_ok_) {
+        PresentItem item;
+        item.title = servers_.empty() ? "Add server" : "Pair server";
+        item.detail = "Open the existing Moonlight UI";
+        item.role = PresentRole::Option;
+        item.selected = row_ == static_cast<int>(servers_.size());
+        rows.push_back(item);
+    }
     if (rows.empty()) {
         PresentItem item;
         item.title = "Servers";
@@ -142,7 +178,18 @@ std::string MoonlightPanel::markup() const {
         item.unavailable = true;
         rows.push_back(item);
     }
-    return present_value_list(rows, "Confirm selects this server, then opens pairing and streaming.");
+    return present_value_list(rows, servers_.empty() ? "Add or pair a server in the existing Moonlight UI."
+                                                     : "Confirm selects this server, then opens pairing and streaming.");
 }
+
+#ifdef ZLYME_UI_HOST_TEST
+std::string MoonlightPanel::host_state() const {
+    if (!ready_)
+        return "pending";
+    if (servers_.empty())
+        return "empty";
+    return "servers";
+}
+#endif
 
 }  // namespace zlyme

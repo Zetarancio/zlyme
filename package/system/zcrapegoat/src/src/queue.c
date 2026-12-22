@@ -1,7 +1,9 @@
 #include "queue.h"
 #include "cheats.h"
+#include "daemon.h"
 #include "screenscraper.h"
 #include "systems.h"
+#include "zlyme_paths.h"
 
 #include <limits.h>
 #include <pthread.h>
@@ -18,6 +20,10 @@
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic ignored "-Wformat-truncation"
 #endif
+
+static int queue_volume_ok(const char *rom_path) {
+    return daemon_path_volume_ok(rom_path);
+}
 
 /* ── Queue state ──────────────────────────────────────────── */
 
@@ -267,9 +273,17 @@ static void *artwork_worker_fn(void *arg) {
 
         char dest[PATH_MAX];
         artwork_src_path(item.rom_path, item.rom_display, dest, sizeof(dest));
+        if (!queue_volume_ok(item.rom_path)) {
+            set_item_error(queue_index, QUEUE_ERROR, "Library volume changed");
+            continue;
+        }
 
         int download_ret = ss_download_media(&g_artwork_work.client,
                                              result.media_url, dest);
+        if (download_ret == 0 && !queue_volume_ok(item.rom_path)) {
+            set_item_error(queue_index, QUEUE_ERROR, "Library volume changed");
+            continue;
+        }
         if (download_ret == -2)
             break;
         if (download_ret == 0)
@@ -352,9 +366,17 @@ static void *manual_worker_fn(void *arg) {
         manual_dest_path(g_manual_work.manual_download_dir,
                          item.system_tag, item.rom_display,
                          dest, sizeof(dest));
+        if (!queue_volume_ok(item.rom_path)) {
+            set_item_error(queue_index, QUEUE_ERROR, "Library volume changed");
+            continue;
+        }
 
         int download_ret = ss_download_media(&g_manual_work.client,
                                              result.media_url, dest);
+        if (download_ret == 0 && !queue_volume_ok(item.rom_path)) {
+            set_item_error(queue_index, QUEUE_ERROR, "Library volume changed");
+            continue;
+        }
         if (download_ret == -2)
             break;
         if (download_ret == 0)
@@ -528,7 +550,9 @@ static void process_cheat_item(int queue_index, app_settings *settings) {
     snprintf(dest_path, sizeof(dest_path), "%s/%s/%s.cht",
              cheats_base, item.system_tag, item.rom_display);
 
-    if (copy_cheat_file(src_path, dest_path) == 0)
+    if (!queue_volume_ok(item.rom_path))
+        set_item_error(queue_index, QUEUE_ERROR, "Library volume changed");
+    else if (copy_cheat_file(src_path, dest_path) == 0)
         set_item_status(queue_index, QUEUE_DONE);
     else
         set_item_error(queue_index, QUEUE_ERROR,
@@ -628,9 +652,15 @@ static void process_artwork_batch(app_settings *settings) {
                 char dest[PATH_MAX];
                 artwork_src_path(item.rom_path, item.rom_display,
                                  dest, sizeof(dest));
-                if (ss_download_media(&g_artwork_work.client,
+                if (!queue_volume_ok(item.rom_path)) {
+                    set_item_error(first_index, QUEUE_ERROR, "Library volume changed");
+                } else if (ss_download_media(&g_artwork_work.client,
                                       result.media_url, dest) == 0) {
-                    set_item_status(first_index, QUEUE_DONE);
+                    if (!queue_volume_ok(item.rom_path)) {
+                        set_item_error(first_index, QUEUE_ERROR, "Library volume changed");
+                    } else {
+                        set_item_status(first_index, QUEUE_DONE);
+                    }
                 } else {
                     const char *err = ss_get_last_error();
                     set_item_error(first_index, QUEUE_ERROR,
@@ -778,9 +808,15 @@ static void process_manual_batch(app_settings *settings) {
                 manual_dest_path(g_manual_work.manual_download_dir,
                                  item.system_tag, item.rom_display,
                                  dest, sizeof(dest));
-                if (ss_download_media(&g_manual_work.client,
+                if (!queue_volume_ok(item.rom_path)) {
+                    set_item_error(first_index, QUEUE_ERROR, "Library volume changed");
+                } else if (ss_download_media(&g_manual_work.client,
                                       result.media_url, dest) == 0) {
-                    set_item_status(first_index, QUEUE_DONE);
+                    if (!queue_volume_ok(item.rom_path)) {
+                        set_item_error(first_index, QUEUE_ERROR, "Library volume changed");
+                    } else {
+                        set_item_status(first_index, QUEUE_DONE);
+                    }
                 } else {
                     const char *err = ss_get_last_error();
                     set_item_error(first_index, QUEUE_ERROR,
@@ -1084,6 +1120,13 @@ static bool queue_add_artwork_internal(const rom_file *rom,
     set_dirty_locked();
     pthread_mutex_unlock(&g_mutex);
 
+    if (daemon_bind_path_volume(rom->path) != 0) {
+        pthread_mutex_lock(&g_mutex);
+        if (g_count > 0)
+            g_count--;
+        pthread_mutex_unlock(&g_mutex);
+        return false;
+    }
     ensure_manager_started();
     return true;
 }
@@ -1135,6 +1178,13 @@ static bool queue_add_cheat_internal(const rom_file *rom,
     set_dirty_locked();
     pthread_mutex_unlock(&g_mutex);
 
+    if (daemon_bind_path_volume(rom->path) != 0) {
+        pthread_mutex_lock(&g_mutex);
+        if (g_count > 0)
+            g_count--;
+        pthread_mutex_unlock(&g_mutex);
+        return false;
+    }
     ensure_manager_started();
     return true;
 }
@@ -1242,6 +1292,13 @@ static bool queue_add_manual_internal(const rom_file *rom,
     set_dirty_locked();
     pthread_mutex_unlock(&g_mutex);
 
+    if (daemon_bind_path_volume(rom->path) != 0) {
+        pthread_mutex_lock(&g_mutex);
+        if (g_count > 0)
+            g_count--;
+        pthread_mutex_unlock(&g_mutex);
+        return false;
+    }
     ensure_manager_started();
     return true;
 }

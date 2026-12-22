@@ -586,7 +586,8 @@ void apply_nav_action(Action action, StatusWorker* worker) {
         }
     }
     if (content && model.screen == Screen::Moonlight) {
-        if (moonlight_panel.input(action)) {
+        const auto event_type = worker ? worker->event_type() : 0;
+        if (moonlight_panel.input(action, [event_type] { wake_shell(event_type); })) {
             if (moonlight_panel.wants_fallback()) {
                 moonlight_panel.clear_fallback();
                 if (launch_tool(5))
@@ -846,6 +847,10 @@ std::thread controllers_thread;
 std::shared_ptr<ControllersState> controllers_state;
 ControllersView controllers_cache;
 std::string controllers_final;
+int controllers_lx = 0;
+int controllers_ly = 0;
+int controllers_rx = 0;
+int controllers_ry = 0;
 bool controllers_ready = false;
 bool controllers_visit = false;
 SettingsPanel settings_panel;
@@ -1218,6 +1223,7 @@ void stop_library() {
     settings_panel.stop();
     controller_panel.stop();
     scrape_panel.stop();
+    moonlight_panel.stop();
 }
 
 bool command_complete(const CommandResult& result) {
@@ -1497,7 +1503,7 @@ void take_controllers() {
         controllers_ready = true;
         if (model.screen == Screen::ControllerValues) {
             int count = controllers_cache.input_ok ? 3 : 1;
-            count += 3;
+            count += 6;
             count += controllers_cache.cal_ok ? 24 : 1;
             model.list_count = count;
             reveal_selection(&model);
@@ -5293,14 +5299,33 @@ std::string controllers_rml() {
             add("Raw", "malformed", true);
         }
     }
-    add("Final", controllers_final.empty() ? "unavailable" : controllers_final, controllers_final.empty());
+    if (controllers_final == "unavailable" || controllers_final == "ambiguous" || controllers_final == "malformed" ||
+        controllers_final.empty()) {
+        add("Virtual output", controllers_final.empty() ? "Unavailable" : controllers_final, true);
+    } else {
+        add("Virtual left X", std::to_string(controllers_lx), false);
+        add("Virtual left Y", std::to_string(controllers_ly), false);
+        add("Virtual right X", std::to_string(controllers_rx), false);
+        add("Virtual right Y", std::to_string(controllers_ry), false);
+    }
     auto add_axis = [&](const char* side, const std::string& body) {
         std::string line;
         auto flush = [&](const std::string& row) {
             const auto eq = row.find('=');
             if (eq == std::string::npos)
                 return;
-            const std::string title = std::string(side) + " " + row.substr(0, eq);
+            std::string key = row.substr(0, eq);
+            if (key == "x_min" || key == "y_min")
+                key = key[0] == 'x' ? "X minimum" : "Y minimum";
+            else if (key == "x_max" || key == "y_max")
+                key = key[0] == 'x' ? "X maximum" : "Y maximum";
+            else if (key == "x_saved_zero" || key == "y_saved_zero")
+                key = key[0] == 'x' ? "X saved center" : "Y saved center";
+            else if (key == "x_runtime_zero" || key == "y_runtime_zero")
+                key = key[0] == 'x' ? "X runtime center" : "Y runtime center";
+            else if (key == "x_source" || key == "y_source")
+                key = key[0] == 'x' ? "X source" : "Y source";
+            const std::string title = std::string(side) + " " + key;
             add(title.c_str(), row.substr(eq + 1), false);
         };
         for (char ch : body) {
@@ -5487,6 +5512,8 @@ bool script_matches(const std::string& cond) {
         return controller_panel.active() && controller_panel.host_state() == value;
     if (key == "scrape")
         return scrape_panel.active() && scrape_panel.host_state() == value;
+    if (key == "moonlight")
+        return moonlight_panel.active() && moonlight_panel.host_state() == value;
     if (key == "usb" && usb_panel) {
         const auto& usb = usb_panel->status();
         return (value == "off" && usb.state == UsbState::Off) ||
@@ -6437,9 +6464,13 @@ int shell_main(int argc, char** argv) {
                 controller_panel.set_output(present, lx, ly, rx, ry, malformed);
                 if (malformed)
                     controllers_final = "malformed";
-                else if (present)
-                    controllers_final = "virtual LX=" + std::to_string(lx) + " LY=" + std::to_string(ly) +
-                                        " RX=" + std::to_string(rx) + " RY=" + std::to_string(ry);
+                else if (present) {
+                    controllers_lx = lx;
+                    controllers_ly = ly;
+                    controllers_rx = rx;
+                    controllers_ry = ry;
+                    controllers_final = "present";
+                }
                 else if (controllers_final != "ambiguous")
                     controllers_final = "unavailable";
                 if (controller_panel.pump([type = worker.event_type()] { wake_shell(type); }))

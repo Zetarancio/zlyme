@@ -108,14 +108,18 @@ void ScrapePanel::start(const std::function<void()>& wake, JobKind kind) {
     job->library = library_;
     job->console = console_;
     job->mode = mode_;
+    job->volume = kind == JobKind::Start ? prepared_volume_ : volume_;
     job->force = force_;
     const std::string library = job->library;
     const std::string console = job->console;
     const std::string mode = job->mode;
+    const std::string volume = job->volume;
     const bool force = job->force;
     const bool replace = replace_;
     const std::string identity = identity_;
-    thread_ = std::thread([job, library, console, mode, force, replace, identity, cancel = &cancel_, wake] {
+    const std::string reviewed = reviewed_identity_;
+    thread_ = std::thread([job, library, console, mode, volume, force, replace, identity, reviewed, cancel = &cancel_,
+                           wake] {
         const std::string bin = scrape_bin();
         if (access(bin.c_str(), X_OK) != 0) {
             job->message = "ZcrapeGoat is unavailable";
@@ -165,14 +169,15 @@ void ScrapePanel::start(const std::function<void()>& wake, JobKind kind) {
             const char* flag = force ? "1" : "0";
             const char* replace_flag = replace ? "1" : "0";
             const char* args[] = {bin.c_str(), "--queue-prepare", library.c_str(), console.c_str(),
-                                  mode.c_str(), flag, "-", replace_flag, nullptr};
+                                  mode.c_str(), flag, volume.c_str(), replace_flag, reviewed.c_str(), nullptr};
             const CommandResult result = run_bounded(args, 4000, 256, cancel);
-            job->action_ok = complete(result) && result.status == 0 && field_int(result.output, "total", &job->total) &&
+            job->action_ok = complete(result) && result.status == 0 &&
+                             field_int(result.output, "total", &job->prepared_total) &&
                              field_text(result.output, "identity", &job->identity);
             job->ok = job->action_ok;
-            job->message = job->action_ok ? "Queue prepared. Confirm starts it." : "Queue was not prepared";
+            job->message = job->action_ok ? "Queue prepared. Select Start to run it." : "Queue was not prepared";
         } else if (job->kind == JobKind::Start) {
-            const char* args[] = {bin.c_str(), "--queue-start", identity.c_str(), nullptr};
+            const char* args[] = {bin.c_str(), "--queue-start", identity.c_str(), volume.c_str(), nullptr};
             const CommandResult result = run_bounded(args, 4000, 128, cancel);
             job->action_ok = complete(result) && result.status == 0 && result.output.find("started=1") != std::string::npos;
             job->message = job->action_ok ? "Queue start requested" : "Queue did not start";
@@ -193,6 +198,7 @@ void ScrapePanel::start(const std::function<void()>& wake, JobKind kind) {
         const bool parsed = complete(result) &&
                             field_text(result.output, "state", &job->state) &&
                             field_text(result.output, "owner", &job->owner) &&
+                            field_text(result.output, "identity", &job->identity) &&
                             field_int(result.output, "running", &running) &&
                             field_int(result.output, "total", &job->total) &&
                             field_int(result.output, "done", &job->finished) &&
@@ -240,10 +246,18 @@ bool ScrapePanel::pump(const std::function<void()>& wake) {
             if (job_->kind == JobKind::Stop)
                 stop_requested_ = job_->requested;
             if (job_->kind == JobKind::Prepare && job_->action_ok) {
-                prepared_total_ = job_->total;
+                prepared_total_ = job_->prepared_total;
                 identity_ = job_->identity;
+                prepared_library_ = job_->library;
+                prepared_console_ = job_->console;
+                prepared_mode_ = job_->mode;
+                prepared_volume_ = job_->volume;
+                prepared_force_ = job_->force;
                 step_ = Step::Review;
+                row_ = 5;
             }
+            if (job_->kind == JobKind::Status && !job_->identity.empty())
+                identity_ = job_->identity;
             if (job_->kind == JobKind::Start && job_->action_ok)
                 step_ = Step::Progress;
             message_ = job_->message;
@@ -306,7 +320,11 @@ bool ScrapePanel::input(Action action, const std::function<void()>& wake) {
         return true;
     }
     if (action == Action::Up || action == Action::Down) {
-        const int count = step_ == Step::Root ? 4 : static_cast<int>(choices_.size());
+        const int count = step_ == Step::Root ? 4
+                          : step_ == Step::Review ? 6
+                          : step_ == Step::Mode ? 2
+                          : step_ == Step::Progress ? 5 + static_cast<int>(choices_.size())
+                          : static_cast<int>(choices_.size());
         if (count > 0)
             row_ = (row_ + (action == Action::Down ? 1 : count - 1)) % count;
         return true;
@@ -342,7 +360,12 @@ bool ScrapePanel::input(Action action, const std::function<void()>& wake) {
         return true;
     }
     if (step_ == Step::Libraries && row_ >= 0 && static_cast<std::size_t>(row_) < choices_.size()) {
-        library_ = choices_[static_cast<std::size_t>(row_)];
+        {
+            const std::string& line = choices_[static_cast<std::size_t>(row_)];
+            const auto tab = line.find('\t');
+            library_ = tab == std::string::npos ? line : line.substr(0, tab);
+            volume_ = tab == std::string::npos ? std::string() : line.substr(tab + 1);
+        }
         step_ = Step::Consoles;
         row_ = 0;
         choices_.clear();
@@ -360,6 +383,7 @@ bool ScrapePanel::input(Action action, const std::function<void()>& wake) {
     }
     if (step_ == Step::Mode) {
         if (pending_ > 0) {
+            reviewed_identity_ = identity_;
             step_ = Step::ReplaceAsk;
             return true;
         }
@@ -368,6 +392,8 @@ bool ScrapePanel::input(Action action, const std::function<void()>& wake) {
         return true;
     }
     if (step_ == Step::Review) {
+        if (row_ != 5)
+            return true;
         ready_ = false;
         message_ = "Starting the queue";
         start(wake, JobKind::Start);
@@ -407,11 +433,11 @@ std::string ScrapePanel::markup() const {
     } else if (step_ == Step::ReplaceAsk) {
         add("Replace queue", "Unfinished work will be replaced", false);
     } else if (step_ == Step::Review) {
-        add("Library", library_, false);
-        const auto slash = console_.find_last_of('/');
-        add("System", slash == std::string::npos ? console_ : console_.substr(slash + 1), false);
-        add("Mode", mode_, false);
-        add("Existing", force_ ? "Overwrite" : "Skip", false);
+        add("Library", prepared_library_, false);
+        const auto slash = prepared_console_.find_last_of('/');
+        add("System", slash == std::string::npos ? prepared_console_ : prepared_console_.substr(slash + 1), false);
+        add("Content", prepared_mode_ == "manual" ? "Manuals" : prepared_mode_ == "cheat" ? "Cheats" : "Artwork", false);
+        add("Existing", prepared_force_ ? "Overwrite" : "Skip", false);
         add("Queued", std::to_string(prepared_total_), false);
         add("Start", "Start queue", false);
     } else if (step_ == Step::Progress) {
@@ -431,7 +457,15 @@ std::string ScrapePanel::markup() const {
             const auto slash = shown.find_last_of('/');
             if (slash != std::string::npos)
                 shown = shown.substr(slash + 1);
-            add(step_ == Step::Libraries ? "Library" : step_ == Step::Mode ? (shown == "Skip" || shown == "Overwrite" ? "Existing" : "Content") : "System", shown, false);
+            PresentItem item;
+            item.title = step_ == Step::Libraries ? "Library"
+                         : step_ == Step::Mode ? (shown == "Skip" || shown == "Overwrite" ? "Existing" : "Content")
+                                               : "System";
+            item.detail = shown;
+            item.role = step_ == Step::Mode ? PresentRole::Choice : PresentRole::Status;
+            item.selected = static_cast<int>(rows.size()) == row_;
+            rows.push_back(item);
+            continue;
         }
         if (choices_.empty())
             add("List", message_.empty() ? "Reading" : message_, true);
@@ -454,14 +488,16 @@ std::string ScrapePanel::host_state() const {
         return "failed";
     if (step_ == Step::StopAsk)
         return "stop-ask";
+    if (step_ == Step::ReplaceAsk)
+        return "replace";
+    if (step_ == Step::Review)
+        return prepared_force_ ? "overwrite" : "skip";
     if (step_ == Step::Libraries)
         return choices_.empty() ? "pending" : "libraries";
     if (step_ == Step::Consoles)
         return choices_.empty() ? "pending" : "consoles";
     if (step_ == Step::Mode)
         return "mode";
-    if (step_ == Step::Review)
-        return "review";
     if (step_ == Step::Progress)
         return running_ ? "running" : "progress";
     if (!ready_)

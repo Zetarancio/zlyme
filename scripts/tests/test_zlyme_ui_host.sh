@@ -4495,13 +4495,13 @@ cat > "$work/zcrapegoat" << 'EOF'
 #!/bin/sh
 case "$1" in
 --queue-status)
-	printf '%s\n' 'state=ok' 'owner=idle' 'running=0' 'total=2' 'done=1' 'failed=0' 'pending=0' 'skipped=1'
+	printf '%s\n' 'state=ok' 'owner=idle' 'running=0' 'total=2' 'done=1' 'failed=0' 'pending=0' 'skipped=1' 'identity=abc'
 	exit 0 ;;
 --queue-stop)
 	printf '%s\n' 'owner=idle' 'requested=0'
 	exit 2 ;;
 --libraries)
-	printf '%s\n' '/tmp/zlyme-lib'
+	printf '%s\n' '/tmp/zlyme-lib	uuid-lib'
 	exit 0 ;;
 --consoles)
 	printf '%s\n' 'GB	/tmp/zlyme-lib/Roms/GB'
@@ -4510,7 +4510,7 @@ case "$1" in
 	printf '%s\n' 'prepared=1' 'total=2' 'identity=abc'
 	exit 0 ;;
 --queue-start)
-	[ "$2" = abc ] || exit 2
+	[ "$2" = abc ] && [ "$3" = uuid-lib ] || exit 2
 	printf '%s\n' 'started=1'
 	exit 0 ;;
 --queue-items)
@@ -4549,9 +4549,22 @@ key confirm
 wait screen=scrape scrape=mode
 shot $visual_dir/tools-zcrapegoat-mode.png
 key confirm
-wait screen=scrape scrape=review
+wait screen=scrape scrape=skip
 shot $visual_dir/tools-zcrapegoat-review.png
+key back
+wait screen=scrape scrape=idle
+key down
+key confirm
+wait screen=scrape scrape=libraries
+key confirm
+wait screen=scrape scrape=consoles
+key confirm
+wait screen=scrape scrape=mode
+key down
 key right
+shot $visual_dir/tools-zcrapegoat-overwrite-choice.png
+key confirm
+wait screen=scrape scrape=overwrite
 shot $visual_dir/tools-zcrapegoat-overwrite.png
 key back
 wait screen=scrape scrape=idle

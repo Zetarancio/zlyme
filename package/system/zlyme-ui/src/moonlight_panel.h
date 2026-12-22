@@ -18,7 +18,7 @@ public:
     void leave();
     void stop();
     bool pump(const std::function<void()>& wake);
-    bool input(Action action);
+    bool input(Action action, const std::function<void()>& wake);
     bool active() const { return active_; }
     bool done() const { return !active_; }
     bool busy() const { return thread_.joinable(); }
@@ -26,17 +26,26 @@ public:
     void clear_fallback() { fallback_ = false; }
     std::string selected_host() const { return selected_host_; }
     std::string markup() const;
+#ifdef ZLYME_UI_HOST_TEST
+    std::string host_state() const;
+#endif
 
 private:
     struct Job {
         std::atomic<bool> done{false};
         bool ok = false;
+        bool selecting = false;
+        unsigned visit = 0;
         std::vector<std::string> lines;
         std::string message;
+        std::string host;
     };
     bool active_ = false;
     bool fallback_ = false;
     bool ready_ = false;
+    bool list_ok_ = false;
+    bool selecting_ = false;
+    unsigned visit_ = 0;
     int row_ = 0;
     std::vector<std::string> servers_;
     std::string selected_host_;

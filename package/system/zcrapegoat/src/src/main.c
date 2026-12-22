@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #ifdef PLATFORM_MAC
 #include <limits.h>
@@ -91,6 +92,8 @@ int main(int argc, char *argv[]) {
         printf("state=%s\n", state);
         printf("owner=%s\n", owner == DAEMON_OWNER_RUNNING ? "running" :
                               owner == DAEMON_OWNER_STALE ? "stale" : "idle");
+        if (snap == QUEUE_SNAP_OK || snap == QUEUE_SNAP_EMPTY)
+            printf("identity=%s\n", daemon_inspect_identity());
         printf("running=%d\n", owner == DAEMON_OWNER_RUNNING ? 1 : 0);
         printf("total=%d\n", stats.total);
         printf("done=%d\n", stats.done);
@@ -126,7 +129,12 @@ int main(int argc, char *argv[]) {
         if (zlyme_library_roots(&roots) != 0)
             return 1;
         for (int i = 0; i < roots.count; i++)
-            printf("%s\n", roots.item[i]);
+            {
+                char volume[128];
+                if (zlyme_library_volume(roots.item[i], volume, sizeof(volume)) != 0)
+                    return 1;
+                printf("%s\t%s\n", roots.item[i], volume);
+            }
         zlyme_strlist_free(&roots);
         return 0;
     }
@@ -149,7 +157,7 @@ int main(int argc, char *argv[]) {
         systems_shutdown();
         return 0;
     }
-    if (argc > 5 && strcmp(argv[1], "--queue-prepare") == 0) {
+    if (argc > 8 && strcmp(argv[1], "--queue-prepare") == 0) {
         console_dir *dirs = NULL;
         console_dir *chosen = NULL;
         queue_item *items;
@@ -164,7 +172,15 @@ int main(int argc, char *argv[]) {
             fputs("queue owner is not idle\n", stderr);
             return 2;
         }
-        if (argc <= 7 || strcmp(argv[7], "1") != 0) {
+        {
+            char live[128];
+            if (zlyme_library_volume(argv[2], live, sizeof(live)) != 0 || strcmp(live, argv[6]) != 0) {
+                daemon_op_unlock(op);
+                fputs("library volume is not the selected identity\n", stderr);
+                return 2;
+            }
+        }
+        {
             queue_item *existing = calloc(QUEUE_MAX_ITEMS, sizeof(*existing));
             queue_stats existing_stats;
             queue_snap_state existing_snap;
@@ -174,10 +190,18 @@ int main(int argc, char *argv[]) {
             }
             existing_snap = daemon_inspect_queue(existing, QUEUE_MAX_ITEMS, &existing_stats, NULL);
             free(existing);
-            if (existing_snap == QUEUE_SNAP_OK && existing_stats.pending > 0) {
+            if (existing_snap != QUEUE_SNAP_ABSENT && existing_snap != QUEUE_SNAP_EMPTY &&
+                existing_snap != QUEUE_SNAP_OK) {
                 daemon_op_unlock(op);
-                fputs("unfinished queue requires confirmation\n", stderr);
+                fputs("existing queue is damaged\n", stderr);
                 return 2;
+            }
+            if (existing_snap == QUEUE_SNAP_OK && existing_stats.pending > 0) {
+                if (strcmp(argv[7], "1") != 0 || strcmp(argv[8], daemon_inspect_identity()) != 0) {
+                    daemon_op_unlock(op);
+                    fputs("unfinished queue requires confirmation\n", stderr);
+                    return 2;
+                }
             }
         }
         if (systems_init() != 0) {
@@ -231,13 +255,64 @@ int main(int argc, char *argv[]) {
             return 1;
         }
         count = queue_snapshot(items, QUEUE_MAX_ITEMS);
-        if (daemon_store_queue(items, count) != 0) {
-            free(items);
-            free(dirs);
-            queue_shutdown();
-            systems_shutdown();
-            daemon_op_unlock(op);
-            return 1;
+        {
+            char qpath[PATH_MAX];
+            char vpath[PATH_MAX];
+            FILE *prev;
+            long prev_size = -1;
+            char *prev_queue = NULL;
+            char prev_volume[PATH_MAX + 128];
+            int had_volume = 0;
+            prev_volume[0] = '\0';
+            zlyme_daemon_dir(qpath, sizeof(qpath));
+            snprintf(vpath, sizeof(vpath), "%s/queue.volume", qpath);
+            snprintf(qpath + strlen(qpath), sizeof(qpath) - strlen(qpath), "/queue.json");
+            prev = fopen(qpath, "rb");
+            if (prev) {
+                if (fseek(prev, 0, SEEK_END) == 0)
+                    prev_size = ftell(prev);
+                if (prev_size >= 0 && fseek(prev, 0, SEEK_SET) == 0) {
+                    prev_queue = malloc((size_t)prev_size + 1);
+                    if (prev_queue && fread(prev_queue, 1, (size_t)prev_size, prev) != (size_t)prev_size) {
+                        free(prev_queue);
+                        prev_queue = NULL;
+                    }
+                }
+                fclose(prev);
+            }
+            prev = fopen(vpath, "r");
+            if (prev && fgets(prev_volume, sizeof(prev_volume), prev))
+                had_volume = 1;
+            if (prev)
+                fclose(prev);
+            if (daemon_store_queue(items, count) != 0 || daemon_store_volume(argv[2], argv[6]) != 0) {
+                if (prev_queue) {
+                    FILE *restore = fopen(qpath, "wb");
+                    if (restore) {
+                        fwrite(prev_queue, 1, (size_t)prev_size, restore);
+                        fclose(restore);
+                    }
+                } else {
+                    unlink(qpath);
+                }
+                if (had_volume) {
+                    FILE *restore = fopen(vpath, "w");
+                    if (restore) {
+                        fputs(prev_volume, restore);
+                        fclose(restore);
+                    }
+                } else {
+                    unlink(vpath);
+                }
+                free(prev_queue);
+                free(items);
+                free(dirs);
+                queue_shutdown();
+                systems_shutdown();
+                daemon_op_unlock(op);
+                return 1;
+            }
+            free(prev_queue);
         }
         printf("prepared=%d\n", added);
         printf("total=%d\n", count);
@@ -260,7 +335,6 @@ int main(int argc, char *argv[]) {
         if (!items)
             return 1;
         int op = daemon_op_lock();
-        char identity[65];
         if (op < 0) {
             free(items);
             return 1;
@@ -272,13 +346,25 @@ int main(int argc, char *argv[]) {
             return 2;
         }
         snap = daemon_inspect_queue(items, QUEUE_MAX_ITEMS, &stats, NULL);
-        if (snap != QUEUE_SNAP_OK || stats.pending <= 0 ||
-            daemon_queue_identity(identity, sizeof(identity)) != 0 ||
-            argc < 3 || strcmp(argv[2], identity) != 0) {
+        if (snap != QUEUE_SNAP_OK || stats.pending <= 0 || argc < 4 ||
+            strcmp(argv[2], daemon_inspect_identity()) != 0) {
             free(items);
             daemon_op_unlock(op);
             fputs("queue is not the approved snapshot\n", stderr);
             return 2;
+        }
+        {
+            char library[PATH_MAX];
+            char volume[128];
+            char live[128];
+            if (argc < 4 || daemon_read_volume(library, sizeof(library), volume, sizeof(volume)) != 0 ||
+                strcmp(volume, argv[3]) != 0 ||
+                zlyme_library_volume(library, live, sizeof(live)) != 0 || strcmp(live, volume) != 0) {
+                free(items);
+                daemon_op_unlock(op);
+                fputs("library volume changed\n", stderr);
+                return 2;
+            }
         }
         if (daemon_launch(items, stats.total) != 0) {
             free(items);

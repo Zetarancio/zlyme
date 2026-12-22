@@ -5,7 +5,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <fcntl.h>
+#include <sys/file.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic ignored "-Wformat-truncation"
@@ -135,6 +138,136 @@ const char *zlyme_library_of(const char *path)
 	}
 	zlyme_strlist_free(&roots);
 	return best;
+}
+
+int zlyme_volume_durable(const char *id)
+{
+	return id && id[0] && strcmp(id, "-") != 0 && strcmp(id, "ambiguous") != 0;
+}
+
+static void zlyme_volumes_path(char *buf, size_t buflen)
+{
+	const char *env = getenv("ZLYME_LIBRARY_VOLUMES");
+	const char *libraries;
+	const char *slash;
+
+	if (env && env[0]) {
+		snprintf(buf, buflen, "%s", env);
+		return;
+	}
+	libraries = getenv("ZLYME_LIBRARIES_FILE");
+	if (!libraries || !libraries[0])
+		libraries = "/run/zlyme/libraries";
+	slash = strrchr(libraries, '/');
+	if (!slash) {
+		snprintf(buf, buflen, "library-volumes");
+		return;
+	}
+	snprintf(buf, buflen, "%.*s/library-volumes", (int)(slash - libraries), libraries);
+}
+
+int zlyme_library_volume(const char *library, char *buf, size_t buflen)
+{
+	char path[PATH_MAX];
+	char lock_path[PATH_MAX];
+	FILE *fp;
+	char line[PATH_MAX + 128];
+	char found_id[128];
+	int found = 0;
+	int uses = 0;
+	int lock_fd = -1;
+	const char *slash;
+
+	if (!library || !library[0] || !buf || buflen == 0)
+		return -1;
+	buf[0] = '\0';
+	found_id[0] = '\0';
+	zlyme_volumes_path(path, sizeof(path));
+	slash = strrchr(path, '/');
+	if (slash)
+		snprintf(lock_path, sizeof(lock_path), "%.*s/generation.lock", (int)(slash - path), path);
+	else
+		snprintf(lock_path, sizeof(lock_path), "generation.lock");
+	lock_fd = open(lock_path, O_RDONLY | O_CLOEXEC);
+	if (lock_fd < 0 || flock(lock_fd, LOCK_SH | LOCK_NB) != 0) {
+		if (lock_fd >= 0)
+			close(lock_fd);
+		return -1;
+	}
+	fp = fopen(path, "r");
+	if (!fp) {
+		if (lock_fd >= 0) {
+			flock(lock_fd, LOCK_UN);
+			close(lock_fd);
+		}
+		return -1;
+	}
+	while (fgets(line, sizeof(line), fp)) {
+		char *tab;
+		trim_inplace(line);
+		tab = strchr(line, '\t');
+		if (!tab || tab == line || strchr(tab + 1, '\t')) {
+			fclose(fp);
+			if (lock_fd >= 0) {
+				flock(lock_fd, LOCK_UN);
+				close(lock_fd);
+			}
+			return -1;
+		}
+		*tab = '\0';
+		strip_trailing_slashes(line);
+		if (strcmp(line, library) == 0) {
+			if (found) {
+				fclose(fp);
+				if (lock_fd >= 0) {
+					flock(lock_fd, LOCK_UN);
+					close(lock_fd);
+				}
+				return -1;
+			}
+			snprintf(found_id, sizeof(found_id), "%s", tab + 1);
+			found = 1;
+		}
+	}
+	fclose(fp);
+	if (found) {
+		fp = fopen(path, "r");
+		if (!fp) {
+			if (lock_fd >= 0) {
+				flock(lock_fd, LOCK_UN);
+				close(lock_fd);
+			}
+			return -1;
+		}
+		while (fgets(line, sizeof(line), fp)) {
+			char *tab;
+			trim_inplace(line);
+			tab = strchr(line, '\t');
+			if (tab && strcmp(tab + 1, found_id) == 0)
+				uses++;
+		}
+		fclose(fp);
+	}
+	if (lock_fd >= 0) {
+		flock(lock_fd, LOCK_UN);
+		close(lock_fd);
+	}
+	if (!found || uses > 1 || !zlyme_volume_durable(found_id))
+		return -1;
+	snprintf(buf, buflen, "%s", found_id);
+	return 0;
+}
+
+int zlyme_path_volume_matches(const char *path, const char *expected)
+{
+	const char *library = zlyme_library_of(path);
+	char live[128];
+
+	if (!zlyme_volume_durable(expected) || !library || !library[0])
+		return 0;
+	if (zlyme_library_volume(library, live, sizeof(live)) != 0)
+		return 0;
+	return strcmp(live, expected) == 0;
 }
 
 int zlyme_library_roms_dir(const char *library, char *buf, size_t buflen)

@@ -187,79 +187,147 @@ static int serialize_queue(const char *path, const queue_item *items, int count)
     return 0;
 }
 
+static int copy_bounded(char *dst, size_t dst_len, const char *src) {
+    size_t n;
+    if (!dst || dst_len == 0)
+        return -1;
+    if (!src) {
+        dst[0] = '\0';
+        return 0;
+    }
+    n = strlen(src);
+    if (n >= dst_len)
+        return -1;
+    memcpy(dst, src, n + 1);
+    return 0;
+}
+
+static int known_status(const char *text) {
+    return text &&
+           (strcmp(text, "idle") == 0 || strcmp(text, "searching") == 0 ||
+            strcmp(text, "downloading") == 0 || strcmp(text, "cloning") == 0 ||
+            strcmp(text, "matching") == 0 || strcmp(text, "done") == 0 ||
+            strcmp(text, "not_found") == 0 || strcmp(text, "error") == 0 ||
+            strcmp(text, "skipped") == 0);
+}
+
+static int decode_queue_item(cJSON *obj, queue_item *it) {
+    cJSON *v;
+    const char *type_text;
+    const char *status_text;
+    bool invalid_cheat_dir = false;
+
+    if (!cJSON_IsObject(obj) || !it)
+        return -1;
+    memset(it, 0, sizeof(*it));
+    v = cJSON_GetObjectItem(obj, "type");
+    type_text = (v && cJSON_IsString(v)) ? v->valuestring : NULL;
+    v = cJSON_GetObjectItem(obj, "status");
+    status_text = (v && cJSON_IsString(v)) ? v->valuestring : NULL;
+    v = cJSON_GetObjectItem(obj, "rom_path");
+    if (!type_text || !status_text || !known_status(status_text) ||
+        (strcmp(type_text, "artwork") != 0 && strcmp(type_text, "cheat") != 0 &&
+         strcmp(type_text, "manual") != 0) ||
+        !v || !cJSON_IsString(v) || !v->valuestring[0] ||
+        copy_bounded(it->rom_path, sizeof(it->rom_path), v->valuestring) != 0)
+        return -1;
+    it->type = str_to_type(type_text);
+    it->status = str_to_status(status_text);
+    if ((v = cJSON_GetObjectItem(obj, "id")) && cJSON_IsNumber(v) &&
+        v->valuedouble >= 0 && v->valuedouble <= 4294967295.0)
+        it->id = (uint32_t)v->valuedouble;
+    if ((v = cJSON_GetObjectItem(obj, "rom_display"))) {
+        if (!cJSON_IsString(v) || copy_bounded(it->rom_display, sizeof(it->rom_display), v->valuestring) != 0)
+            return -1;
+    }
+    if ((v = cJSON_GetObjectItem(obj, "system_tag"))) {
+        if (!cJSON_IsString(v) || copy_bounded(it->system_tag, sizeof(it->system_tag), v->valuestring) != 0)
+            return -1;
+    }
+    if ((v = cJSON_GetObjectItem(obj, "system_display"))) {
+        if (!cJSON_IsString(v) ||
+            copy_bounded(it->system_display, sizeof(it->system_display), v->valuestring) != 0)
+            return -1;
+    }
+    if ((v = cJSON_GetObjectItem(obj, "console_path"))) {
+        if (!cJSON_IsString(v) || copy_bounded(it->console_path, sizeof(it->console_path), v->valuestring) != 0)
+            return -1;
+    }
+    if ((v = cJSON_GetObjectItem(obj, "system_id"))) {
+        if (!cJSON_IsNumber(v) || v->valuedouble < -1 || v->valuedouble > 100000)
+            return -1;
+        it->system_id = (int)v->valuedouble;
+    }
+    if ((v = cJSON_GetObjectItem(obj, "cheat_dir"))) {
+        invalid_cheat_dir = !cJSON_IsString(v) ||
+                            (v->valuestring[0] && !systems_valid_provider_dir(v->valuestring));
+        if (!invalid_cheat_dir &&
+            copy_bounded(it->cheat_dir, sizeof(it->cheat_dir), v->valuestring) != 0)
+            return -1;
+    }
+    if ((v = cJSON_GetObjectItem(obj, "error_msg"))) {
+        if (!cJSON_IsString(v) || copy_bounded(it->error_msg, sizeof(it->error_msg), v->valuestring) != 0)
+            return -1;
+    }
+    if ((v = cJSON_GetObjectItem(obj, "force")) && cJSON_IsBool(v))
+        it->force = cJSON_IsTrue(v);
+    if (it->type == QUEUE_TYPE_CHEAT && invalid_cheat_dir) {
+        it->status = QUEUE_ERROR;
+        snprintf(it->error_msg, sizeof(it->error_msg), "Saved cheat database name is invalid");
+    }
+    return 0;
+}
+
+static int decode_queue_array(cJSON *arr, queue_item *out, int max_items) {
+    int n;
+    if (!arr || !cJSON_IsArray(arr) || !out || max_items <= 0)
+        return -1;
+    n = cJSON_GetArraySize(arr);
+    if (n > max_items)
+        return -1;
+    for (int i = 0; i < n; i++) {
+        if (decode_queue_item(cJSON_GetArrayItem(arr, i), &out[i]) != 0)
+            return -1;
+    }
+    return n;
+}
+
 static int deserialize_queue(const char *path, queue_item *out, int max_items) {
     FILE *f = fopen(path, "rb");
-    if (!f) return 0;
+    long fsize;
+    char *data;
+    size_t bytes_read;
+    cJSON *arr;
+    int n;
 
-    fseek(f, 0, SEEK_END);
-    long fsize = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    if (fsize <= 0) { fclose(f); return 0; }
-
-    char *data = malloc((size_t)fsize + 1);
-    if (!data) { fclose(f); return 0; }
-    size_t bytes_read = fread(data, 1, (size_t)fsize, f);
+    if (!f)
+        return 0;
+    if (fseek(f, 0, SEEK_END) != 0) {
+        fclose(f);
+        return 0;
+    }
+    fsize = ftell(f);
+    if (fsize <= 0 || fsize > 8 * 1024 * 1024 || fseek(f, 0, SEEK_SET) != 0) {
+        fclose(f);
+        return 0;
+    }
+    data = malloc((size_t)fsize + 1);
+    if (!data) {
+        fclose(f);
+        return 0;
+    }
+    bytes_read = fread(data, 1, (size_t)fsize, f);
     fclose(f);
     if (bytes_read != (size_t)fsize) {
         free(data);
         return 0;
     }
     data[bytes_read] = '\0';
-
-    cJSON *arr = cJSON_Parse(data);
+    arr = cJSON_Parse(data);
     free(data);
-    if (!arr || !cJSON_IsArray(arr)) {
-        cJSON_Delete(arr);
-        return 0;
-    }
-
-    int n = cJSON_GetArraySize(arr);
-    if (n > max_items) n = max_items;
-
-    for (int i = 0; i < n; i++) {
-        cJSON *obj = cJSON_GetArrayItem(arr, i);
-        queue_item *it = &out[i];
-        memset(it, 0, sizeof(*it));
-
-        cJSON *v;
-        if ((v = cJSON_GetObjectItem(obj, "id")) && cJSON_IsNumber(v))
-            it->id = (uint32_t)v->valuedouble;
-        if ((v = cJSON_GetObjectItem(obj, "type")) && cJSON_IsString(v))
-            it->type = str_to_type(v->valuestring);
-        if ((v = cJSON_GetObjectItem(obj, "rom_display")) && cJSON_IsString(v))
-            snprintf(it->rom_display, sizeof(it->rom_display), "%s", v->valuestring);
-        if ((v = cJSON_GetObjectItem(obj, "rom_path")) && cJSON_IsString(v))
-            snprintf(it->rom_path, sizeof(it->rom_path), "%s", v->valuestring);
-        if ((v = cJSON_GetObjectItem(obj, "system_tag")) && cJSON_IsString(v))
-            snprintf(it->system_tag, sizeof(it->system_tag), "%s", v->valuestring);
-        if ((v = cJSON_GetObjectItem(obj, "system_display")) && cJSON_IsString(v))
-            snprintf(it->system_display, sizeof(it->system_display), "%s", v->valuestring);
-        if ((v = cJSON_GetObjectItem(obj, "console_path")) && cJSON_IsString(v))
-            snprintf(it->console_path, sizeof(it->console_path), "%s", v->valuestring);
-        if ((v = cJSON_GetObjectItem(obj, "system_id")) && cJSON_IsNumber(v))
-            it->system_id = (int)v->valuedouble;
-        bool invalid_cheat_dir = false;
-        if ((v = cJSON_GetObjectItem(obj, "cheat_dir"))) {
-            invalid_cheat_dir = !cJSON_IsString(v)
-                || (v->valuestring[0] && !systems_valid_provider_dir(v->valuestring));
-            if (!invalid_cheat_dir)
-                snprintf(it->cheat_dir, sizeof(it->cheat_dir), "%s", v->valuestring);
-        }
-        if ((v = cJSON_GetObjectItem(obj, "status")) && cJSON_IsString(v))
-            it->status = str_to_status(v->valuestring);
-        if ((v = cJSON_GetObjectItem(obj, "error_msg")) && cJSON_IsString(v))
-            snprintf(it->error_msg, sizeof(it->error_msg), "%s", v->valuestring);
-        if ((v = cJSON_GetObjectItem(obj, "force")) && cJSON_IsBool(v))
-            it->force = cJSON_IsTrue(v);
-        if (it->type == QUEUE_TYPE_CHEAT && invalid_cheat_dir) {
-            it->status = QUEUE_ERROR;
-            snprintf(it->error_msg, sizeof(it->error_msg),
-                     "Saved cheat database name is invalid");
-        }
-    }
-
+    n = decode_queue_array(arr, out, max_items);
     cJSON_Delete(arr);
-    return n;
+    return n < 0 ? 0 : n;
 }
 
 /* ── Settings serialization (daemon-specific path) ───────── */
@@ -347,6 +415,12 @@ void daemon_op_unlock(int fd) {
     close(fd);
 }
 
+static char g_inspect_identity[65];
+
+const char *daemon_inspect_identity(void) {
+    return g_inspect_identity;
+}
+
 int daemon_queue_identity(char *out, size_t out_len) {
     char path[PATH_MAX];
     unsigned char digest[SHA256_DIGEST_LENGTH];
@@ -396,6 +470,102 @@ bool daemon_is_running(void) {
 }
 
 /* ── State I/O ───────────────────────────────────────────── */
+
+static void daemon_volume_path(char *buf, size_t len) {
+    char dir[PATH_MAX];
+    daemon_dir(dir, sizeof(dir));
+    snprintf(buf, len, "%s/queue.volume", dir);
+}
+
+int daemon_store_volume(const char *library, const char *volume) {
+    char path[PATH_MAX];
+    char tmp[PATH_MAX];
+    FILE *f;
+    int fd;
+    if (!library || !volume || !zlyme_volume_durable(volume))
+        return -1;
+    daemon_volume_path(path, sizeof(path));
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    f = fopen(tmp, "w");
+    if (!f)
+        return -1;
+    if (fprintf(f, "%s\t%s\n", library, volume) < 0) {
+        fclose(f);
+        unlink(tmp);
+        return -1;
+    }
+    fflush(f);
+    fd = fileno(f);
+    if (fsync(fd) != 0 || fclose(f) != 0) {
+        unlink(tmp);
+        return -1;
+    }
+    if (rename(tmp, path) != 0) {
+        unlink(tmp);
+        return -1;
+    }
+    return 0;
+}
+
+int daemon_bind_path_volume(const char *rom_path) {
+    const char *library = zlyme_library_of(rom_path);
+    char live[128];
+    char stored_lib[PATH_MAX];
+    char stored[128];
+    if (!library || !library[0] || zlyme_library_volume(library, live, sizeof(live)) != 0)
+        return -1;
+    if (daemon_read_volume(stored_lib, sizeof(stored_lib), stored, sizeof(stored)) == 0) {
+        if (strcmp(stored_lib, library) == 0 && strcmp(stored, live) == 0)
+            return 0;
+        {
+            queue_item *items = calloc(QUEUE_MAX_ITEMS, sizeof(*items));
+            queue_stats stats;
+            queue_snap_state snap;
+            if (!items)
+                return -1;
+            snap = daemon_inspect_queue(items, QUEUE_MAX_ITEMS, &stats, NULL);
+            free(items);
+            if (snap == QUEUE_SNAP_OK && stats.pending > 0)
+                return -1;
+        }
+    }
+    return daemon_store_volume(library, live);
+}
+
+int daemon_path_volume_ok(const char *rom_path) {
+    char library[PATH_MAX];
+    char volume[128];
+    if (daemon_read_volume(library, sizeof(library), volume, sizeof(volume)) != 0)
+        return 0;
+    return zlyme_path_volume_matches(rom_path, volume);
+}
+
+int daemon_read_volume(char *library, size_t library_len, char *volume, size_t volume_len) {
+    char path[PATH_MAX];
+    char line[PATH_MAX + 128];
+    char *tab;
+    FILE *f;
+    daemon_volume_path(path, sizeof(path));
+    f = fopen(path, "r");
+    if (!f || !fgets(line, sizeof(line), f)) {
+        if (f)
+            fclose(f);
+        return -1;
+    }
+    fclose(f);
+    tab = strchr(line, '\t');
+    if (!tab)
+        return -1;
+    *tab = '\0';
+    snprintf(library, library_len, "%s", line);
+    snprintf(volume, volume_len, "%s", tab + 1);
+    {
+        size_t n = strlen(volume);
+        while (n > 0 && (volume[n - 1] == '\n' || volume[n - 1] == '\r'))
+            volume[--n] = '\0';
+    }
+    return zlyme_volume_durable(volume) ? 0 : -1;
+}
 
 int daemon_store_queue(const queue_item *items, int count) {
     char dir[PATH_MAX];
@@ -459,6 +629,12 @@ queue_snap_state daemon_inspect_queue(queue_item *out, int max_items, queue_stat
         return QUEUE_SNAP_UNREADABLE;
     }
     data[bytes_read] = '\0';
+    {
+        unsigned char digest[SHA256_DIGEST_LENGTH];
+        SHA256((const unsigned char *)data, bytes_read, digest);
+        for (int i = 0; i < SHA256_DIGEST_LENGTH; i++)
+            snprintf(g_inspect_identity + i * 2, 3, "%02x", digest[i]);
+    }
     arr = cJSON_Parse(data);
     free(data);
     if (!arr || !cJSON_IsArray(arr)) {
@@ -470,54 +646,10 @@ queue_snap_state daemon_inspect_queue(queue_item *out, int max_items, queue_stat
         cJSON_Delete(arr);
         return QUEUE_SNAP_OVERSIZED;
     }
-    for (int i = 0; i < n; i++) {
-        cJSON *obj = cJSON_GetArrayItem(arr, i);
-        cJSON *status = obj ? cJSON_GetObjectItem(obj, "status") : NULL;
-        const char *text = (status && cJSON_IsString(status)) ? status->valuestring : NULL;
-        cJSON *rom = obj ? cJSON_GetObjectItem(obj, "rom_path") : NULL;
-        cJSON *type = obj ? cJSON_GetObjectItem(obj, "type") : NULL;
-        const char *type_text = (type && cJSON_IsString(type)) ? type->valuestring : NULL;
-        if (!cJSON_IsObject(obj) || !text || !rom || !cJSON_IsString(rom) || !rom->valuestring[0] ||
-            !type_text ||
-            (strcmp(type_text, "artwork") != 0 && strcmp(type_text, "cheat") != 0 &&
-             strcmp(type_text, "manual") != 0) ||
-            (strcmp(text, "idle") != 0 && strcmp(text, "searching") != 0 &&
-             strcmp(text, "downloading") != 0 && strcmp(text, "cloning") != 0 &&
-             strcmp(text, "matching") != 0 && strcmp(text, "done") != 0 &&
-             strcmp(text, "not_found") != 0 && strcmp(text, "error") != 0 &&
-             strcmp(text, "skipped") != 0)) {
-            cJSON_Delete(arr);
-            return QUEUE_SNAP_MALFORMED;
-        }
-    }
-    for (int i = 0; i < n; i++) {
-        cJSON *obj = cJSON_GetArrayItem(arr, i);
-        queue_item *it = &out[i];
-        cJSON *v;
-        memset(it, 0, sizeof(*it));
-        if ((v = cJSON_GetObjectItem(obj, "id")) && cJSON_IsNumber(v))
-            it->id = (uint32_t)v->valuedouble;
-        it->type = str_to_type(cJSON_GetObjectItem(obj, "type")->valuestring);
-        if ((v = cJSON_GetObjectItem(obj, "rom_display")) && cJSON_IsString(v))
-            snprintf(it->rom_display, sizeof(it->rom_display), "%s", v->valuestring);
-        snprintf(it->rom_path, sizeof(it->rom_path), "%s", cJSON_GetObjectItem(obj, "rom_path")->valuestring);
-        if ((v = cJSON_GetObjectItem(obj, "system_tag")) && cJSON_IsString(v))
-            snprintf(it->system_tag, sizeof(it->system_tag), "%s", v->valuestring);
-        if ((v = cJSON_GetObjectItem(obj, "system_display")) && cJSON_IsString(v))
-            snprintf(it->system_display, sizeof(it->system_display), "%s", v->valuestring);
-        if ((v = cJSON_GetObjectItem(obj, "console_path")) && cJSON_IsString(v))
-            snprintf(it->console_path, sizeof(it->console_path), "%s", v->valuestring);
-        if ((v = cJSON_GetObjectItem(obj, "system_id")) && cJSON_IsNumber(v))
-            it->system_id = (int)v->valuedouble;
-        if ((v = cJSON_GetObjectItem(obj, "cheat_dir")) && cJSON_IsString(v))
-            snprintf(it->cheat_dir, sizeof(it->cheat_dir), "%s", v->valuestring);
-        it->status = str_to_status(cJSON_GetObjectItem(obj, "status")->valuestring);
-        if ((v = cJSON_GetObjectItem(obj, "error_msg")) && cJSON_IsString(v))
-            snprintf(it->error_msg, sizeof(it->error_msg), "%s", v->valuestring);
-        if ((v = cJSON_GetObjectItem(obj, "force")) && cJSON_IsBool(v))
-            it->force = cJSON_IsTrue(v);
-    }
+    n = decode_queue_array(arr, out, max_items);
     cJSON_Delete(arr);
+    if (n < 0)
+        return QUEUE_SNAP_MALFORMED;
     if (stats_out) {
         stats_out->total = n;
         for (int i = 0; i < n; i++) {
@@ -639,6 +771,8 @@ void daemon_cleanup_all(void) {
     daemon_pid_path(path, sizeof(path));
     unlink(path);
     daemon_queue_path(path, sizeof(path));
+    unlink(path);
+    daemon_volume_path(path, sizeof(path));
     unlink(path);
     daemon_control_path(path, sizeof(path));
     unlink(path);

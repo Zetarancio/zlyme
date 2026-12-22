@@ -307,6 +307,10 @@ ZcrapeGoat now opens a native queue page. `--queue-status` reads the existing da
 
 `--queue-status` now distinguishes empty, absent, unreadable, malformed and oversized snapshots. A status read does not clean up daemon identity files. The native page can prepare and start the existing queue. Stop requires confirmation. The standalone SDL2 scraper remains a temporary fallback. Remove that fallback only after the retained scrape workflows and the Flip data-safety gates are accepted. Native scrape initiation alone is not that acceptance. Native Moonlight lists saved servers. Pairing PIN display and streaming handoff are not in ZlymeUI. Confirm on that page opens the existing Moonlight UI. These host pages are not Flip acceptance.
 
+## Scraper volume identity and queue decoder, 2026-12-22
+
+Prepare, start and publication now carry the library volume from `library-volumes`. Inspection, restoration and execution share one queue decoder. The earlier note that native scrape initiation alone is insufficient remains in force. These host results are not Flip acceptance.
+
 ## 21A4 decisions
 
 These are recommendations. None is shipped, and none is implemented.

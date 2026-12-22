@@ -2920,7 +2920,12 @@ void run_app(void) {
                         return;
                     }
 
-                    int launch_ret = daemon_launch(snapshot, snap_count);
+                    int op = daemon_op_lock();
+                    int launch_ret = -1;
+                    if (op >= 0) {
+                        launch_ret = daemon_launch(snapshot, snap_count);
+                        daemon_op_unlock(op);
+                    }
 
                     if (launch_ret != 0) {
                         daemon_cleanup_all();
