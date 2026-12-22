@@ -18,6 +18,7 @@
 #include "theme_loader.h"
 #include "settings_panel.h"
 #include "controller_panel.h"
+#include "scrape_panel.h"
 #include "tool_menu.h"
 #include "overlays_panel.h"
 #include "present.h"
@@ -74,6 +75,7 @@ namespace zlyme {
 namespace {
 
 Model model;
+ScrapePanel scrape_panel;
 bool dirty = true;
 
 struct RailView {
@@ -561,12 +563,28 @@ void apply_nav_action(Action action, StatusWorker* worker) {
         dirty = true;
         return;
     }
+    if (content && model.screen == Screen::Scrape) {
+        const auto event_type = worker ? worker->event_type() : 0;
+        if (scrape_panel.input(action, [event_type] { wake_shell(event_type); })) {
+            if (scrape_panel.done()) {
+                model.screen = Screen::Tools;
+                model.row = model.tools_row;
+                model.list_count = 8;
+            }
+            dirty = true;
+            return;
+        }
+    }
     if (content && model.screen == Screen::Tools && action == Action::Confirm) {
         if (model.row == 3) {
             if (tool_available(3)) {
                 model.screen = Screen::Overlays;
                 model.focus = Focus::Content;
             }
+        } else if (model.row == 4 && tool_available(4)) {
+            scrape_panel.enter();
+            model.screen = Screen::Scrape;
+            model.focus = Focus::Content;
         } else if (launch_tool(model.row))
             model.quit = true;
         dirty = true;
@@ -783,6 +801,9 @@ struct ControllersView {
     std::string right_file = "absent";
     std::string left_active;
     std::string right_active;
+    std::string left_body;
+    std::string right_body;
+    std::string raw;
 };
 struct ControllersState {
     std::mutex mu;
@@ -793,6 +814,7 @@ struct ControllersState {
 std::thread controllers_thread;
 std::shared_ptr<ControllersState> controllers_state;
 ControllersView controllers_cache;
+std::string controllers_final;
 bool controllers_ready = false;
 bool controllers_visit = false;
 SettingsPanel settings_panel;
@@ -1164,6 +1186,7 @@ void stop_library() {
     controller_action_state.reset();
     settings_panel.stop();
     controller_panel.stop();
+    scrape_panel.stop();
 }
 
 bool command_complete(const CommandResult& result) {
@@ -1275,8 +1298,10 @@ std::string active_calibration_text(const std::string& body) {
         if (!flag)
             return {};
     }
-    return "X " + std::to_string(values[0]) + "-" + std::to_string(values[3]) + "  Y " +
-           std::to_string(values[4]) + "-" + std::to_string(values[7]);
+    return "X " + std::to_string(values[0]) + "/" + std::to_string(values[1]) + "/" +
+           std::to_string(values[2]) + "/" + std::to_string(values[3]) + "  Y " +
+           std::to_string(values[4]) + "/" + std::to_string(values[5]) + "/" +
+           std::to_string(values[6]) + "/" + std::to_string(values[7]);
 }
 
 bool parse_deadzone_value(const std::string& text, std::string* out) {
@@ -1347,6 +1372,14 @@ ControllersView read_controllers() {
         }
     }
     const std::string cal_bin = status_tool("zlyme-gamepad-cal");
+    const char* raw_args[] = {cal_bin.c_str(), "sticks", nullptr};
+    const CommandResult raw = run_bounded(raw_args, 1500, 128, &controllers_cancel);
+    if (command_complete(raw) && raw.status == 0) {
+        std::string text = raw.output;
+        while (!text.empty() && (text.back() == '\n' || text.back() == '\r'))
+            text.pop_back();
+        view.raw = text;
+    }
     const char* cal_args[] = {cal_bin.c_str(), "show", nullptr};
     const CommandResult cal = run_bounded(cal_args, 1500, 1024, &controllers_cancel);
     if (command_complete(cal) && cal.status == 0) {
@@ -1364,7 +1397,9 @@ ControllersView read_controllers() {
         auto finish_file = [&] {
             if (pending_key == "active-left" || pending_key == "active-right") {
                 std::string* slot = pending_key == "active-left" ? &view.left_active : &view.right_active;
+                std::string* body = pending_key == "active-left" ? &view.left_body : &view.right_body;
                 *slot = active_calibration_text(file_body);
+                *body = file_body;
                 file_body.clear();
                 return;
             }
@@ -1431,7 +1466,8 @@ void take_controllers() {
         controllers_ready = true;
         if (model.screen == Screen::ControllerValues) {
             int count = controllers_cache.input_ok ? 3 : 1;
-            count += controllers_cache.cal_ok ? 6 : 1;
+            count += 3;
+            count += controllers_cache.cal_ok ? 24 : 1;
             model.list_count = count;
             reveal_selection(&model);
         }
@@ -4767,7 +4803,8 @@ void show_screen(Rml::ElementDocument* document) {
     page("details", model.screen == Screen::Details);
     page("status", model.screen == Screen::Status);
     page("quick", model.screen == Screen::Quick);
-    page("tools", model.screen == Screen::Tools || model.screen == Screen::Overlays);
+    page("tools", model.screen == Screen::Tools || model.screen == Screen::Overlays ||
+                       model.screen == Screen::Scrape);
     page("settings", model.screen == Screen::Settings);
     page("settings-page", model.screen == Screen::SettingsPage);
     page("appearance", model.screen == Screen::Appearance);
@@ -4823,8 +4860,10 @@ void show_screen(Rml::ElementDocument* document) {
     }
     if (Rml::Element* nav = document->GetElementById("rail-tools")) {
         nav->SetClass("unavailable", false);
-        nav->SetClass("active", model.screen == Screen::Tools || model.screen == Screen::Overlays);
-        nav->SetClass("focused", rail && (model.screen == Screen::Tools || model.screen == Screen::Overlays));
+        nav->SetClass("active", model.screen == Screen::Tools || model.screen == Screen::Overlays ||
+                                    model.screen == Screen::Scrape);
+        nav->SetClass("focused", rail && (model.screen == Screen::Tools || model.screen == Screen::Overlays ||
+                                          model.screen == Screen::Scrape));
     }
     std::string heading = "Zlyme";
     std::string count;
@@ -4864,6 +4903,8 @@ void show_screen(Rml::ElementDocument* document) {
         heading = "Tools";
     else if (model.screen == Screen::Overlays)
         heading = "Overlays";
+    else if (model.screen == Screen::Scrape)
+        heading = "ZcrapeGoat";
     else if (model.screen == Screen::Settings)
         heading = "Settings";
     else if (model.screen == Screen::SettingsPage)
@@ -4960,6 +5001,8 @@ void show_screen(Rml::ElementDocument* document) {
             body->SetInnerRML(tool_menu(model, pending_tool_return));
         else if (model.screen == Screen::Overlays && overlays_panel)
             body->SetInnerRML(overlays_panel->markup());
+        else if (model.screen == Screen::Scrape)
+            body->SetInnerRML(scrape_panel.markup());
     }
     if (Rml::Element* body = document->GetElementById("settings-page-body"))
         body->SetInnerRML(settings_panel.markup());
@@ -5132,6 +5175,8 @@ const char* screen_name() {
         return "tools";
     if (model.screen == Screen::Overlays)
         return "overlays";
+    if (model.screen == Screen::Scrape)
+        return "scrape";
     if (model.screen == Screen::Settings)
         return "settings";
     if (model.screen == Screen::SettingsPage)
@@ -5199,18 +5244,57 @@ std::string controllers_rml() {
         add("Built-in", controllers_cache.builtin == "virtual" ? "Present" : "Released", false);
         add("Devices", controllers_cache.devices.empty() ? "None reported" : controllers_cache.devices, false);
     }
+    if (controllers_cache.raw.empty()) {
+        add("Raw", "unavailable", true);
+    } else {
+        int yl = 0, xl = 0, yr = 0, xr = 0;
+        if (parse_stick_sample(controllers_cache.raw, &yl, &xl, &yr, &xr)) {
+            add("Raw left", std::to_string(xl) + ", " + std::to_string(yl), false);
+            add("Raw right", std::to_string(xr) + ", " + std::to_string(yr), false);
+        } else {
+            add("Raw", "malformed", true);
+        }
+    }
+    add("Final", controllers_final.empty() ? "unavailable" : controllers_final, controllers_final.empty());
+    auto add_axis = [&](const char* side, const std::string& body) {
+        std::string line;
+        auto flush = [&](const std::string& row) {
+            const auto eq = row.find('=');
+            if (eq == std::string::npos)
+                return;
+            const std::string title = std::string(side) + " " + row.substr(0, eq);
+            add(title.c_str(), row.substr(eq + 1), false);
+        };
+        for (char ch : body) {
+            if (ch == '\n') {
+                flush(line);
+                line.clear();
+            } else if (ch != '\r') {
+                line.push_back(ch);
+            }
+        }
+        if (!line.empty())
+            flush(line);
+    };
     if (!controllers_cache.cal_ok)
         add("Calibration", "Unavailable. Capture is not offered here.", true);
     else {
-        const std::string left_active = controllers_cache.left_active.empty() ? "unreadable" : controllers_cache.left_active;
-        const std::string right_active = controllers_cache.right_active.empty() ? "unreadable" : controllers_cache.right_active;
         add("Left file", controllers_cache.left_file, false);
-        add("Left active", left_active, left_active == "unreadable");
+        if (controllers_cache.left_active.empty())
+            add("Left active", "unreadable", true);
+        else
+            add_axis("Left", controllers_cache.left_body);
         add("Right file", controllers_cache.right_file, false);
-        add("Right active", right_active, right_active == "unreadable");
+        if (controllers_cache.right_active.empty())
+            add("Right active", "unreadable", true);
+        else
+            add_axis("Right", controllers_cache.right_body);
         add("Left deadzone", controllers_cache.deadzone_left + "%", false);
         add("Right deadzone", controllers_cache.deadzone_right + "%", false);
     }
+    model.list_count = static_cast<int>(rows.size());
+    if (model.row >= model.list_count)
+        model.row = model.list_count > 0 ? model.list_count - 1 : 0;
     std::vector<PresentItem> visible;
     const int last = model.window + 7;
     for (int i = model.window; i < static_cast<int>(rows.size()) && i < last; ++i) {
@@ -5363,6 +5447,8 @@ bool script_matches(const std::string& cond) {
     }
     if (key == "sticks")
         return controller_panel.active() && controller_panel.host_state() == value;
+    if (key == "scrape")
+        return scrape_panel.active() && scrape_panel.host_state() == value;
     if (key == "usb" && usb_panel) {
         const auto& usb = usb_panel->status();
         return (value == "off" && usb.state == UsbState::Off) ||
@@ -6248,13 +6334,59 @@ int shell_main(int argc, char** argv) {
                 request_controllers(&worker);
             }
             controllers_visit = model.screen == Screen::ControllerValues;
-            if (model.screen == Screen::ControllerTool) {
+            if (model.screen == Screen::ControllerTool || model.screen == Screen::ControllerValues ||
+                controller_panel.busy()) {
+                bool present = false;
+                bool malformed = false;
+                int lx = 0, ly = 0, rx = 0, ry = 0;
+                if (const char* out = std::getenv("ZLYME_STICK_OUT")) {
+                    std::ifstream in(out);
+                    std::string line;
+                    if (std::getline(in, line)) {
+                        char extra = 0;
+                        if (std::sscanf(line.c_str(), "LX=%d LY=%d RX=%d RY=%d%c", &lx, &ly, &rx, &ry, &extra) == 4)
+                            present = true;
+                        else
+                            malformed = true;
+                    }
+                } else {
+                    for (const OpenPad& pad : pads) {
+                        if (pad.pad == nullptr)
+                            continue;
+                        const char* name = SDL_GetGamepadName(pad.pad);
+                        const bool builtin = name != nullptr && std::strstr(name, "Miyoo Flip") != nullptr;
+                        if (present && !builtin)
+                            continue;
+                        lx = SDL_GetGamepadAxis(pad.pad, SDL_GAMEPAD_AXIS_LEFTX);
+                        ly = SDL_GetGamepadAxis(pad.pad, SDL_GAMEPAD_AXIS_LEFTY);
+                        rx = SDL_GetGamepadAxis(pad.pad, SDL_GAMEPAD_AXIS_RIGHTX);
+                        ry = SDL_GetGamepadAxis(pad.pad, SDL_GAMEPAD_AXIS_RIGHTY);
+                        present = true;
+                        if (builtin)
+                            break;
+                    }
+                }
+                controller_panel.set_output(present, lx, ly, rx, ry, malformed);
+                if (malformed)
+                    controllers_final = "malformed";
+                else if (present)
+                    controllers_final = "LX=" + std::to_string(lx) + " LY=" + std::to_string(ly) +
+                                        " RX=" + std::to_string(rx) + " RY=" + std::to_string(ry);
+                else
+                    controllers_final.clear();
                 if (controller_panel.pump([type = worker.event_type()] { wake_shell(type); }))
                     dirty = true;
-            } else if (controller_panel.active() &&
-                       !(model.screen == Screen::Quick && model.quick_from == Screen::ControllerTool)) {
+            }
+            if (controller_panel.active() && model.screen != Screen::ControllerTool &&
+                !(model.screen == Screen::Quick && model.quick_from == Screen::ControllerTool)) {
                 controller_panel.leave();
             }
+            if (model.screen == Screen::Scrape || scrape_panel.active() || scrape_panel.busy()) {
+                if (scrape_panel.pump([type = worker.event_type()] { wake_shell(type); }))
+                    dirty = true;
+            }
+            if (scrape_panel.active() && model.screen != Screen::Scrape)
+                scrape_panel.leave();
             if (hud_until != 0 && SDL_GetTicks() >= hud_until) {
                 hud_until = 0;
                 hud_kind.clear();

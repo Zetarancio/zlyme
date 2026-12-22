@@ -65,6 +65,33 @@ static void configure_desktop_nextui_preview(void) {
 int main(int argc, char *argv[]) {
     if (argc > 1 && strcmp(argv[1], "zlyme-paths") == 0)
         return zlyme_dump_paths();
+    if (argc > 1 && strcmp(argv[1], "--queue-status") == 0) {
+        queue_item *items = calloc(QUEUE_MAX_ITEMS, sizeof(*items));
+        queue_stats stats;
+        int count;
+        if (items == NULL)
+            return 1;
+        count = daemon_read_queue(items, QUEUE_MAX_ITEMS, &stats);
+        free(items);
+        printf("running=%d\n", daemon_is_running() ? 1 : 0);
+        printf("total=%d\n", count);
+        printf("done=%d\n", stats.done);
+        printf("failed=%d\n", stats.failed);
+        printf("pending=%d\n", stats.pending);
+        return 0;
+    }
+    if (argc > 1 && strcmp(argv[1], "--queue-stop") == 0) {
+        if (!daemon_is_running()) {
+            puts("running=0");
+            return 0;
+        }
+        if (!daemon_request_stop()) {
+            fputs("queue stop failed\n", stderr);
+            return 1;
+        }
+        puts("running=1");
+        return 0;
+    }
     if (argc > 1 && strcmp(argv[1], "--credential-status") == 0) {
         if (ss_check_dev_credentials() == 0) {
             puts("developer_credentials=present");

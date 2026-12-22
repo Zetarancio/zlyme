@@ -80,6 +80,7 @@ printf '%s\n' 'active-deadzone-right'
 printf '%s\n' '8'
 EOF
 chmod +x "$work/zlyme-audio" "$work/zlyme-brightness" "$work/zlyme-input" "$work/zlyme-gamepad-cal"
+printf '%s\n' 'LX=0 LY=0 RX=0 RY=0' > "$work/stick-out"
 # The first fake still prints a show record for any verb. Later controller
 # graphics tests install a dispatcher that answers sticks and deadzone.
 PATH="$work:$PATH" \
@@ -197,6 +198,7 @@ run_script() {
 	rm -f "$work/next" "$work/next.meta"
 	PATH="$work:$PATH" \
 		ZLYME_OSD_FILE="$work/osd" \
+		ZLYME_STICK_OUT="${ZLYME_STICK_OUT:-$work/stick-out}" \
 		ZLYME_UI_TOOL_ROOT="$work" \
 		ZLYME_SYSTEMS_DIR="${ZLYME_UI_SYSTEMS:-$ROOT/package/system/zlyme-systems}" \
 		ZLYME_UI_PREFS="${ZLYME_UI_PREFS:-$work/prefs-unused.tsv}" \
@@ -4434,12 +4436,23 @@ shot $visual_dir/controllers-graphics-list.png
 key confirm
 wait screen=values
 shot $visual_dir/controllers-graphics-values.png
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+shot $visual_dir/controllers-graphics-values-scroll.png
 key back
 wait screen=controllers
 key down
 key confirm
 wait screen=controller-tool sticks=live
 shot $visual_dir/controllers-sticks.png
+shell printf '%s\n' 'LX=12000 LY=-8000 RX=-4000 RY=16000' > "$work/stick-out"
+shot $visual_dir/controllers-sticks-offset.png
+shell printf '%s\n' 'LX=0 LY=0 RX=0 RY=0' > "$work/stick-out"
 key back
 wait screen=controllers
 shell printf '%s\n' range > "$work/zlyme-gamepad-cal.mode"
@@ -4461,7 +4474,7 @@ key right
 key confirm
 key back
 wait screen=controllers
-shell printf '%s\n' malformed > "$work/zlyme-gamepad-cal.mode"
+shell printf '%s\n' 'not-a-stick-sample' > "$work/stick-out"
 key up
 key up
 key confirm
@@ -4477,6 +4490,39 @@ run_script controllers-graphics "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-
 [ -s "$visual_dir/controllers-deadzone.png" ] || fail "deadzone screenshot missing"
 [ -s "$visual_dir/controllers-graphics-values.png" ] || fail "values screenshot missing"
 [ ! -f "$work/joypad.config" ] || fail "calibration preview wrote a persistent file"
+
+cat > "$work/zcrapegoat" << 'EOF'
+#!/bin/sh
+case "$1" in
+--queue-status)
+	printf '%s\n' 'running=0' 'total=2' 'done=1' 'failed=0' 'pending=1'
+	exit 0 ;;
+--queue-stop)
+	printf '%s\n' 'running=0'
+	exit 0 ;;
+esac
+exit 1
+EOF
+chmod 0755 "$work/zcrapegoat"
+cat > "$work/scrape.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key right
+wait screen=tools
+key down
+key down
+key down
+key down
+key confirm
+wait screen=scrape scrape=idle
+shot $visual_dir/tools-zcrapegoat.png
+key back
+wait screen=tools
+quit
+EOF
+run_script scrape-native "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/scrape.txt" key
+[ -s "$visual_dir/tools-zcrapegoat.png" ] || fail "native ZcrapeGoat screenshot missing"
 
 correction_batch
 feature_batch

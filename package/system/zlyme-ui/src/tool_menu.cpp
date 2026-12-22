@@ -29,7 +29,8 @@ std::vector<Row> rows() {
         {"USB Transfer", usb_transfer_available()},
         {"Overlays", executable(status_tool("zlyme-overlays").c_str()) &&
                          executable(status_tool("zlyme-overlay").c_str())},
-        {"ZcrapeGoat", executable("/usr/lib/zlyme/zcrapegoat/zcrapegoat")},
+        {"ZcrapeGoat", executable("/usr/lib/zlyme/zcrapegoat/zcrapegoat") ||
+                           executable(status_tool("zcrapegoat").c_str())},
         {"Moonlight", executable("/usr/bin/moonlight") &&
                       executable("/usr/lib/zlyme/moonlight/zlyme-moonlight-ui")},
         {"Music Player", executable("/usr/lib/zlyme/music-player/musicplayer.elf")},
@@ -39,7 +40,8 @@ std::vector<Row> rows() {
     for (const auto& tool : tools) {
         auto pak = root + "/" + tool.first + ".pak/launch.sh";
         struct stat st{};
-        const bool native_overlays = std::strcmp(tool.first, "Overlays") == 0;
+        const bool native_overlays = std::strcmp(tool.first, "Overlays") == 0 ||
+                                     std::strcmp(tool.first, "ZcrapeGoat") == 0;
         const bool available = tool.second &&
                                (native_overlays || (lstat(pak.c_str(), &st) == 0 && S_ISREG(st.st_mode)));
         result.push_back({tool.first, std::move(pak), available});
