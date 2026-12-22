@@ -490,9 +490,11 @@ case "$1" in
 		if ! mkdir "$WP_BUSY" 2>/dev/null; then
 			echo OVERLAP >> "$WP_LOG"
 		fi
-		date +%s%N > "$WP_BEGIN"
-		sleep 0.25
-		date +%s%N > "$WP_DONE"
+		: > "$WP_BEGIN"
+		while [ ! -f "$WP_RELEASE" ]; do
+			sleep 0.05
+		done
+		: > "$WP_DONE"
 		rmdir "$WP_BUSY" 2>/dev/null || true
 		;;
 esac
@@ -502,31 +504,24 @@ chmod 755 "$work/bin/wpctl"
 export WP_BUSY=$work/wp-busy
 export WP_BEGIN=$work/wp-begin
 export WP_DONE=$work/wp-done
-rm -rf "$WP_BUSY" "$WP_BEGIN" "$WP_DONE" "$ZLYME_PW_RUNTIME/volume.life" "$ZLYME_PW_RUNTIME/volume.state"
+export WP_RELEASE=$work/wp-release
+rm -rf "$WP_BUSY" "$WP_BEGIN" "$WP_DONE" "$WP_RELEASE" "$ZLYME_PW_RUNTIME/volume.life" "$ZLYME_PW_RUNTIME/volume.state"
 printf 'codec\t55\n' > "$work/nodes"
 printf 'codec\n' > "$work/rt/active"
 printf 'ZLYME_VOLUME=0\nZLYME_VOLUME_SRC=pipewire-cubic\nZLYME_SINK_PREF=auto\n' > "$work/cfg/audio.conf"
 : > "$WP_LOG"
-start=$(date +%s%N)
 sh "$AUDIO" setSystemVolume 10 || fail "fast volume"
 sh "$AUDIO" setSystemVolume 50 || fail "reversed volume"
-end=$(date +%s%N)
-elapsed=$((end - start))
-# A 200 ms wall clock confuses a slow runner with a blocked caller.
-# The fixture sleep is 250 ms. The caller returned without waiting when
-# that sleep had not finished at the caller timestamp.
+# The fixture holds set-volume until this test releases it. A caller that
+# waited for wpctl cannot return while that hold is still in place.
 i=0
 while [ "$i" -lt 40 ] && [ ! -f "$WP_BEGIN" ]; do
 	i=$((i + 1))
 	sleep 0.05
 done
 [ -f "$WP_BEGIN" ] || fail "volume worker never called wpctl"
-if [ -f "$WP_DONE" ]; then
-	done_at=$(cat "$WP_DONE")
-	if [ "$done_at" -le "$end" ]; then
-		fail "volume calls blocked on wpctl (${elapsed}ns)"
-	fi
-fi
+[ ! -f "$WP_DONE" ] || fail "volume calls blocked on wpctl"
+: > "$WP_RELEASE"
 i=0
 while [ "$i" -lt 40 ]; do
 	flock -n "$ZLYME_PW_RUNTIME/volume.life" -c true && break
