@@ -43,6 +43,7 @@ private:
     void start(const std::function<void()>& wake, bool stop_queue);
     bool active_ = false;
     bool pending_stop_ = false;
+    bool pending_refresh_ = false;
     unsigned visit_ = 0;
     bool ready_ = false;
     bool running_ = false;

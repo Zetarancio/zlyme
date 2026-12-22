@@ -32,6 +32,7 @@ void ScrapePanel::enter() {
     active_ = true;
     ready_ = false;
     pending_stop_ = false;
+    pending_refresh_ = false;
     message_ = "Reading the scrape queue";
 }
 
@@ -54,6 +55,8 @@ void ScrapePanel::start(const std::function<void()>& wake, bool stop_queue) {
         if (!job_ || !job_->done.load()) {
             if (stop_queue)
                 pending_stop_ = true;
+            else
+                pending_refresh_ = true;
             return;
         }
         thread_.join();
@@ -117,8 +120,10 @@ bool ScrapePanel::pump(const std::function<void()>& wake) {
     }
     if (active_ && !job_ && !thread_.joinable() && pending_stop_) {
         pending_stop_ = false;
+        pending_refresh_ = false;
         start(wake, true);
-    } else if (active_ && !job_ && !thread_.joinable() && !ready_) {
+    } else if (active_ && !job_ && !thread_.joinable() && (pending_refresh_ || !ready_)) {
+        pending_refresh_ = false;
         start(wake, false);
     }
     return changed;
