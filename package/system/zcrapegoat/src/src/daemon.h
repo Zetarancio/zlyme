@@ -19,6 +19,13 @@ typedef enum {
 /* Non-destructive owner check. Does not unlink pid, lock, or queue files. */
 daemon_owner daemon_probe_owner(void);
 
+/* Serialize prepare, start, and stop. Returns a held fd, or -1. */
+int daemon_op_lock(void);
+void daemon_op_unlock(int fd);
+
+/* Hex SHA-256 of the current queue file. Returns 0 on success. */
+int daemon_queue_identity(char *out, size_t out_len);
+
 typedef enum {
     QUEUE_SNAP_OK = 0,
     QUEUE_SNAP_EMPTY,

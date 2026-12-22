@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <chrono>
 #include <thread>
 #include <vector>
 
@@ -32,7 +33,7 @@ public:
 #endif
 
 private:
-    enum class Step { Root, Libraries, Consoles, Mode, Review, Progress, StopAsk };
+    enum class Step { Root, Libraries, Consoles, Mode, ReplaceAsk, Review, Progress, StopAsk };
     enum class JobKind { Status, Libraries, Consoles, Prepare, Start, Stop, Items };
     struct Job {
         std::atomic<bool> done{false};
@@ -49,6 +50,11 @@ private:
         int pending = 0;
         int skipped = 0;
         std::string state;
+        std::string identity;
+        std::string library;
+        std::string console;
+        std::string mode;
+        bool force = false;
         std::string owner;
         std::string message;
         std::vector<std::string> lines;
@@ -70,18 +76,23 @@ private:
     int failed_ = 0;
     int pending_ = 0;
     int skipped_ = 0;
+    int prepared_total_ = 0;
+    int window_ = 0;
+    std::string identity_;
     std::string state_;
     std::string owner_;
     std::string library_;
     std::string console_;
     std::string mode_ = "artwork";
     bool force_ = false;
+    bool replace_ = false;
     std::string message_;
     std::vector<std::string> choices_;
     std::atomic<bool> cancel_{false};
     std::shared_ptr<Job> job_;
     std::thread thread_;
     JobKind pending_kind_ = JobKind::Status;
+    std::chrono::steady_clock::time_point progress_at_{};
 };
 
 }  // namespace zlyme

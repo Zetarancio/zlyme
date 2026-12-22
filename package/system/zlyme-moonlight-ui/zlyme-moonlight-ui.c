@@ -831,6 +831,17 @@ int main(int argc, char **argv)
 			printf("%s\t%s\n", cfg.servers[i].name, cfg.servers[i].host);
 		return 0;
 	}
+	if (argc > 2 && strcmp(argv[1], "--select-server") == 0) {
+		if (zml_config_load(conf_path, &cfg) != 0 || !zml_host_valid(argv[2]))
+			return 1;
+		for (int i = 0; i < cfg.server_count; i++) {
+			if (strcmp(cfg.servers[i].host, argv[2]) == 0) {
+				cfg.active_server = i;
+				return zml_config_save(conf_path, &cfg) == 0 ? 0 : 1;
+			}
+		}
+		return 1;
+	}
 	zml_config_load(conf_path, &cfg);
 
 	if (!video_init()) {

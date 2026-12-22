@@ -491,7 +491,9 @@ case "$1" in
 			echo OVERLAP >> "$WP_LOG"
 		fi
 		: > "$WP_BEGIN"
-		while [ ! -f "$WP_RELEASE" ]; do
+		held=0
+		while [ ! -f "$WP_RELEASE" ] && [ "$held" -lt 100 ]; do
+			held=$((held + 1))
 			sleep 0.05
 		done
 		: > "$WP_DONE"
@@ -520,7 +522,10 @@ while [ "$i" -lt 40 ] && [ ! -f "$WP_BEGIN" ]; do
 	sleep 0.05
 done
 [ -f "$WP_BEGIN" ] || fail "volume worker never called wpctl"
-[ ! -f "$WP_DONE" ] || fail "volume calls blocked on wpctl"
+if [ -f "$WP_DONE" ]; then
+	: > "$WP_RELEASE"
+	fail "volume calls blocked on wpctl"
+fi
 : > "$WP_RELEASE"
 i=0
 while [ "$i" -lt 40 ]; do

@@ -45,7 +45,7 @@ if [ -x "$target_cc" ] && [ -x "$pkgcfg" ] && [ -r "$sysroot/usr/include/SDL2/SD
 			"$ROOT/package/system/zcrapegoat/src/third_party/miniz" \
 			-name '*.c' -print | sort) \
 		$(PKG_CONFIG_SYSROOT_DIR="$sysroot" PKG_CONFIG_LIBDIR="$sysroot/usr/lib/pkgconfig" "$pkgcfg" --libs sdl2 SDL2_ttf SDL2_image libcurl) \
-		-lm -lpthread
+		-lcrypto -lm -lpthread
 	rm -f "$work/zlyme_credentials.h"
 	if readelf -d "$work/zcrapegoat" | grep -q 'libmsettings'; then
 		fail "zcrapegoat binary unexpectedly links libmsettings"

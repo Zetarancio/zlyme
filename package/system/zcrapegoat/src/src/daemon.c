@@ -12,6 +12,8 @@
 #include "systems.h"
 #include "cJSON.h"
 
+#include <openssl/sha.h>
+
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -320,6 +322,55 @@ daemon_owner daemon_probe_owner(void) {
     return DAEMON_OWNER_RUNNING;
 }
 
+int daemon_op_lock(void) {
+    char dir[PATH_MAX];
+    char path[PATH_MAX];
+    int fd;
+
+    daemon_dir(dir, sizeof(dir));
+    mkdirs(dir);
+    snprintf(path, sizeof(path), "%s/daemon.op", dir);
+    fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+    if (fd < 0)
+        return -1;
+    if (flock(fd, LOCK_EX) != 0) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+void daemon_op_unlock(int fd) {
+    if (fd < 0)
+        return;
+    flock(fd, LOCK_UN);
+    close(fd);
+}
+
+int daemon_queue_identity(char *out, size_t out_len) {
+    char path[PATH_MAX];
+    unsigned char digest[SHA256_DIGEST_LENGTH];
+    FILE *f;
+    unsigned char buf[4096];
+    size_t n;
+    SHA256_CTX ctx;
+
+    if (!out || out_len < SHA256_DIGEST_LENGTH * 2 + 1)
+        return -1;
+    daemon_queue_path(path, sizeof(path));
+    f = fopen(path, "rb");
+    if (!f)
+        return -1;
+    SHA256_Init(&ctx);
+    while ((n = fread(buf, 1, sizeof(buf), f)) > 0)
+        SHA256_Update(&ctx, buf, n);
+    fclose(f);
+    SHA256_Final(digest, &ctx);
+    for (int i = 0; i < SHA256_DIGEST_LENGTH; i++)
+        snprintf(out + i * 2, 3, "%02x", digest[i]);
+    return 0;
+}
+
 bool daemon_is_running(void) {
     char pid_path[PATH_MAX];
     daemon_pid_path(pid_path, sizeof(pid_path));
@@ -423,7 +474,13 @@ queue_snap_state daemon_inspect_queue(queue_item *out, int max_items, queue_stat
         cJSON *obj = cJSON_GetArrayItem(arr, i);
         cJSON *status = obj ? cJSON_GetObjectItem(obj, "status") : NULL;
         const char *text = (status && cJSON_IsString(status)) ? status->valuestring : NULL;
-        if (!cJSON_IsObject(obj) || !text ||
+        cJSON *rom = obj ? cJSON_GetObjectItem(obj, "rom_path") : NULL;
+        cJSON *type = obj ? cJSON_GetObjectItem(obj, "type") : NULL;
+        const char *type_text = (type && cJSON_IsString(type)) ? type->valuestring : NULL;
+        if (!cJSON_IsObject(obj) || !text || !rom || !cJSON_IsString(rom) || !rom->valuestring[0] ||
+            !type_text ||
+            (strcmp(type_text, "artwork") != 0 && strcmp(type_text, "cheat") != 0 &&
+             strcmp(type_text, "manual") != 0) ||
             (strcmp(text, "idle") != 0 && strcmp(text, "searching") != 0 &&
              strcmp(text, "downloading") != 0 && strcmp(text, "cloning") != 0 &&
              strcmp(text, "matching") != 0 && strcmp(text, "done") != 0 &&
@@ -433,8 +490,34 @@ queue_snap_state daemon_inspect_queue(queue_item *out, int max_items, queue_stat
             return QUEUE_SNAP_MALFORMED;
         }
     }
+    for (int i = 0; i < n; i++) {
+        cJSON *obj = cJSON_GetArrayItem(arr, i);
+        queue_item *it = &out[i];
+        cJSON *v;
+        memset(it, 0, sizeof(*it));
+        if ((v = cJSON_GetObjectItem(obj, "id")) && cJSON_IsNumber(v))
+            it->id = (uint32_t)v->valuedouble;
+        it->type = str_to_type(cJSON_GetObjectItem(obj, "type")->valuestring);
+        if ((v = cJSON_GetObjectItem(obj, "rom_display")) && cJSON_IsString(v))
+            snprintf(it->rom_display, sizeof(it->rom_display), "%s", v->valuestring);
+        snprintf(it->rom_path, sizeof(it->rom_path), "%s", cJSON_GetObjectItem(obj, "rom_path")->valuestring);
+        if ((v = cJSON_GetObjectItem(obj, "system_tag")) && cJSON_IsString(v))
+            snprintf(it->system_tag, sizeof(it->system_tag), "%s", v->valuestring);
+        if ((v = cJSON_GetObjectItem(obj, "system_display")) && cJSON_IsString(v))
+            snprintf(it->system_display, sizeof(it->system_display), "%s", v->valuestring);
+        if ((v = cJSON_GetObjectItem(obj, "console_path")) && cJSON_IsString(v))
+            snprintf(it->console_path, sizeof(it->console_path), "%s", v->valuestring);
+        if ((v = cJSON_GetObjectItem(obj, "system_id")) && cJSON_IsNumber(v))
+            it->system_id = (int)v->valuedouble;
+        if ((v = cJSON_GetObjectItem(obj, "cheat_dir")) && cJSON_IsString(v))
+            snprintf(it->cheat_dir, sizeof(it->cheat_dir), "%s", v->valuestring);
+        it->status = str_to_status(cJSON_GetObjectItem(obj, "status")->valuestring);
+        if ((v = cJSON_GetObjectItem(obj, "error_msg")) && cJSON_IsString(v))
+            snprintf(it->error_msg, sizeof(it->error_msg), "%s", v->valuestring);
+        if ((v = cJSON_GetObjectItem(obj, "force")) && cJSON_IsBool(v))
+            it->force = cJSON_IsTrue(v);
+    }
     cJSON_Delete(arr);
-    n = deserialize_queue(path, out, max_items);
     if (stats_out) {
         stats_out->total = n;
         for (int i = 0; i < n; i++) {
@@ -538,8 +621,7 @@ void daemon_cleanup(void) {
     daemon_pid_path(path, sizeof(path));
     unlink(path);
 
-    daemon_lock_path(path, sizeof(path));
-    unlink(path);
+    /* Keep daemon.lock. Unlinking it can split flock ownership across inodes. */
 
     daemon_queue_path(path, sizeof(path));
     /* Keep queue.json — the app reads final results from it */
@@ -555,8 +637,6 @@ void daemon_cleanup_all(void) {
     char path[PATH_MAX];
 
     daemon_pid_path(path, sizeof(path));
-    unlink(path);
-    daemon_lock_path(path, sizeof(path));
     unlink(path);
     daemon_queue_path(path, sizeof(path));
     unlink(path);
@@ -574,10 +654,12 @@ int daemon_launch(const queue_item *items, int count) {
     /* Serialize queue */
     char qpath[PATH_MAX];
     daemon_queue_path(qpath, sizeof(qpath));
+    if (daemon_probe_owner() != DAEMON_OWNER_IDLE)
+        return -1;
     if (serialize_queue(qpath, items, count) != 0)
         return -1;
 
-    /* Remove any stale control command */
+    /* Remove a stale control command only while no daemon owns the queue. */
     char control_path[PATH_MAX];
     daemon_control_path(control_path, sizeof(control_path));
     unlink(control_path);

@@ -69,6 +69,8 @@
 #include <sys/stat.h>
 #include <sys/inotify.h>
 #include <sys/prctl.h>
+#include <linux/input.h>
+#include <sys/ioctl.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -4870,7 +4872,8 @@ void show_screen(Rml::ElementDocument* document) {
                       model.screen == Screen::Storage || model.screen == Screen::Controllers ||
                       model.screen == Screen::ControllerValues || model.screen == Screen::ControllerTool ||
                       model.screen == Screen::Tools ||
-                      model.screen == Screen::Overlays;
+                      model.screen == Screen::Overlays || model.screen == Screen::Scrape ||
+                      model.screen == Screen::Moonlight;
     if (Rml::Element* stage = document->GetElementById("stage")) {
         stage->SetClass("rail-focus", rail);
         stage->SetClass("wide-page", wide);
@@ -6408,11 +6411,18 @@ int shell_main(int argc, char** argv) {
                         char link[512];
                         std::snprintf(sys, sizeof(sys), "/sys/class/input/%s", base);
                         const ssize_t n = readlink(sys, link, sizeof(link) - 1);
+                        struct input_id id {};
+                        char pad_name[256] = {};
+                        const bool identified = n >= 0 &&
+                                                ioctl(fd, EVIOCGNAME(sizeof(pad_name) - 1), pad_name) >= 0 &&
+                                                ioctl(fd, EVIOCGID, &id) >= 0;
                         close(fd);
-                        if (n < 0)
+                        if (!identified)
                             continue;
                         link[n] = '\0';
-                        if (std::strstr(link, "/devices/virtual/") == nullptr)
+                        if (std::strstr(link, "/devices/virtual/") == nullptr ||
+                            std::strcmp(pad_name, "Microsoft X-Box 360 pad") != 0 || id.bustype != BUS_USB ||
+                            id.vendor != 0x045e || id.product != 0x028e || id.version != 0x0001)
                             continue;
                         lx = SDL_GetGamepadAxis(pad.pad, SDL_GAMEPAD_AXIS_LEFTX);
                         ly = SDL_GetGamepadAxis(pad.pad, SDL_GAMEPAD_AXIS_LEFTY);
@@ -6441,6 +6451,10 @@ int shell_main(int argc, char** argv) {
             }
             if (model.screen == Screen::Scrape || scrape_panel.active() || scrape_panel.busy()) {
                 if (scrape_panel.pump([type = worker.event_type()] { wake_shell(type); }))
+                    dirty = true;
+            }
+            if (model.screen == Screen::Moonlight || moonlight_panel.active() || moonlight_panel.busy()) {
+                if (moonlight_panel.pump([type = worker.event_type()] { wake_shell(type); }))
                     dirty = true;
             }
             if (scrape_panel.active() && model.screen != Screen::Scrape &&

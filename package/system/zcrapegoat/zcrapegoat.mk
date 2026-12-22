@@ -42,7 +42,7 @@ define ZCRAPEGOAT_BUILD_CMDS
 		$$(find $(@D)/src $(@D)/third_party/cJSON $(@D)/third_party/md5 $(@D)/third_party/miniz -name '*.c' -print | sort) \
 		$(TARGET_LDFLAGS) \
 		$$($(PKG_CONFIG_HOST_BINARY) --libs sdl2 SDL2_ttf SDL2_image libcurl) \
-		-lm -lpthread
+		-lcrypto -lm -lpthread
 	rm -f $(@D)/zlyme_credentials.h
 	$(TARGET_STRIP) $(@D)/zcrapegoat
 endef

@@ -4507,9 +4507,10 @@ case "$1" in
 	printf '%s\n' 'GB	/tmp/zlyme-lib/Roms/GB'
 	exit 0 ;;
 --queue-prepare)
-	printf '%s\n' 'prepared=1' 'total=1'
+	printf '%s\n' 'prepared=1' 'total=2' 'identity=abc'
 	exit 0 ;;
 --queue-start)
+	[ "$2" = abc ] || exit 2
 	printf '%s\n' 'started=1'
 	exit 0 ;;
 --queue-items)
@@ -4550,6 +4551,8 @@ shot $visual_dir/tools-zcrapegoat-mode.png
 key confirm
 wait screen=scrape scrape=review
 shot $visual_dir/tools-zcrapegoat-review.png
+key right
+shot $visual_dir/tools-zcrapegoat-overwrite.png
 key back
 wait screen=scrape scrape=idle
 key back
