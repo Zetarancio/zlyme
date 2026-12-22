@@ -133,4 +133,45 @@ if ZLYME_SESSION_FRONTEND=zlyme-ui \
 	fail "missing moonlight binary should fail"
 fi
 
+# 4. Host CLI: saved servers, add, discover fixture, and fake pair/list parsing.
+if pkg-config --exists sdl2; then
+	cc -std=gnu11 -Wall -Wextra -Werror \
+		-I"$ROOT/scripts/tests/sdl2_ttf_stub" \
+		$(pkg-config --cflags sdl2) \
+		"$ROOT/package/system/zlyme-moonlight-ui/zlyme-moonlight-ui.c" \
+		"$ROOT/package/system/zlyme-moonlight-ui/zlyme_moonlight_config.c" \
+		$(pkg-config --libs sdl2) -o "$work/zlyme-moonlight-ui-host"
+	export ZLYME_MOONLIGHT_UI_CONF="$work/state/.config/moonlight/ui.conf"
+	"$work/zlyme-moonlight-ui-host" --add-server Desk 192.168.1.10
+	"$work/zlyme-moonlight-ui-host" --list-servers | grep -q 'Desk	192.168.1.10' \
+		|| fail "added server was not listed"
+	cat > "$work/bin/avahi-browse" << 'EOF'
+#!/bin/sh
+printf '%s\n' '=;eth0;IPv4;Desk;_nvstream._tcp;local;desk.local;192.168.1.10;47989;'
+EOF
+	chmod +x "$work/bin/avahi-browse"
+	ZLYME_AVAHI_BROWSE="$work/bin/avahi-browse" "$work/zlyme-moonlight-ui-host" --discover \
+		| grep -q 'Desk	192.168.1.10' || fail "discovery fixture was not parsed"
+	cat > "$work/bin/fake-moonlight" << 'EOF'
+#!/bin/sh
+if [ "$1" = pair ]; then
+	printf '%s\n' 'Please enter the following PIN on the target PC: 4829'
+	exit 0
+fi
+if [ "$1" = list ]; then
+	printf '%s\n' '1. Steam Big Picture' '2. Desktop'
+	exit 0
+fi
+exit 1
+EOF
+	chmod +x "$work/bin/fake-moonlight"
+	ZLYME_MOONLIGHT_BIN="$work/bin/fake-moonlight" "$work/zlyme-moonlight-ui-host" --pair 192.168.1.10 \
+		> "$work/pair.out"
+	grep -q '^pin=4829$' "$work/pair.out" || fail "pairing PIN was not presented"
+	grep -q '^result=ok$' "$work/pair.out" || fail "pairing fixture did not succeed"
+	ZLYME_MOONLIGHT_BIN="$work/bin/fake-moonlight" "$work/zlyme-moonlight-ui-host" --list-apps 192.168.1.10 \
+		| grep -q 'Steam Big Picture' || fail "application list was not parsed"
+	grep -qx 'keep-key' "$work/state/.config/moonlight/keydir/client.pem" || fail "pair fixture modified keydir"
+fi
+
 echo "moonlight-ui ok"

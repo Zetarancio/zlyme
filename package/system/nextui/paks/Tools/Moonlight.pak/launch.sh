@@ -57,6 +57,15 @@ if is_native_session; then
 	echo "=== Launching $PAK_NAME ($NATIVE_UI) at $(date) ==="
 	echo 1 >/tmp/stay_awake 2>/dev/null || true
 	command -v zlyme-governor >/dev/null 2>&1 && zlyme-governor play >/dev/null 2>&1 || true
+	_stream=${ZLYME_MOONLIGHT_STREAM:-/tmp/zlyme-moonlight-stream}
+	if [ -r "$_stream" ]; then
+		_host=$(sed -n 's/^host=//p' "$_stream")
+		_app=$(sed -n 's/^app=//p' "$_stream")
+		rm -f "$_stream"
+		if [ -n "$_host" ] && [ -n "$_app" ]; then
+			exec "$NATIVE_UI" --stream "$_host" "$_app"
+		fi
+	fi
 	exec "$NATIVE_UI" "$@"
 fi
 
