@@ -19,6 +19,7 @@
 #include "settings_panel.h"
 #include "tool_menu.h"
 #include "overlays_panel.h"
+#include "present.h"
 #include "usb_panel.h"
 #include "stick_nav.h"
 
@@ -114,6 +115,7 @@ void reapply_saved_game();
 bool sync_lists();
 std::string storage_rml();
 std::string controllers_rml();
+std::string controller_menu_rml();
 void paint_hud(Rml::ElementDocument* document);
 void seed_osd();
 void apply_nav_action(Action action, StatusWorker* worker);
@@ -375,17 +377,18 @@ bool arm_power_flag(const char* name) {
     const std::string path = std::string(dir) + "/" + name;
     if (lstat(path.c_str(), &st) == 0 && (S_ISLNK(st.st_mode) || !S_ISREG(st.st_mode)))
         return false;
-    const std::string tmp = path + ".tmp";
-    const int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0644);
+    std::string tmp = std::string(dir) + "/.zlyme-power-XXXXXX";
+    const int fd = mkstemp(tmp.data());
     if (fd < 0)
         return false;
     const char mark = '\n';
-    if (write(fd, &mark, 1) != 1 || fsync(fd) != 0) {
-        close(fd);
+    const bool wrote = write(fd, &mark, 1) == 1 && fsync(fd) == 0;
+    const bool closed = close(fd) == 0;
+    if (!wrote || !closed) {
         unlink(tmp.c_str());
         return false;
     }
-    if (close(fd) != 0) {
+    if (lstat(path.c_str(), &st) == 0 && (S_ISLNK(st.st_mode) || !S_ISREG(st.st_mode))) {
         unlink(tmp.c_str());
         return false;
     }
@@ -538,7 +541,7 @@ void apply_nav_action(Action action, StatusWorker* worker) {
     }
     if (content && model.screen == Screen::Controllers && action == Action::Confirm && model.row > 0) {
         if (model.row == 2) {
-            session_error_text = "Calibration capture needs the built-in pad";
+            session_error_text = "Calibration capture is not available";
         } else if (model.row == 5) {
             session_error_text = "Release is unavailable";
         } else if (controller_action_state != nullptr) {
@@ -4186,11 +4189,35 @@ void cycle_emulator(int direction) {
 std::string settings_rml() {
     const char* names[] = {"Appearance", "About", "Storage", "Controllers",
                            "Network", "Audio", "System", "Update"};
-    std::string body;
+    const char* help[] = {
+        "Theme, font and palette.",
+        "Device and installed version.",
+        "Published libraries. Format and eject stay unavailable.",
+        "Built-in pad, deadzone and rumble. Capture is not available.",
+        "Saved networks, Bluetooth devices and service details. Radios stay in Quick Menu.",
+        "Output route. Volume stays in Quick Menu.",
+        "Time zone, HDMI, LED and ZRAM.",
+        "Queued update. Cancel stays unavailable."
+    };
+    PresentView view;
     const int last = model.window + visible_rows(Screen::Settings);
-    for (int i = model.window; i < 8 && i < last; ++i)
-        body += list_row(names[i], model.row == i);
-    return body;
+    for (int i = model.window; i < 8 && i < last; ++i) {
+        PresentItem item;
+        item.title = names[i];
+        item.role = PresentRole::Option;
+        item.selected = model.row == i;
+        item.action = std::string("settings-") + names[i];
+        view.options.push_back(item);
+    }
+    if (model.row >= 0 && model.row < 8) {
+        PresentItem detail;
+        detail.title = names[model.row];
+        detail.detail = help[model.row];
+        detail.role = PresentRole::Status;
+        view.choices.push_back(detail);
+        view.help = help[model.row];
+    }
+    return present_markup(view);
 }
 
 bool settings_action(Action action, StatusWorker* worker) {
@@ -4712,11 +4739,16 @@ void show_screen(Rml::ElementDocument* document) {
     page("controllers", model.screen == Screen::Controllers);
     page("controller-values", model.screen == Screen::ControllerValues);
     if (Rml::Element* error = document->GetElementById("session-error")) {
-        error->SetClass("hidden", session_error_text.empty());
-        if (!session_error_text.empty()) {
-            if (Rml::Element* body = document->GetElementById("session-error-body"))
-                body->SetInnerRML("<div class=\"dialog-title\">" + session_error_text +
+        const bool power = power_ask != PowerAsk::None;
+        error->SetClass("hidden", session_error_text.empty() && !power);
+        if (Rml::Element* body = document->GetElementById("session-error-body")) {
+            if (!session_error_text.empty())
+                body->SetInnerRML("<div class=\"dialog-title\">" + rml_text(session_error_text) +
                                   "</div><div class=\"detail-hints\">A Close</div>");
+            else if (power)
+                body->SetInnerRML(std::string("<div class=\"dialog-title\">") +
+                                  (power_ask == PowerAsk::Shutdown ? "Shut down?" : "Restart?") +
+                                  "</div><div class=\"detail-hints\">A Confirm  B Cancel</div>");
         }
     }
     const bool games_section = model.screen == Screen::Home || model.screen == Screen::Library ||
@@ -4729,8 +4761,15 @@ void show_screen(Rml::ElementDocument* document) {
                                   model.screen == Screen::ControllerValues ||
                                   model.screen == Screen::SettingsPage;
     const bool rail = model.focus == Focus::Rail;
-    if (Rml::Element* stage = document->GetElementById("stage"))
+    const bool wide = model.screen == Screen::Settings || model.screen == Screen::SettingsPage ||
+                      model.screen == Screen::Appearance || model.screen == Screen::About ||
+                      model.screen == Screen::Storage || model.screen == Screen::Controllers ||
+                      model.screen == Screen::ControllerValues || model.screen == Screen::Tools ||
+                      model.screen == Screen::Overlays;
+    if (Rml::Element* stage = document->GetElementById("stage")) {
         stage->SetClass("rail-focus", rail);
+        stage->SetClass("wide-page", wide);
+    }
     if (Rml::Element* nav = document->GetElementById("rail-games")) {
         nav->SetClass("active", games_section);
         nav->SetClass("focused", rail && games_section);
@@ -4891,14 +4930,8 @@ void show_screen(Rml::ElementDocument* document) {
         body->SetInnerRML(about_rml());
     if (Rml::Element* body = document->GetElementById("storage-body"))
         body->SetInnerRML(storage_rml());
-    if (Rml::Element* body = document->GetElementById("controllers-body")) {
-        const char* names[] = {"Values", "Test sticks", "Calibration", "Deadzone",
-                               "Rumble", "Release unavailable", "Reclaim built-in"};
-        std::string rows;
-        for (int i = 0; i < 7; ++i)
-            rows += list_row(names[i], model.row == i);
-        body->SetInnerRML(rows);
-    }
+    if (Rml::Element* body = document->GetElementById("controllers-body"))
+        body->SetInnerRML(controller_menu_rml());
     if (Rml::Element* body = document->GetElementById("controller-values-body"))
         body->SetInnerRML(controllers_rml());
     // Quick Menu shows its own level feedback. Do not retain a hardware HUD
@@ -5071,82 +5104,147 @@ const char* screen_name() {
     return "home";
 }
 
-std::string controllers_rml() {
-    auto line = [](const std::string& text) {
-        return "<div class=\"line\">" + rml_text(text) + "</div>";
+std::string controller_menu_rml() {
+    const char* names[] = {"Values", "Test sticks", "Calibration", "Deadzone",
+                           "Rumble", "Release", "Reclaim built-in"};
+    const char* help[] = {
+        "Read the built-in pad and the saved calibration.",
+        "Read the current stick output.",
+        "Capture is not available from this screen.",
+        "Saved deadzone and the active sysfs value.",
+        "Saved rumble and a hardware test.",
+        "Release stays unavailable until the pad can be reclaimed automatically.",
+        "Return the built-in pad to the shell."
     };
-    if (!controllers_ready)
-        return line("controllers pending");
-    std::string body;
+    const char* ids[] = {"values", "sticks", "calibration-unavailable", "deadzone", "rumble",
+                         "release-unavailable", "reclaim"};
+    PresentView view;
+    for (int i = 0; i < 7; ++i) {
+        PresentItem item;
+        item.title = names[i];
+        item.action = ids[i];
+        item.role = PresentRole::Option;
+        item.selected = model.row == i;
+        item.unavailable = i == 2 || i == 5;
+        view.options.push_back(item);
+    }
+    if (model.row >= 0 && model.row < 7) {
+        PresentItem detail;
+        detail.role = (model.row == 2 || model.row == 5) ? PresentRole::Notice : PresentRole::Status;
+        detail.title = names[model.row];
+        detail.detail = help[model.row];
+        detail.unavailable = model.row == 2 || model.row == 5;
+        view.choices.push_back(detail);
+        view.help = help[model.row];
+    }
+    return present_markup(view);
+}
+
+std::string controllers_rml() {
+    PresentView view;
+    auto add = [&](const char* title, const std::string& detail, bool unavailable) {
+        PresentItem item;
+        item.title = title;
+        item.detail = detail;
+        item.role = PresentRole::Status;
+        item.unavailable = unavailable;
+        view.choices.push_back(item);
+    };
+    PresentItem heading;
+    heading.title = "Built-in pad";
+    heading.role = PresentRole::Option;
+    heading.selected = true;
+    heading.action = "values-read";
+    view.options.push_back(heading);
+    if (!controllers_ready) {
+        view.notice = "Reading the controller";
+        view.help = "Values appear when the helper answers.";
+        return present_markup(view);
+    }
     if (controllers_cache.input_unavailable)
-        body += line("input unavailable");
+        add("Input", "Unavailable", true);
     else if (!controllers_cache.input_ok)
-        body += line("input unreadable");
+        add("Input", "Unreadable", true);
     else {
-        body += line(controllers_cache.manage == 1 ? "management on" : "management off");
-        body += line(controllers_cache.builtin == "virtual" ? "built-in virtual" : "built-in released");
-        if (controllers_cache.devices.empty())
-            body += line("no composite devices");
-        else
-            body += line(controllers_cache.devices);
+        add("Management", controllers_cache.manage == 1 ? "On" : "Off", false);
+        add("Built-in", controllers_cache.builtin == "virtual" ? "Present" : "Released", false);
+        add("Devices", controllers_cache.devices.empty() ? "None reported" : controllers_cache.devices, false);
     }
     if (!controllers_cache.cal_ok)
-        body += line("calibration unavailable");
+        add("Calibration", "Unavailable. Capture is not offered here.", true);
     else {
-        body += line("left file " + controllers_cache.left_file);
-        body += line("right file " + controllers_cache.right_file);
-        body += line("left active");
-        body += line(controllers_cache.left_active.empty() ? "unreadable" : controllers_cache.left_active);
-        body += line("right active");
-        body += line(controllers_cache.right_active.empty() ? "unreadable" : controllers_cache.right_active);
-        body += line("deadzone " + controllers_cache.deadzone_left + " · " + controllers_cache.deadzone_right);
+        const std::string left_active = controllers_cache.left_active.empty() ? "unreadable" : controllers_cache.left_active;
+        const std::string right_active = controllers_cache.right_active.empty() ? "unreadable" : controllers_cache.right_active;
+        add("Left", controllers_cache.left_file + " · active " + left_active, false);
+        add("Right", controllers_cache.right_file + " · active " + right_active, false);
+        add("Deadzone", controllers_cache.deadzone_left + " / " + controllers_cache.deadzone_right, false);
     }
-    return body;
+    view.help = "Saved file and active value are both shown. Capture is not available.";
+    return present_markup(view);
 }
 
 std::string storage_rml() {
-    auto line = [](const std::string& text) {
-        return "<div class=\"line\">" + rml_text(text) + "</div>";
-    };
+    PresentView view;
+    PresentItem option;
+    option.title = "Libraries";
+    option.role = PresentRole::Option;
+    option.selected = true;
+    option.action = "storage-read";
+    view.options.push_back(option);
+    view.help = "Published libraries only. Format and eject stay unavailable.";
     std::lock_guard<std::mutex> lock(library_mu);
-    if (!library_ready || library_scanning.load())
-        return line("libraries pending");
-    if (!library_view.registry_ok)
-        return line("library list unreadable");
-    if (!library_view.catalog_ok)
-        return line("libraries unavailable");
-    if (library_view.roots.empty())
-        return line("no libraries");
-    std::string body;
+    if (!library_ready || library_scanning.load()) {
+        view.notice = "Reading libraries";
+        return present_markup(view);
+    }
+    if (!library_view.registry_ok) {
+        view.notice = "Library list unreadable";
+        return present_markup(view);
+    }
+    if (!library_view.catalog_ok) {
+        view.notice = "Libraries unavailable";
+        return present_markup(view);
+    }
+    if (library_view.roots.empty()) {
+        view.notice = "No libraries";
+        return present_markup(view);
+    }
     const int total = static_cast<int>(library_view.roots.size());
     const int shown = total < 5 ? total : 5;
     for (int i = 0; i < shown; ++i) {
         const RootReport& root = library_view.roots[static_cast<size_t>(i)];
-        std::string state = "unreadable";
+        std::string state = "Unreadable";
         if (root.state == "ok" || root.state == "empty")
-            state = "available";
+            state = "Available";
         else if (root.state == "missing")
-            state = "missing";
+            state = "Missing";
         const std::string id = volume_id_from(library_view.seen, root.path);
-        std::string identity = "identity missing";
+        std::string identity = "Identity missing";
         if (id == "-")
-            identity = "identity unreadable";
+            identity = "Identity unreadable";
         else if (id == "ambiguous")
-            identity = "identity ambiguous";
+            identity = "Identity ambiguous";
         else if (durable_volume(id))
-            identity = "identity " + id;
-        body += line(root.path);
-        body += line(state + " · " + identity);
+            identity = id;
+        PresentItem item;
+        item.title = root.path;
+        item.detail = state + " · " + identity;
+        item.role = PresentRole::Status;
+        view.choices.push_back(item);
     }
     if (total > shown)
-        body += line("+" + std::to_string(total - shown) + " more");
-    return body;
+        view.notice = "+" + std::to_string(total - shown) + " more";
+    return present_markup(view);
 }
 
 std::string about_rml() {
-    auto line = [](const std::string& text) {
-        return "<div class=\"line\">" + rml_text(text) + "</div>";
-    };
+    PresentView view;
+    PresentItem option;
+    option.title = "This device";
+    option.role = PresentRole::Option;
+    option.selected = true;
+    option.action = "about-read";
+    view.options.push_back(option);
     std::string device = "device unread";
     std::string name = "name unread";
     const char* conf_env = std::getenv("ZLYME_DEVICE_CONF");
@@ -5171,7 +5269,18 @@ std::string about_rml() {
     std::string ver_line;
     if (std::getline(ver, ver_line) && !ver_line.empty())
         version = ver_line;
-    return line(name) + line(device) + line(version);
+    auto status = [&](const char* title, const std::string& detail) {
+        PresentItem item;
+        item.title = title;
+        item.detail = detail;
+        item.role = PresentRole::Status;
+        view.choices.push_back(item);
+    };
+    status("Name", name);
+    status("Device", device);
+    status("Version", version);
+    view.help = "Installed identity. No credentials are shown.";
+    return present_markup(view);
 }
 
 // Host interaction driver. The product recipe does not define ZLYME_UI_HOST_TEST.
@@ -5790,6 +5899,8 @@ int usb_display(Rml::Context* context, Rml::ElementDocument* document,
     }
     if (auto* home = document->GetElementById("home"))
         home->SetClass("hidden", true);
+    if (auto* stage = document->GetElementById("stage"))
+        stage->SetClass("wide-page", true);
     tools->SetClass("hidden", false);
     if (auto* heading = document->GetElementById("heading"))
         heading->SetInnerRML("USB Transfer");

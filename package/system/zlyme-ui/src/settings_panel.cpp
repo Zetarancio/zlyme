@@ -1,5 +1,7 @@
 #include "settings_panel.h"
 
+#include "present.h"
+
 #include <algorithm>
 
 namespace zlyme {
@@ -35,6 +37,7 @@ void SettingsPanel::leave() {
     if (job_ && !job_->writing)
         cancel_.store(true);
     category_ = -1;
+    choice_focus_ = false;
     parents_.clear();
     ready_ = false;
 }
@@ -120,11 +123,24 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
         ready_ = false;
         return true;
     }
-    if (action != Action::Up && action != Action::Down && action != Action::Confirm)
+    if (action != Action::Up && action != Action::Down && action != Action::Confirm &&
+        action != Action::Left && action != Action::Right)
         return false;
     if (!ready_ || view_.rows.empty())
         return true;
+    if (action == Action::Left) {
+        if (!choice_focus_)
+            return false;
+        choice_focus_ = false;
+        return true;
+    }
+    if (action == Action::Right) {
+        const auto kind = view_.rows[static_cast<std::size_t>(row_)].action.kind;
+        choice_focus_ = kind != SettingsActionKind::None && kind != SettingsActionKind::UpdateCancel;
+        return true;
+    }
     if (action == Action::Up || action == Action::Down) {
+        choice_focus_ = false;
         row_ += action == Action::Up ? -1 : 1;
         reveal();
         return true;
@@ -175,19 +191,99 @@ std::string SettingsPanel::title() const {
     return "Settings";
 }
 
-std::string SettingsPanel::markup() const {
-    if (!ready_)
-        return "<div class=\"line\">Working…</div>";
-    std::string markup;
-    for (int i = window_; i < static_cast<int>(view_.rows.size()) && i < window_ + 5; ++i) {
-        const auto& row = view_.rows[static_cast<std::size_t>(i)];
-        markup += std::string("<div class=\"row search-row") + (i == row_ ? " selected" : "") +
-                  "\"><div class=\"search-name\">" + rml_text(row.title) +
-                  "</div><div class=\"search-source\">" + rml_text(row.detail) + "</div></div>";
+const char* action_id(SettingsActionKind kind) {
+    switch (kind) {
+    case SettingsActionKind::None: return "";
+    case SettingsActionKind::Open: return "open";
+    case SettingsActionKind::WifiScan: return "wifi-scan";
+    case SettingsActionKind::WifiReconnect: return "wifi-reconnect";
+    case SettingsActionKind::WifiDisconnect: return "wifi-disconnect";
+    case SettingsActionKind::WifiSetCountry: return "wifi-country";
+    case SettingsActionKind::WifiConnect: return "wifi-connect";
+    case SettingsActionKind::WifiConnectSecret: return "wifi-connect-secret";
+    case SettingsActionKind::BluetoothScan: return "bluetooth-scan";
+    case SettingsActionKind::BluetoothPair: return "bluetooth-pair";
+    case SettingsActionKind::BluetoothConnect: return "bluetooth-connect";
+    case SettingsActionKind::BluetoothDisconnect: return "bluetooth-disconnect";
+    case SettingsActionKind::AudioSetSink: return "audio-sink";
+    case SettingsActionKind::SystemSetTimezone: return "timezone";
+    case SettingsActionKind::ProxyEnable: return "proxy-enable";
+    case SettingsActionKind::ProxyDisable: return "proxy-disable";
+    case SettingsActionKind::ProxyProtocol: return "proxy-protocol";
+    case SettingsActionKind::ProxySetHost: return "proxy-host";
+    case SettingsActionKind::ProxySetPort: return "proxy-port";
+    case SettingsActionKind::ProxyTest: return "proxy-test";
+    case SettingsActionKind::SshSet: return "ssh-set";
+    case SettingsActionKind::SshClear: return "ssh-clear";
+    case SettingsActionKind::SambaSet: return "samba-set";
+    case SettingsActionKind::SystemSetFlag: return "system-flag";
+    case SettingsActionKind::UpdateCancel: return "update-cancel";
     }
-    if (!view_.message.empty())
-        markup += "<div class=\"line\">" + rml_text(view_.message) + "</div>";
-    return markup;
+    return "";
+}
+
+bool choice_page(SettingsSection section) {
+    return section == SettingsSection::WifiNetworks || section == SettingsSection::WifiCountry ||
+           section == SettingsSection::Timezone;
+}
+
+std::string SettingsPanel::markup() const {
+    PresentView pane;
+    pane.help = title();
+    if (!ready_) {
+        pane.notice = "Working";
+        return present_markup(pane);
+    }
+    if (choice_page(section_)) {
+        PresentItem option;
+        option.title = title();
+        option.role = PresentRole::Option;
+        option.selected = false;
+        option.action = "section";
+        pane.options.push_back(option);
+        for (int i = window_; i < static_cast<int>(view_.rows.size()) && i < window_ + 5; ++i) {
+            const auto& row = view_.rows[static_cast<std::size_t>(i)];
+            PresentItem choice;
+            choice.title = row.title;
+            choice.detail = row.detail;
+            choice.action = action_id(row.action.kind);
+            const bool blocked = row.action.kind == SettingsActionKind::None ||
+                                 row.action.kind == SettingsActionKind::UpdateCancel;
+            choice.role = blocked ? PresentRole::Status : PresentRole::Choice;
+            choice.unavailable = blocked;
+            choice.selected = i == row_ && !blocked;
+            pane.choices.push_back(choice);
+        }
+    } else {
+        for (int i = window_; i < static_cast<int>(view_.rows.size()) && i < window_ + 5; ++i) {
+            const auto& row = view_.rows[static_cast<std::size_t>(i)];
+            PresentItem option;
+            option.title = row.title;
+            option.detail = row.detail;
+            option.action = action_id(row.action.kind);
+            option.role = PresentRole::Option;
+            option.selected = i == row_ && !choice_focus_;
+            option.unavailable = row.action.kind == SettingsActionKind::None ||
+                                 row.action.kind == SettingsActionKind::UpdateCancel;
+            pane.options.push_back(option);
+        }
+        if (!view_.rows.empty()) {
+            const auto& row = view_.rows[static_cast<std::size_t>(row_)];
+            PresentItem choice;
+            choice.title = row.action.kind == SettingsActionKind::None ? "Status" : "Apply";
+            choice.detail = row.detail;
+            choice.action = action_id(row.action.kind);
+            choice.role = row.action.kind == SettingsActionKind::None ? PresentRole::Status : PresentRole::Choice;
+            choice.selected = choice_focus_ && row.action.kind != SettingsActionKind::None &&
+                              row.action.kind != SettingsActionKind::UpdateCancel;
+            choice.unavailable = row.action.kind == SettingsActionKind::None ||
+                                 row.action.kind == SettingsActionKind::UpdateCancel;
+            pane.choices.push_back(choice);
+            pane.help = row.detail;
+        }
+    }
+    pane.notice = view_.message;
+    return present_markup(pane);
 }
 
 } // namespace zlyme

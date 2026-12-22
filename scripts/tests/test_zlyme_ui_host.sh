@@ -1825,7 +1825,7 @@ near("brightness", quick["q-slider-1"], (72, 68, 560, 52))
 near("radios", quick["q-row-0"], (72, 128, 560, 100))
 near("services", quick["q-row-1"], (72, 236, 560, 100))
 near("power", quick["q-row-2"], (72, 344, 560, 100))
-near("settings-row", settings["row-0"], (72, 50, 320, 54))
+near("settings-row", settings["row-0"], (72, 50, 248, 54))
 tiles = [quick["q-tile-0"], quick["q-tile-1"]]
 if abs(tiles[0][2] - tiles[1][2]) > 1:
     raise SystemExit("radio tiles differ %s" % (tiles,))

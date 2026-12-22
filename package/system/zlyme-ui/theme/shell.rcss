@@ -446,6 +446,99 @@ body {
 	to { opacity: 1; }
 }
 
+#stage.wide-page #heading-row {
+	width: 560px;
+}
+
+#stage.wide-page .page {
+	right: 8px;
+	width: auto;
+}
+
+.split {
+	display: block;
+	position: relative;
+	width: 100%;
+	height: 378px;
+}
+
+.split .row {
+	height: 54px;
+	line-height: normal;
+	padding-top: 2px;
+}
+
+.split-options {
+	position: absolute;
+	left: 0px;
+	top: 0px;
+	width: 248px;
+	height: 378px;
+	overflow: hidden;
+}
+
+.split-choices {
+	position: absolute;
+	left: 256px;
+	right: 0px;
+	top: 0px;
+	width: auto;
+	height: 378px;
+	overflow: hidden;
+}
+
+.present-title {
+	display: block;
+	height: 32px;
+	font-size: 22px;
+	line-height: 32px;
+	font-weight: bold;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.present-detail {
+	display: block;
+	height: 20px;
+	margin-top: -4px;
+	font-size: 15px;
+	line-height: 20px;
+	color: var(--color-muted);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.row.choice, .row.status, .row.notice {
+	height: 54px;
+}
+
+.row.selected .present-detail {
+	color: var(--color-selected-text);
+}
+
+.row.unavailable {
+	color: var(--color-inactive);
+}
+
+.row.status, .row.notice, .notice, .help {
+	color: var(--color-muted);
+}
+
+.help, .notice {
+	display: block;
+	box-sizing: border-box;
+	width: 100%;
+	margin-top: 8px;
+	padding: 0px 8px;
+	font-size: 16px;
+	line-height: 20px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
 .line {
 	display: block;
 	box-sizing: border-box;

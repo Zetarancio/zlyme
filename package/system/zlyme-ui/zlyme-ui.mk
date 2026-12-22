@@ -19,7 +19,7 @@ ZLYME_UI_SITE_METHOD = local
 ZLYME_UI_LICENSE = MIT, Bitstream-Vera, OFL-1.1
 ZLYME_UI_LICENSE_FILES = LICENSE theme/DejaVu-LICENSE theme/Atkinson-OFL.txt theme/icons/tabler/LICENSE theme/TOKYO-NIGHT-LICENSE
 ZLYME_UI_DEPENDENCIES = rmlui sdl3 sdl3_image freetype libglib2 host-pkgconf zlyme-systems
-ZLYME_UI_MODULES = shell_art shell_games shell_settings settings_panel \
+ZLYME_UI_MODULES = shell_art shell_games shell_settings settings_panel present \
 	shell_tools usb_panel tool_menu theme_loader shell_appearance appearance_panel \
 	collection_store overlays_panel
 

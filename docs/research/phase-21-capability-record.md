@@ -291,6 +291,10 @@ No card was read, so nothing here says what a card contains. The trees that emul
 
 The maintainer installed the local coexistence OTA built from `f3a56dad7cdd31770e557356e57883d5027aad54`. The device root was not read back, so this records the observation, not a byte identity. ZlymeUI booted. RetroArch, PortMaster, Files/VTree, USB Transfer and representative emulators worked. USB Transfer's native screen did not follow the Games list. Music Player loaded; playback was not tested. ZcrapeGoat and Moonlight menus appeared; scraping, pairing and streaming were not tested. HDMI was not tested. Quick Menu Shutdown did nothing. Overlays stopped accepting movement and needed a reboot. Wi-Fi scan said the snapshot was unavailable. Bluetooth said unavailable. No known access point was in range, and the radios were not diagnosed on the device. These notes do not accept or reject the untested paths. 21F, 21G, 21I and 21J stay open. NextUI remains the offline fallback.
 
+## Shared native presentation, 2026-12-22
+
+Settings, Controllers, Storage, About and USB Transfer use one left-option and right-choice presentation. Confirm follows the C++ action. Quick Menu still owns the radio, volume and brightness controls. Calibration capture remains unavailable. Music Player, ZcrapeGoat and Moonlight still draw their own SDL2 screens and are not part of this presentation. No Flip frame of the new layout has been accepted.
+
 ## 21A4 decisions
 
 These are recommendations. None is shipped, and none is implemented.
