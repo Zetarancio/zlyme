@@ -512,6 +512,8 @@ std::string ControllerPanel::markup() const {
         help = message_;
     if (sample_.state != StickRead::Live && sample_.state != StickRead::Pending && !sample_.message.empty())
         help = sample_.message;
+    if (tool_ == ControllerTool::Sticks || tool_ == ControllerTool::Deadzone)
+        help = std::string("Source: virtual pad. ") + help;
     body += "<div class=\"help\">" + rml_text(help) + "</div>";
     return body;
 }

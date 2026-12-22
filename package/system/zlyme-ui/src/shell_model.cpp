@@ -103,7 +103,8 @@ enum class RailStop { Games, Tools, Settings, Quick };
 RailStop rail_stop(Screen screen) {
     if (screen == Screen::Quick)
         return RailStop::Quick;
-    if (screen == Screen::Tools || screen == Screen::Overlays || screen == Screen::Scrape)
+    if (screen == Screen::Tools || screen == Screen::Overlays || screen == Screen::Scrape ||
+        screen == Screen::Moonlight)
         return RailStop::Tools;
     if (settings_family(screen))
         return RailStop::Settings;
@@ -316,6 +317,14 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
             model->list_count = 0;
         }
         reveal_selection(model);
+        return;
+    }
+    if (model->screen == Screen::Moonlight) {
+        if (action == Action::Back || action == Action::Left) {
+            model->screen = Screen::Tools;
+            model->row = model->tools_row;
+            model->list_count = 8;
+        }
         return;
     }
     if (model->screen == Screen::Scrape) {

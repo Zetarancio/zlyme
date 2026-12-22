@@ -31,8 +31,9 @@ std::vector<Row> rows() {
                          executable(status_tool("zlyme-overlay").c_str())},
         {"ZcrapeGoat", executable("/usr/lib/zlyme/zcrapegoat/zcrapegoat") ||
                            executable(status_tool("zcrapegoat").c_str())},
-        {"Moonlight", executable("/usr/bin/moonlight") &&
-                      executable("/usr/lib/zlyme/moonlight/zlyme-moonlight-ui")},
+        {"Moonlight", (executable("/usr/bin/moonlight") &&
+                       executable("/usr/lib/zlyme/moonlight/zlyme-moonlight-ui")) ||
+                          executable(status_tool("zlyme-moonlight-ui").c_str())},
         {"Music Player", executable("/usr/lib/zlyme/music-player/musicplayer.elf")},
         {"Files", executable("/usr/bin/vtree") || executable("/usr/share/vtree/vtree")}
     };
@@ -41,7 +42,8 @@ std::vector<Row> rows() {
         auto pak = root + "/" + tool.first + ".pak/launch.sh";
         struct stat st{};
         const bool native_overlays = std::strcmp(tool.first, "Overlays") == 0 ||
-                                     std::strcmp(tool.first, "ZcrapeGoat") == 0;
+                                     std::strcmp(tool.first, "ZcrapeGoat") == 0 ||
+                                     std::strcmp(tool.first, "Moonlight") == 0;
         const bool available = tool.second &&
                                (native_overlays || (lstat(pak.c_str(), &st) == 0 && S_ISREG(st.st_mode)));
         result.push_back({tool.first, std::move(pak), available});

@@ -814,7 +814,7 @@ static void settings_menu(zml_config *cfg, const char *conf_path)
 	}
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
 	signal(SIGINT, on_sig);
 	signal(SIGTERM, on_sig);
@@ -822,6 +822,15 @@ int main(void)
 	char conf_path[512];
 	zml_config_path(conf_path, sizeof(conf_path));
 	zml_config cfg;
+	if (argc > 1 && strcmp(argv[1], "--list-servers") == 0) {
+		if (zml_config_load(conf_path, &cfg) != 0) {
+			fprintf(stderr, "zlyme-moonlight-ui: ui.conf is unreadable\n");
+			return 1;
+		}
+		for (int i = 0; i < cfg.server_count; i++)
+			printf("%s\t%s\n", cfg.servers[i].name, cfg.servers[i].host);
+		return 0;
+	}
 	zml_config_load(conf_path, &cfg);
 
 	if (!video_init()) {

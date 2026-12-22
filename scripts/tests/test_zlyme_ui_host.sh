@@ -4495,10 +4495,25 @@ cat > "$work/zcrapegoat" << 'EOF'
 #!/bin/sh
 case "$1" in
 --queue-status)
-	printf '%s\n' 'running=0' 'total=2' 'done=1' 'failed=0' 'pending=1'
+	printf '%s\n' 'state=ok' 'owner=idle' 'running=0' 'total=2' 'done=1' 'failed=0' 'pending=0' 'skipped=1'
 	exit 0 ;;
 --queue-stop)
-	printf '%s\n' 'running=0'
+	printf '%s\n' 'owner=idle' 'requested=0'
+	exit 2 ;;
+--libraries)
+	printf '%s\n' '/tmp/zlyme-lib'
+	exit 0 ;;
+--consoles)
+	printf '%s\n' 'GB	/tmp/zlyme-lib/Roms/GB'
+	exit 0 ;;
+--queue-prepare)
+	printf '%s\n' 'prepared=1' 'total=1'
+	exit 0 ;;
+--queue-start)
+	printf '%s\n' 'started=1'
+	exit 0 ;;
+--queue-items)
+	printf '%s\n' '1	Game	pending'
 	exit 0 ;;
 esac
 exit 1
@@ -4517,6 +4532,26 @@ key down
 key confirm
 wait screen=scrape scrape=idle
 shot $visual_dir/tools-zcrapegoat.png
+key menu
+wait screen=quick
+key back
+wait screen=scrape scrape=idle
+shot $visual_dir/tools-zcrapegoat-quick-return.png
+key down
+key confirm
+wait screen=scrape scrape=libraries
+shot $visual_dir/tools-zcrapegoat-libraries.png
+key confirm
+wait screen=scrape scrape=consoles
+shot $visual_dir/tools-zcrapegoat-consoles.png
+key confirm
+wait screen=scrape scrape=mode
+shot $visual_dir/tools-zcrapegoat-mode.png
+key confirm
+wait screen=scrape scrape=review
+shot $visual_dir/tools-zcrapegoat-review.png
+key back
+wait screen=scrape scrape=idle
 key back
 wait screen=tools
 quit

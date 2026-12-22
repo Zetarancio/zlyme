@@ -19,6 +19,7 @@
 #include "settings_panel.h"
 #include "controller_panel.h"
 #include "scrape_panel.h"
+#include "moonlight_panel.h"
 #include "tool_menu.h"
 #include "overlays_panel.h"
 #include "present.h"
@@ -76,6 +77,7 @@ namespace {
 
 Model model;
 ScrapePanel scrape_panel;
+MoonlightPanel moonlight_panel;
 bool dirty = true;
 
 struct RailView {
@@ -566,7 +568,30 @@ void apply_nav_action(Action action, StatusWorker* worker) {
     if (content && model.screen == Screen::Scrape) {
         const auto event_type = worker ? worker->event_type() : 0;
         if (scrape_panel.input(action, [event_type] { wake_shell(event_type); })) {
-            if (scrape_panel.done()) {
+            if (scrape_panel.wants_fallback()) {
+                scrape_panel.clear_fallback();
+                if (launch_tool(4))
+                    model.quit = true;
+                else
+                    session_error_text = "Standalone scraper is unavailable";
+            } else if (scrape_panel.done()) {
+                model.screen = Screen::Tools;
+                model.row = model.tools_row;
+                model.list_count = 8;
+            }
+            dirty = true;
+            return;
+        }
+    }
+    if (content && model.screen == Screen::Moonlight) {
+        if (moonlight_panel.input(action)) {
+            if (moonlight_panel.wants_fallback()) {
+                moonlight_panel.clear_fallback();
+                if (launch_tool(5))
+                    model.quit = true;
+                else
+                    session_error_text = "Moonlight UI is unavailable";
+            } else if (moonlight_panel.done()) {
                 model.screen = Screen::Tools;
                 model.row = model.tools_row;
                 model.list_count = 8;
@@ -584,6 +609,10 @@ void apply_nav_action(Action action, StatusWorker* worker) {
         } else if (model.row == 4 && tool_available(4)) {
             scrape_panel.enter();
             model.screen = Screen::Scrape;
+            model.focus = Focus::Content;
+        } else if (model.row == 5 && tool_available(5)) {
+            moonlight_panel.enter();
+            model.screen = Screen::Moonlight;
             model.focus = Focus::Content;
         } else if (launch_tool(model.row))
             model.quit = true;
@@ -4804,7 +4833,7 @@ void show_screen(Rml::ElementDocument* document) {
     page("status", model.screen == Screen::Status);
     page("quick", model.screen == Screen::Quick);
     page("tools", model.screen == Screen::Tools || model.screen == Screen::Overlays ||
-                       model.screen == Screen::Scrape);
+                       model.screen == Screen::Scrape || model.screen == Screen::Moonlight);
     page("settings", model.screen == Screen::Settings);
     page("settings-page", model.screen == Screen::SettingsPage);
     page("appearance", model.screen == Screen::Appearance);
@@ -4905,6 +4934,8 @@ void show_screen(Rml::ElementDocument* document) {
         heading = "Overlays";
     else if (model.screen == Screen::Scrape)
         heading = "ZcrapeGoat";
+    else if (model.screen == Screen::Moonlight)
+        heading = "Moonlight";
     else if (model.screen == Screen::Settings)
         heading = "Settings";
     else if (model.screen == Screen::SettingsPage)
@@ -5003,6 +5034,8 @@ void show_screen(Rml::ElementDocument* document) {
             body->SetInnerRML(overlays_panel->markup());
         else if (model.screen == Screen::Scrape)
             body->SetInnerRML(scrape_panel.markup());
+        else if (model.screen == Screen::Moonlight)
+            body->SetInnerRML(moonlight_panel.markup());
     }
     if (Rml::Element* body = document->GetElementById("settings-page-body"))
         body->SetInnerRML(settings_panel.markup());
@@ -5177,6 +5210,8 @@ const char* screen_name() {
         return "overlays";
     if (model.screen == Screen::Scrape)
         return "scrape";
+    if (model.screen == Screen::Moonlight)
+        return "moonlight";
     if (model.screen == Screen::Settings)
         return "settings";
     if (model.screen == Screen::SettingsPage)
@@ -6339,7 +6374,12 @@ int shell_main(int argc, char** argv) {
                 bool present = false;
                 bool malformed = false;
                 int lx = 0, ly = 0, rx = 0, ry = 0;
+#ifdef ZLYME_UI_HOST_TEST
                 if (const char* out = std::getenv("ZLYME_STICK_OUT")) {
+#else
+                if (false) {
+                    const char* out = nullptr;
+#endif
                     std::ifstream in(out);
                     std::string line;
                     if (std::getline(in, line)) {
@@ -6350,30 +6390,48 @@ int shell_main(int argc, char** argv) {
                             malformed = true;
                     }
                 } else {
+                    int matches = 0;
                     for (const OpenPad& pad : pads) {
                         if (pad.pad == nullptr)
                             continue;
-                        const char* name = SDL_GetGamepadName(pad.pad);
-                        const bool builtin = name != nullptr && std::strstr(name, "Miyoo Flip") != nullptr;
-                        if (present && !builtin)
+                        const char* path = SDL_GetGamepadPath(pad.pad);
+                        if (path == nullptr)
+                            continue;
+                        const char* base = std::strrchr(path, '/');
+                        base = base == nullptr ? path : base + 1;
+                        if (std::strncmp(base, "event", 5) != 0)
+                            continue;
+                        const int fd = open(path, O_RDONLY | O_NONBLOCK);
+                        if (fd < 0)
+                            continue;
+                        char sys[320];
+                        char link[512];
+                        std::snprintf(sys, sizeof(sys), "/sys/class/input/%s", base);
+                        const ssize_t n = readlink(sys, link, sizeof(link) - 1);
+                        close(fd);
+                        if (n < 0)
+                            continue;
+                        link[n] = '\0';
+                        if (std::strstr(link, "/devices/virtual/") == nullptr)
                             continue;
                         lx = SDL_GetGamepadAxis(pad.pad, SDL_GAMEPAD_AXIS_LEFTX);
                         ly = SDL_GetGamepadAxis(pad.pad, SDL_GAMEPAD_AXIS_LEFTY);
                         rx = SDL_GetGamepadAxis(pad.pad, SDL_GAMEPAD_AXIS_RIGHTX);
                         ry = SDL_GetGamepadAxis(pad.pad, SDL_GAMEPAD_AXIS_RIGHTY);
-                        present = true;
-                        if (builtin)
-                            break;
+                        ++matches;
                     }
+                    present = matches == 1;
+                    if (matches != 1)
+                        controllers_final = matches == 0 ? "unavailable" : "ambiguous";
                 }
                 controller_panel.set_output(present, lx, ly, rx, ry, malformed);
                 if (malformed)
                     controllers_final = "malformed";
                 else if (present)
-                    controllers_final = "LX=" + std::to_string(lx) + " LY=" + std::to_string(ly) +
+                    controllers_final = "virtual LX=" + std::to_string(lx) + " LY=" + std::to_string(ly) +
                                         " RX=" + std::to_string(rx) + " RY=" + std::to_string(ry);
-                else
-                    controllers_final.clear();
+                else if (controllers_final != "ambiguous")
+                    controllers_final = "unavailable";
                 if (controller_panel.pump([type = worker.event_type()] { wake_shell(type); }))
                     dirty = true;
             }
@@ -6385,7 +6443,8 @@ int shell_main(int argc, char** argv) {
                 if (scrape_panel.pump([type = worker.event_type()] { wake_shell(type); }))
                     dirty = true;
             }
-            if (scrape_panel.active() && model.screen != Screen::Scrape)
+            if (scrape_panel.active() && model.screen != Screen::Scrape &&
+                !(model.screen == Screen::Quick && model.quick_from == Screen::Scrape))
                 scrape_panel.leave();
             if (hud_until != 0 && SDL_GetTicks() >= hud_until) {
                 hud_until = 0;
