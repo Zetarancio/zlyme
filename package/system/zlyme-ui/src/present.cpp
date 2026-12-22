@@ -26,6 +26,27 @@ std::string item_markup(const PresentItem& item) {
 
 }  // namespace
 
+std::string present_value_list(const std::vector<PresentItem>& rows, const std::string& help) {
+    std::string body;
+    for (const PresentItem& item : rows) {
+        std::string value = item.detail;
+        if (item.role == PresentRole::Choice)
+            value = "< " + item.detail + " >";
+        else if (item.role == PresentRole::Option)
+            value = ">";
+        std::string cls = "value-row";
+        if (item.selected)
+            cls += " selected";
+        if (item.unavailable)
+            cls += " unavailable";
+        body += "<div class=\"" + cls + "\"><div class=\"value-label\">" + rml_text(item.title) +
+                "</div><div class=\"value-current\">" + rml_text(value) + "</div></div>";
+    }
+    if (!help.empty())
+        body += "<div class=\"help\">" + rml_text(help) + "</div>";
+    return body;
+}
+
 std::string present_markup(const PresentView& view) {
     std::string body = "<div class=\"split\"><div class=\"split-options\">";
     for (const PresentItem& item : view.options)

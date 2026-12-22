@@ -32,10 +32,16 @@ struct SettingsAction {
     std::string secret{};
 };
 
+enum class SettingsForm { Status, Submenu, Command, Value };
+
 struct SettingsRow {
     std::string title;
     std::string detail;
     SettingsAction action;
+    SettingsForm form = SettingsForm::Status;
+    std::vector<std::string> choices;
+    std::vector<std::string> choice_ids;
+    int choice = -1;
 };
 
 enum class SettingsOutcome { Read, Verified, Failed, Partial, Cancelled };

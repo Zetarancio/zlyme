@@ -102,12 +102,36 @@ bool display_record(std::string_view value, size_t max_len) {
 void row(SettingsResult& result, std::string title, std::string detail,
          SettingsActionKind kind = SettingsActionKind::None, std::string value = {},
          std::string expected = {}) {
-    result.rows.push_back({std::move(title), std::move(detail),
-                           {kind, result.section, std::move(value), std::move(expected)}});
+    SettingsRow item;
+    item.title = std::move(title);
+    item.detail = std::move(detail);
+    item.action = {kind, result.section, std::move(value), std::move(expected), {}};
+    item.form = kind == SettingsActionKind::None ? SettingsForm::Status : SettingsForm::Command;
+    result.rows.push_back(std::move(item));
 }
 
 void link_row(SettingsResult& result, const char* title, std::string detail, SettingsSection next) {
-    result.rows.push_back({title, std::move(detail), {SettingsActionKind::Open, next, {}, {}}});
+    SettingsRow item;
+    item.title = title;
+    item.detail = std::move(detail);
+    item.action = {SettingsActionKind::Open, next, {}, {}, {}};
+    item.form = SettingsForm::Submenu;
+    result.rows.push_back(std::move(item));
+}
+
+void value_row(SettingsResult& result, std::string title, std::string detail,
+               std::vector<std::string> choices, std::vector<std::string> ids, int selected,
+               SettingsActionKind kind) {
+    SettingsRow item;
+    item.title = std::move(title);
+    item.detail = std::move(detail);
+    item.form = SettingsForm::Value;
+    item.choices = std::move(choices);
+    item.choice_ids = std::move(ids);
+    item.choice = selected;
+    if (selected >= 0 && selected < static_cast<int>(item.choice_ids.size()))
+        item.action = {kind, result.section, item.choice_ids[static_cast<std::size_t>(selected)], {}, {}};
+    result.rows.push_back(std::move(item));
 }
 
 const char* link_label(LinkState state) {
@@ -294,10 +318,13 @@ void paired_rows(SettingsResult& result, std::atomic<bool>* cancel) {
                                  columns[1] == "false" ? "Not connected" : "Connection unknown";
         const std::string address(columns[0]);
         const bool connected = columns[1] == "true";
-        devices.push_back({columns[2].empty() ? address : std::string(columns[2]),
-                           address + " · paired · " + connection,
-                           {connected ? SettingsActionKind::BluetoothDisconnect : SettingsActionKind::BluetoothConnect,
-                            result.section, address, {}}});
+        SettingsRow device;
+        device.title = columns[2].empty() ? address : std::string(columns[2]);
+        device.detail = address + " · paired · " + connection;
+        device.action = {connected ? SettingsActionKind::BluetoothDisconnect : SettingsActionKind::BluetoothConnect,
+                         result.section, address, {}, {}};
+        device.form = SettingsForm::Command;
+        devices.push_back(std::move(device));
     }
     if (devices.empty() && !more)
         row(result, "Paired devices", "No paired devices reported");
@@ -324,27 +351,29 @@ void audio_rows(SettingsResult& result, std::atomic<bool>* cancel) {
     const auto state = field(status, "state: ");
     std::string route = "Unavailable";
     for (const auto& sink : kSinks) {
-        if (sink.first == "auto" || live != sink.first)
+        if (live != sink.first)
             continue;
-        if (state == "available")
+        if (state == "available" || sink.first == "auto")
             route = sink.second;
         else if (state.compare(0, 15, "unavailable -- ") == 0)
             route = std::string(sink.second) + " · unavailable";
     }
-    row(result, "Current output", route);
-    const auto list = command(kAudio, {"list"}, cancel, kReadMs, 2048);
-    for (const auto& sink : kSinks) {
-        std::string detail = saved == sink.first ? "Saved preference" : "Choose preference";
-        if (sink.first != "auto") {
-            const auto option = field(list, std::string(sink.first) + '\t');
-            const auto unavailable = option.find(" (unavailable: ");
-            if (option.empty() || !display_record(option, 128))
-                detail += " · Availability unknown";
-            else if (unavailable != option.npos)
-                detail += " · Currently unavailable";
-        }
-        row(result, sink.second, std::move(detail), SettingsActionKind::AudioSetSink, std::string(sink.first));
+    row(result, "Active route", route);
+    if (!sink_id(saved)) {
+        row(result, "Output", "Saved preference unavailable");
+        return;
     }
+    std::vector<std::string> labels;
+    std::vector<std::string> ids;
+    int selected = 0;
+    for (std::size_t i = 0; i < kSinks.size(); ++i) {
+        labels.emplace_back(kSinks[i].second);
+        ids.emplace_back(kSinks[i].first);
+        if (kSinks[i].first == saved)
+            selected = static_cast<int>(i);
+    }
+    value_row(result, "Output", "Saved preference. Left and Right choose. A saves.", std::move(labels),
+              std::move(ids), selected, SettingsActionKind::AudioSetSink);
 }
 
 std::optional<bool> log_flag(std::string_view value) {
@@ -581,10 +610,31 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
     }
     case SettingsSection::WifiCountry: {
         const auto saved = country(cancel);
-        row(result, "Saved country", saved.empty() ? "Unavailable" : saved);
-        for (const auto& choice : kCountries)
-            row(result, choice.second, choice.first == saved ? "Saved" : std::string(choice.first),
-                SettingsActionKind::WifiSetCountry, std::string(choice.first));
+        std::vector<std::string> labels;
+        std::vector<std::string> ids;
+        int selected = 0;
+        for (std::size_t i = 0; i < kCountries.size(); ++i) {
+            labels.emplace_back(kCountries[i].second);
+            ids.emplace_back(kCountries[i].first);
+            if (kCountries[i].first == saved)
+                selected = static_cast<int>(i);
+        }
+        if (saved.empty())
+            row(result, "Regulatory country", "Saved country unavailable");
+        else {
+            bool known = false;
+            for (const auto& id : ids) {
+                if (id == saved)
+                    known = true;
+            }
+            if (!known) {
+                labels.insert(labels.begin(), saved);
+                ids.insert(ids.begin(), saved);
+                selected = 0;
+            }
+            value_row(result, "Regulatory country", "Left and Right choose. A saves the shown code.",
+                      std::move(labels), std::move(ids), selected, SettingsActionKind::WifiSetCountry);
+        }
         break;
     }
     case SettingsSection::Bluetooth: {
@@ -617,24 +667,30 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
                  SettingsSection::Timezone);
         const auto saved = saved_logs(cancel);
         if (saved)
-            row(result, "Requested boot logs", log_label(saved), SettingsActionKind::SystemSetFlag,
-                *saved ? "logs=off" : "logs=on");
+            value_row(result, "Requested boot logs", "Left and Right choose. A saves.", {"Off", "On"},
+                      {"logs=off", "logs=on"}, *saved ? 1 : 0, SettingsActionKind::SystemSetFlag);
         else
             row(result, "Requested boot logs", "Unavailable");
         row(result, "Logs this boot", log_label(effective_logs(cancel)));
         const auto hdmi = one_line(command(kCtl, {"get", "hdmi"}, cancel));
         if (hdmi == "on" || hdmi == "off")
-            row(result, "HDMI", hdmi, SettingsActionKind::SystemSetFlag, hdmi == "on" ? "hdmi=off" : "hdmi=on");
+            value_row(result, "HDMI", "Left and Right choose. A saves.", {"Off", "On"},
+                      {"hdmi=off", "hdmi=on"}, hdmi == "on" ? 1 : 0, SettingsActionKind::SystemSetFlag);
         else
             row(result, "HDMI", "Unavailable");
         const auto led = one_line(command(kCtl, {"get", "led"}, cancel));
-        if (led == "battery" || led == "off" || led == "green" || led == "red")
-            row(result, "LED", led, SettingsActionKind::SystemSetFlag, led == "off" ? "led=battery" : "led=off");
-        else
+        if (led == "battery" || led == "off" || led == "green" || led == "red") {
+            int selected = led == "off" ? 1 : led == "green" ? 2 : led == "red" ? 3 : 0;
+            value_row(result, "LED", "Left and Right choose. A saves.",
+                      {"Battery", "Off", "Green", "Red"},
+                      {"led=battery", "led=off", "led=green", "led=red"}, selected,
+                      SettingsActionKind::SystemSetFlag);
+        } else
             row(result, "LED", "Unavailable");
         const auto zram = one_line(command(kCtl, {"get", "zram"}, cancel));
         if (zram == "on" || zram == "off")
-            row(result, "ZRAM", zram, SettingsActionKind::SystemSetFlag, zram == "on" ? "zram=off" : "zram=on");
+            value_row(result, "ZRAM", "Left and Right choose. A saves.", {"Off", "On"},
+                      {"zram=off", "zram=on"}, zram == "on" ? 1 : 0, SettingsActionKind::SystemSetFlag);
         else
             row(result, "ZRAM", "Unavailable");
         break;

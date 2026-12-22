@@ -293,7 +293,7 @@ The maintainer installed the local coexistence OTA built from `f3a56dad7cdd31770
 
 ## Shared native presentation, 2026-12-22
 
-Settings, Controllers, Storage, About and USB Transfer use one left-option and right-choice presentation. Confirm follows the C++ action. Quick Menu still owns the radio, volume and brightness controls. Calibration capture remains unavailable. Music Player, ZcrapeGoat and Moonlight still draw their own SDL2 screens and are not part of this presentation. No Flip frame of the new layout has been accepted.
+That two-list layout was rejected. A setting is now one row: label on the left, only the current value on the right. Left and Right change the value. Confirm saves it. Calibration capture remains unavailable until pad release and reclaim fail closed. Music Player, ZcrapeGoat and Moonlight still draw their own SDL2 screens and are not part of this presentation. No Flip frame of the new layout has been accepted.
 
 ## 21A4 decisions
 

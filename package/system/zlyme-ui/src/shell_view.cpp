@@ -541,7 +541,7 @@ void apply_nav_action(Action action, StatusWorker* worker) {
     }
     if (content && model.screen == Screen::Controllers && action == Action::Confirm && model.row > 0) {
         if (model.row == 2) {
-            session_error_text = "Calibration capture is not available";
+            session_error_text = "Calibration stays off until release and reclaim fail closed";
         } else if (model.row == 5) {
             session_error_text = "Release is unavailable";
         } else if (controller_action_state != nullptr) {
@@ -4199,25 +4199,19 @@ std::string settings_rml() {
         "Time zone, HDMI, LED and ZRAM.",
         "Queued update. Cancel stays unavailable."
     };
-    PresentView view;
+    std::vector<PresentItem> rows;
     const int last = model.window + visible_rows(Screen::Settings);
     for (int i = model.window; i < 8 && i < last; ++i) {
         PresentItem item;
         item.title = names[i];
+        item.detail = "";
         item.role = PresentRole::Option;
         item.selected = model.row == i;
         item.action = std::string("settings-") + names[i];
-        view.options.push_back(item);
+        rows.push_back(item);
     }
-    if (model.row >= 0 && model.row < 8) {
-        PresentItem detail;
-        detail.title = names[model.row];
-        detail.detail = help[model.row];
-        detail.role = PresentRole::Status;
-        view.choices.push_back(detail);
-        view.help = help[model.row];
-    }
-    return present_markup(view);
+    const std::string hint = model.row >= 0 && model.row < 8 ? help[model.row] : "";
+    return present_value_list(rows, hint);
 }
 
 bool settings_action(Action action, StatusWorker* worker) {
@@ -5105,62 +5099,44 @@ const char* screen_name() {
 }
 
 std::string controller_menu_rml() {
-    const char* names[] = {"Values", "Test sticks", "Calibration", "Deadzone",
-                           "Rumble", "Release", "Reclaim built-in"};
+    const char* names[] = {"Values", "Test sticks", "Calibrate", "Deadzone", "Rumble", "Release",
+                           "Reclaim built-in"};
     const char* help[] = {
-        "Read the built-in pad and the saved calibration.",
-        "Read the current stick output.",
-        "Capture is not available from this screen.",
+        "Saved file and active calibration.",
+        "Reads the driver. No plot is drawn until that read exists.",
+        "Blocked until pad release and reclaim fail closed.",
         "Saved deadzone and the active sysfs value.",
-        "Saved rumble and a hardware test.",
-        "Release stays unavailable until the pad can be reclaimed automatically.",
+        "Saved strength and a hardware test.",
+        "Unavailable until reclaim can recover the shell pad.",
         "Return the built-in pad to the shell."
     };
-    const char* ids[] = {"values", "sticks", "calibration-unavailable", "deadzone", "rumble",
-                         "release-unavailable", "reclaim"};
-    PresentView view;
+    std::vector<PresentItem> rows;
     for (int i = 0; i < 7; ++i) {
         PresentItem item;
         item.title = names[i];
-        item.action = ids[i];
-        item.role = PresentRole::Option;
+        item.detail = i == 2 || i == 5 ? "Unavailable" : ">";
+        item.role = i == 2 || i == 5 ? PresentRole::Status : PresentRole::Option;
         item.selected = model.row == i;
         item.unavailable = i == 2 || i == 5;
-        view.options.push_back(item);
+        item.action = i == 2 ? "calibration-blocked" : i == 5 ? "release-blocked" : "controller";
+        rows.push_back(item);
     }
-    if (model.row >= 0 && model.row < 7) {
-        PresentItem detail;
-        detail.role = (model.row == 2 || model.row == 5) ? PresentRole::Notice : PresentRole::Status;
-        detail.title = names[model.row];
-        detail.detail = help[model.row];
-        detail.unavailable = model.row == 2 || model.row == 5;
-        view.choices.push_back(detail);
-        view.help = help[model.row];
-    }
-    return present_markup(view);
+    const std::string hint = model.row >= 0 && model.row < 7 ? help[model.row] : "";
+    return present_value_list(rows, hint);
 }
 
 std::string controllers_rml() {
-    PresentView view;
+    std::vector<PresentItem> rows;
     auto add = [&](const char* title, const std::string& detail, bool unavailable) {
         PresentItem item;
         item.title = title;
         item.detail = detail;
         item.role = PresentRole::Status;
         item.unavailable = unavailable;
-        view.choices.push_back(item);
+        rows.push_back(item);
     };
-    PresentItem heading;
-    heading.title = "Built-in pad";
-    heading.role = PresentRole::Option;
-    heading.selected = true;
-    heading.action = "values-read";
-    view.options.push_back(heading);
-    if (!controllers_ready) {
-        view.notice = "Reading the controller";
-        view.help = "Values appear when the helper answers.";
-        return present_markup(view);
-    }
+    if (!controllers_ready)
+        return present_value_list({}, "Reading the controller");
     if (controllers_cache.input_unavailable)
         add("Input", "Unavailable", true);
     else if (!controllers_cache.input_ok)
@@ -5179,8 +5155,7 @@ std::string controllers_rml() {
         add("Right", controllers_cache.right_file + " · active " + right_active, false);
         add("Deadzone", controllers_cache.deadzone_left + " / " + controllers_cache.deadzone_right, false);
     }
-    view.help = "Saved file and active value are both shown. Capture is not available.";
-    return present_markup(view);
+    return present_value_list(rows, "Saved file and active value. Capture is not available.");
 }
 
 std::string storage_rml() {
@@ -5569,6 +5544,7 @@ bool write_boxes(Rml::ElementDocument* document, const std::string& path) {
     for (const char* id : ids)
         write_box(out, id, document->GetElementById(id));
     const char* classes[] = {"q-slider", "q-track", "q-thumb-lane", "q-thumb", "q-row", "q-tile", "row",
+                             "value-row",
                              "search-row", "search-name", "search-source",
                              "detail-action", "detail-hints"};
     for (const char* cls : classes) {

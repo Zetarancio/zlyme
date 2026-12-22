@@ -37,7 +37,7 @@ void SettingsPanel::leave() {
     if (job_ && !job_->writing)
         cancel_.store(true);
     category_ = -1;
-    choice_focus_ = false;
+    drafts_.clear();
     parents_.clear();
     ready_ = false;
 }
@@ -75,6 +75,7 @@ bool SettingsPanel::pump(const std::function<void()>& wake) {
         changed = true;
         if (job_->visit == visit_ && category_ >= 0) {
             view_ = std::move(job_->result);
+            drafts_.assign(view_.rows.size(), -1);
             ready_ = true;
             reveal();
         }
@@ -128,24 +129,42 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
         return false;
     if (!ready_ || view_.rows.empty())
         return true;
-    if (action == Action::Left) {
-        if (!choice_focus_)
-            return false;
-        choice_focus_ = false;
-        return true;
-    }
-    if (action == Action::Right) {
-        const auto kind = view_.rows[static_cast<std::size_t>(row_)].action.kind;
-        choice_focus_ = kind != SettingsActionKind::None && kind != SettingsActionKind::UpdateCancel;
+    if (action == Action::Left || action == Action::Right) {
+        if (row_ < 0 || static_cast<std::size_t>(row_) >= view_.rows.size())
+            return true;
+        auto& item = view_.rows[static_cast<std::size_t>(row_)];
+        if (item.form != SettingsForm::Value || item.choices.empty())
+            return true;
+        if (static_cast<std::size_t>(row_) >= drafts_.size())
+            drafts_.assign(view_.rows.size(), -1);
+        int current = drafts_[static_cast<std::size_t>(row_)];
+        if (current < 0)
+            current = item.choice;
+        const int count = static_cast<int>(item.choices.size());
+        if (count < 1 || current < 0)
+            return true;
+        current = (current + (action == Action::Right ? 1 : -1) + count) % count;
+        drafts_[static_cast<std::size_t>(row_)] = current;
+        item.choice = current;
+        item.action.value = item.choice_ids[static_cast<std::size_t>(current)];
         return true;
     }
     if (action == Action::Up || action == Action::Down) {
-        choice_focus_ = false;
         row_ += action == Action::Up ? -1 : 1;
         reveal();
         return true;
     }
-    const auto selected = view_.rows[static_cast<std::size_t>(row_)].action;
+    auto selected = view_.rows[static_cast<std::size_t>(row_)].action;
+    if (view_.rows[static_cast<std::size_t>(row_)].form == SettingsForm::Value) {
+        const int drafted = static_cast<std::size_t>(row_) < drafts_.size() ? drafts_[static_cast<std::size_t>(row_)] : -1;
+        const int current = drafted >= 0 ? drafted : view_.rows[static_cast<std::size_t>(row_)].choice;
+        const auto& ids = view_.rows[static_cast<std::size_t>(row_)].choice_ids;
+        if (current < 0 || static_cast<std::size_t>(current) >= ids.size())
+            return true;
+        selected.value = ids[static_cast<std::size_t>(current)];
+    }
+    if (view_.rows[static_cast<std::size_t>(row_)].form == SettingsForm::Status)
+        return true;
     if (selected.kind == SettingsActionKind::Open) {
         parents_.emplace_back(section_, row_);
         section_ = selected.section;
@@ -222,68 +241,42 @@ const char* action_id(SettingsActionKind kind) {
     return "";
 }
 
-bool choice_page(SettingsSection section) {
-    return section == SettingsSection::WifiNetworks || section == SettingsSection::WifiCountry ||
-           section == SettingsSection::Timezone;
-}
-
 std::string SettingsPanel::markup() const {
-    PresentView pane;
-    pane.help = title();
-    if (!ready_) {
-        pane.notice = "Working";
-        return present_markup(pane);
+    if (!ready_)
+        return present_value_list({}, "Working");
+    std::vector<PresentItem> rows;
+    std::string help;
+    for (int i = window_; i < static_cast<int>(view_.rows.size()) && i < window_ + 6; ++i) {
+        const auto& row = view_.rows[static_cast<std::size_t>(i)];
+        PresentItem item;
+        item.title = row.title;
+        item.selected = i == row_;
+        item.action = action_id(row.action.kind);
+        int shown = row.choice;
+        if (static_cast<std::size_t>(i) < drafts_.size() && drafts_[static_cast<std::size_t>(i)] >= 0)
+            shown = drafts_[static_cast<std::size_t>(i)];
+        if (row.form == SettingsForm::Value && shown >= 0 &&
+            static_cast<std::size_t>(shown) < row.choices.size()) {
+            item.detail = row.choices[static_cast<std::size_t>(shown)];
+            item.role = PresentRole::Choice;
+        } else if (row.form == SettingsForm::Submenu) {
+            item.detail = row.detail;
+            item.role = PresentRole::Option;
+        } else if (row.form == SettingsForm::Command) {
+            item.detail = "Run";
+            item.role = PresentRole::Status;
+        } else {
+            item.detail = row.detail;
+            item.role = PresentRole::Status;
+            item.unavailable = row.action.kind == SettingsActionKind::None;
+        }
+        if (i == row_)
+            help = row.detail;
+        rows.push_back(std::move(item));
     }
-    if (choice_page(section_)) {
-        PresentItem option;
-        option.title = title();
-        option.role = PresentRole::Option;
-        option.selected = false;
-        option.action = "section";
-        pane.options.push_back(option);
-        for (int i = window_; i < static_cast<int>(view_.rows.size()) && i < window_ + 5; ++i) {
-            const auto& row = view_.rows[static_cast<std::size_t>(i)];
-            PresentItem choice;
-            choice.title = row.title;
-            choice.detail = row.detail;
-            choice.action = action_id(row.action.kind);
-            const bool blocked = row.action.kind == SettingsActionKind::None ||
-                                 row.action.kind == SettingsActionKind::UpdateCancel;
-            choice.role = blocked ? PresentRole::Status : PresentRole::Choice;
-            choice.unavailable = blocked;
-            choice.selected = i == row_ && !blocked;
-            pane.choices.push_back(choice);
-        }
-    } else {
-        for (int i = window_; i < static_cast<int>(view_.rows.size()) && i < window_ + 5; ++i) {
-            const auto& row = view_.rows[static_cast<std::size_t>(i)];
-            PresentItem option;
-            option.title = row.title;
-            option.detail = row.detail;
-            option.action = action_id(row.action.kind);
-            option.role = PresentRole::Option;
-            option.selected = i == row_ && !choice_focus_;
-            option.unavailable = row.action.kind == SettingsActionKind::None ||
-                                 row.action.kind == SettingsActionKind::UpdateCancel;
-            pane.options.push_back(option);
-        }
-        if (!view_.rows.empty()) {
-            const auto& row = view_.rows[static_cast<std::size_t>(row_)];
-            PresentItem choice;
-            choice.title = row.action.kind == SettingsActionKind::None ? "Status" : "Apply";
-            choice.detail = row.detail;
-            choice.action = action_id(row.action.kind);
-            choice.role = row.action.kind == SettingsActionKind::None ? PresentRole::Status : PresentRole::Choice;
-            choice.selected = choice_focus_ && row.action.kind != SettingsActionKind::None &&
-                              row.action.kind != SettingsActionKind::UpdateCancel;
-            choice.unavailable = row.action.kind == SettingsActionKind::None ||
-                                 row.action.kind == SettingsActionKind::UpdateCancel;
-            pane.choices.push_back(choice);
-            pane.help = row.detail;
-        }
-    }
-    pane.notice = view_.message;
-    return present_markup(pane);
+    if (!view_.message.empty())
+        help = view_.message;
+    return present_value_list(rows, help);
 }
 
 } // namespace zlyme

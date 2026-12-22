@@ -43,7 +43,7 @@ private:
     std::vector<std::pair<SettingsSection, int>> parents_;
     unsigned visit_ = 0;
     int category_ = -1, row_ = 0, window_ = 0;
-    bool choice_focus_ = false;
+    std::vector<int> drafts_;
     bool ready_ = false;
     std::atomic<bool> cancel_{false};
     std::shared_ptr<Job> job_;
