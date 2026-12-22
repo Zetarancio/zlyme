@@ -46,6 +46,8 @@ queue_snap_state daemon_inspect_queue(queue_item *out, int max_items, queue_stat
 
 /* Write the current queue snapshot. Does not start the daemon. */
 int daemon_store_queue(const queue_item *items, int count);
+int daemon_publish_prepared(const queue_item *items, int count, const char *library, const char *volume);
+int daemon_commit_matches(const char *identity, const char *volume);
 
 /* ── State I/O ───────────────────────────────────────────── */
 

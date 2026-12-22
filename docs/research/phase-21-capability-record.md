@@ -311,6 +311,10 @@ ZcrapeGoat now opens a native queue page. `--queue-status` reads the existing da
 
 Prepare, start and publication now carry the library volume from `library-volumes`. Inspection, restoration and execution share one queue decoder. The earlier note that native scrape initiation alone is insufficient remains in force. These host results are not Flip acceptance.
 
+## Prepare no longer starts scrape workers, 2026-12-22
+
+`--queue-prepare` now leaves items pending. The earlier host observation that prepare produced a terminal error was the worker running before Start. Start against a local synthetic provider published artwork in the headless harness. That is not Flip scraping acceptance.
+
 ## 21A4 decisions
 
 These are recommendations. None is shipped, and none is implemented.

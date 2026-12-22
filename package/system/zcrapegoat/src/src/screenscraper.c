@@ -1,4 +1,5 @@
 #include "screenscraper.h"
+#include "daemon.h"
 #include "systems.h"
 #include "cJSON.h"
 
@@ -317,7 +318,7 @@ static char *build_search_url(const ss_client *client, const char *rom_name,
     int len = snprintf(url, url_cap,
         "%s/jeuInfos.php?devid=%s&devpassword=%s&softname=%s&output=json"
         "&romnom=%s&systemeid=%d",
-        SS_API_BASE, enc_devid, enc_devpwd, SS_SOFT_NAME,
+        ss_api_base(), enc_devid, enc_devpwd, SS_SOFT_NAME,
         enc_romname, system_id);
 
     if (client->username[0]) {
@@ -642,8 +643,22 @@ static bool url_has_jpeg_suffix(const char *media_url) {
     return strcasecmp(last_dot, ".jpg") == 0 || strcasecmp(last_dot, ".jpeg") == 0;
 }
 
+const char *ss_api_base(void) {
+    const char *override = getenv("SCRAPEGOAT_API_BASE");
+    if (override && strncmp(override, "http://127.0.0.1:", 17) == 0) {
+        const char *port = override + 17;
+        if (port[0] >= '1' && port[0] <= '9') {
+            while (*port >= '0' && *port <= '9')
+                port++;
+            if (*port == '\0')
+                return override;
+        }
+    }
+    return SS_API_BASE;
+}
+
 int ss_download_media(const ss_client *client, const char *media_url,
-                      const char *dest_path) {
+                      const char *dest_path, const char *rom_path) {
     ss_clear_last_error();
 
     curl_buffer buf;
@@ -660,7 +675,17 @@ int ss_download_media(const ss_client *client, const char *media_url,
         return -1;
     }
 
+    if (!rom_path || !daemon_path_volume_ok(rom_path)) {
+        free(buf.data);
+        ss_set_last_error("Library volume changed");
+        return -1;
+    }
     ensure_parent_dir(dest_path);
+    if (!daemon_path_volume_ok(rom_path)) {
+        free(buf.data);
+        ss_set_last_error("Library volume changed");
+        return -1;
+    }
 
     char tmp_path[PATH_MAX];
     snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", dest_path);
@@ -701,7 +726,8 @@ int ss_download_media(const ss_client *client, const char *media_url,
         int close_ok = (fclose(pf) == 0);
         mz_free(png_data);
         if (!write_ok || !flush_ok || !sync_ok || !close_ok) {
-            unlink(tmp_path);
+            if (daemon_path_volume_ok(rom_path))
+                unlink(tmp_path);
             ss_set_last_error("Failed to write media file");
             return -1;
         }
@@ -724,7 +750,8 @@ int ss_download_media(const ss_client *client, const char *media_url,
         if (IMG_SavePNG(surface, tmp_path) != 0) {
             SDL_FreeSurface(surface);
             ss_set_last_error("PNG conversion failed: %s", IMG_GetError());
-            unlink(tmp_path);
+            if (daemon_path_volume_ok(rom_path))
+                unlink(tmp_path);
             return -1;
         }
 
@@ -749,14 +776,20 @@ int ss_download_media(const ss_client *client, const char *media_url,
         int sync_ok = flush_ok && (fsync(fileno(f)) == 0);
         int close_ok = (fclose(f) == 0);
         if (!write_ok || !flush_ok || !sync_ok || !close_ok) {
-            unlink(tmp_path);
+            if (daemon_path_volume_ok(rom_path))
+                unlink(tmp_path);
             ss_set_last_error("Failed to write media file");
             return -1;
         }
     }
 
+    if (!daemon_path_volume_ok(rom_path)) {
+        ss_set_last_error("Library volume changed");
+        return -1;
+    }
     if (rename(tmp_path, dest_path) != 0) {
-        unlink(tmp_path);
+        if (daemon_path_volume_ok(rom_path))
+            unlink(tmp_path);
         ss_set_last_error("Failed to finalize media file");
         return -1;
     }
@@ -912,7 +945,7 @@ static int process_one_rom(scrape_state *state, const rom_file *rom, bool first_
             *max_threads_out = result.max_threads;
 
         artwork_src_path(rom->path, rom->display, dest, sizeof(dest));
-        int download_ret = ss_download_media(state->client, result.media_url, dest);
+        int download_ret = ss_download_media(state->client, result.media_url, dest, rom->path);
         if (download_ret == 0) {
             found_delta = 1;
         } else if (download_ret == -2) {

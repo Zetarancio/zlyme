@@ -33,6 +33,7 @@ static uint32_t        g_next_item_id = 1;
 static pthread_mutex_t g_mutex = PTHREAD_MUTEX_INITIALIZER;
 static bool            g_dirty = false;
 static bool            g_manager_started = false;
+static bool            g_hold_workers = false;
 static bool            g_worker_running = false;
 static atomic_int      g_api_req_today   = 0;
 static atomic_int      g_api_max_req     = 0;
@@ -279,7 +280,7 @@ static void *artwork_worker_fn(void *arg) {
         }
 
         int download_ret = ss_download_media(&g_artwork_work.client,
-                                             result.media_url, dest);
+                                             result.media_url, dest, item.rom_path);
         if (download_ret == 0 && !queue_volume_ok(item.rom_path)) {
             set_item_error(queue_index, QUEUE_ERROR, "Library volume changed");
             continue;
@@ -372,7 +373,7 @@ static void *manual_worker_fn(void *arg) {
         }
 
         int download_ret = ss_download_media(&g_manual_work.client,
-                                             result.media_url, dest);
+                                             result.media_url, dest, item.rom_path);
         if (download_ret == 0 && !queue_volume_ok(item.rom_path)) {
             set_item_error(queue_index, QUEUE_ERROR, "Library volume changed");
             continue;
@@ -552,7 +553,7 @@ static void process_cheat_item(int queue_index, app_settings *settings) {
 
     if (!queue_volume_ok(item.rom_path))
         set_item_error(queue_index, QUEUE_ERROR, "Library volume changed");
-    else if (copy_cheat_file(src_path, dest_path) == 0)
+    else if (copy_cheat_file_for_rom(src_path, dest_path, item.rom_path) == 0)
         set_item_status(queue_index, QUEUE_DONE);
     else
         set_item_error(queue_index, QUEUE_ERROR,
@@ -655,7 +656,7 @@ static void process_artwork_batch(app_settings *settings) {
                 if (!queue_volume_ok(item.rom_path)) {
                     set_item_error(first_index, QUEUE_ERROR, "Library volume changed");
                 } else if (ss_download_media(&g_artwork_work.client,
-                                      result.media_url, dest) == 0) {
+                                      result.media_url, dest, item.rom_path) == 0) {
                     if (!queue_volume_ok(item.rom_path)) {
                         set_item_error(first_index, QUEUE_ERROR, "Library volume changed");
                     } else {
@@ -811,7 +812,7 @@ static void process_manual_batch(app_settings *settings) {
                 if (!queue_volume_ok(item.rom_path)) {
                     set_item_error(first_index, QUEUE_ERROR, "Library volume changed");
                 } else if (ss_download_media(&g_manual_work.client,
-                                      result.media_url, dest) == 0) {
+                                      result.media_url, dest, item.rom_path) == 0) {
                     if (!queue_volume_ok(item.rom_path)) {
                         set_item_error(first_index, QUEUE_ERROR, "Library volume changed");
                     } else {
@@ -951,6 +952,10 @@ static void ensure_manager_started(void) {
 }
 
 /* ── Public API ───────────────────────────────────────────── */
+
+void queue_hold_workers(bool hold) {
+    g_hold_workers = hold;
+}
 
 void queue_init(void) {
     pthread_mutex_lock(&g_mutex);
@@ -1127,7 +1132,8 @@ static bool queue_add_artwork_internal(const rom_file *rom,
         pthread_mutex_unlock(&g_mutex);
         return false;
     }
-    ensure_manager_started();
+    if (!g_hold_workers)
+        ensure_manager_started();
     return true;
 }
 
@@ -1185,7 +1191,8 @@ static bool queue_add_cheat_internal(const rom_file *rom,
         pthread_mutex_unlock(&g_mutex);
         return false;
     }
-    ensure_manager_started();
+    if (!g_hold_workers)
+        ensure_manager_started();
     return true;
 }
 
@@ -1299,7 +1306,8 @@ static bool queue_add_manual_internal(const rom_file *rom,
         pthread_mutex_unlock(&g_mutex);
         return false;
     }
-    ensure_manager_started();
+    if (!g_hold_workers)
+        ensure_manager_started();
     return true;
 }
 

@@ -64,6 +64,7 @@ typedef struct {
 
 void queue_init(void);
 void queue_shutdown(void);
+void queue_hold_workers(bool hold);
 
 /* ── Adding items ─────────────────────────────────────────── */
 

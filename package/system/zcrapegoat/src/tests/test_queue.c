@@ -31,6 +31,27 @@ int main(void) {
     assert(mkdtemp(root));
     setenv("SDCARD_PATH", root, 1);
     setenv("SCRAPEGOAT_SYSTEMS_JSON", "resources/systems.json", 1);
+    {
+        char libraries[PATH_MAX], volumes[PATH_MAX], lock[PATH_MAX], state[PATH_MAX];
+        snprintf(libraries, sizeof(libraries), "%s/libraries", root);
+        snprintf(volumes, sizeof(volumes), "%s/library-volumes", root);
+        snprintf(lock, sizeof(lock), "%s/generation.lock", root);
+        snprintf(state, sizeof(state), "%s/state", root);
+        {
+            char line[PATH_MAX + 2];
+            snprintf(line, sizeof(line), "%s\n", root);
+            put_file(libraries, line);
+        }
+        {
+            char line[PATH_MAX + 16];
+            snprintf(line, sizeof(line), "%s\tuuid-test\n", root);
+            put_file(volumes, line);
+        }
+        put_file(lock, "");
+        setenv("ZLYME_LIBRARIES_FILE", libraries, 1);
+        setenv("ZLYME_LIBRARY_VOLUMES", volumes, 1);
+        setenv("ZLYME_ZCRAPEGOAT_STATE", state, 1);
+    }
     assert(systems_init() == 0);
     queue_init();
 

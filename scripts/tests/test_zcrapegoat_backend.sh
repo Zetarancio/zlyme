@@ -5,9 +5,9 @@ ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 fail() { echo "zcrapegoat-backend: $*" >&2; exit 1; }
 
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+trap 'rm -rf "$work"; [ -n "${server_pid:-}" ] && kill "$server_pid" 2>/dev/null || true' EXIT
 python3 "$ROOT/package/system/zcrapegoat/gen-credentials-header.py" \
-	"$work/zlyme_credentials.h" "$ROOT/package/system/zcrapegoat/credentials.local"
+	"$work/zlyme_credentials.h" /dev/null
 
 cat > "$work/ui_stub.c" << 'EOF'
 #include "zg_ui.h"
@@ -56,15 +56,16 @@ mkdir -p "$lib/Roms/Game Boy (GB)" "$work/state" "$work/cheats"
 printf 'rom\n' > "$lib/Roms/Game Boy (GB)/game.gb"
 printf '%s\n' "$lib" > "$work/libraries"
 printf '%s\tuuid-a\n' "$lib" > "$work/volumes"
+: > "$work/generation.lock"
 export ZLYME_LIBRARIES_FILE="$work/libraries"
 export ZLYME_LIBRARY_VOLUMES="$work/volumes"
-: > "$work/generation.lock"
 export ZLYME_ZCRAPEGOAT_STATE="$work/state"
 export ZLYME_CHEATS_PATH="$work/cheats"
 export SCRAPEGOAT_SYSTEMS_JSON="$ROOT/package/system/zcrapegoat/src/resources/systems.json"
 bin="$work/zcrapegoat"
 qdir="$work/state/daemon"
 mkdir -p "$qdir"
+dest="$lib/Roms/Game Boy (GB)/.media/game.png"
 
 "$bin" --queue-status | grep -q '^state=absent$' || fail "absent queue"
 printf '%s\n' '[]' > "$qdir/queue.json"
@@ -74,28 +75,166 @@ printf '%s\n' 'not-json' > "$qdir/queue.json"
 "$bin" --queue-status | grep -q '^state=malformed$' || fail "malformed state"
 printf '%s\n' '[{"rom_path":"/x","type":"cheat","status":"idle","cheat_dir":"../bad"}]' > "$qdir/queue.json"
 "$bin" --queue-items | grep -q 'error' || fail "invalid cheat_dir was not rejected as error"
-rm -f "$qdir/queue.json"
+rm -f "$qdir/queue.json" "$qdir/queue.commit" "$qdir/queue.volume"
 
 "$bin" --libraries | grep -q "$lib	uuid-a" || fail "library volume missing"
+printf '%s\tuuid-a\n%s\tuuid-a\n' "$lib" "$work/other" > "$work/volumes"
+"$bin" --libraries >/dev/null 2>&1 && fail "duplicate UUID accepted" || true
+printf '%s\tuuid-a\n' "$lib" > "$work/volumes"
 console=$("$bin" --consoles "$lib" | awk -F '\t' 'NR==1 { print $2 }')
 [ -n "$console" ] || fail "console scan failed"
+
 "$bin" --queue-prepare "$lib" "$console" artwork 0 uuid-a 0 - > "$work/prepare.out" \
 	|| fail "prepare failed"
+grep -q '^prepared=1$' "$work/prepare.out" || fail "prepare count"
+"$bin" --queue-status > "$work/status.out" || fail "status after prepare"
+grep -q '^pending=1$' "$work/status.out" || fail "prepare did not leave the item pending"
+grep -q '^failed=0$' "$work/status.out" || fail "prepare executed the queue"
+"$bin" --queue-items | grep -q 'pending' || fail "prepared item is not pending"
+[ ! -e "$dest" ] || fail "prepare wrote destination content"
+identity=$(sed -n 's/^identity=//p' "$work/prepare.out")
+[ -n "$identity" ] || fail "prepare identity missing"
 "$bin" --queue-prepare "$lib" "$console" artwork 0 uuid-b 0 - >/dev/null 2>&1 \
 	&& fail "replaced volume was accepted" || true
-cat > "$qdir/queue.json" << EOF
-[{"id":1,"type":"artwork","rom_display":"game","rom_path":"$lib/Roms/Game Boy (GB)/game.gb","system_tag":"GB","system_display":"Game Boy","console_path":"$console","system_id":9,"cheat_dir":"","status":"idle","error_msg":"","force":false}]
-EOF
-printf '%s\tuuid-a\n' "$lib" > "$qdir/queue.volume"
-identity=$("$bin" --queue-status | sed -n 's/^identity=//p')
-[ -n "$identity" ] || fail "pending identity missing"
-"$bin" --queue-prepare "$lib" "$console" artwork 0 uuid-a 0 - >/dev/null 2>&1 \
+"$bin" --queue-prepare "$lib" "$console" artwork 1 uuid-a 0 - >/dev/null 2>&1 \
 	&& fail "unfinished queue replaced without confirmation" || true
 "$bin" --queue-start deadbeef uuid-a >/dev/null 2>&1 && fail "digest mismatch accepted" || true
 printf '%s\tuuid-b\n' "$lib" > "$work/volumes"
 "$bin" --queue-start "$identity" uuid-a >/dev/null 2>&1 && fail "replaced library started" || true
 printf '%s\tuuid-a\n' "$lib" > "$work/volumes"
+
+# Rebuild with synthetic developer credentials for the local provider only.
+SCREENSCRAPER_DEV_ID=fixture SCREENSCRAPER_DEV_PASSWORD=fixture \
+python3 "$ROOT/package/system/zcrapegoat/gen-credentials-header.py" \
+	"$work/zlyme_credentials.h" /dev/null
+gcc -O2 -std=gnu11 -Wall -Wextra -Wno-unused-parameter \
+	-DPLATFORM_MY355 -DAP_ENABLE_CURL -DSCRAPEGOAT_HEADLESS \
+	-DZCRAPEGOAT_CREDENTIALS_HEADER=\"zlyme_credentials.h\" \
+	-I"$work" \
+	-I"$ROOT/package/system/zcrapegoat/src/src" \
+	-I"$ROOT/package/system/zcrapegoat/src/third_party/cJSON" \
+	-I"$ROOT/package/system/zcrapegoat/src/third_party/md5" \
+	-I"$ROOT/package/system/zcrapegoat/src/third_party/miniz" \
+	-I"$ROOT/package/system/zcrapegoat/src/third_party/stb" \
+	$(pkg-config --cflags sdl2 libcurl) \
+	-o "$work/zcrapegoat" \
+	"$work/ui_stub.c" \
+	"$ROOT/package/system/zcrapegoat/src/src/main.c" \
+	"$ROOT/package/system/zcrapegoat/src/src/daemon.c" \
+	"$ROOT/package/system/zcrapegoat/src/src/queue.c" \
+	"$ROOT/package/system/zcrapegoat/src/src/device.c" \
+	"$ROOT/package/system/zcrapegoat/src/src/screenscraper.c" \
+	"$ROOT/package/system/zcrapegoat/src/src/systems.c" \
+	"$ROOT/package/system/zcrapegoat/src/src/cheats.c" \
+	"$ROOT/package/system/zcrapegoat/src/src/zlyme_paths.c" \
+	"$ROOT/package/system/zcrapegoat/src/third_party/cJSON/cJSON.c" \
+	"$ROOT/package/system/zcrapegoat/src/third_party/md5/md5.c" \
+	"$ROOT/package/system/zcrapegoat/src/third_party/miniz/miniz.c" \
+	"$ROOT/package/system/zcrapegoat/src/third_party/miniz/miniz_tdef.c" \
+	"$ROOT/package/system/zcrapegoat/src/third_party/miniz/miniz_tinfl.c" \
+	"$ROOT/package/system/zcrapegoat/src/third_party/miniz/miniz_zip.c" \
+	$(pkg-config --libs sdl2 libcurl) -lcrypto -lm -lpthread \
+	|| fail "synthetic-credential compile failed"
+bin="$work/zcrapegoat"
+printf '%s\n' '{"ss_username":"fixture","ss_password":"fixture"}' > "$work/state/settings.json"
+
+python3 - "$work" << 'PY' &
+import http.server, os, sys, time
+root = sys.argv[1]
+png = bytes.fromhex(
+    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
+    "0000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082"
+)
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+    def do_GET(self):
+        delay = os.path.join(root, "delay")
+        if os.path.exists(delay):
+            time.sleep(2)
+        if self.path.startswith("/jeuInfos.php"):
+            body = (
+                '{"response":{"jeu":{"id":"1","noms":[{"region":"us","text":"Game"}],'
+                '"medias":[{"type":"box-2D","region":"us","url":"http://127.0.0.1:%s/media.png","format":"png"}]},'
+                '"ssuser":{"requeststoday":"1","maxrequestsperday":"100","maxthreads":"1"}}}'
+                % self.server.server_port
+            ).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if self.path.startswith("/media.png"):
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(png)))
+            self.end_headers()
+            self.wfile.write(png)
+            return
+        self.send_error(404)
+httpd = http.server.HTTPServer(("127.0.0.1", 0), H)
+open(os.path.join(root, "port"), "w").write(str(httpd.server_port))
+httpd.serve_forever()
+PY
+server_pid=$!
+i=0
+while [ "$i" -lt 40 ] && [ ! -s "$work/port" ]; do
+	i=$((i + 1))
+	sleep 0.05
+done
+[ -s "$work/port" ] || fail "synthetic provider did not start"
+export SCRAPEGOAT_API_BASE="http://127.0.0.1:$(cat "$work/port")"
+
+"$bin" --queue-prepare "$lib" "$console" artwork 0 uuid-a 1 "$identity" > "$work/prepare2.out" \
+	|| fail "confirmed prepare failed"
+"$bin" --queue-status | grep -q '^pending=1$' || fail "second prepare executed"
+identity=$(sed -n 's/^identity=//p' "$work/prepare2.out")
+"$bin" --queue-start "$identity" uuid-a | grep -q '^started=1$' || fail "start failed"
+i=0
+while [ "$i" -lt 40 ]; do
+	"$bin" --queue-status > "$work/run.out" || true
+	grep -q '^pending=0$' "$work/run.out" && break
+	i=$((i + 1))
+	sleep 0.1
+done
+grep -q '^done=1$' "$work/run.out" || fail "synthetic provider did not complete"
+[ -s "$dest" ] || fail "published artwork missing"
+
+# Stop lifecycle on a delayed provider.
+rm -f "$dest" "$qdir/queue.json" "$qdir/queue.commit" "$qdir/queue.volume"
+: > "$work/delay"
+"$bin" --queue-prepare "$lib" "$console" artwork 0 uuid-a 0 - > "$work/prepare3.out" || fail "stop prepare failed"
+identity=$(sed -n 's/^identity=//p' "$work/prepare3.out")
+"$bin" --queue-start "$identity" uuid-a | grep -q '^started=1$' || fail "stop start failed"
+"$bin" --queue-stop | grep -q '^requested=1$' || fail "stop was not acknowledged"
+i=0
+while [ "$i" -lt 40 ]; do
+	owner=$("$bin" --queue-status | sed -n 's/^owner=//p')
+	[ "$owner" = idle ] && break
+	i=$((i + 1))
+	sleep 0.1
+done
+[ "$owner" = idle ] || fail "stop did not complete"
+rm -f "$work/delay"
+
+# Replacement during transfer must not publish onto the new volume.
+rm -f "$dest" "$qdir/queue.json" "$qdir/queue.commit" "$qdir/queue.volume"
+: > "$work/delay"
+"$bin" --queue-prepare "$lib" "$console" artwork 0 uuid-a 0 - > "$work/prepare4.out" || fail "replace prepare failed"
+identity=$(sed -n 's/^identity=//p' "$work/prepare4.out")
+"$bin" --queue-start "$identity" uuid-a | grep -q '^started=1$' || fail "replace start failed"
+printf '%s\tuuid-b\n' "$lib" > "$work/volumes"
+i=0
+while [ "$i" -lt 50 ]; do
+	"$bin" --queue-status > "$work/swap.out" || true
+	grep -q '^pending=0$' "$work/swap.out" && break
+	i=$((i + 1))
+	sleep 0.1
+done
+[ ! -e "$dest" ] || fail "replacement card received artwork"
 "$bin" --queue-stop >/dev/null 2>&1 || true
+printf '%s\tuuid-a\n' "$lib" > "$work/volumes"
 
 chmod 555 "$qdir"
 "$bin" --queue-prepare "$lib" "$console" artwork 0 uuid-a 1 "$identity" >/dev/null 2>&1 \

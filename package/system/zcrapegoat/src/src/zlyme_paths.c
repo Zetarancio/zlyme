@@ -114,6 +114,53 @@ int zlyme_library_roots(zlyme_strlist *out)
 	return 0;
 }
 
+int zlyme_library_snapshot(zlyme_strlist *roots, zlyme_strlist *volumes)
+{
+	char lock_path[PATH_MAX];
+	const char *file;
+	const char *slash;
+	int lock_fd;
+	int i;
+
+	if (!roots || !volumes)
+		return -1;
+	file = getenv("ZLYME_LIBRARIES_FILE");
+	if (!file || !file[0])
+		file = "/run/zlyme/libraries";
+	slash = strrchr(file, '/');
+	if (slash)
+		snprintf(lock_path, sizeof(lock_path), "%.*s/generation.lock", (int)(slash - file), file);
+	else
+		snprintf(lock_path, sizeof(lock_path), "generation.lock");
+	lock_fd = open(lock_path, O_RDONLY | O_CLOEXEC);
+	if (lock_fd < 0 || flock(lock_fd, LOCK_SH | LOCK_NB) != 0) {
+		if (lock_fd >= 0)
+			close(lock_fd);
+		return -1;
+	}
+	if (zlyme_library_roots(roots) != 0) {
+		flock(lock_fd, LOCK_UN);
+		close(lock_fd);
+		return -1;
+	}
+	volumes->item = NULL;
+	volumes->count = 0;
+	for (i = 0; i < roots->count; i++) {
+		char volume[128];
+		if (zlyme_library_volume(roots->item[i], volume, sizeof(volume)) != 0 ||
+		    strlist_add(volumes, volume) != 0) {
+			zlyme_strlist_free(roots);
+			zlyme_strlist_free(volumes);
+			flock(lock_fd, LOCK_UN);
+			close(lock_fd);
+			return -1;
+		}
+	}
+	flock(lock_fd, LOCK_UN);
+	close(lock_fd);
+	return 0;
+}
+
 const char *zlyme_library_of(const char *path)
 {
 	static char best[PATH_MAX];

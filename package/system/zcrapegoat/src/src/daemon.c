@@ -567,6 +567,63 @@ int daemon_read_volume(char *library, size_t library_len, char *volume, size_t v
     return zlyme_volume_durable(volume) ? 0 : -1;
 }
 
+static void daemon_commit_path(char *buf, size_t len) {
+    char dir[PATH_MAX];
+    daemon_dir(dir, sizeof(dir));
+    snprintf(buf, len, "%s/queue.commit", dir);
+}
+
+int daemon_publish_prepared(const queue_item *items, int count, const char *library, const char *volume) {
+    char commit[PATH_MAX];
+    char identity[65];
+    FILE *f;
+    daemon_commit_path(commit, sizeof(commit));
+    unlink(commit);
+    if (daemon_store_queue(items, count) != 0 || daemon_store_volume(library, volume) != 0)
+        return -1;
+    if (daemon_queue_identity(identity, sizeof(identity)) != 0)
+        return -1;
+    f = fopen(commit, "w");
+    if (!f)
+        return -1;
+    if (fprintf(f, "%s\t%s\n", identity, volume) < 0) {
+        fclose(f);
+        unlink(commit);
+        return -1;
+    }
+    if (fflush(f) != 0 || fsync(fileno(f)) != 0 || fclose(f) != 0) {
+        unlink(commit);
+        return -1;
+    }
+    return 0;
+}
+
+int daemon_commit_matches(const char *identity, const char *volume) {
+    char path[PATH_MAX];
+    char line[192];
+    char *tab;
+    FILE *f;
+    daemon_commit_path(path, sizeof(path));
+    f = fopen(path, "r");
+    if (!f || !fgets(line, sizeof(line), f)) {
+        if (f)
+            fclose(f);
+        return 0;
+    }
+    fclose(f);
+    tab = strchr(line, '\t');
+    if (!tab)
+        return 0;
+    *tab = '\0';
+    {
+        char *stored = tab + 1;
+        size_t n = strlen(stored);
+        while (n > 0 && (stored[n - 1] == '\n' || stored[n - 1] == '\r'))
+            stored[--n] = '\0';
+        return identity && volume && strcmp(line, identity) == 0 && strcmp(stored, volume) == 0;
+    }
+}
+
 int daemon_store_queue(const queue_item *items, int count) {
     char dir[PATH_MAX];
     char path[PATH_MAX];
@@ -773,6 +830,8 @@ void daemon_cleanup_all(void) {
     daemon_queue_path(path, sizeof(path));
     unlink(path);
     daemon_volume_path(path, sizeof(path));
+    unlink(path);
+    daemon_commit_path(path, sizeof(path));
     unlink(path);
     daemon_control_path(path, sizeof(path));
     unlink(path);

@@ -126,16 +126,13 @@ int main(int argc, char *argv[]) {
     }
     if (argc > 1 && strcmp(argv[1], "--libraries") == 0) {
         zlyme_strlist roots = {0};
-        if (zlyme_library_roots(&roots) != 0)
+        zlyme_strlist volumes = {0};
+        if (zlyme_library_snapshot(&roots, &volumes) != 0)
             return 1;
         for (int i = 0; i < roots.count; i++)
-            {
-                char volume[128];
-                if (zlyme_library_volume(roots.item[i], volume, sizeof(volume)) != 0)
-                    return 1;
-                printf("%s\t%s\n", roots.item[i], volume);
-            }
+            printf("%s\t%s\n", roots.item[i], volumes.item[i]);
         zlyme_strlist_free(&roots);
+        zlyme_strlist_free(&volumes);
         return 0;
     }
     if (argc > 2 && strcmp(argv[1], "--consoles") == 0) {
@@ -209,6 +206,7 @@ int main(int argc, char *argv[]) {
             return 1;
         }
         queue_init();
+        queue_hold_workers(true);
         count = scan_console_dirs(false, &dirs);
         if (count < 0) {
             queue_shutdown();
@@ -262,8 +260,11 @@ int main(int argc, char *argv[]) {
             long prev_size = -1;
             char *prev_queue = NULL;
             char prev_volume[PATH_MAX + 128];
+            char prev_commit[192];
             int had_volume = 0;
+            int had_commit = 0;
             prev_volume[0] = '\0';
+            prev_commit[0] = '\0';
             zlyme_daemon_dir(qpath, sizeof(qpath));
             snprintf(vpath, sizeof(vpath), "%s/queue.volume", qpath);
             snprintf(qpath + strlen(qpath), sizeof(qpath) - strlen(qpath), "/queue.json");
@@ -285,7 +286,18 @@ int main(int argc, char *argv[]) {
                 had_volume = 1;
             if (prev)
                 fclose(prev);
-            if (daemon_store_queue(items, count) != 0 || daemon_store_volume(argv[2], argv[6]) != 0) {
+            {
+                char cpath[PATH_MAX];
+                char dir[PATH_MAX];
+                zlyme_daemon_dir(dir, sizeof(dir));
+                snprintf(cpath, sizeof(cpath), "%s/queue.commit", dir);
+                prev = fopen(cpath, "r");
+                if (prev && fgets(prev_commit, sizeof(prev_commit), prev))
+                    had_commit = 1;
+                if (prev)
+                    fclose(prev);
+            }
+            if (daemon_publish_prepared(items, count, argv[2], argv[6]) != 0) {
                 if (prev_queue) {
                     FILE *restore = fopen(qpath, "wb");
                     if (restore) {
@@ -303,6 +315,21 @@ int main(int argc, char *argv[]) {
                     }
                 } else {
                     unlink(vpath);
+                }
+                {
+                    char cpath[PATH_MAX];
+                    char dir[PATH_MAX];
+                    zlyme_daemon_dir(dir, sizeof(dir));
+                    snprintf(cpath, sizeof(cpath), "%s/queue.commit", dir);
+                    if (had_commit) {
+                        FILE *restore = fopen(cpath, "w");
+                        if (restore) {
+                            fputs(prev_commit, restore);
+                            fclose(restore);
+                        }
+                    } else {
+                        unlink(cpath);
+                    }
                 }
                 free(prev_queue);
                 free(items);
@@ -347,7 +374,8 @@ int main(int argc, char *argv[]) {
         }
         snap = daemon_inspect_queue(items, QUEUE_MAX_ITEMS, &stats, NULL);
         if (snap != QUEUE_SNAP_OK || stats.pending <= 0 || argc < 4 ||
-            strcmp(argv[2], daemon_inspect_identity()) != 0) {
+            strcmp(argv[2], daemon_inspect_identity()) != 0 ||
+            !daemon_commit_matches(argv[2], argv[3])) {
             free(items);
             daemon_op_unlock(op);
             fputs("queue is not the approved snapshot\n", stderr);
