@@ -30,6 +30,10 @@ int daemon_store_volume(const char *library, const char *volume);
 int daemon_read_volume(char *library, size_t library_len, char *volume, size_t volume_len);
 int daemon_bind_path_volume(const char *rom_path);
 int daemon_path_volume_ok(const char *rom_path);
+int daemon_bind_session_volume(void);
+int daemon_session_volume(char *volume, size_t volume_len);
+int daemon_committed_state_ok(void);
+void daemon_cleanup_ipc(void);
 
 typedef enum {
     QUEUE_SNAP_OK = 0,

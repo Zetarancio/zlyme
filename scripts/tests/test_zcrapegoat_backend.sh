@@ -23,7 +23,7 @@ void run_app(void) {}
 EOF
 
 gcc -O2 -std=gnu11 -Wall -Wextra -Wno-unused-parameter \
-	-DPLATFORM_MY355 -DAP_ENABLE_CURL -DSCRAPEGOAT_HEADLESS \
+	-DPLATFORM_MY355 -DAP_ENABLE_CURL -DSCRAPEGOAT_HEADLESS -DZLYME_SCRAPEGOAT_FIXTURE \
 	-DZCRAPEGOAT_CREDENTIALS_HEADER=\"zlyme_credentials.h\" \
 	-I"$work" \
 	-I"$ROOT/package/system/zcrapegoat/src/src" \
@@ -89,11 +89,23 @@ console=$("$bin" --consoles "$lib" | awk -F '\t' 'NR==1 { print $2 }')
 grep -q '^prepared=1$' "$work/prepare.out" || fail "prepare count"
 "$bin" --queue-status > "$work/status.out" || fail "status after prepare"
 grep -q '^pending=1$' "$work/status.out" || fail "prepare did not leave the item pending"
+"$bin" --queue-restore > "$work/restore.out" || fail "restore lost committed ownership"
+grep -q '^restored=1$' "$work/restore.out" || fail "restore did not report success"
+grep -q '^volume=uuid-a$' "$work/restore.out" || fail "restore did not keep the session volume"
+[ -f "$qdir/queue.volume" ] || fail "restore deleted queue.volume"
+[ -f "$qdir/queue.commit" ] || fail "restore deleted queue.commit"
+"$bin" --queue-handoff-recover | grep -q '^recovered=1$' || fail "failed handoff lost committed ownership"
+[ -f "$qdir/queue.volume" ] || fail "failed handoff deleted queue.volume"
 grep -q '^failed=0$' "$work/status.out" || fail "prepare executed the queue"
 "$bin" --queue-items | grep -q 'pending' || fail "prepared item is not pending"
 [ ! -e "$dest" ] || fail "prepare wrote destination content"
 identity=$(sed -n 's/^identity=//p' "$work/prepare.out")
 [ -n "$identity" ] || fail "prepare identity missing"
+cp "$qdir/queue.commit" "$work/queue.commit.bak"
+rm -f "$qdir/queue.commit"
+"$bin" --queue-start "$identity" uuid-a >/dev/null 2>&1 && fail "start accepted a missing commit" || true
+"$bin" --queue-restore >/dev/null 2>&1 && fail "restore accepted a missing commit" || true
+mv "$work/queue.commit.bak" "$qdir/queue.commit"
 "$bin" --queue-prepare "$lib" "$console" artwork 0 uuid-b 0 - >/dev/null 2>&1 \
 	&& fail "replaced volume was accepted" || true
 "$bin" --queue-prepare "$lib" "$console" artwork 1 uuid-a 0 - >/dev/null 2>&1 \
@@ -108,7 +120,7 @@ SCREENSCRAPER_DEV_ID=fixture SCREENSCRAPER_DEV_PASSWORD=fixture \
 python3 "$ROOT/package/system/zcrapegoat/gen-credentials-header.py" \
 	"$work/zlyme_credentials.h" /dev/null
 gcc -O2 -std=gnu11 -Wall -Wextra -Wno-unused-parameter \
-	-DPLATFORM_MY355 -DAP_ENABLE_CURL -DSCRAPEGOAT_HEADLESS \
+	-DPLATFORM_MY355 -DAP_ENABLE_CURL -DSCRAPEGOAT_HEADLESS -DZLYME_SCRAPEGOAT_FIXTURE \
 	-DZCRAPEGOAT_CREDENTIALS_HEADER=\"zlyme_credentials.h\" \
 	-I"$work" \
 	-I"$ROOT/package/system/zcrapegoat/src/src" \
@@ -150,7 +162,12 @@ class H(http.server.BaseHTTPRequestHandler):
         pass
     def do_GET(self):
         delay = os.path.join(root, "delay")
-        if os.path.exists(delay):
+        hold = os.path.join(root, "hold")
+        if self.path.startswith("/media.png"):
+            open(os.path.join(root, "media-seen"), "w").write("1")
+            while os.path.exists(hold) and not os.path.exists(os.path.join(root, "release")):
+                time.sleep(0.05)
+        elif os.path.exists(delay):
             time.sleep(2)
         if self.path.startswith("/jeuInfos.php"):
             body = (
@@ -218,13 +235,23 @@ done
 [ "$owner" = idle ] || fail "stop did not complete"
 rm -f "$work/delay"
 
-# Replacement during transfer must not publish onto the new volume.
+# Replacement after the media request must not publish onto the new volume.
 rm -f "$dest" "$qdir/queue.json" "$qdir/queue.commit" "$qdir/queue.volume"
-: > "$work/delay"
+rm -f "$work/media-seen" "$work/release" "$work/hold"
+printf 'keep-me\n' > "$lib/Roms/Game Boy (GB)/unrelated.txt"
+: > "$work/hold"
 "$bin" --queue-prepare "$lib" "$console" artwork 0 uuid-a 0 - > "$work/prepare4.out" || fail "replace prepare failed"
 identity=$(sed -n 's/^identity=//p' "$work/prepare4.out")
 "$bin" --queue-start "$identity" uuid-a | grep -q '^started=1$' || fail "replace start failed"
+i=0
+while [ "$i" -lt 80 ] && [ ! -f "$work/media-seen" ]; do
+	i=$((i + 1))
+	sleep 0.05
+done
+[ -f "$work/media-seen" ] || fail "synthetic provider never received the media request"
 printf '%s\tuuid-b\n' "$lib" > "$work/volumes"
+printf '%s\tuuid-b\n' "$lib" > "$qdir/queue.volume"
+: > "$work/release"
 i=0
 while [ "$i" -lt 50 ]; do
 	"$bin" --queue-status > "$work/swap.out" || true
@@ -233,8 +260,44 @@ while [ "$i" -lt 50 ]; do
 	sleep 0.1
 done
 [ ! -e "$dest" ] || fail "replacement card received artwork"
+grep -q 'Library volume changed' "$qdir/queue.json" || fail "publication was not refused for the volume change"
+grep -qx 'keep-me' "$lib/Roms/Game Boy (GB)/unrelated.txt" || fail "unrelated destination file changed"
 "$bin" --queue-stop >/dev/null 2>&1 || true
 printf '%s\tuuid-a\n' "$lib" > "$work/volumes"
+rm -f "$work/hold" "$work/release" "$work/media-seen"
+
+# Production compile must ignore a fixture provider override.
+gcc -O2 -std=gnu11 -Wall -Wextra -Wno-unused-parameter \
+	-DPLATFORM_MY355 -DAP_ENABLE_CURL -DSCRAPEGOAT_HEADLESS \
+	-DZCRAPEGOAT_CREDENTIALS_HEADER=\"zlyme_credentials.h\" \
+	-I"$work" \
+	-I"$ROOT/package/system/zcrapegoat/src/src" \
+	-I"$ROOT/package/system/zcrapegoat/src/third_party/cJSON" \
+	-I"$ROOT/package/system/zcrapegoat/src/third_party/md5" \
+	-I"$ROOT/package/system/zcrapegoat/src/third_party/miniz" \
+	-I"$ROOT/package/system/zcrapegoat/src/third_party/stb" \
+	$(pkg-config --cflags sdl2 libcurl) \
+	-o "$work/zcrapegoat-prod" \
+	"$work/ui_stub.c" \
+	"$ROOT/package/system/zcrapegoat/src/src/main.c" \
+	"$ROOT/package/system/zcrapegoat/src/src/daemon.c" \
+	"$ROOT/package/system/zcrapegoat/src/src/queue.c" \
+	"$ROOT/package/system/zcrapegoat/src/src/device.c" \
+	"$ROOT/package/system/zcrapegoat/src/src/screenscraper.c" \
+	"$ROOT/package/system/zcrapegoat/src/src/systems.c" \
+	"$ROOT/package/system/zcrapegoat/src/src/cheats.c" \
+	"$ROOT/package/system/zcrapegoat/src/src/zlyme_paths.c" \
+	"$ROOT/package/system/zcrapegoat/src/third_party/cJSON/cJSON.c" \
+	"$ROOT/package/system/zcrapegoat/src/third_party/md5/md5.c" \
+	"$ROOT/package/system/zcrapegoat/src/third_party/miniz/miniz.c" \
+	"$ROOT/package/system/zcrapegoat/src/third_party/miniz/miniz_tdef.c" \
+	"$ROOT/package/system/zcrapegoat/src/third_party/miniz/miniz_tinfl.c" \
+	"$ROOT/package/system/zcrapegoat/src/third_party/miniz/miniz_zip.c" \
+	$(pkg-config --libs sdl2 libcurl) -lcrypto -lm -lpthread \
+	|| fail "production compile failed"
+if strings "$work/zcrapegoat-prod" | grep -q 'SCRAPEGOAT_API_BASE'; then
+	fail "production binary still reads SCRAPEGOAT_API_BASE"
+fi
 
 chmod 555 "$qdir"
 "$bin" --queue-prepare "$lib" "$console" artwork 0 uuid-a 1 "$identity" >/dev/null 2>&1 \

@@ -930,8 +930,17 @@ static void *manager_thread_fn(void *arg) {
     return NULL;
 }
 
+static bool bind_queue_volume(const char *rom_path) {
+    if (daemon_bind_path_volume(rom_path) != 0)
+        return false;
+    return daemon_bind_session_volume() == 0;
+}
+
 static void ensure_manager_started(void) {
     bool start_thread = false;
+
+    if (daemon_bind_session_volume() != 0)
+        return;
 
     pthread_mutex_lock(&g_mutex);
     if (!g_manager_started) {
@@ -1125,7 +1134,7 @@ static bool queue_add_artwork_internal(const rom_file *rom,
     set_dirty_locked();
     pthread_mutex_unlock(&g_mutex);
 
-    if (daemon_bind_path_volume(rom->path) != 0) {
+    if (!bind_queue_volume(rom->path)) {
         pthread_mutex_lock(&g_mutex);
         if (g_count > 0)
             g_count--;
@@ -1184,7 +1193,7 @@ static bool queue_add_cheat_internal(const rom_file *rom,
     set_dirty_locked();
     pthread_mutex_unlock(&g_mutex);
 
-    if (daemon_bind_path_volume(rom->path) != 0) {
+    if (!bind_queue_volume(rom->path)) {
         pthread_mutex_lock(&g_mutex);
         if (g_count > 0)
             g_count--;
@@ -1299,7 +1308,7 @@ static bool queue_add_manual_internal(const rom_file *rom,
     set_dirty_locked();
     pthread_mutex_unlock(&g_mutex);
 
-    if (daemon_bind_path_volume(rom->path) != 0) {
+    if (!bind_queue_volume(rom->path)) {
         pthread_mutex_lock(&g_mutex);
         if (g_count > 0)
             g_count--;

@@ -507,6 +507,10 @@ int daemon_store_volume(const char *library, const char *volume) {
     return 0;
 }
 
+static char g_session_library[PATH_MAX];
+static char g_session_volume[128];
+static int g_session_bound;
+
 int daemon_bind_path_volume(const char *rom_path) {
     const char *library = zlyme_library_of(rom_path);
     char live[128];
@@ -514,6 +518,8 @@ int daemon_bind_path_volume(const char *rom_path) {
     char stored[128];
     if (!library || !library[0] || zlyme_library_volume(library, live, sizeof(live)) != 0)
         return -1;
+    if (g_session_bound)
+        return strcmp(g_session_library, library) == 0 && strcmp(g_session_volume, live) == 0 ? 0 : -1;
     if (daemon_read_volume(stored_lib, sizeof(stored_lib), stored, sizeof(stored)) == 0) {
         if (strcmp(stored_lib, library) == 0 && strcmp(stored, live) == 0)
             return 0;
@@ -532,12 +538,38 @@ int daemon_bind_path_volume(const char *rom_path) {
     return daemon_store_volume(library, live);
 }
 
-int daemon_path_volume_ok(const char *rom_path) {
+int daemon_bind_session_volume(void) {
+    if (g_session_bound)
+        return 0;
+    if (daemon_read_volume(g_session_library, sizeof(g_session_library),
+                           g_session_volume, sizeof(g_session_volume)) != 0)
+        return -1;
+    g_session_bound = 1;
+    return 0;
+}
+
+int daemon_session_volume(char *volume, size_t volume_len) {
+    if (!g_session_bound || !volume || volume_len == 0)
+        return -1;
+    snprintf(volume, volume_len, "%s", g_session_volume);
+    return 0;
+}
+
+int daemon_committed_state_ok(void) {
     char library[PATH_MAX];
     char volume[128];
+    char identity[65];
     if (daemon_read_volume(library, sizeof(library), volume, sizeof(volume)) != 0)
         return 0;
-    return zlyme_path_volume_matches(rom_path, volume);
+    if (daemon_queue_identity(identity, sizeof(identity)) != 0)
+        return 0;
+    return daemon_commit_matches(identity, volume);
+}
+
+int daemon_path_volume_ok(const char *rom_path) {
+    if (!g_session_bound && daemon_bind_session_volume() != 0)
+        return 0;
+    return zlyme_path_volume_matches(rom_path, g_session_volume);
 }
 
 int daemon_read_volume(char *library, size_t library_len, char *volume, size_t volume_len) {
@@ -822,6 +854,17 @@ void daemon_cleanup(void) {
     unlink(path);
 }
 
+void daemon_cleanup_ipc(void) {
+    char path[PATH_MAX];
+
+    daemon_pid_path(path, sizeof(path));
+    unlink(path);
+    daemon_control_path(path, sizeof(path));
+    unlink(path);
+    daemon_settings_path(path, sizeof(path));
+    unlink(path);
+}
+
 void daemon_cleanup_all(void) {
     char path[PATH_MAX];
 
@@ -851,6 +894,24 @@ int daemon_launch(const queue_item *items, int count) {
         return -1;
     if (serialize_queue(qpath, items, count) != 0)
         return -1;
+    {
+        char library[PATH_MAX];
+        char volume[128];
+        char identity[65];
+        char commit[PATH_MAX];
+        FILE *f;
+        if (daemon_read_volume(library, sizeof(library), volume, sizeof(volume)) != 0 ||
+            daemon_queue_identity(identity, sizeof(identity)) != 0)
+            return -1;
+        daemon_commit_path(commit, sizeof(commit));
+        f = fopen(commit, "w");
+        if (!f || fprintf(f, "%s\t%s\n", identity, volume) < 0) {
+            if (f)
+                fclose(f);
+            return -1;
+        }
+        fclose(f);
+    }
 
     /* Remove a stale control command only while no daemon owns the queue. */
     char control_path[PATH_MAX];
@@ -1055,6 +1116,16 @@ int daemon_main(int ready_fd) {
     char qpath[PATH_MAX];
     daemon_queue_path(qpath, sizeof(qpath));
     int item_count = deserialize_queue(qpath, items, QUEUE_MAX_ITEMS);
+
+    if (daemon_bind_session_volume() != 0 || !daemon_committed_state_ok()) {
+        fprintf(stderr, "scrapegoat-daemon: committed queue state is not valid\n");
+        free(items);
+        systems_shutdown();
+        flock(lock_fd, LOCK_UN);
+        close(lock_fd);
+        daemon_report_ready(ready_fd, false);
+        return 1;
+    }
 
     if (item_count <= 0) {
         fprintf(stderr, "scrapegoat-daemon: no items to process\n");

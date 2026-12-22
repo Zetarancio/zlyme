@@ -644,6 +644,7 @@ static bool url_has_jpeg_suffix(const char *media_url) {
 }
 
 const char *ss_api_base(void) {
+#ifdef ZLYME_SCRAPEGOAT_FIXTURE
     const char *override = getenv("SCRAPEGOAT_API_BASE");
     if (override && strncmp(override, "http://127.0.0.1:", 17) == 0) {
         const char *port = override + 17;
@@ -654,6 +655,7 @@ const char *ss_api_base(void) {
                 return override;
         }
     }
+#endif
     return SS_API_BASE;
 }
 

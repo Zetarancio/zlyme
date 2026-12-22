@@ -404,6 +404,29 @@ int main(int argc, char *argv[]) {
         puts("started=1");
         return 0;
     }
+    if (argc > 1 && strcmp(argv[1], "--queue-restore") == 0) {
+        if (daemon_bind_session_volume() != 0 || !daemon_committed_state_ok()) {
+            fputs("saved queue ownership is not valid\n", stderr);
+            return 2;
+        }
+        daemon_cleanup_ipc();
+        {
+            char volume[128];
+            if (daemon_session_volume(volume, sizeof(volume)) == 0)
+                printf("volume=%s\n", volume);
+        }
+        puts("restored=1");
+        return 0;
+    }
+    if (argc > 1 && strcmp(argv[1], "--queue-handoff-recover") == 0) {
+        daemon_cleanup_ipc();
+        if (daemon_bind_session_volume() != 0 || !daemon_committed_state_ok()) {
+            fputs("saved queue ownership is not valid\n", stderr);
+            return 2;
+        }
+        puts("recovered=1");
+        return 0;
+    }
     if (argc > 1 && strcmp(argv[1], "--queue-items") == 0) {
         queue_item *items = calloc(QUEUE_MAX_ITEMS, sizeof(*items));
         queue_stats stats;
