@@ -31,7 +31,7 @@ std::string present_value_list(const std::vector<PresentItem>& rows, const std::
     for (const PresentItem& item : rows) {
         std::string value = item.detail;
         if (item.role == PresentRole::Choice)
-            value = "< " + item.detail + " >";
+            value = item.pending ? "< " + item.detail + " · unsaved >" : "< " + item.detail + " >";
         else if (item.role == PresentRole::Option)
             value = ">";
         std::string cls = "value-row";
@@ -39,6 +39,8 @@ std::string present_value_list(const std::vector<PresentItem>& rows, const std::
             cls += " selected";
         if (item.unavailable)
             cls += " unavailable";
+        if (item.pending)
+            cls += " pending";
         body += "<div class=\"" + cls + "\"><div class=\"value-label\">" + rml_text(item.title) +
                 "</div><div class=\"value-current\">" + rml_text(value) + "</div></div>";
     }

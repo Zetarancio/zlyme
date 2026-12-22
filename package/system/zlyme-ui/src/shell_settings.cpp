@@ -628,7 +628,7 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
                     known = true;
             }
             if (!known) {
-                labels.insert(labels.begin(), saved);
+                labels.insert(labels.begin(), saved + " · saved");
                 ids.insert(ids.begin(), saved);
                 selected = 0;
             }
@@ -847,8 +847,12 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
         }
         break;
     case SettingsActionKind::WifiSetCountry:
-        if (section == SettingsSection::WifiCountry &&
-            std::any_of(kCountries.begin(), kCountries.end(), [&](const auto& choice) { return choice.first == value; })) {
+        if (section == SettingsSection::WifiCountry && country_code(value)) {
+            const auto saved = country(cancel);
+            if (saved.empty())
+                return finish(SettingsOutcome::Failed, "Saved country is unreadable");
+            if (saved == value)
+                return finish(SettingsOutcome::Verified, "Saved country unchanged");
             const auto changed = command(kWifi, {"country", value}, cancel, 3500);
             if (country(cancel) == value) {
                 if (ok(changed))
@@ -860,8 +864,11 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
         break;
     case SettingsActionKind::AudioSetSink:
         if (section == SettingsSection::Audio && sink_id(value)) {
-            if (!sink_id(one_line(command(kAudio, {"get"}, cancel))))
+            const auto saved = one_line(command(kAudio, {"get"}, cancel));
+            if (!sink_id(saved))
                 return finish(SettingsOutcome::Failed, "Current sink preference is unreadable");
+            if (saved == value)
+                return finish(SettingsOutcome::Verified, "Saved audio preference unchanged");
             const auto changed = command(kAudio, {"set", value}, cancel, 3500);
             if (one_line(command(kAudio, {"get"}, cancel)) == value) {
                 if (ok(changed))
@@ -972,6 +979,8 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
             const auto current = one_line(command(kCtl, {"get", name}, cancel));
             if (current.empty())
                 return finish(SettingsOutcome::Failed, "Current system setting is unreadable");
+            if (current == next)
+                return finish(SettingsOutcome::Verified, "System setting unchanged");
             const auto changed = command(kCtl, {"set", name, next}, cancel);
             CommandResult applied;
             applied.started = true;
@@ -989,7 +998,7 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
             if (saved && ok(applied))
                 return finish(SettingsOutcome::Verified, "System setting verified");
             if (saved)
-                return finish(SettingsOutcome::Failed, "System setting was saved; runtime apply was not verified");
+                return finish(SettingsOutcome::Partial, "System setting was saved; runtime apply was not verified");
             return finish(SettingsOutcome::Failed, "System setting was not verified");
         }
         break;

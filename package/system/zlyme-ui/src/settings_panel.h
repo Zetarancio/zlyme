@@ -25,8 +25,10 @@ public:
     std::string markup() const;
     bool keyboard_active() const { return keyboard_.active(); }
     std::string keyboard_markup() const { return keyboard_.markup(); }
+    bool has_draft() const;
 #ifdef ZLYME_UI_HOST_TEST
     const SettingsResult* settled() const { return ready_ ? &view_ : nullptr; }
+    bool pending_draft() const { return has_draft(); }
 #endif
 
 private:

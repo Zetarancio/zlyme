@@ -91,6 +91,29 @@ void SettingsPanel::reveal() {
     window_ = std::clamp(window_, std::max(0, row_ - 4), row_);
 }
 
+bool SettingsPanel::has_draft() const {
+    if (!ready_)
+        return false;
+    for (std::size_t i = 0; i < drafts_.size() && i < view_.rows.size(); ++i) {
+        if (drafts_[i] >= 0 && drafts_[i] != view_.rows[i].choice)
+            return true;
+    }
+    return false;
+}
+
+void restore_drafts(SettingsResult* view, std::vector<int>* drafts) {
+    if (view == nullptr || drafts == nullptr)
+        return;
+    for (std::size_t i = 0; i < view->rows.size(); ++i) {
+        auto& row = view->rows[i];
+        if (row.form != SettingsForm::Value)
+            continue;
+        if (row.choice >= 0 && static_cast<std::size_t>(row.choice) < row.choice_ids.size())
+            row.action.value = row.choice_ids[static_cast<std::size_t>(row.choice)];
+    }
+    drafts->assign(view->rows.size(), -1);
+}
+
 bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
     if (category_ < 0)
         return false;
@@ -114,9 +137,15 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
         pending_ = {};
         return true;
     }
+    if (action == Action::Back && has_draft()) {
+        restore_drafts(&view_, &drafts_);
+        view_.message = "Unsaved change discarded";
+        return true;
+    }
     if (action == Action::Back && !parents_.empty()) {
         if (job_ && !job_->writing)
             cancel_.store(true);
+        restore_drafts(&view_, &drafts_);
         section_ = parents_.back().first;
         row_ = parents_.back().second;
         parents_.pop_back();
@@ -144,9 +173,11 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
         if (count < 1 || current < 0)
             return true;
         current = (current + (action == Action::Right ? 1 : -1) + count) % count;
-        drafts_[static_cast<std::size_t>(row_)] = current;
-        item.choice = current;
-        item.action.value = item.choice_ids[static_cast<std::size_t>(current)];
+        drafts_[static_cast<std::size_t>(row_)] = current == item.choice ? -1 : current;
+        if (drafts_[static_cast<std::size_t>(row_)] >= 0)
+            item.action.value = item.choice_ids[static_cast<std::size_t>(current)];
+        else if (item.choice >= 0 && static_cast<std::size_t>(item.choice) < item.choice_ids.size())
+            item.action.value = item.choice_ids[static_cast<std::size_t>(item.choice)];
         return true;
     }
     if (action == Action::Up || action == Action::Down) {
@@ -162,10 +193,15 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
         if (current < 0 || static_cast<std::size_t>(current) >= ids.size())
             return true;
         selected.value = ids[static_cast<std::size_t>(current)];
+        if (drafted < 0 || drafted == view_.rows[static_cast<std::size_t>(row_)].choice) {
+            view_.message = "Saved value unchanged";
+            return true;
+        }
     }
     if (view_.rows[static_cast<std::size_t>(row_)].form == SettingsForm::Status)
         return true;
     if (selected.kind == SettingsActionKind::Open) {
+        restore_drafts(&view_, &drafts_);
         parents_.emplace_back(section_, row_);
         section_ = selected.section;
         row_ = window_ = 0;
@@ -259,6 +295,7 @@ std::string SettingsPanel::markup() const {
             static_cast<std::size_t>(shown) < row.choices.size()) {
             item.detail = row.choices[static_cast<std::size_t>(shown)];
             item.role = PresentRole::Choice;
+            item.pending = shown != row.choice;
         } else if (row.form == SettingsForm::Submenu) {
             item.detail = row.detail;
             item.role = PresentRole::Option;
@@ -276,6 +313,8 @@ std::string SettingsPanel::markup() const {
     }
     if (!view_.message.empty())
         help = view_.message;
+    else if (has_draft())
+        help = "Unsaved. Confirm saves. Back restores the saved value.";
     return present_value_list(rows, help);
 }
 

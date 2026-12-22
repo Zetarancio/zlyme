@@ -15,6 +15,7 @@ struct PresentItem {
     std::string action;
     bool selected = false;
     bool unavailable = false;
+    bool pending = false;
     PresentRole role = PresentRole::Option;
 };
 
