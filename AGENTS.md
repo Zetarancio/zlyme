@@ -153,7 +153,7 @@ The review is one named diff. Cursor implements it with `.cursor/agents/zlyme-co
 
 Use a fresh reviewer context. Pass the baseline SHA, the current worktree state, and the review scope. Do not pass findings, rationale, a suggested fix, or a previous reviewer's verdict. A fresh context is not independent when the prompt already contains the conclusion. A fresh context that uses the same model is a separate context. It is not a second model. Report whether the reviewer ran. If it was unavailable, blocked, or not actually invoked, say so. Do not describe the change as independently reviewed.
 
-Verify an actionable finding against the source. Correct only a defect the task authorizes. Rerun the affected checks. The review cadence in `docs/AUDITING.md` is one comprehensive post-change review and one follow-up after a substantive correction. A serious confirmed finding is not waived silently. Deferral follows `docs/AUDITING.md`: an explicit decision and a recorded limitation.
+Verify an actionable finding against the source. Correct only a defect the task authorizes. Rerun the affected checks. The review cadence in `docs/AUDITING.md` is one comprehensive post-change review and one follow-up after a substantive correction. A maintainer-authorized large or high-risk task may add one final independent verification pass. A serious confirmed finding is not waived silently. Deferral follows `docs/AUDITING.md`: an explicit decision and a recorded limitation.
 
 Do not perform drive-by refactors.
 
