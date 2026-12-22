@@ -22,9 +22,11 @@ public:
     void enter(ControllerTool tool);
     void leave();
     void stop();
+    void set_output(bool present, int lx, int ly, int rx, int ry, bool malformed);
     bool pump(const std::function<void()>& wake);
     bool input(Action action, const std::function<void()>& wake);
     bool active() const { return tool_ != ControllerTool::None; }
+    bool busy() const { return thread_.joinable(); }
     ControllerTool tool() const { return tool_; }
     std::string title() const;
     std::string markup() const;
@@ -51,6 +53,7 @@ private:
         std::string message;
         bool writing = false;
     };
+    bool reap();
     void start_read(const std::function<void()>& wake);
     void start_deadzone_write(const std::function<void()>& wake);
     void note_range(int x, int y);
@@ -59,6 +62,8 @@ private:
     ControllerTool tool_ = ControllerTool::None;
     unsigned visit_ = 0;
     Sample sample_;
+    Sample output_;
+    bool output_set_ = false;
     bool right_ = false;
     int cal_step_ = 0;
     int x_min_ = 255, x_max_ = 0, y_min_ = 255, y_max_ = 0;

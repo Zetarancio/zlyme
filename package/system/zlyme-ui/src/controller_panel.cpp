@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <sstream>
 
 namespace zlyme {
@@ -15,9 +16,7 @@ namespace {
 
 constexpr int kStickMs = 1500;
 constexpr int kStaleMs = 600;
-constexpr int kPlot = 160;
-constexpr int kDot = 12;
-constexpr int kRadius = 68;
+// Plot size lives in shell.rcss. C++ places the dot as a percentage of that box.
 
 std::uint64_t now_ms() {
     return static_cast<std::uint64_t>(
@@ -30,20 +29,28 @@ bool command_complete(const CommandResult& result) {
            !result.wait_failed && !result.kill_failed;
 }
 
-int axis_of(int raw) {
+int raw_axis(int raw) {
     if (raw < 0)
         raw = 0;
     if (raw > 255)
         raw = 255;
-    return ((raw - 128) * 100) / 127;
+    return (raw * 200) / 255 - 100;
 }
 
-int plot_pos(int axis) {
-    int pos = (kPlot / 2) + (axis * kRadius) / 100 - (kDot / 2);
-    if (pos < 2)
-        pos = 2;
-    if (pos > kPlot - kDot - 2)
-        pos = kPlot - kDot - 2;
+int final_axis(int value) {
+    if (value < -32767)
+        value = -32767;
+    if (value > 32767)
+        value = 32767;
+    return (value * 100) / 32767;
+}
+
+int plot_percent(int axis) {
+    int pos = 50 + (axis * 40) / 100;
+    if (pos < 8)
+        pos = 8;
+    if (pos > 92)
+        pos = 92;
     return pos;
 }
 
@@ -52,13 +59,14 @@ std::string plot_markup(const char* id, int x, int y, int deadzone, bool live) {
     out << "<div class=\"stick-plot\" id=\"" << id << "\">";
     out << "<div class=\"stick-cross-h\"></div><div class=\"stick-cross-v\"></div>";
     if (deadzone > 0) {
-        const int size = std::max(8, (deadzone * kRadius * 2) / 100);
-        const int origin = (kPlot - size) / 2;
-        out << "<div class=\"stick-deadzone\" style=\"left: " << origin << "px; top: " << origin
-            << "px; width: " << size << "px; height: " << size << "px;\"></div>";
+        const int size = std::max(8, (deadzone * 80) / 100);
+        const int origin = (100 - size) / 2;
+        out << "<div class=\"stick-deadzone\" style=\"left: " << origin << "%; top: " << origin
+            << "%; width: " << size << "%; height: " << size << "%;\"></div>";
     }
     if (live)
-        out << "<div class=\"stick-dot\" style=\"left: " << plot_pos(x) << "px; top: " << plot_pos(y) << "px;\"></div>";
+        out << "<div class=\"stick-dot\" style=\"left: " << plot_percent(x) << "%; top: " << plot_percent(y)
+            << "%;\"></div>";
     out << "</div>";
     return out.str();
 }
@@ -104,6 +112,8 @@ ControllerPanel::~ControllerPanel() { stop(); }
 
 void ControllerPanel::enter(ControllerTool tool) {
     leave();
+    if (thread_.joinable() && job_ && job_->done.load())
+        reap();
     tool_ = tool;
     ++visit_;
     right_ = false;
@@ -118,19 +128,59 @@ void ControllerPanel::enter(ControllerTool tool) {
     sample_ = {};
 }
 
+bool ControllerPanel::reap() {
+    if (!thread_.joinable())
+        return true;
+    if (job_ && !job_->done.load())
+        return false;
+    thread_.join();
+    if (job_ && job_->writing && job_->dead_ok) {
+        saved_left_ = job_->dead_left;
+        saved_right_ = job_->dead_right;
+    }
+    job_.reset();
+    cancel_.store(false);
+    return true;
+}
+
 void ControllerPanel::leave() {
-    if (tool_ == ControllerTool::None && !job_)
+    if (tool_ == ControllerTool::None && !thread_.joinable())
         return;
     ++visit_;
+    if (!(job_ && job_->writing))
+        cancel_.store(true);
+    tool_ = ControllerTool::None;
+}
+
+void ControllerPanel::stop() {
+    leave();
     cancel_.store(true);
     if (thread_.joinable())
         thread_.join();
     job_.reset();
-    tool_ = ControllerTool::None;
     cancel_.store(false);
 }
 
-void ControllerPanel::stop() { leave(); }
+void ControllerPanel::set_output(bool present, int lx, int ly, int rx, int ry, bool malformed) {
+    output_set_ = true;
+    output_.at_ms = now_ms();
+    if (malformed) {
+        output_.state = StickRead::Malformed;
+        output_.message = "Final stick output is malformed";
+        return;
+    }
+    if (!present) {
+        output_.state = StickRead::Missing;
+        output_.message = "Final stick output unavailable";
+        return;
+    }
+    output_.xl = lx;
+    output_.yl = ly;
+    output_.xr = rx;
+    output_.yr = ry;
+    output_.state = StickRead::Live;
+    output_.message = "Final output";
+}
 
 void ControllerPanel::start_read(const std::function<void()>& wake) {
     auto job = std::make_shared<Job>();
@@ -159,21 +209,23 @@ void ControllerPanel::start_read(const std::function<void()>& wake) {
                 job->message = "Deadzone is unreadable";
             }
         }
-        const char* sticks[] = {helper.c_str(), "sticks", nullptr};
-        const CommandResult read = run_bounded(sticks, kStickMs, 128, cancel);
-        job->sample.at_ms = now_ms();
-        if (!command_complete(read)) {
-            job->sample.state = read.started ? ControllerPanel::StickRead::Failed : ControllerPanel::StickRead::Missing;
-            job->sample.message = "Stick reading failed";
-        } else if (read.status != 0 || read.output.empty()) {
-            job->sample.state = ControllerPanel::StickRead::Missing;
-            job->sample.message = "Stick test unavailable";
-        } else if (!parse_stick_sample(read.output, &job->sample.yl, &job->sample.xl, &job->sample.yr, &job->sample.xr)) {
-            job->sample.state = ControllerPanel::StickRead::Malformed;
-            job->sample.message = "Stick reading is malformed";
-        } else {
-            job->sample.state = ControllerPanel::StickRead::Live;
-            job->sample.message = "Live driver sample";
+        if (tool == ControllerTool::Calibrate) {
+            const char* sticks[] = {helper.c_str(), "sticks", nullptr};
+            const CommandResult read = run_bounded(sticks, kStickMs, 128, cancel);
+            job->sample.at_ms = now_ms();
+            if (!command_complete(read)) {
+                job->sample.state = read.started ? ControllerPanel::StickRead::Failed : ControllerPanel::StickRead::Missing;
+                job->sample.message = "Stick reading failed";
+            } else if (read.status != 0 || read.output.empty()) {
+                job->sample.state = ControllerPanel::StickRead::Missing;
+                job->sample.message = "Stick test unavailable";
+            } else if (!parse_stick_sample(read.output, &job->sample.yl, &job->sample.xl, &job->sample.yr, &job->sample.xr)) {
+                job->sample.state = ControllerPanel::StickRead::Malformed;
+                job->sample.message = "Stick reading is malformed";
+            } else {
+                job->sample.state = ControllerPanel::StickRead::Live;
+                job->sample.message = "Raw calibration sample";
+            }
         }
         job->done.store(true);
         wake();
@@ -244,12 +296,10 @@ void ControllerPanel::start_deadzone_write(const std::function<void()>& wake) {
 }
 
 bool ControllerPanel::pump(const std::function<void()>& wake) {
-    if (tool_ == ControllerTool::None)
-        return false;
     bool changed = false;
-    if (job_ && job_->done.load()) {
+    if (job_ && job_->done.load() && thread_.joinable()) {
         thread_.join();
-        if (job_->visit == visit_) {
+        if (job_->visit == visit_ && tool_ != ControllerTool::None) {
             if (job_->writing) {
                 message_ = job_->message;
                 if (job_->dead_ok) {
@@ -261,7 +311,8 @@ bool ControllerPanel::pump(const std::function<void()>& wake) {
                 const Sample previous = sample_;
                 const int previous_hits = center_hits_;
                 const int previous_xmin = x_min_;
-                sample_ = job_->sample;
+                if (tool_ == ControllerTool::Calibrate)
+                    sample_ = job_->sample;
                 if (tool_ == ControllerTool::Deadzone && !dead_ready_) {
                     dead_ready_ = job_->dead_ok;
                     if (job_->dead_ok) {
@@ -277,26 +328,51 @@ bool ControllerPanel::pump(const std::function<void()>& wake) {
                     const int y = right_ ? sample_.yr : sample_.yl;
                     if (cal_step_ == 0)
                         note_range(x, y);
-                    else if (std::abs(axis_of(x)) <= 12 && std::abs(axis_of(y)) <= 12)
-                        center_hits_ = std::min(center_hits_ + 1, 8);
-                    else
-                        center_hits_ = 0;
+                    else {
+                        const int cx = (x_min_ + x_max_) / 2;
+                        const int cy = (y_min_ + y_max_) / 2;
+                        if (std::abs(x - cx) <= 8 && std::abs(y - cy) <= 8)
+                            center_hits_ = std::min(center_hits_ + 1, 8);
+                        else
+                            center_hits_ = 0;
+                    }
                 }
                 if (previous.state != sample_.state || previous.xl != sample_.xl || previous.yl != sample_.yl ||
                     previous.xr != sample_.xr || previous.yr != sample_.yr || previous.message != sample_.message ||
                     previous_hits != center_hits_ || previous_xmin != x_min_)
                     changed = true;
             }
+        } else if (job_->writing && job_->dead_ok) {
+            saved_left_ = job_->dead_left;
+            saved_right_ = job_->dead_right;
         }
         job_.reset();
+        cancel_.store(false);
     }
-    if (sample_.state == ControllerPanel::StickRead::Live && now_ms() > sample_.at_ms + kStaleMs) {
+    if (tool_ == ControllerTool::None)
+        return changed;
+    if (tool_ == ControllerTool::Sticks || tool_ == ControllerTool::Deadzone) {
+        const bool show_output = tool_ == ControllerTool::Sticks || dead_ready_;
+        if (show_output && output_set_ &&
+            (output_.state != sample_.state || output_.xl != sample_.xl || output_.yl != sample_.yl ||
+             output_.xr != sample_.xr || output_.yr != sample_.yr || output_.message != sample_.message)) {
+            sample_ = output_;
+            changed = true;
+        }
+        if (sample_.state == StickRead::Live && output_set_ && now_ms() > output_.at_ms + kStaleMs) {
+            sample_.state = StickRead::Stale;
+            sample_.message = "Final stick output is stale";
+            changed = true;
+        }
+    } else if (sample_.state == ControllerPanel::StickRead::Live && now_ms() > sample_.at_ms + kStaleMs) {
         sample_.state = ControllerPanel::StickRead::Stale;
         sample_.message = "Stick reading is stale";
         changed = true;
     }
-    if (!job_ && tool_ != ControllerTool::None &&
+    if (!job_ && !thread_.joinable() && tool_ == ControllerTool::Calibrate &&
         (sample_.at_ms == 0 || now_ms() >= sample_.at_ms + 80))
+        start_read(wake);
+    if (!job_ && !thread_.joinable() && tool_ == ControllerTool::Deadzone && !dead_ready_)
         start_read(wake);
     return changed;
 }
@@ -316,15 +392,6 @@ bool ControllerPanel::input(Action action, const std::function<void()>& wake) {
     if (tool_ == ControllerTool::None)
         return false;
     if (action == Action::Back) {
-        if (job_ && job_->writing) {
-            if (thread_.joinable())
-                thread_.join();
-            if (job_->done.load() && job_->visit == visit_ && job_->dead_ok) {
-                saved_left_ = job_->dead_left;
-                saved_right_ = job_->dead_right;
-            }
-            job_.reset();
-        }
         leave();
         return true;
     }
@@ -387,12 +454,9 @@ bool ControllerPanel::input(Action action, const std::function<void()>& wake) {
             }
             if (job_ && job_->writing)
                 return true;
-            if (job_) {
-                cancel_.store(true);
-                if (thread_.joinable())
-                    thread_.join();
-                job_.reset();
-                cancel_.store(false);
+            if (thread_.joinable() && !reap()) {
+                message_ = "Finishing the previous controller command";
+                return true;
             }
             start_deadzone_write(wake);
             return true;
@@ -413,10 +477,11 @@ std::string ControllerPanel::title() const {
 
 std::string ControllerPanel::markup() const {
     const bool live = sample_.state == StickRead::Live;
-    const int lx = axis_of(sample_.xl);
-    const int ly = axis_of(sample_.yl);
-    const int rx = axis_of(sample_.xr);
-    const int ry = axis_of(sample_.yr);
+    const bool raw = tool_ == ControllerTool::Calibrate;
+    const int lx = raw ? raw_axis(sample_.xl) : final_axis(sample_.xl);
+    const int ly = raw ? raw_axis(sample_.yl) : final_axis(sample_.yl);
+    const int rx = raw ? raw_axis(sample_.xr) : final_axis(sample_.xr);
+    const int ry = raw ? raw_axis(sample_.yr) : final_axis(sample_.yr);
     std::string body = "<div class=\"stick-pair\">";
     if (tool_ == ControllerTool::Calibrate) {
         body += plot_markup("stick-plot-focus", right_ ? rx : lx, right_ ? ry : ly, 0, live);

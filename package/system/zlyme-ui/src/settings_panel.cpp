@@ -178,6 +178,7 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
             item.action.value = item.choice_ids[static_cast<std::size_t>(current)];
         else if (item.choice >= 0 && static_cast<std::size_t>(item.choice) < item.choice_ids.size())
             item.action.value = item.choice_ids[static_cast<std::size_t>(item.choice)];
+        view_.message.clear();
         return true;
     }
     if (action == Action::Up || action == Action::Down) {
@@ -311,10 +312,10 @@ std::string SettingsPanel::markup() const {
             help = row.detail;
         rows.push_back(std::move(item));
     }
-    if (!view_.message.empty())
-        help = view_.message;
-    else if (has_draft())
+    if (has_draft())
         help = "Unsaved. Confirm saves. Back restores the saved value.";
+    else if (!view_.message.empty())
+        help = view_.message;
     return present_value_list(rows, help);
 }
 
