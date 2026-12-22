@@ -315,6 +315,14 @@ Prepare, start and publication now carry the library volume from `library-volume
 
 `--queue-prepare` now leaves items pending. The earlier host observation that prepare produced a terminal error was the worker running before Start. Start against a local synthetic provider published artwork in the headless harness. That is not Flip scraping acceptance.
 
+## Restore keeps scrape volume identity, 2026-12-22
+
+Standalone restoration and failed handoff keep `queue.volume` until the resumed session binds that identity. Execution checks the bound session volume. A rewritten sidecar does not rebind an active session. These host results are not Flip acceptance.
+
+## Native Moonlight and Music Player workflows, 2026-12-22
+
+Native Moonlight can discover, add, pair and list applications through the existing client commands. Streaming still uses the supervised Moonlight session. Native Music Player starts `zlyme-music` against the existing Player engine. The standalone applications remain fallbacks. These host results are not Flip acceptance.
+
 ## 21A4 decisions
 
 These are recommendations. None is shipped, and none is implemented.
