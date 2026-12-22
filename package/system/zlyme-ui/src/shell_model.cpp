@@ -34,7 +34,7 @@ void note_navigation(bool* held, Screen screen, Action action) {
 bool settings_family(Screen screen) {
     return screen == Screen::Settings || screen == Screen::Appearance || screen == Screen::About ||
            screen == Screen::Storage || screen == Screen::Controllers || screen == Screen::ControllerValues ||
-           screen == Screen::SettingsPage;
+           screen == Screen::ControllerTool || screen == Screen::SettingsPage;
 }
 
 void remember_games(Model* model) {
@@ -362,11 +362,20 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
         return;
     }
     if (model->screen == Screen::Appearance || model->screen == Screen::About ||
-        model->screen == Screen::Storage || model->screen == Screen::ControllerValues) {
+        model->screen == Screen::Storage || model->screen == Screen::ControllerValues ||
+        model->screen == Screen::ControllerTool) {
+        if (model->screen == Screen::ControllerValues && model->list_count > 0) {
+            if (action == Action::Up && model->row > 0)
+                model->row -= 1;
+            else if (action == Action::Down && model->row + 1 < model->list_count)
+                model->row += 1;
+            reveal_selection(model);
+        }
         if (action == Action::Back) {
-            if (model->screen == Screen::ControllerValues) {
+            if (model->screen == Screen::ControllerValues || model->screen == Screen::ControllerTool) {
+                const int row = model->screen == Screen::ControllerValues ? 0 : model->row;
                 model->screen = Screen::Controllers;
-                model->row = 0;
+                model->row = row;
                 model->list_count = 7;
                 return;
             }

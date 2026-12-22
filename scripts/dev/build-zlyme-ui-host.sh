@@ -67,7 +67,7 @@ c++ -std=c++17 -Wall -Wextra -Werror $host_define -DRMLUI_SDL_VERSION_MAJOR=3 \
 	"$src/present.cpp" \
 	"$src/shell_tools.cpp" "$src/usb_panel.cpp" "$src/tool_menu.cpp" "$src/theme_loader.cpp" \
 	"$src/shell_appearance.cpp" "$src/appearance_panel.cpp" "$src/collection_store.cpp" \
-	"$src/overlays_panel.cpp" \
+	"$src/overlays_panel.cpp" "$src/controller_panel.cpp" \
 	"$rmlui/Backends/RmlUi_Platform_SDL.cpp" \
 	"$rmlui/Backends/RmlUi_Renderer_SDL.cpp" \
 	"$rmlui/Backends/RmlUi_Backend_SDL_SDLrenderer.cpp" \

@@ -554,14 +554,75 @@ body {
 
 .value-label {
 	left: 8px;
-	width: 300px;
+	width: 248px;
 	font-weight: bold;
 }
 
 .value-current {
 	right: 8px;
-	width: 220px;
+	width: 292px;
 	text-align: right;
+}
+
+.value-row.pending .value-current {
+	color: var(--color-hint);
+}
+
+.value-row.selected.pending .value-current {
+	color: var(--color-selected-text);
+}
+
+.stick-pair {
+	display: block;
+	width: 100%;
+	height: 188px;
+	text-align: center;
+}
+
+.stick-plot {
+	display: inline-block;
+	position: relative;
+	width: 160px;
+	height: 160px;
+	margin: 8px 18px;
+	border-width: 2px;
+	border-color: var(--color-muted);
+	border-radius: 80px;
+	background-color: var(--color-surface-raised);
+}
+
+.stick-cross-h, .stick-cross-v {
+	position: absolute;
+	background-color: var(--color-muted);
+}
+
+.stick-cross-h {
+	left: 12px;
+	top: 79px;
+	width: 136px;
+	height: 2px;
+}
+
+.stick-cross-v {
+	left: 79px;
+	top: 12px;
+	width: 2px;
+	height: 136px;
+}
+
+.stick-deadzone {
+	position: absolute;
+	border-width: 2px;
+	border-color: var(--color-selected);
+	border-radius: 80px;
+}
+
+.stick-dot {
+	position: absolute;
+	width: 12px;
+	height: 12px;
+	border-radius: 6px;
+	background-color: var(--color-text);
 }
 
 .help, .notice {
@@ -572,9 +633,9 @@ body {
 	padding: 0px 8px;
 	font-size: 16px;
 	line-height: 20px;
-	white-space: nowrap;
+	height: 40px;
+	white-space: normal;
 	overflow: hidden;
-	text-overflow: ellipsis;
 }
 
 .line {

@@ -17,6 +17,7 @@
 #include "appearance_panel.h"
 #include "theme_loader.h"
 #include "settings_panel.h"
+#include "controller_panel.h"
 #include "tool_menu.h"
 #include "overlays_panel.h"
 #include "present.h"
@@ -95,6 +96,8 @@ int rail_builds_now = -1;
 bool try_launch();
 std::string settings_rml();
 bool settings_action(Action action, StatusWorker* worker);
+bool controller_tool_action(Action action, StatusWorker* worker);
+bool open_controller_tool(int row);
 bool open_collection_entry();
 bool open_recent_entry();
 void start_quick(int row, int direction);
@@ -540,15 +543,21 @@ void apply_nav_action(Action action, StatusWorker* worker) {
         return;
     }
     if (content && model.screen == Screen::Controllers && action == Action::Confirm && model.row > 0) {
-        if (model.row == 2) {
-            session_error_text = "Calibration stays off until release and reclaim fail closed";
-        } else if (model.row == 5) {
+        if (open_controller_tool(model.row)) {
+            dirty = true;
+            return;
+        }
+        if (model.row == 5) {
             session_error_text = "Release is unavailable";
         } else if (controller_action_state != nullptr) {
             session_error_text = "Controller action pending";
         } else {
             request_controller_action(model.row, worker);
         }
+        dirty = true;
+        return;
+    }
+    if (content && controller_tool_action(action, worker)) {
         dirty = true;
         return;
     }
@@ -787,6 +796,7 @@ ControllersView controllers_cache;
 bool controllers_ready = false;
 bool controllers_visit = false;
 SettingsPanel settings_panel;
+ControllerPanel controller_panel;
 std::string hud_kind;
 std::string hud_value;
 int hud_percent = -1;
@@ -1153,6 +1163,7 @@ void stop_library() {
         controller_action_thread.join();
     controller_action_state.reset();
     settings_panel.stop();
+    controller_panel.stop();
 }
 
 bool command_complete(const CommandResult& result) {
@@ -1264,9 +1275,8 @@ std::string active_calibration_text(const std::string& body) {
         if (!flag)
             return {};
     }
-    return std::to_string(values[0]) + "/" + std::to_string(values[1]) + "/" + std::to_string(values[2]) + "/" +
-           std::to_string(values[3]) + " " + std::to_string(values[4]) + "/" + std::to_string(values[5]) + "/" +
-           std::to_string(values[6]) + "/" + std::to_string(values[7]);
+    return "X " + std::to_string(values[0]) + "-" + std::to_string(values[3]) + "  Y " +
+           std::to_string(values[4]) + "-" + std::to_string(values[7]);
 }
 
 bool parse_deadzone_value(const std::string& text, std::string* out) {
@@ -1419,6 +1429,12 @@ void take_controllers() {
         std::lock_guard<std::mutex> lock(controllers_state->mu);
         controllers_cache = controllers_state->view;
         controllers_ready = true;
+        if (model.screen == Screen::ControllerValues) {
+            int count = controllers_cache.input_ok ? 3 : 1;
+            count += controllers_cache.cal_ok ? 6 : 1;
+            model.list_count = count;
+            reveal_selection(&model);
+        }
     }
     if (controllers_thread.joinable())
         controllers_thread.join();
@@ -4221,6 +4237,33 @@ bool settings_action(Action action, StatusWorker* worker) {
     return settings_panel.input(action, [event_type] { wake_shell(event_type); });
 }
 
+bool open_controller_tool(int row) {
+    if (row == 1)
+        controller_panel.enter(ControllerTool::Sticks);
+    else if (row == 2)
+        controller_panel.enter(ControllerTool::Calibrate);
+    else if (row == 3)
+        controller_panel.enter(ControllerTool::Deadzone);
+    else
+        return false;
+    model.screen = Screen::ControllerTool;
+    model.list_count = 0;
+    return true;
+}
+
+bool controller_tool_action(Action action, StatusWorker* worker) {
+    if (model.screen != Screen::ControllerTool)
+        return false;
+    const auto event_type = worker ? worker->event_type() : 0;
+    if (!controller_panel.input(action, [event_type] { wake_shell(event_type); }))
+        return false;
+    if (controller_panel.done()) {
+        model.screen = Screen::Controllers;
+        model.list_count = 7;
+    }
+    return true;
+}
+
 bool try_launch() {
     std::lock_guard<std::mutex> lock(library_mu);
     const GameRow* game = selected_game();
@@ -4731,7 +4774,7 @@ void show_screen(Rml::ElementDocument* document) {
     page("about", model.screen == Screen::About);
     page("storage", model.screen == Screen::Storage);
     page("controllers", model.screen == Screen::Controllers);
-    page("controller-values", model.screen == Screen::ControllerValues);
+    page("controller-values", model.screen == Screen::ControllerValues || model.screen == Screen::ControllerTool);
     if (Rml::Element* error = document->GetElementById("session-error")) {
         const bool power = power_ask != PowerAsk::None;
         error->SetClass("hidden", session_error_text.empty() && !power);
@@ -4753,12 +4796,14 @@ void show_screen(Rml::ElementDocument* document) {
                                   model.screen == Screen::About || model.screen == Screen::Storage ||
                                   model.screen == Screen::Controllers ||
                                   model.screen == Screen::ControllerValues ||
+                                  model.screen == Screen::ControllerTool ||
                                   model.screen == Screen::SettingsPage;
     const bool rail = model.focus == Focus::Rail;
     const bool wide = model.screen == Screen::Settings || model.screen == Screen::SettingsPage ||
                       model.screen == Screen::Appearance || model.screen == Screen::About ||
                       model.screen == Screen::Storage || model.screen == Screen::Controllers ||
-                      model.screen == Screen::ControllerValues || model.screen == Screen::Tools ||
+                      model.screen == Screen::ControllerValues || model.screen == Screen::ControllerTool ||
+                      model.screen == Screen::Tools ||
                       model.screen == Screen::Overlays;
     if (Rml::Element* stage = document->GetElementById("stage")) {
         stage->SetClass("rail-focus", rail);
@@ -4833,6 +4878,8 @@ void show_screen(Rml::ElementDocument* document) {
         heading = "Controllers";
     else if (model.screen == Screen::ControllerValues)
         heading = "Values";
+    else if (model.screen == Screen::ControllerTool)
+        heading = controller_panel.title();
     else if (model.screen == Screen::Status)
         heading = "Status";
     else if (model.screen == Screen::Home)
@@ -4926,8 +4973,12 @@ void show_screen(Rml::ElementDocument* document) {
         body->SetInnerRML(storage_rml());
     if (Rml::Element* body = document->GetElementById("controllers-body"))
         body->SetInnerRML(controller_menu_rml());
-    if (Rml::Element* body = document->GetElementById("controller-values-body"))
-        body->SetInnerRML(controllers_rml());
+    if (Rml::Element* body = document->GetElementById("controller-values-body")) {
+        if (model.screen == Screen::ControllerTool)
+            body->SetInnerRML(controller_panel.markup());
+        else
+            body->SetInnerRML(controllers_rml());
+    }
     // Quick Menu shows its own level feedback. Do not retain a hardware HUD
     // when the user enters Quick before the notice expires.
     if (model.screen == Screen::Quick) {
@@ -5095,6 +5146,8 @@ const char* screen_name() {
         return "controllers";
     if (model.screen == Screen::ControllerValues)
         return "values";
+    if (model.screen == Screen::ControllerTool)
+        return "controller-tool";
     return "home";
 }
 
@@ -5103,9 +5156,9 @@ std::string controller_menu_rml() {
                            "Reclaim built-in"};
     const char* help[] = {
         "Saved file and active calibration.",
-        "Reads the driver. No plot is drawn until that read exists.",
-        "Blocked until pad release and reclaim fail closed.",
-        "Saved deadzone and the active sysfs value.",
+        "Live left and right stick plots from the driver.",
+        "Range and center preview. Save stays unavailable.",
+        "Deadzone preview. Confirm saves. Back restores.",
         "Saved strength and a hardware test.",
         "Unavailable until reclaim can recover the shell pad.",
         "Return the built-in pad to the shell."
@@ -5114,11 +5167,11 @@ std::string controller_menu_rml() {
     for (int i = 0; i < 7; ++i) {
         PresentItem item;
         item.title = names[i];
-        item.detail = i == 2 || i == 5 ? "Unavailable" : ">";
-        item.role = i == 2 || i == 5 ? PresentRole::Status : PresentRole::Option;
+        item.detail = i == 5 ? "Unavailable" : ">";
+        item.role = i == 5 ? PresentRole::Status : PresentRole::Option;
         item.selected = model.row == i;
-        item.unavailable = i == 2 || i == 5;
-        item.action = i == 2 ? "calibration-blocked" : i == 5 ? "release-blocked" : "controller";
+        item.unavailable = i == 5;
+        item.action = i == 2 ? "calibration-preview" : i == 5 ? "release-blocked" : "controller";
         rows.push_back(item);
     }
     const std::string hint = model.row >= 0 && model.row < 7 ? help[model.row] : "";
@@ -5151,11 +5204,23 @@ std::string controllers_rml() {
     else {
         const std::string left_active = controllers_cache.left_active.empty() ? "unreadable" : controllers_cache.left_active;
         const std::string right_active = controllers_cache.right_active.empty() ? "unreadable" : controllers_cache.right_active;
-        add("Left", controllers_cache.left_file + " · active " + left_active, false);
-        add("Right", controllers_cache.right_file + " · active " + right_active, false);
-        add("Deadzone", controllers_cache.deadzone_left + " / " + controllers_cache.deadzone_right, false);
+        add("Left file", controllers_cache.left_file, false);
+        add("Left active", left_active, left_active == "unreadable");
+        add("Right file", controllers_cache.right_file, false);
+        add("Right active", right_active, right_active == "unreadable");
+        add("Left deadzone", controllers_cache.deadzone_left + "%", false);
+        add("Right deadzone", controllers_cache.deadzone_right + "%", false);
     }
-    return present_value_list(rows, "Saved file and active value. Capture is not available.");
+    std::vector<PresentItem> visible;
+    const int last = model.window + 7;
+    for (int i = model.window; i < static_cast<int>(rows.size()) && i < last; ++i) {
+        rows[static_cast<std::size_t>(i)].selected = i == model.row;
+        visible.push_back(rows[static_cast<std::size_t>(i)]);
+    }
+    std::string help = "Saved file and active value. Capture is not available.";
+    if (model.row >= 0 && static_cast<std::size_t>(model.row) < rows.size())
+        help = rows[static_cast<std::size_t>(model.row)].title + ": " + rows[static_cast<std::size_t>(model.row)].detail;
+    return present_value_list(visible, help);
 }
 
 std::string storage_rml() {
@@ -5288,9 +5353,16 @@ bool script_matches(const std::string& cond) {
         const auto* state = settings_panel.settled();
         return state && ((value == "verified" && state->outcome == SettingsOutcome::Verified) ||
                          (value == "read" && state->outcome == SettingsOutcome::Read) ||
+                         (value == "partial" && state->outcome == SettingsOutcome::Partial) ||
                          (value == "failed" && (state->outcome == SettingsOutcome::Failed ||
                                                 state->outcome == SettingsOutcome::Partial)));
     }
+    if (key == "settings-draft") {
+        const bool pending = settings_panel.pending_draft();
+        return (value == "1" && pending) || (value == "0" && !pending);
+    }
+    if (key == "sticks")
+        return controller_panel.active() && controller_panel.host_state() == value;
     if (key == "usb" && usb_panel) {
         const auto& usb = usb_panel->status();
         return (value == "off" && usb.state == UsbState::Off) ||
@@ -6176,6 +6248,13 @@ int shell_main(int argc, char** argv) {
                 request_controllers(&worker);
             }
             controllers_visit = model.screen == Screen::ControllerValues;
+            if (model.screen == Screen::ControllerTool) {
+                if (controller_panel.pump([type = worker.event_type()] { wake_shell(type); }))
+                    dirty = true;
+            } else if (controller_panel.active() &&
+                       !(model.screen == Screen::Quick && model.quick_from == Screen::ControllerTool)) {
+                controller_panel.leave();
+            }
             if (hud_until != 0 && SDL_GetTicks() >= hud_until) {
                 hud_until = 0;
                 hud_kind.clear();
@@ -6347,6 +6426,11 @@ int shell_main(int argc, char** argv) {
                 frame_ok = present(true, host_shot_path, &captured, &err) && captured;
                 if (frame_ok)
                     host_shot_path.clear();
+                else {
+                    std::cerr << "zlyme-ui: " << (err.empty() ? "screenshot was not written" : err) << '\n';
+                    status = 1;
+                    break;
+                }
             } else
 #endif
 #ifdef ZLYME_UI_HOST_TEST
@@ -6467,13 +6551,16 @@ int shell_main(int argc, char** argv) {
             // Event type 0 cannot wake the wait. A minute deadline must not
             // hide that poll, or a scan that finished without an event.
             const bool playlist_ready_wait = playlist_state != nullptr || playlist_obsolete_state != nullptr;
-            const bool controllers_wait = controllers_state != nullptr || controller_action_state != nullptr;
+            const bool controllers_wait = controllers_state != nullptr || controller_action_state != nullptr ||
+                                          model.screen == Screen::ControllerTool;
             const bool poll = worker.event_type() == 0 || worker.busy() || library_scanning.load() ||
                               library_refresh.load() || scan_ready || playlist_ready_wait || controllers_wait ||
                               quick_expect.load() || pico_expect.load() ||
                               stick_nav.held != zlyme::StickAction::None;
             if (poll && (wait < 0 || wait > 50))
                 wait = 50;
+            if (model.screen == Screen::ControllerTool && (wait < 0 || wait > 80))
+                wait = 80;
             if (!osd_watch_live && (wait < 0 || wait > 100))
                 wait = 100;
 #ifdef ZLYME_UI_HOST_TEST

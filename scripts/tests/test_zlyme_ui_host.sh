@@ -80,6 +80,8 @@ printf '%s\n' 'active-deadzone-right'
 printf '%s\n' '8'
 EOF
 chmod +x "$work/zlyme-audio" "$work/zlyme-brightness" "$work/zlyme-input" "$work/zlyme-gamepad-cal"
+# The first fake still prints a show record for any verb. Later controller
+# graphics tests install a dispatcher that answers sticks and deadzone.
 PATH="$work:$PATH" \
 	ZLYME_UI_TOOL_ROOT="$work" \
 	ZLYME_SYSTEMS_DIR="$ROOT/package/system/zlyme-systems" \
@@ -4180,6 +4182,301 @@ print("hud-quick elapsed_ms", elapsed)
 if elapsed >= 1400:
     raise SystemExit("elapsed %d ms" % elapsed)
 PY
+
+# Settings drafts, country preservation, and controller graphics.
+mkdir -p "$work/set-card/Roms/Game Boy (GB)"
+printf 'rom\n' > "$work/set-card/Roms/Game Boy (GB)/a.gb"
+printf '%s\n' "$work/set-card" > "$work/set-libs"
+printf '%s\n' 1 > "$work/set-gen"
+printf '%s\t%s\n' "$work/set-card" uuid-set > "$work/set-vol"
+cat > "$work/zlyme-ctl" << 'EOF'
+#!/bin/sh
+if [ "$1" = get ]; then
+	if [ -f "$0.fail-$2" ]; then
+		exit 1
+	fi
+	if [ -f "$0.$2" ]; then
+		cat "$0.$2"
+		exit 0
+	fi
+	printf '%s\n' off
+	exit 0
+fi
+if [ "$1" = set ]; then
+	printf '%s\n' "$2=$3" >> "$0.writes"
+	if [ -f "$0.fail-set-$2" ]; then
+		exit 1
+	fi
+	printf '%s\n' "$3" > "$0.$2"
+	exit 0
+fi
+if [ "$1" = apply-led ] || [ "$1" = apply-zram ] || [ "$1" = apply-logs ]; then
+	if [ -f "$0.fail-$1" ]; then
+		exit 1
+	fi
+	exit 0
+fi
+exit 1
+EOF
+printf '%s\n' off > "$work/zlyme-ctl.hdmi"
+printf '%s\n' battery > "$work/zlyme-ctl.led"
+printf '%s\n' off > "$work/zlyme-ctl.zram"
+printf '%s\n' off > "$work/zlyme-ctl.logs"
+cat > "$work/zlyme-wifi" << 'EOF'
+#!/bin/sh
+case "$1" in
+link) printf 'wifi=disconnected\n' ;;
+country)
+	if [ -n "${2:-}" ]; then
+		printf '%s\n' "$2" >> "$0.writes"
+		printf '%s\n' "$2" > "$0.code"
+		printf '%s\n' "$2"
+	else
+		cat "$0.code" 2>/dev/null || printf 'FR\n'
+	fi ;;
+profiles) printf 'network id / ssid / bssid / flags\n' ;;
+status) printf 'wpa_state=DISCONNECTED\n' ;;
+*) exit 1 ;;
+esac
+EOF
+printf '%s\n' FR > "$work/zlyme-wifi.code"
+chmod 0755 "$work/zlyme-ctl" "$work/zlyme-wifi"
+cat > "$work/settings-draft.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key down
+key right
+key down
+key down
+key down
+key down
+key down
+key down
+wait screen=settings row=6
+key confirm
+wait settings=System
+shot $visual_dir/settings-hdmi-saved.png
+key down
+key down
+key down
+key right
+wait settings-draft=1
+shot $visual_dir/settings-hdmi-draft.png
+key confirm
+wait settings-result=verified
+wait settings-draft=0
+key confirm
+wait settings-draft=0
+key right
+wait settings-draft=1
+key back
+wait settings-draft=0
+shot $visual_dir/settings-hdmi-cancelled.png
+key back
+wait screen=settings row=6
+key down
+key confirm
+wait settings=Update
+key back
+wait screen=settings row=7
+key up
+key up
+key up
+key confirm
+wait settings=Network
+key confirm
+wait settings=Wi-Fi networks
+key down
+key confirm
+wait settings=Wi-Fi country
+shot $visual_dir/settings-country-fr.png
+key confirm
+wait settings-draft=0
+key right
+key right
+wait settings-draft=1
+key confirm
+wait settings-result=verified
+key back
+wait settings=Wi-Fi networks
+key back
+wait settings=Network
+key back
+wait screen=settings row=4
+key down
+key down
+key confirm
+wait settings=System
+key back
+wait screen=settings row=6
+shell touch "$work/zlyme-ctl.fail-hdmi"
+key confirm
+wait settings=System
+shot $visual_dir/settings-hdmi-unavailable.png
+key back
+wait screen=settings row=6
+shell rm -f "$work/zlyme-ctl.fail-hdmi"
+key confirm
+wait settings=System
+shell touch "$work/zlyme-ctl.fail-apply-led"
+key down
+key down
+key down
+key down
+key right
+key confirm
+wait settings-result=partial
+shot $visual_dir/settings-led-partial.png
+quit
+EOF
+run_script settings-draft "$work/set-card" "$work/set-libs" "$work/set-gen" "$work/set-vol" "$work/settings-draft.txt" key
+[ "$(grep -c '^hdmi=' "$work/zlyme-ctl.writes")" -eq 1 ] || fail "unchanged HDMI Confirm wrote again"
+grep -qx on "$work/zlyme-ctl.hdmi" || fail "HDMI draft was not committed"
+[ ! -f "$work/zlyme-wifi.writes" ] || [ "$(wc -l < "$work/zlyme-wifi.writes")" -eq 1 ] || fail "country Confirm wrote more than the changed code"
+grep -qx US "$work/zlyme-wifi.code" || fail "saved FR country was not preserved until a listed code was chosen"
+[ -s "$visual_dir/settings-hdmi-saved.png" ] || fail "HDMI saved screenshot missing"
+[ -s "$visual_dir/settings-hdmi-draft.png" ] || fail "HDMI draft screenshot missing"
+[ -s "$visual_dir/settings-country-fr.png" ] || fail "saved FR country screenshot missing"
+
+cat > "$work/zlyme-gamepad-cal" << 'EOF'
+#!/bin/sh
+case "$1" in
+sticks)
+	if [ -f "$0.mode" ]; then
+		mode=$(cat "$0.mode")
+		case "$mode" in
+		missing) echo 'stick test unavailable' >&2; exit 1 ;;
+		malformed) printf '%s\n' 'not-a-sample'; exit 0 ;;
+		failed) exit 1 ;;
+		live) printf '%s\n' 'YL=128 XL=220 YR=30 XR=128'; exit 0 ;;
+		range) printf '%s\n' 'YL=10 XL=10 YR=128 XR=128'; exit 0 ;;
+		center) printf '%s\n' 'YL=128 XL=128 YR=128 XR=128'; exit 0 ;;
+		esac
+	fi
+	printf '%s\n' 'YL=128 XL=200 YR=40 XR=128'
+	exit 0 ;;
+deadzone)
+	if [ -f "$0.dz" ]; then cat "$0.dz"; else printf '%s\n' '8 8'; fi
+	exit 0 ;;
+set-deadzone)
+	printf '%s %s\n' "$2" "$3" > "$0.dz"
+	exit 0 ;;
+show)
+	printf '%s\n' 'driver /sys/bus/serial/drivers/miyoo-flip-gamepad/0'
+	printf '%s\n' 'persistent-left /tmp/joypad.config'
+	printf '%s\n' 'x_min=2'
+	printf '%s\n' 'x_max=223'
+	printf '%s\n' 'y_min=25'
+	printf '%s\n' 'y_max=239'
+	printf '%s\n' 'x_zero=103'
+	printf '%s\n' 'y_zero=139'
+	printf '%s\n' 'active-left'
+	printf '%s\n' 'x_min=2'
+	printf '%s\n' 'x_saved_zero=103'
+	printf '%s\n' 'x_runtime_zero=103'
+	printf '%s\n' 'x_max=223'
+	printf '%s\n' 'x_source=saved'
+	printf '%s\n' 'y_min=25'
+	printf '%s\n' 'y_saved_zero=139'
+	printf '%s\n' 'y_runtime_zero=139'
+	printf '%s\n' 'y_max=239'
+	printf '%s\n' 'y_source=saved'
+	printf '%s\n' 'persistent-right /tmp/joypad_right.config'
+	printf '%s\n' '(none)'
+	printf '%s\n' 'active-right'
+	printf '%s\n' 'x_min=17'
+	printf '%s\n' 'x_saved_zero=112'
+	printf '%s\n' 'x_runtime_zero=112'
+	printf '%s\n' 'x_max=203'
+	printf '%s\n' 'x_source=runtime'
+	printf '%s\n' 'y_min=49'
+	printf '%s\n' 'y_saved_zero=138'
+	printf '%s\n' 'y_runtime_zero=138'
+	printf '%s\n' 'y_max=226'
+	printf '%s\n' 'y_source=runtime'
+	printf '%s\n' 'persistent-deadzone /tmp/deadzone.config'
+	if [ -f "$0.dz" ]; then
+		printf 'left=%s\n' "$(cut -d ' ' -f 1 "$0.dz")"
+		printf 'right=%s\n' "$(cut -d ' ' -f 2 "$0.dz")"
+	else
+		printf '%s\n' '(none)'
+	fi
+	printf '%s\n' 'active-deadzone-left'
+	if [ -f "$0.dz" ]; then cut -d ' ' -f 1 "$0.dz"; else printf '%s\n' 8; fi
+	printf '%s\n' 'active-deadzone-right'
+	if [ -f "$0.dz" ]; then cut -d ' ' -f 2 "$0.dz"; else printf '%s\n' 8; fi
+	exit 0 ;;
+esac
+exit 1
+EOF
+chmod 0755 "$work/zlyme-gamepad-cal"
+printf '%s\n' live > "$work/zlyme-gamepad-cal.mode"
+cat > "$work/zlyme-input" << 'EOF'
+#!/bin/sh
+printf '%s\n' 'manage=1 builtin=virtual devices=composite0'
+EOF
+chmod 0755 "$work/zlyme-input"
+cat > "$work/controllers-graphics.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key down
+key right
+wait screen=settings focus=content
+key down
+key down
+key down
+wait screen=settings row=3
+key confirm
+wait screen=controllers
+shot $visual_dir/controllers-graphics-list.png
+key confirm
+wait screen=values
+shot $visual_dir/controllers-graphics-values.png
+key back
+wait screen=controllers
+key down
+key confirm
+wait screen=controller-tool sticks=live
+shot $visual_dir/controllers-sticks.png
+key back
+wait screen=controllers
+shell printf '%s\n' range > "$work/zlyme-gamepad-cal.mode"
+key down
+key confirm
+wait screen=controller-tool
+shot $visual_dir/controllers-calibrate-range.png
+key confirm
+shell printf '%s\n' center > "$work/zlyme-gamepad-cal.mode"
+shot $visual_dir/controllers-calibrate-center.png
+key confirm
+key back
+wait screen=controllers
+key down
+key confirm
+wait screen=controller-tool sticks=live
+shot $visual_dir/controllers-deadzone.png
+key right
+key confirm
+key back
+wait screen=controllers
+shell printf '%s\n' malformed > "$work/zlyme-gamepad-cal.mode"
+key up
+key up
+key confirm
+wait screen=controller-tool sticks=malformed
+shot $visual_dir/controllers-sticks-malformed.png
+key back
+wait screen=controllers
+quit
+EOF
+run_script controllers-graphics "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/controllers-graphics.txt" key
+[ -s "$visual_dir/controllers-sticks.png" ] || fail "live dual-stick screenshot missing"
+[ -s "$visual_dir/controllers-calibrate-range.png" ] || fail "calibration range screenshot missing"
+[ -s "$visual_dir/controllers-deadzone.png" ] || fail "deadzone screenshot missing"
+[ -s "$visual_dir/controllers-graphics-values.png" ] || fail "values screenshot missing"
+[ ! -f "$work/joypad.config" ] || fail "calibration preview wrote a persistent file"
 
 correction_batch
 feature_batch

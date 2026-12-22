@@ -23,6 +23,7 @@ enum class Screen {
     Storage,
     Controllers,
     ControllerValues,
+    ControllerTool,
     Tools,
     SettingsPage,
     Search,
