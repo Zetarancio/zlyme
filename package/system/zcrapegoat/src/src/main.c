@@ -149,14 +149,20 @@ int main(int argc, char *argv[]) {
         int count;
         int added = 0;
         int force = strcmp(argv[5], "1") == 0;
-        if (daemon_probe_owner() == DAEMON_OWNER_RUNNING) {
-            fputs("queue owner is running\n", stderr);
+        if (daemon_probe_owner() != DAEMON_OWNER_IDLE) {
+            fputs("queue owner is not idle\n", stderr);
             return 2;
         }
         if (systems_init() != 0)
             return 1;
         queue_init();
         count = scan_console_dirs(false, &dirs);
+        if (count < 0) {
+            queue_shutdown();
+            systems_shutdown();
+            fputs("console scan failed\n", stderr);
+            return 1;
+        }
         for (int i = 0; i < count; i++) {
             const char *owner = zlyme_library_of(dirs[i].path);
             if (owner && strcmp(owner, argv[2]) == 0 && strcmp(dirs[i].path, argv[3]) == 0)
@@ -213,9 +219,9 @@ int main(int argc, char *argv[]) {
         queue_snap_state snap;
         if (!items)
             return 1;
-        if (daemon_probe_owner() == DAEMON_OWNER_RUNNING) {
+        if (daemon_probe_owner() != DAEMON_OWNER_IDLE) {
             free(items);
-            fputs("queue owner is running\n", stderr);
+            fputs("queue owner is not idle\n", stderr);
             return 2;
         }
         snap = daemon_inspect_queue(items, QUEUE_MAX_ITEMS, &stats, NULL);

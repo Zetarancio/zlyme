@@ -210,7 +210,8 @@ bool ScrapePanel::pump(const std::function<void()>& wake) {
     if (job_ && job_->done.load() && thread_.joinable()) {
         thread_.join();
         if (active_ && job_->visit == visit_) {
-            if (job_->kind == JobKind::Libraries || job_->kind == JobKind::Consoles || job_->kind == JobKind::Items)
+            if ((job_->kind == JobKind::Libraries || job_->kind == JobKind::Consoles || job_->kind == JobKind::Items) &&
+                job_->ok)
                 choices_ = job_->lines;
             settled_ = job_->settled || job_->kind == JobKind::Libraries || job_->kind == JobKind::Consoles ||
                        job_->kind == JobKind::Prepare;

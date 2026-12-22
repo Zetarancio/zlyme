@@ -296,7 +296,7 @@ daemon_owner daemon_probe_owner(void) {
     daemon_lock_path(lock_path, sizeof(lock_path));
     lock_fd = open(lock_path, O_RDWR);
     if (lock_fd >= 0) {
-        if (flock(lock_fd, LOCK_EX | LOCK_NB) == 0) {
+        if (flock(lock_fd, LOCK_SH | LOCK_NB) == 0) {
             flock(lock_fd, LOCK_UN);
             close(lock_fd);
             return DAEMON_OWNER_IDLE;
