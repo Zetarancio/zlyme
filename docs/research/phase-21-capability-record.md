@@ -299,6 +299,10 @@ That two-list layout was rejected. A setting is now one row: label on the left, 
 
 No nested ZlymeUI Tool page was added. Music Player keeps playback inside `musicplayer.elf` and `zlyme_shim`. ZcrapeGoat keeps its queue, daemon and ScreenScraper client inside the SDL2 program built by `zcrapegoat.mk`. Moonlight keeps server list, PIN pairing and DRM handoff inside `zlyme-moonlight-ui`, which execs `/usr/bin/moonlight` and leaves `keydir` to that client. A nested page would have to own pairing PIN display, process lifetime and display release. That boundary is not a separate command today. USB Transfer and Overlays stay in ZlymeUI. RetroArch, PortMaster and VTree stay external.
 
+## Native ZcrapeGoat queue page, 2026-12-22
+
+ZcrapeGoat now opens a native queue page. `--queue-status` reads the existing daemon queue file, and `--queue-stop` asks a running daemon to stop. The page does not start the SDL2 scraper and does not claim a download. Music Player and Moonlight still draw their own screens. This host page is not Flip scraping acceptance.
+
 ## 21A4 decisions
 
 These are recommendations. None is shipped, and none is implemented.
