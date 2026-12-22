@@ -20,6 +20,7 @@
 #include "controller_panel.h"
 #include "scrape_panel.h"
 #include "moonlight_panel.h"
+#include "music_panel.h"
 #include "tool_menu.h"
 #include "overlays_panel.h"
 #include "present.h"
@@ -80,6 +81,7 @@ namespace {
 Model model;
 ScrapePanel scrape_panel;
 MoonlightPanel moonlight_panel;
+MusicPanel music_panel;
 bool dirty = true;
 
 struct RailView {
@@ -588,13 +590,44 @@ void apply_nav_action(Action action, StatusWorker* worker) {
     if (content && model.screen == Screen::Moonlight) {
         const auto event_type = worker ? worker->event_type() : 0;
         if (moonlight_panel.input(action, [event_type] { wake_shell(event_type); })) {
-            if (moonlight_panel.wants_fallback()) {
+            if (moonlight_panel.wants_stream()) {
+                moonlight_panel.clear_stream();
+                const char* req = std::getenv("ZLYME_MOONLIGHT_STREAM");
+                const std::string path = req && *req ? req : "/tmp/zlyme-moonlight-stream";
+                std::ofstream out(path);
+                out << "host=" << moonlight_panel.stream_host() << "\napp=" << moonlight_panel.stream_app() << "\n";
+                out.close();
+                if (launch_tool(5))
+                    model.quit = true;
+                else {
+                    unlink(path.c_str());
+                    session_error_text = "Moonlight stream is unavailable";
+                }
+            } else if (moonlight_panel.wants_fallback()) {
                 moonlight_panel.clear_fallback();
                 if (launch_tool(5))
                     model.quit = true;
                 else
                     session_error_text = "Moonlight UI is unavailable";
             } else if (moonlight_panel.done()) {
+                model.screen = Screen::Tools;
+                model.row = model.tools_row;
+                model.list_count = 8;
+            }
+            dirty = true;
+            return;
+        }
+    }
+    if (content && model.screen == Screen::Music) {
+        const auto event_type = worker ? worker->event_type() : 0;
+        if (music_panel.input(action, [event_type] { wake_shell(event_type); })) {
+            if (music_panel.wants_player()) {
+                music_panel.clear_player();
+                if (launch_tool(6))
+                    model.quit = true;
+                else
+                    session_error_text = "Music Player is unavailable";
+            } else if (music_panel.done()) {
                 model.screen = Screen::Tools;
                 model.row = model.tools_row;
                 model.list_count = 8;
@@ -616,6 +649,10 @@ void apply_nav_action(Action action, StatusWorker* worker) {
         } else if (model.row == 5 && tool_available(5)) {
             moonlight_panel.enter();
             model.screen = Screen::Moonlight;
+            model.focus = Focus::Content;
+        } else if (model.row == 6 && tool_available(6)) {
+            music_panel.enter();
+            model.screen = Screen::Music;
             model.focus = Focus::Content;
         } else if (launch_tool(model.row))
             model.quit = true;
@@ -1224,6 +1261,7 @@ void stop_library() {
     controller_panel.stop();
     scrape_panel.stop();
     moonlight_panel.stop();
+    music_panel.stop();
 }
 
 bool command_complete(const CommandResult& result) {
@@ -2628,13 +2666,16 @@ bool games_action(Action action) {
 void paint_game_picker(Rml::ElementDocument* document) {
     const auto& nav = games_nav;
     const bool settings_keys = settings_panel.keyboard_active();
-    const bool shown = nav.keyboard.active() || nav.alphabet.active() || nav.confirm || settings_keys;
+    const bool moonlight_keys = moonlight_panel.keyboard_active();
+    const bool shown = nav.keyboard.active() || nav.alphabet.active() || nav.confirm || settings_keys || moonlight_keys;
     if (auto* picker = document->GetElementById("game-picker"))
         picker->SetClass("hidden", !shown);
     if (shown) {
         if (auto* body = document->GetElementById("game-picker-body")) {
             if (settings_keys)
                 body->SetInnerRML(settings_panel.keyboard_markup());
+            else if (moonlight_keys)
+                body->SetInnerRML(moonlight_panel.keyboard_markup());
             else if (nav.confirm)
                 body->SetInnerRML("<div class=\"dialog-title\">" + rml_text(nav.confirm_text) +
                                   "</div><div class=\"line\">A confirms · B cancels</div>");
@@ -4841,7 +4882,8 @@ void show_screen(Rml::ElementDocument* document) {
     page("status", model.screen == Screen::Status);
     page("quick", model.screen == Screen::Quick);
     page("tools", model.screen == Screen::Tools || model.screen == Screen::Overlays ||
-                       model.screen == Screen::Scrape || model.screen == Screen::Moonlight);
+                       model.screen == Screen::Scrape || model.screen == Screen::Moonlight ||
+                       model.screen == Screen::Music);
     page("settings", model.screen == Screen::Settings);
     page("settings-page", model.screen == Screen::SettingsPage);
     page("appearance", model.screen == Screen::Appearance);
@@ -4879,7 +4921,7 @@ void show_screen(Rml::ElementDocument* document) {
                       model.screen == Screen::ControllerValues || model.screen == Screen::ControllerTool ||
                       model.screen == Screen::Tools ||
                       model.screen == Screen::Overlays || model.screen == Screen::Scrape ||
-                      model.screen == Screen::Moonlight;
+                      model.screen == Screen::Moonlight || model.screen == Screen::Music;
     if (Rml::Element* stage = document->GetElementById("stage")) {
         stage->SetClass("rail-focus", rail);
         stage->SetClass("wide-page", wide);
@@ -4945,6 +4987,8 @@ void show_screen(Rml::ElementDocument* document) {
         heading = "ZcrapeGoat";
     else if (model.screen == Screen::Moonlight)
         heading = "Moonlight";
+    else if (model.screen == Screen::Music)
+        heading = "Music Player";
     else if (model.screen == Screen::Settings)
         heading = "Settings";
     else if (model.screen == Screen::SettingsPage)
@@ -5045,6 +5089,8 @@ void show_screen(Rml::ElementDocument* document) {
             body->SetInnerRML(scrape_panel.markup());
         else if (model.screen == Screen::Moonlight)
             body->SetInnerRML(moonlight_panel.markup());
+        else if (model.screen == Screen::Music)
+            body->SetInnerRML(music_panel.markup());
     }
     if (Rml::Element* body = document->GetElementById("settings-page-body"))
         body->SetInnerRML(settings_panel.markup());
@@ -5221,6 +5267,8 @@ const char* screen_name() {
         return "scrape";
     if (model.screen == Screen::Moonlight)
         return "moonlight";
+    if (model.screen == Screen::Music)
+        return "music";
     if (model.screen == Screen::Settings)
         return "settings";
     if (model.screen == Screen::SettingsPage)
@@ -5514,6 +5562,8 @@ bool script_matches(const std::string& cond) {
         return scrape_panel.active() && scrape_panel.host_state() == value;
     if (key == "moonlight")
         return moonlight_panel.active() && moonlight_panel.host_state() == value;
+    if (key == "music")
+        return music_panel.active() && music_panel.host_state() == value;
     if (key == "usb" && usb_panel) {
         const auto& usb = usb_panel->status();
         return (value == "off" && usb.state == UsbState::Off) ||
@@ -6488,9 +6538,16 @@ int shell_main(int argc, char** argv) {
                 if (moonlight_panel.pump([type = worker.event_type()] { wake_shell(type); }))
                     dirty = true;
             }
+            if (model.screen == Screen::Music || music_panel.active() || music_panel.busy()) {
+                if (music_panel.pump([type = worker.event_type()] { wake_shell(type); }))
+                    dirty = true;
+            }
             if (scrape_panel.active() && model.screen != Screen::Scrape &&
                 !(model.screen == Screen::Quick && model.quick_from == Screen::Scrape))
                 scrape_panel.leave();
+            if (music_panel.active() && model.screen != Screen::Music &&
+                !(model.screen == Screen::Quick && model.quick_from == Screen::Music))
+                music_panel.leave();
             if (hud_until != 0 && SDL_GetTicks() >= hud_until) {
                 hud_until = 0;
                 hud_kind.clear();

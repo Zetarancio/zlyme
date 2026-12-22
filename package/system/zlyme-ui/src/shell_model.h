@@ -30,7 +30,8 @@ enum class Screen {
     Usb,
     Overlays,
     Scrape,
-    Moonlight
+    Moonlight,
+    Music
 };
 
 constexpr int kHomeCount = 4;
