@@ -34,7 +34,7 @@ public:
 
 private:
     enum class Step { Root, Libraries, Consoles, Mode, ReplaceAsk, Review, Progress, StopAsk };
-    enum class JobKind { Status, Libraries, Consoles, Prepare, Start, Stop, Items };
+    enum class JobKind { Status, Libraries, Consoles, Prepare, Start, Stop, Items, Restore, Settings };
     struct Job {
         std::atomic<bool> done{false};
         unsigned visit = 0;

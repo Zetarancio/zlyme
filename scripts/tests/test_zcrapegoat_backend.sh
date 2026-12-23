@@ -304,4 +304,14 @@ chmod 555 "$qdir"
 	&& fail "unwritable publication succeeded" || true
 chmod 755 "$qdir"
 
+"$bin" --settings-status > "$work/settings.out" || fail "settings status failed"
+grep -q '^account=' "$work/settings.out" || fail "settings status missed the account field"
+mkdir -p "$work/manuals"
+cat > "$work/state/settings.json" << EOF
+{"manual_download_dir":"$work/manuals"}
+EOF
+"$bin" --queue-prepare "$lib" "$console" manual 0 uuid-a 1 "$identity" > "$work/manual.out" \
+	|| fail "manual prepare failed after settings were loaded"
+grep -q '^prepared=1$' "$work/manual.out" || fail "manual prepare queued nothing"
+
 echo "zcrapegoat-backend ok"

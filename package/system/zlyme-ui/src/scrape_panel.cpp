@@ -18,6 +18,17 @@ std::string scrape_bin() {
     return "/usr/lib/zlyme/zcrapegoat/zcrapegoat";
 }
 
+void ensure_catalog() {
+    if (std::getenv("SCRAPEGOAT_SYSTEMS_JSON") != nullptr)
+        return;
+    const char* root = std::getenv("ZLYME_UI_TOOL_ROOT");
+    const std::string catalog = root && root[0]
+                                    ? std::string(root) + "/systems.json"
+                                    : "/usr/lib/zlyme/zcrapegoat/resources/systems.json";
+    if (access(catalog.c_str(), R_OK) == 0)
+        setenv("SCRAPEGOAT_SYSTEMS_JSON", catalog.c_str(), 0);
+}
+
 bool complete(const CommandResult& result) {
     return result.started && result.finished && !result.killed && !result.truncated && !result.io_error &&
            !result.wait_failed && !result.kill_failed;
@@ -121,6 +132,7 @@ void ScrapePanel::start(const std::function<void()>& wake, JobKind kind) {
     thread_ = std::thread([job, library, console, mode, volume, force, replace, identity, reviewed, cancel = &cancel_,
                            wake] {
         const std::string bin = scrape_bin();
+        ensure_catalog();
         if (access(bin.c_str(), X_OK) != 0) {
             job->message = "ZcrapeGoat is unavailable";
             job->done.store(true);
@@ -181,6 +193,20 @@ void ScrapePanel::start(const std::function<void()>& wake, JobKind kind) {
             const CommandResult result = run_bounded(args, 4000, 128, cancel);
             job->action_ok = complete(result) && result.status == 0 && result.output.find("started=1") != std::string::npos;
             job->message = job->action_ok ? "Queue start requested" : "Queue did not start";
+        } else if (job->kind == JobKind::Restore) {
+            const char* args[] = {bin.c_str(), "--queue-restore", nullptr};
+            const CommandResult result = run_bounded(args, 1500, 256, cancel);
+            job->action_ok = complete(result) && result.status == 0 &&
+                             result.output.find("restored=1") != std::string::npos;
+            job->message = job->action_ok ? "Saved queue restored" : "Saved queue was not restored";
+        } else if (job->kind == JobKind::Settings) {
+            const char* args[] = {bin.c_str(), "--settings-status", nullptr};
+            const CommandResult result = run_bounded(args, 1500, 512, cancel);
+            job->ok = complete(result) && result.status == 0;
+            if (job->ok)
+                job->message = result.output;
+            else
+                job->message = "Scraper settings are unavailable";
         } else if (job->kind == JobKind::Items) {
             const char* args[] = {bin.c_str(), "--queue-items", nullptr};
             const CommandResult result = run_bounded(args, 1500, 4096, cancel);
@@ -210,7 +236,8 @@ void ScrapePanel::start(const std::function<void()>& wake, JobKind kind) {
         const bool valid = parsed && result.status == 0 && (job->state == "ok" || job->state == "empty") &&
                            (job->owner == "running" || job->owner == "idle");
         job->settled = complete(result);
-        if (job->kind == JobKind::Status || job->kind == JobKind::Stop || job->kind == JobKind::Start)
+        if (job->kind == JobKind::Status || job->kind == JobKind::Stop || job->kind == JobKind::Start ||
+            job->kind == JobKind::Restore || job->kind == JobKind::Settings)
             job->ok = valid;
         job->running = valid && running == 1;
         if (!valid && job->message.empty())
@@ -320,7 +347,7 @@ bool ScrapePanel::input(Action action, const std::function<void()>& wake) {
         return true;
     }
     if (action == Action::Up || action == Action::Down) {
-        const int count = step_ == Step::Root ? 4
+        const int count = step_ == Step::Root ? 6
                           : step_ == Step::Review ? 6
                           : step_ == Step::Mode ? 2
                           : step_ == Step::Progress ? 5 + static_cast<int>(choices_.size())
@@ -354,6 +381,12 @@ bool ScrapePanel::input(Action action, const std::function<void()>& wake) {
                 return true;
             }
             step_ = Step::StopAsk;
+        } else if (row_ == 3) {
+            ready_ = false;
+            start(wake, JobKind::Restore);
+        } else if (row_ == 4) {
+            ready_ = false;
+            start(wake, JobKind::Settings);
         } else {
             fallback_ = true;
         }
@@ -422,6 +455,8 @@ std::string ScrapePanel::markup() const {
         add("Queue", queue, !ready_);
         add("Scrape", "Choose library", false);
         add("Stop", running_ ? "Confirm first" : "Not running", !running_);
+        add("Restore", "Recover a saved queue", false);
+        add("Settings", "Account and artwork status", false);
         add("Fallback", "Standalone", false);
         if (ready_) {
             add("Total", std::to_string(total_), false);
@@ -475,7 +510,7 @@ std::string ScrapePanel::markup() const {
         help = "Confirm requests a stop. This does not claim the queue has stopped.";
     else if (stop_requested_ && running_)
         help = "Stop requested. The queue is still running.";
-    else if (step_ == Step::Root)
+    else if (step_ == Step::Root && message_.empty())
         help = "Start scrape stays in ZlymeUI. Standalone scraper is a temporary fallback.";
     return present_value_list(rows, help);
 }

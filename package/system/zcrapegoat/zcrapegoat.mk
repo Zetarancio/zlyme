@@ -51,6 +51,8 @@ define ZCRAPEGOAT_INSTALL_TARGET_CMDS
 	rm -rf $(TARGET_DIR)/usr/lib/zlyme/scrapegoat
 	$(INSTALL) -D -m 0755 $(@D)/zcrapegoat \
 		$(TARGET_DIR)/usr/lib/zlyme/zcrapegoat/zcrapegoat
+	$(INSTALL) -D -m 0644 $(@D)/resources/systems.json \
+		$(TARGET_DIR)/usr/lib/zlyme/zcrapegoat/resources/systems.json
 	$(INSTALL) -D -m 0644 $(@D)/LICENSE \
 		$(TARGET_DIR)/usr/share/licenses/zcrapegoat/LICENSE
 endef

@@ -206,6 +206,11 @@ int main(int argc, char *argv[]) {
             return 1;
         }
         queue_init();
+        {
+            app_settings settings = load_settings();
+            queue_set_settings(&settings);
+            free_settings(&settings);
+        }
         queue_hold_workers(true);
         count = scan_console_dirs(false, &dirs);
         if (count < 0) {
@@ -454,6 +459,34 @@ int main(int argc, char *argv[]) {
         }
         puts("developer_credentials=absent");
         return 2;
+    }
+    if (argc > 1 && strcmp(argv[1], "--settings-status") == 0) {
+        app_settings settings = load_settings();
+        printf("account=%s\n", settings.ss_username[0] ? "present" : "absent");
+        printf("manual_dir=%s\n", settings.manual_download_dir[0] ? "present" : "absent");
+        printf("show_hidden=%s\n", settings.show_hidden ? "yes" : "no");
+        printf("artwork=%s\n", settings.artwork_prio_count > 0 && settings.artwork_prio[0]
+                                   ? settings.artwork_prio[0] : "default");
+        printf("region=%s\n", settings.region_prio_count > 0 && settings.region_prio[0]
+                                  ? settings.region_prio[0] : "default");
+        free_settings(&settings);
+        return 0;
+    }
+    if (argc > 2 && strcmp(argv[1], "--roms") == 0) {
+        rom_file *roms = NULL;
+        int count;
+        if (systems_init() != 0)
+            return 1;
+        count = scan_roms(argv[2], false, &roms);
+        if (count < 0) {
+            systems_shutdown();
+            return 1;
+        }
+        for (int i = 0; i < count; i++)
+            printf("%s\t%s\n", roms[i].display, roms[i].path);
+        free(roms);
+        systems_shutdown();
+        return 0;
     }
 
     /* Background daemon mode: headless, no UI */
