@@ -41,6 +41,7 @@ REAPPLY="$STAGEDIR/reapply"
 FAILED="$STAGEDIR/FAILED"
 LOG="$STAGEDIR/apply.log"
 BOOTLOADER="$STAGEDIR/bootloader"
+UPDATE_LOCK="$STAGEDIR/update.lock"
 
 # Member listing for one archive. EXIT removes it if a later fail returns
 # before the caller does. tar -tf must exit 0; a partial listing is not
@@ -168,6 +169,26 @@ queued_tar() {
 is_queued() {
 	[ -s "$PENDING/VERSION" ] && [ -s "$PENDING/zlyme" ] && return 0
 	queued_tar >/dev/null 2>&1
+}
+
+# One writer for queue, apply and cancel. A second caller fails closed.
+take_update_lock() {
+	mkdir -p "$STAGEDIR" || {
+		echo "zlyme-update: could not create $STAGEDIR" >&2
+		exit 1
+	}
+	[ ! -L "$STAGEDIR" ] || {
+		echo "zlyme-update: update directory is a symlink" >&2
+		exit 1
+	}
+	exec 9>"$UPDATE_LOCK" || {
+		echo "zlyme-update: could not open the update lock" >&2
+		exit 1
+	}
+	if ! flock -n 9; then
+		echo "zlyme-update: another update operation is running" >&2
+		exit 1
+	fi
 }
 
 verify_tar() {
@@ -1263,6 +1284,12 @@ if [ "$#" -gt 0 ]; then
 fi
 
 case "$cmd" in
+	queue | apply | boot-apply | apply-pending | cancel)
+		take_update_lock
+		;;
+esac
+
+case "$cmd" in
 	verify)
 		verify_tar "${1:?tar}"
 		;;
@@ -1294,9 +1321,26 @@ case "$cmd" in
 		reapply_once
 		;;
 	cancel)
-		rm -rf "$PENDING"
+		# A staged pending root may already have copied kernel files.
+		# Cancel refuses that state. A queued tar with no pending root
+		# is renamed so S18 and is_queued no longer treat it as queued.
+		if [ -e "$PENDING" ]; then
+			echo "zlyme-update: staged pending root is present; cancel refused" >&2
+			exit 1
+		fi
+		for tarf in "$STAGEDIR"/${ZLYME_UPDATE_PREFIX}-*.tar; do
+			[ -f "$tarf" ] || continue
+			[ ! -L "$tarf" ] || {
+				echo "zlyme-update: queued tar is a symlink; cancel refused" >&2
+				exit 1
+			}
+			mv "$tarf" "$tarf.cancelled" || {
+				echo "zlyme-update: could not quarantine the queued tar" >&2
+				exit 1
+			}
+		done
 		rm -f "$WANT" "$FAILED"
-		log "cancelled queue (tar left in place if present)"
+		log "cancelled queue (tar renamed to .tar.cancelled if present)"
 		;;
 	uboot)
 		install_uboot "${1:-}"

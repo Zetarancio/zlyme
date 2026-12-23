@@ -27,30 +27,40 @@ run() {
 		"$UPDATE" "$@"
 }
 
-# A queued tar with no pending root can be cancelled. The tar stays.
+# A queued tar with no pending root can be cancelled. The bytes stay
+# under a name that S18 and is_queued ignore.
 printf 'queued-tar\n' >"$storage/.update/zlyme-my355-update.tar"
 printf '%s\n' "$storage/.update/zlyme-my355-update.tar" >"$storage/.update/WANT"
 status=$(run status)
 printf '%s\n' "$status" | grep -qx 'queued=yes' || fail "queued tar was not reported"
 run cancel
 [ ! -e "$storage/.update/WANT" ] || fail "cancel left WANT"
-[ -f "$storage/.update/zlyme-my355-update.tar" ] || fail "cancel removed the tar"
-# The leftover tar still counts as queued. That is the helper contract.
+[ ! -e "$storage/.update/zlyme-my355-update.tar" ] || fail "cancel left a queued tar name"
+[ -f "$storage/.update/zlyme-my355-update.tar.cancelled" ] || fail "cancel did not keep the tar bytes"
+grep -qx 'queued-tar' "$storage/.update/zlyme-my355-update.tar.cancelled" || fail "cancelled tar bytes changed"
 status=$(run status)
-printf '%s\n' "$status" | grep -qx 'queued=yes' || fail "leftover tar stopped counting as queued"
+printf '%s\n' "$status" | grep -qx 'queued=no' || fail "cancelled tar still counted as queued"
 
-# A staged pending root awaiting commit is also removed by cancel.
+# A staged pending root awaiting commit is refused. Cancel must not delete it.
 mkdir -p "$storage/.update/pending"
 printf 'ver\n' >"$storage/.update/pending/VERSION"
 printf 'pending-root\n' >"$storage/.update/pending/zlyme"
 printf 'new-kernel\n' >"$boot/Image.gz"
 status=$(run status)
 printf '%s\n' "$status" | grep -q 'pending/zlyme=yes' || fail "staged pending was not reported"
-run cancel
-[ ! -e "$storage/.update/pending" ] || fail "cancel left a staged pending root"
-[ -f "$boot/Image.gz" ] || fail "cancel unexpectedly changed the temporary boot tree"
-# After pending is gone, the leftover tar still reports queued=yes.
-status=$(run status)
-printf '%s\n' "$status" | grep -qx 'queued=yes' || fail "status after pending cancel was not queued"
+if run cancel; then
+	fail "cancel deleted a staged pending root"
+fi
+[ -f "$storage/.update/pending/zlyme" ] || fail "refused cancel removed the staged root"
+[ -f "$boot/Image.gz" ] || fail "refused cancel changed the temporary boot tree"
+
+# A held lock refuses cancel.
+exec 8>"$storage/.update/update.lock"
+flock -n 8 || fail "could not hold the update lock"
+if run cancel; then
+	fail "cancel ran while the update lock was held"
+fi
+[ -f "$storage/.update/pending/zlyme" ] || fail "locked cancel removed the staged root"
+flock -u 8
 
 echo "update-cancel helper ok"
