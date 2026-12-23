@@ -369,10 +369,96 @@ bool pico_bios(const std::string& root) {
     return false;
 }
 
+bool pico_cart_name(const std::string& name) {
+    if (name.empty() || name[0] == '.' || name.compare(0, 5, "temp-") == 0)
+        return false;
+    const std::string lower = lower_copy(name);
+    return (lower.size() >= 3 && lower.compare(lower.size() - 3, 3, ".p8") == 0) ||
+           (lower.size() >= 7 && lower.compare(lower.size() - 7, 7, ".p8.png") == 0);
+}
+
+bool pico_shard_name(const std::string& name) {
+    if (name.empty())
+        return false;
+    for (char ch : name) {
+        if (ch < '0' || ch > '9')
+            return false;
+    }
+    return true;
+}
+
+std::string pico_bbs_root() {
+    if (const char* env = std::getenv("ZLYME_PICO_BBS")) {
+        if (env[0] != '\0')
+            return env;
+    }
+    if (const char* shared = std::getenv("SHARED_USERDATA_PATH")) {
+        if (shared[0] != '\0')
+            return std::string(shared) + "/Pico-8-native/bbs";
+    }
+    return "/storage/.config/nextui/shared/Pico-8-native/bbs";
+}
+
 struct Collected {
     std::vector<GameRow> games;
     bool unreadable = false;
 };
+
+void add_pico_bbs_dir(const std::string& library, const std::string& dir, Collected* out) {
+    if (!real_dir(dir))
+        return;
+    DIR* handle = opendir(dir.c_str());
+    if (handle == nullptr)
+        return;
+    while (dirent* ent = readdir(handle)) {
+        const std::string name = ent->d_name;
+        if (!pico_cart_name(name))
+            continue;
+        const std::string path = dir + "/" + name;
+        struct stat st;
+        if (!lstat_at(path, &st) || is_link(st) || !S_ISREG(st.st_mode))
+            continue;
+        if (path.compare(0, library.size(), library) != 0 || path.size() <= library.size() ||
+            path[library.size()] != '/')
+            continue;
+        GameRow game;
+        game.library = library;
+        game.relative = path.substr(library.size() + 1);
+        game.tag = "PICO";
+        game.path = path;
+        game.name = name;
+        game.bytes = static_cast<std::uint64_t>(st.st_size);
+        game.mtime = static_cast<std::int64_t>(st.st_mtime);
+        out->games.push_back(std::move(game));
+    }
+    closedir(handle);
+}
+
+void add_pico_bbs_carts(const std::vector<RootReport>& roots, Collected* out) {
+    const std::string bbs = pico_bbs_root();
+    std::string owner;
+    for (const RootReport& root : roots) {
+        if (bbs.compare(0, root.path.size(), root.path) == 0 &&
+            (bbs.size() == root.path.size() || bbs[root.path.size()] == '/')) {
+            owner = root.path;
+            break;
+        }
+    }
+    if (owner.empty())
+        return;
+    add_pico_bbs_dir(owner, bbs + "/carts", out);
+    if (!real_dir(bbs))
+        return;
+    DIR* handle = opendir(bbs.c_str());
+    if (handle == nullptr)
+        return;
+    while (dirent* ent = readdir(handle)) {
+        if (!pico_shard_name(ent->d_name))
+            continue;
+        add_pico_bbs_dir(owner, bbs + "/" + ent->d_name, out);
+    }
+    closedir(handle);
+}
 
 void scan_tree(const Catalog& catalog, const std::string& library, const std::string& dir,
                const std::string& relative, const std::string& tag, int depth, Collected* out,
@@ -633,7 +719,7 @@ bool same_publication(const Publication& a, const Publication& b) {
 }
 
 LibraryView scan_libraries(const std::string& registry, const std::string& generation_file,
-                           const std::string& systems_dir, std::atomic<bool>* cancel) {
+                           const std::string& systems_dir, std::atomic<bool>* cancel, bool show_empty) {
     LibraryView view;
     const Publication started = read_publication(registry, generation_file);
     view.seen = started;
@@ -726,13 +812,19 @@ LibraryView scan_libraries(const std::string& registry, const std::string& gener
         view.games.erase(std::remove_if(view.games.begin(), view.games.end(),
                                          [](const GameRow& game) { return game.tag == "PICO"; }),
                          view.games.end());
+    } else {
+        Collected bbs;
+        add_pico_bbs_carts(view.roots, &bbs);
+        view.games.insert(view.games.end(), bbs.games.begin(), bbs.games.end());
     }
     mark_distinctions(&view.games);
     std::sort(view.games.begin(), view.games.end(), game_less);
     for (const std::string& tag : catalog.order) {
         const bool any = std::any_of(view.games.begin(), view.games.end(),
                                       [&](const GameRow& game) { return game.tag == tag; });
-        if (!any)
+        if (!any && !show_empty)
+            continue;
+        if (!any && catalog.titles.find(tag) == catalog.titles.end())
             continue;
         SystemRow system;
         system.tag = tag;

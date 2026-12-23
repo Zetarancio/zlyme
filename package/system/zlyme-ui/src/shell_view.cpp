@@ -11,6 +11,7 @@
 #include "prefs.h"
 #include "recents.h"
 #include "shell_model.h"
+#include "shell_prefs.h"
 #include "shell_games.h"
 #include "shell_art.h"
 #include "collection_store.h"
@@ -979,7 +980,8 @@ void request_library(StatusWorker* worker, bool force) {
     dirty = true;
     const Uint32 event_type = worker != nullptr ? worker->event_type() : 0;
     library_thread = std::thread([state, event_type] {
-        LibraryView view = scan_libraries(registry_path(), generation_path(), systems_dir(), &state->cancel);
+        LibraryView view = scan_libraries(registry_path(), generation_path(), systems_dir(), &state->cancel,
+                                          load_shell_prefs().show_empty);
         const bool drop = state->cancel.load() || view.cancelled || view.stale ||
                           !same_publication(view.seen, read_publication(registry_path(), generation_path()));
         {
@@ -4318,7 +4320,8 @@ void cycle_emulator(int direction) {
 
 std::string settings_rml() {
     const char* names[] = {"Appearance", "About", "Storage", "Controllers",
-                           "Network", "Audio", "System", "Update"};
+                           "Network", "Audio", "System", "Update",
+                           "Games", "RetroAchievements", "Recovery"};
     const char* help[] = {
         "Theme, font and palette.",
         "Device and installed version.",
@@ -4327,11 +4330,14 @@ std::string settings_rml() {
         "Saved networks, Bluetooth devices and service details. Radios stay in Quick Menu.",
         "Output route. Volume stays in Quick Menu.",
         "Time zone, HDMI, LED and ZRAM.",
-        "Queued update. Cancel stays unavailable."
+        "Queued update. Cancel refuses a staged pending root.",
+        "Clock, haptics, timeouts and empty systems.",
+        "Account file. A token is not authentication.",
+        "Preloader status. Arm and restore stay unavailable."
     };
     std::vector<PresentItem> rows;
     const int last = model.window + visible_rows(Screen::Settings);
-    for (int i = model.window; i < 8 && i < last; ++i) {
+    for (int i = model.window; i < kSettingsCount && i < last; ++i) {
         PresentItem item;
         item.title = names[i];
         item.detail = "";
@@ -4340,7 +4346,7 @@ std::string settings_rml() {
         item.action = std::string("settings-") + names[i];
         rows.push_back(item);
     }
-    const std::string hint = model.row >= 0 && model.row < 8 ? help[model.row] : "";
+    const std::string hint = model.row >= 0 && model.row < kSettingsCount ? help[model.row] : "";
     return present_value_list(rows, hint);
 }
 
@@ -4529,8 +4535,18 @@ std::string current_clock() {
     std::tm local{};
     if (localtime_r(&now, &local) == nullptr)
         return {};
-    char buf[6];
-    std::snprintf(buf, sizeof buf, "%02d:%02d", local.tm_hour, local.tm_min);
+    const ShellPrefs prefs = load_shell_prefs();
+    if (!prefs.show_clock)
+        return {};
+    char buf[12];
+    if (prefs.clock_24h)
+        std::snprintf(buf, sizeof buf, "%02d:%02d", local.tm_hour, local.tm_min);
+    else {
+        int hour = local.tm_hour % 12;
+        if (hour == 0)
+            hour = 12;
+        std::snprintf(buf, sizeof buf, "%02d:%02d", hour, local.tm_min);
+    }
     return buf;
 }
 
@@ -5514,6 +5530,10 @@ std::string about_rml() {
     status("Name", name);
     status("Device", device);
     status("Version", version);
+    std::ifstream kernel("/proc/sys/kernel/osrelease");
+    std::string kernel_line;
+    if (std::getline(kernel, kernel_line) && !kernel_line.empty())
+        status("Kernel", kernel_line);
     view.help = "Installed identity. No credentials are shown.";
     return present_markup(view);
 }
@@ -6548,6 +6568,9 @@ int shell_main(int argc, char** argv) {
             if (music_panel.active() && model.screen != Screen::Music &&
                 !(model.screen == Screen::Quick && model.quick_from == Screen::Music))
                 music_panel.leave();
+            if (moonlight_panel.active() && model.screen != Screen::Moonlight &&
+                !(model.screen == Screen::Quick && model.quick_from == Screen::Moonlight))
+                moonlight_panel.leave();
             if (hud_until != 0 && SDL_GetTicks() >= hud_until) {
                 hud_until = 0;
                 hud_kind.clear();

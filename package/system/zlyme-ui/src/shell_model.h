@@ -35,6 +35,7 @@ enum class Screen {
 };
 
 constexpr int kHomeCount = 4;
+constexpr int kSettingsCount = 11;
 
 enum class Action { Up, Down, Left, Right, Confirm, Back, Menu, Search, Aux, Quit, Tick };
 

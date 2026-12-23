@@ -86,7 +86,7 @@ void reveal_selection(Model* model);
 void show_settings(Model* model) {
     model->screen = Screen::Settings;
     model->row = model->settings_row;
-    model->list_count = 8;
+    model->list_count = kSettingsCount;
     reveal_selection(model);
 }
 
@@ -289,7 +289,7 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
     if (model->screen == Screen::Settings) {
         if (action == Action::Up && model->row > 0)
             model->row -= 1;
-        else if (action == Action::Down && model->row < 7)
+        else if (action == Action::Down && model->row + 1 < kSettingsCount)
             model->row += 1;
         else if (action == Action::Back || action == Action::Left) {
             remember_settings(model);
@@ -310,7 +310,7 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
             model->screen = Screen::Controllers;
             model->row = 0;
             model->list_count = 7;
-        } else if (action == Action::Confirm && model->row >= 4 && model->row <= 7) {
+        } else if (action == Action::Confirm && model->row >= 4 && model->row < kSettingsCount) {
             model->settings_page = model->row;
             model->screen = Screen::SettingsPage;
             model->row = 0;
@@ -353,7 +353,7 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
         if (action == Action::Back) {
             model->screen = Screen::Settings;
             model->row = model->settings_page;
-            model->list_count = 8;
+            model->list_count = kSettingsCount;
             model->settings_row = model->row;
             reveal_selection(model);
         }
@@ -373,7 +373,7 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
         } else if (action == Action::Back) {
             model->screen = Screen::Settings;
             model->row = 3;
-            model->list_count = 8;
+            model->list_count = kSettingsCount;
         }
         reveal_selection(model);
         return;
@@ -399,7 +399,7 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
             const int row = model->screen == Screen::Storage ? 2 : model->screen == Screen::About ? 1 : 0;
             model->screen = Screen::Settings;
             model->row = row;
-            model->list_count = 8;
+            model->list_count = kSettingsCount;
         }
         return;
     }

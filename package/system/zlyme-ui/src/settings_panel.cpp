@@ -11,7 +11,10 @@ SettingsSection category(int index) {
     case 4: return SettingsSection::Network;
     case 5: return SettingsSection::Audio;
     case 6: return SettingsSection::System;
-    default: return SettingsSection::Update;
+    case 7: return SettingsSection::Update;
+    case 8: return SettingsSection::Games;
+    case 9: return SettingsSection::RetroAchievements;
+    default: return SettingsSection::Recovery;
     }
 }
 } // namespace
@@ -127,7 +130,8 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
             return true;
         auto typed = keyboard_.finish();
         if (pending_.kind == SettingsActionKind::ProxySetHost ||
-            pending_.kind == SettingsActionKind::ProxySetPort)
+            pending_.kind == SettingsActionKind::ProxySetPort ||
+            pending_.kind == SettingsActionKind::RaSetUser)
             pending_.value = typed;
         else
             pending_.secret = typed;
@@ -223,6 +227,12 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
     } else if (selected.kind == SettingsActionKind::ProxySetPort) {
         pending_ = selected;
         keyboard_.open("Proxy port", {}, false, false);
+    } else if (selected.kind == SettingsActionKind::RaSetUser) {
+        pending_ = selected;
+        keyboard_.open("RetroAchievements user", {}, false, false);
+    } else if (selected.kind == SettingsActionKind::RaSetPassword) {
+        pending_ = selected;
+        keyboard_.open("RetroAchievements password", {}, true, false);
     } else if (selected.kind != SettingsActionKind::None) {
         start(selected, wake);
     }
@@ -243,6 +253,9 @@ std::string SettingsPanel::title() const {
     case SettingsSection::System: return "System";
     case SettingsSection::Timezone: return "Timezone";
     case SettingsSection::Update: return "Update";
+    case SettingsSection::Games: return "Games";
+    case SettingsSection::RetroAchievements: return "RetroAchievements";
+    case SettingsSection::Recovery: return "Recovery";
     }
     return "Settings";
 }
@@ -274,6 +287,10 @@ const char* action_id(SettingsActionKind kind) {
     case SettingsActionKind::SambaSet: return "samba-set";
     case SettingsActionKind::SystemSetFlag: return "system-flag";
     case SettingsActionKind::UpdateCancel: return "update-cancel";
+    case SettingsActionKind::GamesSetFlag: return "games-flag";
+    case SettingsActionKind::RaSetFlag: return "ra-flag";
+    case SettingsActionKind::RaSetUser: return "ra-user";
+    case SettingsActionKind::RaSetPassword: return "ra-password";
     }
     return "";
 }

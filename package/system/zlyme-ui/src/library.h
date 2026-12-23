@@ -109,7 +109,8 @@ std::string volume_id_from(const Publication& publication, const std::string& li
 // is not an empty card. Symlinks are not followed. The scan is stale
 // when the registry bytes or the generation change before it returns.
 LibraryView scan_libraries(const std::string& registry, const std::string& generation_file,
-                           const std::string& systems_dir, std::atomic<bool>* cancel = nullptr);
+                           const std::string& systems_dir, std::atomic<bool>* cancel = nullptr,
+                           bool show_empty = false);
 
 int find_system(const LibraryView& view, const std::string& tag);
 

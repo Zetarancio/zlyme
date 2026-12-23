@@ -10,7 +10,7 @@ namespace zlyme {
 
 enum class SettingsSection {
     Network, WifiNetworks, WifiCountry, Bluetooth, Proxy, SshAuth, SambaAuth, Syncthing,
-    Audio, System, Timezone, Update
+    Audio, System, Timezone, Update, Games, RetroAchievements, Recovery
 };
 
 enum class SettingsActionKind {
@@ -19,7 +19,7 @@ enum class SettingsActionKind {
     BluetoothDisconnect, AudioSetSink, SystemSetTimezone,
     ProxyEnable, ProxyDisable, ProxyProtocol, ProxySetHost, ProxySetPort, ProxyTest,
     SshSet, SshClear, SambaSet,
-    SystemSetFlag, UpdateCancel
+    SystemSetFlag, UpdateCancel, GamesSetFlag, RaSetFlag, RaSetUser, RaSetPassword
 };
 
 struct SettingsAction {

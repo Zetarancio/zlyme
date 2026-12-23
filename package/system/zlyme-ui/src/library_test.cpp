@@ -485,6 +485,26 @@ int main() {
         waitpid(holder, nullptr, 0);
     }
 
+    mkpath(a + "/Roms/Nintendo Entertainment System (FC)");
+    const zlyme::LibraryView hidden =
+        zlyme::scan_libraries(root + "/libraries", root + "/bios-generation", systems);
+    const zlyme::LibraryView shown =
+        zlyme::scan_libraries(root + "/libraries", root + "/bios-generation", systems, nullptr, true);
+    expect(shown.systems.size() > hidden.systems.size(), "empty systems stayed hidden when asked to show");
+
+    mkpath(a + "/Bios/PICO");
+    write_file(a + "/Bios/PICO/pico8_64", "bin");
+    write_file(a + "/Bios/PICO/pico8.dat", "dat");
+    mkpath(a + "/Pico-8-native/bbs/carts");
+    write_file(a + "/Pico-8-native/bbs/carts/splore.p8", "cart");
+    write_file(a + "/Pico-8-native/bbs/carts/temp-skip.p8", "tmp");
+    setenv("ZLYME_PICO_BBS", (a + "/Pico-8-native/bbs").c_str(), 1);
+    const zlyme::LibraryView pico =
+        zlyme::scan_libraries(root + "/libraries", root + "/bios-generation", systems);
+    expect(games_named(pico, "splore.p8") == 1, "a finished Splore cart was not listed");
+    expect(games_named(pico, "temp-skip.p8") == 0, "a partial Splore cart was listed");
+    unsetenv("ZLYME_PICO_BBS");
+
     rm_tree(root);
     if (fails)
         return 1;

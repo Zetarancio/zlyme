@@ -1,5 +1,8 @@
 #include "shell_settings.h"
 
+#include "shell_prefs.h"
+#include "text_store.h"
+
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -8,9 +11,11 @@
 #include <initializer_list>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <string_view>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <fstream>
 #include <utility>
 
 namespace zlyme {
@@ -24,6 +29,96 @@ constexpr const char* kAudio = "zlyme-audio";
 constexpr const char* kCtl = "zlyme-ctl";
 constexpr const char* kTimezone = "zlyme-timezone";
 constexpr const char* kZoneRoot = "/usr/share/zoneinfo/";
+
+std::string shell_prefs_path() {
+    const char* env = std::getenv("ZLYME_UI_SHELL_PREFS");
+    return env && env[0] ? env : kShellPrefsPath;
+}
+
+std::string ra_policy_path() {
+    const char* env = std::getenv("ZLYME_RA_POLICY_FILE");
+    if (env && env[0])
+        return env;
+    return "/storage/.config/zlyme/ra-policy";
+}
+
+std::string minui_settings_path() {
+    const char* shared = std::getenv("SHARED_USERDATA_PATH");
+    return std::string(shared && shared[0] ? shared : "/storage/.config/nextui/shared") +
+           "/minuisettings.txt";
+}
+
+struct RaPolicy {
+    bool enable = false;
+    bool notify = true;
+    bool password_set = false;
+    bool token_set = false;
+    std::string user;
+    std::string ledger = "Absent";
+};
+
+RaPolicy read_ra_policy() {
+    RaPolicy policy;
+    std::string body;
+    TextRead got = read_regular(ra_policy_path(), &body, 65536);
+    if (got != TextRead::Ok)
+        got = read_regular(minui_settings_path(), &body, 65536);
+    if (got == TextRead::Ok) {
+        std::istringstream in(body);
+        std::string line;
+        while (std::getline(in, line)) {
+            if (line.rfind("raEnable=", 0) == 0)
+                policy.enable = line.substr(9) == "1";
+            else if (line.rfind("raUsername=", 0) == 0)
+                policy.user = line.substr(11);
+            else if (line.rfind("raPassword=", 0) == 0)
+                policy.password_set = line.size() > 11;
+            else if (line.rfind("raToken=", 0) == 0)
+                policy.token_set = line.size() > 8;
+            else if (line.rfind("raShowNotifications=", 0) == 0)
+                policy.notify = line.substr(20) != "0";
+        }
+    }
+    const char* shared = std::getenv("SHARED_USERDATA_PATH");
+    const std::string ledger = std::string(shared && shared[0] ? shared : "/storage/.config/nextui/shared") +
+                               "/.ra/offline/ledger.bin";
+    struct stat st;
+    if (lstat(ledger.c_str(), &st) == 0 && S_ISREG(st.st_mode) && !S_ISLNK(st.st_mode))
+        policy.ledger = "Present. Pending unlocks are kept.";
+    return policy;
+}
+
+bool write_ra_key(const std::string& key, const std::string& value) {
+    std::string body;
+    TextRead live = read_regular(ra_policy_path(), &body, 65536);
+    if (live == TextRead::Absent) {
+        const TextRead fallback = read_regular(minui_settings_path(), &body, 65536);
+        if (fallback == TextRead::Unreadable || fallback == TextRead::Invalid)
+            return false;
+        if (fallback != TextRead::Ok)
+            body.clear();
+    } else if (live == TextRead::Unreadable || live == TextRead::Invalid) {
+        return false;
+    }
+    std::ostringstream out;
+    bool replaced = false;
+    std::istringstream in(body);
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.rfind(key + "=", 0) == 0) {
+            out << key << "=" << value << "\n";
+            replaced = true;
+        } else if (!line.empty()) {
+            out << line << "\n";
+        }
+    }
+    if (!replaced)
+        out << key << "=" << value << "\n";
+    std::string error;
+    return publish_bytes(ra_policy_path(), out.str(), ra_policy_path() + ".tmp.",
+                         live == TextRead::Ok || live == TextRead::Absent, false, false, nullptr,
+                         &error) == TextResult::Published;
+}
 
 bool cancelled(std::atomic<bool>* cancel) {
     return cancel != nullptr && cancel->load();
@@ -705,12 +800,86 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         const auto pending = field(status, "pending=");
         if (!pending.empty() && display_record(pending, 128))
             row(result, "Pending version", pending);
-        if (field(status, "pending/zlyme=") == "yes (reboot to commit)")
+        const bool staged = field(status, "pending/zlyme=") == "yes (reboot to commit)";
+        if (staged)
             row(result, "Staged update", "Restart to commit");
         if (!field(status, "failed=").empty())
             row(result, "Update status", "Last update failed");
-        if (queued == "yes")
-            row(result, "Cancel queued update", "Unavailable until cancel is locked");
+        if (queued == "yes" && !staged)
+            row(result, "Cancel queued update", "Drop the queued request. The tar stays.",
+                SettingsActionKind::UpdateCancel);
+        else if (staged)
+            row(result, "Cancel queued update", "Unavailable while a pending root is staged");
+        break;
+    }
+    case SettingsSection::Games: {
+        const ShellPrefs prefs = load_shell_prefs(shell_prefs_path());
+        value_row(result, "Show clock", "Left and Right choose. A saves.", {"Off", "On"},
+                  {"clock=0", "clock=1"}, prefs.show_clock ? 1 : 0, SettingsActionKind::GamesSetFlag);
+        value_row(result, "24-hour clock", "Left and Right choose. A saves.", {"12-hour", "24-hour"},
+                  {"clock_24h=0", "clock_24h=1"}, prefs.clock_24h ? 1 : 0, SettingsActionKind::GamesSetFlag);
+        value_row(result, "Haptic feedback", "Left and Right choose. A saves.", {"Off", "On"},
+                  {"haptics=0", "haptics=1"}, prefs.haptics ? 1 : 0, SettingsActionKind::GamesSetFlag);
+        value_row(result, "Show empty systems", "Left and Right choose. A saves.", {"Hide", "Show"},
+                  {"show_empty=0", "show_empty=1"}, prefs.show_empty ? 1 : 0, SettingsActionKind::GamesSetFlag);
+        value_row(result, "Screen timeout", "Stored. Lid and power still own the panel.",
+                  {"0", "30", "60", "120", "300"},
+                  {"screen_timeout=0", "screen_timeout=30", "screen_timeout=60", "screen_timeout=120",
+                   "screen_timeout=300"},
+                  prefs.screen_timeout == 30 ? 1 : prefs.screen_timeout == 60 ? 2
+                                                : prefs.screen_timeout == 120 ? 3
+                                                : prefs.screen_timeout == 300 ? 4 : 0,
+                  SettingsActionKind::GamesSetFlag);
+        value_row(result, "Suspend timeout", "Stored. Lid and power still own sleep.",
+                  {"0", "60", "120", "300", "600"},
+                  {"suspend_timeout=0", "suspend_timeout=60", "suspend_timeout=120", "suspend_timeout=300",
+                   "suspend_timeout=600"},
+                  prefs.suspend_timeout == 60 ? 1 : prefs.suspend_timeout == 120 ? 2
+                                                 : prefs.suspend_timeout == 300 ? 3
+                                                 : prefs.suspend_timeout == 600 ? 4 : 0,
+                  SettingsActionKind::GamesSetFlag);
+        value_row(result, "Save notification", "Left and Right choose. A saves.", {"Off", "On"},
+                  {"notify_save=0", "notify_save=1"}, prefs.notify_save ? 1 : 0, SettingsActionKind::GamesSetFlag);
+        value_row(result, "Load notification", "Left and Right choose. A saves.", {"Off", "On"},
+                  {"notify_load=0", "notify_load=1"}, prefs.notify_load ? 1 : 0, SettingsActionKind::GamesSetFlag);
+        value_row(result, "Screenshot notification", "Left and Right choose. A saves.", {"Off", "On"},
+                  {"notify_shot=0", "notify_shot=1"}, prefs.notify_shot ? 1 : 0, SettingsActionKind::GamesSetFlag);
+        row(result, "Keep awake over USB", "Not available on this device");
+        break;
+    }
+    case SettingsSection::RetroAchievements: {
+        const auto policy = read_ra_policy();
+        value_row(result, "Achievements", "Left and Right choose. A saves.", {"Off", "On"},
+                  {"raEnable=0", "raEnable=1"}, policy.enable ? 1 : 0, SettingsActionKind::RaSetFlag);
+        row(result, "User name", policy.user.empty() ? "Not set" : policy.user, SettingsActionKind::RaSetUser);
+        row(result, "Password", policy.password_set ? "Set" : "Empty", SettingsActionKind::RaSetPassword);
+        row(result, "Token", policy.token_set ? "Present" : "Absent");
+        row(result, "Account", "A token is not authentication");
+        value_row(result, "Notifications", "Left and Right choose. A saves.", {"Off", "On"},
+                  {"raShowNotifications=0", "raShowNotifications=1"}, policy.notify ? 1 : 0,
+                  SettingsActionKind::RaSetFlag);
+        row(result, "Authenticate", "Unavailable until a neutral account owner exists");
+        row(result, "Offline ledger", policy.ledger);
+        row(result, "Sync offline unlocks", "Unavailable. Pending unlocks are kept.");
+        break;
+    }
+    case SettingsSection::Recovery: {
+        const auto status = command("zlyme-preloader", {"status-machine"}, cancel, 2500, 2048);
+        if (!ok(status))
+            row(result, "Preloader", "Status unavailable");
+        else {
+            std::string line;
+            std::istringstream in(status.output);
+            int shown = 0;
+            while (std::getline(in, line) && shown < 8) {
+                if (line.empty() || line.find('=') == std::string::npos)
+                    continue;
+                row(result, line.substr(0, line.find('=')), line.substr(line.find('=') + 1));
+                ++shown;
+            }
+        }
+        row(result, "Arm recovery", "Unavailable from this page");
+        row(result, "Restore stock", "Unavailable from this page");
         break;
     }
     }
@@ -1003,9 +1172,77 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
         }
         break;
     case SettingsActionKind::UpdateCancel:
-        if (section == SettingsSection::Update)
-            return finish(SettingsOutcome::Failed, "Queued update cancel is unavailable");
+        if (section == SettingsSection::Update) {
+            const auto status = command("zlyme-update", {"status"}, cancel, kReadMs, 2048);
+            if (field(status, "pending/zlyme=") == "yes (reboot to commit)")
+                return finish(SettingsOutcome::Failed, "A staged pending root cannot be cancelled here");
+            const auto cancelled_update = command("zlyme-update", {"cancel"}, cancel, 2500, 512);
+            if (!ok(cancelled_update))
+                return finish(SettingsOutcome::Failed, "Queued update was not cancelled");
+            const auto after = command("zlyme-update", {"status"}, cancel, kReadMs, 2048);
+            if (field(after, "pending/zlyme=") == "yes (reboot to commit)")
+                return finish(SettingsOutcome::Failed, "Cancel left a staged pending root");
+            if (field(after, "queued=") == "yes")
+                return finish(SettingsOutcome::Failed, "Cancel left a queued update");
+            return finish(SettingsOutcome::Verified, "Queued update cancelled");
+        }
         break;
+    case SettingsActionKind::GamesSetFlag:
+        if (section == SettingsSection::Games) {
+            ShellPrefs prefs = load_shell_prefs(shell_prefs_path());
+            const auto eq = value.find('=');
+            if (eq == std::string::npos)
+                return finish(SettingsOutcome::Failed, "Game setting was not saved");
+            const std::string key = value.substr(0, eq);
+            const std::string next = value.substr(eq + 1);
+            if (key == "clock")
+                prefs.show_clock = next == "1";
+            else if (key == "clock_24h")
+                prefs.clock_24h = next == "1";
+            else if (key == "haptics")
+                prefs.haptics = next == "1";
+            else if (key == "show_empty")
+                prefs.show_empty = next == "1";
+            else if (key == "screen_timeout")
+                prefs.screen_timeout = std::atoi(next.c_str());
+            else if (key == "suspend_timeout")
+                prefs.suspend_timeout = std::atoi(next.c_str());
+            else if (key == "notify_save")
+                prefs.notify_save = next == "1";
+            else if (key == "notify_load")
+                prefs.notify_load = next == "1";
+            else if (key == "notify_shot")
+                prefs.notify_shot = next == "1";
+            else
+                return finish(SettingsOutcome::Failed, "Game setting was not saved");
+            if (!save_shell_prefs(prefs, shell_prefs_path()))
+                return finish(SettingsOutcome::Failed, "Game setting was not saved");
+            if (key == "notify_save" && !write_ra_key("notifyManualSave", next))
+                return finish(SettingsOutcome::Partial, "Game setting saved; RetroArch notice was not written");
+            if (key == "notify_load" && !write_ra_key("notifyLoad", next))
+                return finish(SettingsOutcome::Partial, "Game setting saved; RetroArch notice was not written");
+            if (key == "notify_shot" && !write_ra_key("notifyScreenshot", next))
+                return finish(SettingsOutcome::Partial, "Game setting saved; RetroArch notice was not written");
+            return finish(SettingsOutcome::Verified, "Game setting saved");
+        }
+        break;
+    case SettingsActionKind::RaSetFlag:
+        if (section == SettingsSection::RetroAchievements) {
+            const auto eq = value.find('=');
+            if (eq == std::string::npos || !write_ra_key(value.substr(0, eq), value.substr(eq + 1)))
+                return finish(SettingsOutcome::Failed, "Achievement setting was not saved");
+            return finish(SettingsOutcome::Verified, "Achievement setting saved");
+        }
+        break;
+    case SettingsActionKind::RaSetUser:
+        if (section == SettingsSection::RetroAchievements && display_record(value, 64) &&
+            write_ra_key("raUsername", value))
+            return finish(SettingsOutcome::Verified, "User name saved. This is not authentication.");
+        return finish(SettingsOutcome::Failed, "User name was not saved");
+    case SettingsActionKind::RaSetPassword:
+        if (section == SettingsSection::RetroAchievements && write_ra_key("raPassword", action.secret))
+            return finish(SettingsOutcome::Verified, "Password saved. This is not authentication.");
+        return finish(SettingsOutcome::Failed, "Password was not saved");
     case SettingsActionKind::SystemSetTimezone:
         if (section == SettingsSection::Timezone && zone_name(value) &&
             (value == "UTC" || value == "Etc/UTC" || zones().count(value) != 0) && zone_exists(value)) {
