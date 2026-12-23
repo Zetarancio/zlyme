@@ -142,8 +142,8 @@ if pkg-config --exists sdl2; then
 		"$ROOT/package/system/zlyme-moonlight-ui/zlyme_moonlight_config.c" \
 		$(pkg-config --libs sdl2) -o "$work/zlyme-moonlight-ui-host"
 	export ZLYME_MOONLIGHT_UI_CONF="$work/state/.config/moonlight/ui.conf"
-	"$work/zlyme-moonlight-ui-host" --add-server Desk 192.168.1.10
-	"$work/zlyme-moonlight-ui-host" --list-servers | grep -q 'Desk	192.168.1.10' \
+	"$work/zlyme-moonlight-ui-host" --add-server Lab 192.168.1.42
+	"$work/zlyme-moonlight-ui-host" --list-servers | grep -q 'Lab	192.168.1.42' \
 		|| fail "added server was not listed"
 	cat > "$work/bin/avahi-browse" << 'EOF'
 #!/bin/sh
@@ -171,6 +171,15 @@ EOF
 	grep -q '^result=ok$' "$work/pair.out" || fail "pairing fixture did not succeed"
 	ZLYME_MOONLIGHT_BIN="$work/bin/fake-moonlight" "$work/zlyme-moonlight-ui-host" --list-apps 192.168.1.10 \
 		| grep -q 'Steam Big Picture' || fail "application list was not parsed"
+	"$work/zlyme-moonlight-ui-host" --set-settings 1280 720 30 10000 \
+		|| fail "stream settings were not saved"
+	"$work/zlyme-moonlight-ui-host" --get-settings | grep -qx 'width=1280' \
+		|| fail "saved resolution was not read back"
+	"$work/zlyme-moonlight-ui-host" --forget-server 192.168.1.42 \
+		|| fail "saved server was not forgotten"
+	if "$work/zlyme-moonlight-ui-host" --list-servers | grep -q '192.168.1.42'; then
+		fail "forgotten server stayed in the list"
+	fi
 	grep -qx 'keep-key' "$work/state/.config/moonlight/keydir/client.pem" || fail "pair fixture modified keydir"
 fi
 

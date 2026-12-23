@@ -909,6 +909,8 @@ int main(int argc, char **argv)
 		struct timespec start;
 		if (!zml_host_valid(argv[2]))
 			return 1;
+		unlink("/tmp/zlyme-moonlight-cancel");
+		unlink("/tmp/zlyme-moonlight-pin");
 		moonlight_keydir(keydir, sizeof(keydir));
 		if (pipe(pipefd) != 0)
 			return 1;
@@ -1035,6 +1037,52 @@ int main(int argc, char **argv)
 			}
 		}
 		return 1;
+	}
+	if (argc > 2 && strcmp(argv[1], "--forget-server") == 0) {
+		int i, found = -1;
+		if (zml_config_load(conf_path, &cfg) != 0 || !zml_host_valid(argv[2]))
+			return 1;
+		for (i = 0; i < cfg.server_count; i++) {
+			if (strcmp(cfg.servers[i].host, argv[2]) == 0)
+				found = i;
+		}
+		if (found < 0)
+			return 1;
+		for (i = found; i + 1 < cfg.server_count; i++)
+			cfg.servers[i] = cfg.servers[i + 1];
+		cfg.server_count--;
+		if (cfg.active_server == found)
+			cfg.active_server = cfg.server_count > 0 ? 0 : -1;
+		else if (cfg.active_server > found)
+			cfg.active_server--;
+		return zml_config_save(conf_path, &cfg) == 0 ? 0 : 1;
+	}
+	if (argc > 1 && strcmp(argv[1], "--get-settings") == 0) {
+		if (zml_config_load(conf_path, &cfg) != 0)
+			return 1;
+		printf("width=%d\nheight=%d\nfps=%d\nbitrate=%d\nactive=%d\n",
+		       cfg.width, cfg.height, cfg.fps, cfg.bitrate, cfg.active_server);
+		return 0;
+	}
+	if (argc > 5 && strcmp(argv[1], "--set-settings") == 0) {
+		int width = atoi(argv[2]);
+		int height = atoi(argv[3]);
+		int fps = atoi(argv[4]);
+		int bitrate = atoi(argv[5]);
+		if (zml_config_load(conf_path, &cfg) != 0)
+			return 1;
+		if (!((width == 640 && height == 480) || (width == 1280 && height == 720) ||
+		      (width == 1920 && height == 1080)))
+			return 1;
+		if (fps != 30 && fps != 60)
+			return 1;
+		if (bitrate < 5000 || bitrate > 30000)
+			return 1;
+		cfg.width = width;
+		cfg.height = height;
+		cfg.fps = fps;
+		cfg.bitrate = bitrate;
+		return zml_config_save(conf_path, &cfg) == 0 ? 0 : 1;
 	}
 	zml_config_load(conf_path, &cfg);
 

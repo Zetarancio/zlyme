@@ -37,7 +37,7 @@ public:
 #endif
 
 private:
-    enum class Mode { Servers, Discover, Pair, Apps };
+    enum class Mode { Servers, Discover, Pair, Apps, Settings, ForgetAsk, Add, Forget, SaveSettings };
     struct Job {
         std::atomic<bool> done{false};
         bool ok = false;
@@ -47,6 +47,10 @@ private:
         std::string message;
         std::string host;
         std::string pin;
+        int width = 640;
+        int height = 480;
+        int fps = 60;
+        int bitrate = 15000;
     };
     void start_job(Mode mode, const std::string& host, const std::function<void()>& wake);
     bool active_ = false;
@@ -64,6 +68,10 @@ private:
     std::string selected_app_;
     std::string pin_;
     std::string message_;
+    int width_ = 640;
+    int height_ = 480;
+    int fps_ = 60;
+    int bitrate_ = 15000;
     TextKeyboard keyboard_;
     std::shared_ptr<Job> job_;
     std::thread thread_;
