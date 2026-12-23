@@ -5,7 +5,7 @@ ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 fail() { echo "native-tools-host: $*" >&2; exit 1; }
 
 work=$(mktemp -d)
-trap 'pkill -f "$work/zlyme-music" 2>/dev/null || true; rm -rf "$work"' EXIT
+trap 'pkill -f "$work/zlyme-music" 2>/dev/null || true; rm -f /tmp/zlyme-moonlight-cancel /tmp/zlyme-moonlight-pin; rm -rf "$work"' EXIT
 sh "$ROOT/scripts/dev/build-zlyme-ui-host.sh" --host-test "$work/zlyme-ui"
 # shellcheck disable=SC1091
 . "$ROOT/scripts/dev/zlyme-ui-host-libs.sh"

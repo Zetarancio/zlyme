@@ -3,6 +3,7 @@
 #include "shell_model.h"
 
 #include <atomic>
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <string>
@@ -30,6 +31,10 @@ public:
 #endif
 
 private:
+    struct Track {
+        std::string name;
+        std::string path;
+    };
     struct Job {
         std::atomic<bool> done{false};
         unsigned visit = 0;
@@ -39,27 +44,35 @@ private:
         std::string file;
         int position = 0;
         int duration = 0;
+        int index = 0;
+        int count = 0;
         bool ok = false;
+        std::vector<Track> tracks;
+        std::vector<std::string> folders;
     };
     void send(const std::string& command);
     void start_helper();
     void stop_helper();
+    void scan_current();
     bool active_ = false;
     bool wants_player_ = false;
     bool helper_ok_ = false;
     bool helper_starting_ = false;
+    bool podcasts_ = false;
     unsigned visit_ = 0;
     int row_ = 0;
-    int playing_row_ = 0;
     int helper_pid_ = -1;
-    std::vector<std::string> tracks_;
+    std::vector<Track> tracks_;
+    std::vector<std::string> folders_;
     std::string root_;
+    std::string current_;
     std::string message_;
     std::string state_ = "stopped";
     std::string title_;
     std::string artist_;
     int position_ = 0;
     int duration_ = 0;
+    std::chrono::steady_clock::time_point status_at_{};
     std::shared_ptr<Job> job_;
     std::thread thread_;
 };

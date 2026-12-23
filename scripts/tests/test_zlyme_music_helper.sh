@@ -47,8 +47,9 @@ cc=${CC:-cc}
 	$(pkg-config --libs sdl2 samplerate opus) -lfdk-aac -lm -lpthread \
 	|| fail "helper compile failed"
 
-mkdir -p "$work/ctl"
-SDL_AUDIODRIVER=dummy "$work/zlyme-music" --serve "$work/ctl" &
+mkdir -p "$work/ctl" "$work/lib/Album"
+cp "$work/tone.wav" "$work/lib/Album/TONE.WAV"
+SDL_AUDIODRIVER=dummy "$work/zlyme-music" --serve "$work/ctl" "$work/lib" &
 helper_pid=$!
 i=0
 while [ "$i" -lt 40 ] && [ ! -s "$work/ctl/status" ]; do
@@ -56,7 +57,9 @@ while [ "$i" -lt 40 ] && [ ! -s "$work/ctl/status" ]; do
 	sleep 0.05
 done
 [ -s "$work/ctl/status" ] || fail "helper did not publish status"
-printf 'play %s\n' "$work/tone.wav" > "$work/ctl/cmd"
+grep -qx 'end' "$work/ctl/status" || fail "status was published without an end marker"
+grep -q 'TONE.WAV' "$work/ctl/list" || fail "recursive scan missed a nested uppercase track"
+printf 'play %s\n' "$work/lib/Album/TONE.WAV" > "$work/ctl/cmd"
 i=0
 while [ "$i" -lt 40 ]; do
 	grep -q '^state=playing$' "$work/ctl/status" && break

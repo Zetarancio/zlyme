@@ -3,12 +3,17 @@
  * Narrow playback helper around the existing Music Player engine.
  * The helper lives only while the native Music page is open.
  * Volume stays with the OS. This process does not call SetVolume.
+ *
+ * Commands arrive as <dir>/cmd, published by rename from cmd.tmp.
+ * Status is written to <dir>/status.tmp and renamed to <dir>/status.
+ * An incomplete status file is never published.
  */
 #include "player.h"
 #include "playlist.h"
 #include "album_art.h"
 #include "settings.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -19,30 +24,96 @@
 
 static PlaylistContext playlist;
 static char status_path[512];
+static char status_tmp[512];
 static char cmd_path[512];
+static char list_path[512];
+static char list_tmp[512];
+static char scan_root[512];
+static PlayerState last_state = PLAYER_STATE_STOPPED;
+static int want_advance;
+
+static int write_all(int fd, const char *text, size_t len)
+{
+	while (len > 0) {
+		ssize_t n = write(fd, text, len);
+		if (n < 0) {
+			if (errno == EINTR)
+				continue;
+			return -1;
+		}
+		text += n;
+		len -= (size_t)n;
+	}
+	return 0;
+}
+
+static int publish_file(const char *tmp, const char *dest, const char *body)
+{
+	int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+	size_t len;
+	if (fd < 0)
+		return -1;
+	len = strlen(body);
+	if (write_all(fd, body, len) != 0 || fsync(fd) != 0) {
+		close(fd);
+		unlink(tmp);
+		return -1;
+	}
+	if (close(fd) != 0) {
+		unlink(tmp);
+		return -1;
+	}
+	if (rename(tmp, dest) != 0) {
+		unlink(tmp);
+		return -1;
+	}
+	return 0;
+}
 
 static void write_status(void)
 {
-	FILE *f = fopen(status_path, "w");
+	char body[2048];
 	const TrackInfo *info;
 	const char *file;
 	PlayerState state;
-	if (!f)
-		return;
+	int n;
+
 	state = Player_getState();
 	info = Player_getTrackInfo();
 	file = Player_getCurrentFile();
-	fprintf(f, "state=%s\n",
-		state == PLAYER_STATE_PLAYING ? "playing" :
-		state == PLAYER_STATE_PAUSED ? "paused" : "stopped");
-	fprintf(f, "position=%d\n", Player_getPosition());
-	fprintf(f, "duration=%d\n", Player_getDuration());
-	fprintf(f, "title=%s\n", info && info->title[0] ? info->title : "");
-	fprintf(f, "artist=%s\n", info && info->artist[0] ? info->artist : "");
-	fprintf(f, "file=%s\n", file ? file : "");
-	fprintf(f, "index=%d\n", playlist.current_index);
+	n = snprintf(body, sizeof(body),
+		     "state=%s\nposition=%d\nduration=%d\ntitle=%s\nartist=%s\nfile=%s\nindex=%d\ncount=%d\nroot=%s\nend\n",
+		     state == PLAYER_STATE_PLAYING ? "playing" :
+		     state == PLAYER_STATE_PAUSED ? "paused" : "stopped",
+		     Player_getPosition(), Player_getDuration(),
+		     info && info->title[0] ? info->title : "",
+		     info && info->artist[0] ? info->artist : "",
+		     file ? file : "",
+		     playlist.current_index, playlist.track_count,
+		     scan_root);
+	if (n < 0 || (size_t)n >= sizeof(body))
+		return;
+	publish_file(status_tmp, status_path, body);
+}
+
+static void write_list(void)
+{
+	FILE *f = fopen(list_tmp, "w");
+	int i;
+	if (!f)
+		return;
 	fprintf(f, "count=%d\n", playlist.track_count);
+	for (i = 0; i < playlist.track_count; i++)
+		fprintf(f, "%d\t%s\t%s\n", i, playlist.tracks[i].name, playlist.tracks[i].path);
+	fprintf(f, "end\n");
+	if (fflush(f) != 0 || fsync(fileno(f)) != 0) {
+		fclose(f);
+		unlink(list_tmp);
+		return;
+	}
 	fclose(f);
+	if (rename(list_tmp, list_path) != 0)
+		unlink(list_tmp);
 }
 
 static int play_index(int index)
@@ -51,7 +122,40 @@ static int play_index(int index)
 		return -1;
 	if (Player_load(playlist.tracks[index].path) != 0)
 		return -1;
+	want_advance = 1;
 	return Player_play();
+}
+
+static int scan_dir(const char *path)
+{
+	struct stat st;
+	if (!path || !path[0] || path[0] != '/')
+		return -1;
+	if (lstat(path, &st) != 0 || !S_ISDIR(st.st_mode) || S_ISLNK(st.st_mode)) {
+		Playlist_clear(&playlist);
+		scan_root[0] = '\0';
+		write_list();
+		return -1;
+	}
+	snprintf(scan_root, sizeof(scan_root), "%s", path);
+	Playlist_clear(&playlist);
+	if (Playlist_buildFromDirectory(&playlist, path, NULL) < 0) {
+		Playlist_clear(&playlist);
+		write_list();
+		return -1;
+	}
+	write_list();
+	return playlist.track_count;
+}
+
+static int find_track(const char *path)
+{
+	int i;
+	for (i = 0; i < playlist.track_count; i++) {
+		if (strcmp(playlist.tracks[i].path, path) == 0)
+			return i;
+	}
+	return -1;
 }
 
 static void handle_cmd(char *line)
@@ -59,15 +163,25 @@ static void handle_cmd(char *line)
 	char *nl = strchr(line, '\n');
 	if (nl)
 		*nl = '\0';
-	if (strncmp(line, "play ", 5) == 0) {
+	if (strncmp(line, "scan ", 5) == 0) {
+		scan_dir(line + 5);
+	} else if (strncmp(line, "play ", 5) == 0) {
 		const char *path = line + 5;
-		if (Player_load(path) == 0)
+		int idx = find_track(path);
+		if (idx >= 0) {
+			play_index(idx);
+		} else if (Player_load(path) == 0) {
+			want_advance = 0;
 			Player_play();
+		}
+	} else if (strncmp(line, "play-index ", 11) == 0) {
+		play_index(atoi(line + 11));
 	} else if (strcmp(line, "pause") == 0) {
 		Player_pause();
 	} else if (strcmp(line, "resume") == 0) {
 		Player_play();
 	} else if (strcmp(line, "stop") == 0) {
+		want_advance = 0;
 		Player_stop();
 	} else if (strcmp(line, "next") == 0) {
 		int idx = Playlist_next(&playlist);
@@ -87,11 +201,16 @@ static void handle_cmd(char *line)
 int main(int argc, char **argv)
 {
 	const char *dir;
+	const char *root;
 	if (argc < 3 || strcmp(argv[1], "--serve") != 0)
 		return 2;
 	dir = argv[2];
+	root = argc > 3 ? argv[3] : NULL;
 	snprintf(status_path, sizeof(status_path), "%s/status", dir);
+	snprintf(status_tmp, sizeof(status_tmp), "%s/status.tmp", dir);
 	snprintf(cmd_path, sizeof(cmd_path), "%s/cmd", dir);
+	snprintf(list_path, sizeof(list_path), "%s/list", dir);
+	snprintf(list_tmp, sizeof(list_tmp), "%s/list.tmp", dir);
 	mkdir(dir, 0700);
 	if (SDL_Init(SDL_INIT_AUDIO) < 0)
 		return 1;
@@ -101,6 +220,10 @@ int main(int argc, char **argv)
 		return 1;
 	Playlist_init(&playlist);
 	Player_setVolume(1.0f);
+	if (root && root[0])
+		scan_dir(root);
+	else
+		write_list();
 	write_status();
 	for (;;) {
 		FILE *f = fopen(cmd_path, "r");
@@ -112,6 +235,15 @@ int main(int argc, char **argv)
 			unlink(cmd_path);
 		}
 		Player_update();
+		if (want_advance && last_state == PLAYER_STATE_PLAYING &&
+		    Player_getState() == PLAYER_STATE_STOPPED) {
+			int idx = Playlist_next(&playlist);
+			if (idx >= 0)
+				play_index(idx);
+			else
+				want_advance = 0;
+		}
+		last_state = Player_getState();
 		write_status();
 		usleep(100000);
 	}

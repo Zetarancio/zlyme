@@ -18,14 +18,6 @@
 namespace zlyme {
 namespace {
 
-bool audio_name(const char* name) {
-    const char* dot = std::strrchr(name, '.');
-    if (dot == nullptr)
-        return false;
-    return std::strcmp(dot, ".mp3") == 0 || std::strcmp(dot, ".ogg") == 0 || std::strcmp(dot, ".flac") == 0 ||
-           std::strcmp(dot, ".wav") == 0 || std::strcmp(dot, ".opus") == 0 || std::strcmp(dot, ".m4a") == 0;
-}
-
 std::string helper_bin() {
     const char* root = std::getenv("ZLYME_UI_TOOL_ROOT");
     if (root != nullptr && root[0] != '\0')
@@ -40,6 +32,16 @@ std::string control_dir() {
     return "/tmp/zlyme-music";
 }
 
+std::string music_root() {
+    const char* root = std::getenv("ZLYME_UI_MUSIC_ROOT");
+    return root && root[0] ? root : "/storage/Music";
+}
+
+std::string podcast_root() {
+    const char* root = std::getenv("ZLYME_UI_PODCAST_ROOT");
+    return root && root[0] ? root : "/storage/Podcasts";
+}
+
 std::string read_key(const std::string& text, const char* key) {
     const std::string prefix = std::string(key) + "=";
     std::istringstream in(text);
@@ -49,6 +51,10 @@ std::string read_key(const std::string& text, const char* key) {
             return line.substr(prefix.size());
     }
     return {};
+}
+
+bool complete_record(const std::string& text) {
+    return text.find("\nend\n") != std::string::npos || (text.size() >= 4 && text.compare(text.size() - 4, 4, "end\n") == 0);
 }
 
 }  // namespace
@@ -62,30 +68,24 @@ void MusicPanel::enter() {
     wants_player_ = false;
     helper_ok_ = false;
     helper_starting_ = false;
+    podcasts_ = false;
     row_ = 0;
-    playing_row_ = 0;
     tracks_.clear();
+    folders_.clear();
     title_.clear();
     artist_.clear();
     state_ = "stopped";
     position_ = 0;
     duration_ = 0;
-    const char* root = std::getenv("ZLYME_UI_MUSIC_ROOT");
-    root_ = root && root[0] ? root : "/storage/Music";
+    root_ = music_root();
+    current_ = root_;
     DIR* d = opendir(root_.c_str());
     if (d == nullptr) {
         message_ = "Music library is unavailable";
-        return;
+    } else {
+        closedir(d);
+        message_.clear();
     }
-    while (const dirent* ent = readdir(d)) {
-        if (ent->d_name[0] == '.' || !audio_name(ent->d_name))
-            continue;
-        tracks_.push_back(ent->d_name);
-        if (tracks_.size() >= 64)
-            break;
-    }
-    closedir(d);
-    message_ = tracks_.empty() ? "No music files in this library" : "";
     start_helper();
 }
 
@@ -104,6 +104,8 @@ void MusicPanel::stop() {
 void MusicPanel::start_helper() {
     const std::string bin = helper_bin();
     unlink((control_dir() + "/status").c_str());
+    unlink((control_dir() + "/list").c_str());
+    unlink((control_dir() + "/cmd").c_str());
     if (access(bin.c_str(), X_OK) != 0) {
         helper_ok_ = false;
         if (message_.empty())
@@ -114,7 +116,7 @@ void MusicPanel::start_helper() {
     mkdir(dir.c_str(), 0700);
     const pid_t pid = fork();
     if (pid == 0) {
-        execl(bin.c_str(), bin.c_str(), "--serve", dir.c_str(), static_cast<char*>(nullptr));
+        execl(bin.c_str(), bin.c_str(), "--serve", dir.c_str(), current_.c_str(), static_cast<char*>(nullptr));
         _exit(127);
     }
     helper_pid_ = pid > 0 ? static_cast<int>(pid) : -1;
@@ -135,8 +137,13 @@ void MusicPanel::stop_helper() {
         helper_pid_ = -1;
     }
     unlink((control_dir() + "/status").c_str());
+    unlink((control_dir() + "/list").c_str());
     helper_ok_ = false;
     helper_starting_ = false;
+}
+
+void MusicPanel::scan_current() {
+    send("scan " + current_);
 }
 
 void MusicPanel::send(const std::string& command) {
@@ -144,6 +151,10 @@ void MusicPanel::send(const std::string& command) {
     const std::string path = dir + "/cmd";
     for (int i = 0; i < 40 && access(path.c_str(), F_OK) == 0; ++i)
         usleep(25000);
+    if (access(path.c_str(), F_OK) == 0) {
+        message_ = "Previous playback command is still pending";
+        return;
+    }
     const std::string tmp = dir + "/cmd.tmp";
     const int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
     if (fd < 0)
@@ -163,7 +174,8 @@ bool MusicPanel::pump(const std::function<void()>& wake) {
         return false;
     bool changed = false;
     if (helper_starting_ && helper_pid_ > 0) {
-        if (access((control_dir() + "/status").c_str(), R_OK) == 0) {
+        if (access((control_dir() + "/status").c_str(), R_OK) == 0 &&
+            access((control_dir() + "/list").c_str(), R_OK) == 0) {
             helper_ok_ = true;
             helper_starting_ = false;
             changed = true;
@@ -182,30 +194,78 @@ bool MusicPanel::pump(const std::function<void()>& wake) {
                 changed = true;
             else if (position_ != job_->position && job_->position / 1000 != position_ / 1000)
                 changed = true;
+            if (tracks_.size() != job_->tracks.size() || folders_ != job_->folders)
+                changed = true;
             state_ = job_->state;
             title_ = job_->title;
             artist_ = job_->artist;
             position_ = job_->position;
             duration_ = job_->duration;
+            tracks_ = job_->tracks;
+            folders_ = job_->folders;
+            if (tracks_.empty() && folders_.empty() && message_.empty())
+                message_ = podcasts_ ? "No podcast files in this library" : "No music files in this library";
+            else if (!tracks_.empty() || !folders_.empty())
+                message_.clear();
         }
         job_.reset();
     }
-    if (active_ && helper_ok_ && !thread_.joinable()) {
+    const auto now = std::chrono::steady_clock::now();
+    if (active_ && helper_ok_ && !thread_.joinable() &&
+        (status_at_.time_since_epoch().count() == 0 ||
+         now - status_at_ >= std::chrono::milliseconds(250))) {
+        status_at_ = now;
         auto job = std::make_shared<Job>();
         job->visit = visit_;
         job_ = job;
-        thread_ = std::thread([job, wake] {
-            std::ifstream in(control_dir() + "/status");
-            std::ostringstream out;
-            out << in.rdbuf();
-            const std::string text = out.str();
-            job->ok = !text.empty();
-            job->state = read_key(text, "state");
-            job->title = read_key(text, "title");
-            job->artist = read_key(text, "artist");
-            job->file = read_key(text, "file");
-            job->position = std::atoi(read_key(text, "position").c_str());
-            job->duration = std::atoi(read_key(text, "duration").c_str());
+        const std::string current = current_;
+        thread_ = std::thread([job, current, wake] {
+            std::ifstream status(control_dir() + "/status");
+            std::ostringstream status_out;
+            status_out << status.rdbuf();
+            const std::string text = status_out.str();
+            std::ifstream list(control_dir() + "/list");
+            std::ostringstream list_out;
+            list_out << list.rdbuf();
+            const std::string listed = list_out.str();
+            job->ok = complete_record(text) && complete_record(listed) && !read_key(text, "state").empty();
+            if (job->ok) {
+                job->state = read_key(text, "state");
+                job->title = read_key(text, "title");
+                job->artist = read_key(text, "artist");
+                job->file = read_key(text, "file");
+                job->position = std::atoi(read_key(text, "position").c_str());
+                job->duration = std::atoi(read_key(text, "duration").c_str());
+                job->index = std::atoi(read_key(text, "index").c_str());
+                job->count = std::atoi(read_key(text, "count").c_str());
+                std::istringstream in(listed);
+                std::string line;
+                while (std::getline(in, line)) {
+                    if (line == "end" || line.rfind("count=", 0) == 0)
+                        continue;
+                    const auto tab = line.find('\t');
+                    const auto tab2 = tab == std::string::npos ? std::string::npos : line.find('\t', tab + 1);
+                    if (tab == std::string::npos || tab2 == std::string::npos)
+                        continue;
+                    Track track;
+                    track.name = line.substr(tab + 1, tab2 - tab - 1);
+                    track.path = line.substr(tab2 + 1);
+                    job->tracks.push_back(std::move(track));
+                }
+                DIR* handle = opendir(current.c_str());
+                if (handle != nullptr) {
+                    while (const dirent* ent = readdir(handle)) {
+                        if (ent->d_name[0] == '.')
+                            continue;
+                        const std::string path = current + "/" + ent->d_name;
+                        struct stat st;
+                        if (lstat(path.c_str(), &st) != 0 || S_ISLNK(st.st_mode) || !S_ISDIR(st.st_mode))
+                            continue;
+                        job->folders.push_back(ent->d_name);
+                    }
+                    closedir(handle);
+                }
+            }
             job->done.store(true);
             wake();
         });
@@ -218,15 +278,24 @@ bool MusicPanel::input(Action action, const std::function<void()>& wake) {
     if (!active_)
         return false;
     if (action == Action::Back) {
+        if (current_ != root_) {
+            const auto slash = current_.find_last_of('/');
+            current_ = slash == std::string::npos ? root_ : current_.substr(0, slash);
+            if (current_.size() < root_.size())
+                current_ = root_;
+            row_ = 0;
+            scan_current();
+            return true;
+        }
         leave();
         return true;
     }
     if (action == Action::Menu)
         return false;
-    const int extra = 5;
-    if ((action == Action::Up || action == Action::Down) && !tracks_.empty()) {
-        const int count = static_cast<int>(tracks_.size()) + extra;
-        row_ = (row_ + (action == Action::Down ? 1 : count - 1)) % count;
+    const int extra = 6;
+    const int rows = static_cast<int>(folders_.size() + tracks_.size()) + extra;
+    if ((action == Action::Up || action == Action::Down) && rows > 0) {
+        row_ = (row_ + (action == Action::Down ? 1 : rows - 1)) % rows;
         return true;
     }
     if (action == Action::Confirm) {
@@ -236,24 +305,34 @@ bool MusicPanel::input(Action action, const std::function<void()>& wake) {
             wants_player_ = true;
             return true;
         }
-        if (row_ >= 0 && static_cast<std::size_t>(row_) < tracks_.size()) {
-            playing_row_ = row_;
-            send("play " + root_ + "/" + tracks_[static_cast<std::size_t>(row_)]);
+        const int folder_count = static_cast<int>(folders_.size());
+        const int track_count = static_cast<int>(tracks_.size());
+        if (row_ >= 0 && row_ < folder_count) {
+            current_ += "/" + folders_[static_cast<std::size_t>(row_)];
+            row_ = 0;
+            scan_current();
             return true;
         }
-        const int base = static_cast<int>(tracks_.size());
+        if (row_ >= folder_count && row_ < folder_count + track_count) {
+            send("play " + tracks_[static_cast<std::size_t>(row_ - folder_count)].path);
+            return true;
+        }
+        const int base = folder_count + track_count;
         if (row_ == base)
             send(state_ == "playing" ? "pause" : "resume");
         else if (row_ == base + 1)
             send("stop");
-        else if (row_ == base + 2 && !tracks_.empty()) {
-            playing_row_ = playing_row_ > 0 ? playing_row_ - 1 : 0;
-            send("play " + root_ + "/" + tracks_[static_cast<std::size_t>(playing_row_)]);
-        } else if (row_ == base + 3 && !tracks_.empty()) {
-            playing_row_ = playing_row_ + 1 < base ? playing_row_ + 1 : 0;
-            send("play " + root_ + "/" + tracks_[static_cast<std::size_t>(playing_row_)]);
-        }
-        else
+        else if (row_ == base + 2)
+            send("prev");
+        else if (row_ == base + 3)
+            send("next");
+        else if (row_ == base + 4) {
+            podcasts_ = !podcasts_;
+            root_ = podcasts_ ? podcast_root() : music_root();
+            current_ = root_;
+            row_ = 0;
+            scan_current();
+        } else
             wants_player_ = true;
         return true;
     }
@@ -272,24 +351,39 @@ std::string MusicPanel::markup() const {
     pos.detail = std::to_string(position_) + " / " + std::to_string(duration_);
     pos.role = PresentRole::Status;
     rows.push_back(pos);
-    for (int i = 0; i < static_cast<int>(tracks_.size()); ++i) {
+    PresentItem place;
+    place.title = podcasts_ ? "Podcasts" : "Music";
+    place.detail = current_;
+    place.role = PresentRole::Status;
+    rows.push_back(place);
+    for (int i = 0; i < static_cast<int>(folders_.size()); ++i) {
         PresentItem item;
-        item.title = "Track";
-        item.detail = tracks_[static_cast<std::size_t>(i)];
-        item.role = PresentRole::Status;
+        item.title = "Folder";
+        item.detail = folders_[static_cast<std::size_t>(i)];
+        item.role = PresentRole::Option;
         item.selected = i == row_;
         rows.push_back(item);
     }
-    const char* actions[] = {"Play or pause", "Stop", "Previous", "Next", "Standalone player"};
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < static_cast<int>(tracks_.size()); ++i) {
         PresentItem item;
-        item.title = actions[i];
-        item.detail = i == 4 ? "Open the existing Music Player" : "";
-        item.role = PresentRole::Option;
-        item.selected = row_ == static_cast<int>(tracks_.size()) + i;
+        item.title = "Track";
+        item.detail = tracks_[static_cast<std::size_t>(i)].name;
+        item.role = PresentRole::Status;
+        item.selected = static_cast<int>(folders_.size()) + i == row_;
         rows.push_back(item);
     }
-    if (!helper_ok_ && tracks_.empty()) {
+    const char* actions[] = {"Play or pause", "Stop", "Previous", "Next",
+                             podcasts_ ? "Music library" : "Podcasts", "Standalone player"};
+    const int base = static_cast<int>(folders_.size() + tracks_.size());
+    for (int i = 0; i < 6; ++i) {
+        PresentItem item;
+        item.title = actions[i];
+        item.detail = i == 5 ? "Open the existing Music Player" : "";
+        item.role = PresentRole::Option;
+        item.selected = row_ == base + i;
+        rows.push_back(item);
+    }
+    if (!helper_ok_ && tracks_.empty() && folders_.empty()) {
         PresentItem item;
         item.title = "Music";
         item.detail = message_.empty() ? "Unavailable" : message_;
@@ -303,7 +397,7 @@ std::string MusicPanel::markup() const {
 
 #ifdef ZLYME_UI_HOST_TEST
 std::string MusicPanel::host_state() const {
-    if (tracks_.empty())
+    if (tracks_.empty() && folders_.empty())
         return "empty";
     if (state_ == "playing")
         return "playing";
