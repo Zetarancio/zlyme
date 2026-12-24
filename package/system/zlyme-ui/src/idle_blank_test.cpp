@@ -46,6 +46,9 @@ int main() {
     zlyme::idle_begin_unblank(&idle);
     zlyme::idle_complete(&idle, false, 3200);
     expect(idle.phase == zlyme::IdlePhase::Failed, "failed unblank was marked successful");
+    expect(zlyme::idle_consume_wake(&idle, 3300), "failed unblank wake was not consumed");
+    expect(idle.suppress_until_release, "failed unblank did not suppress later held input");
+    expect(zlyme::idle_should_unblank(idle), "failed unblank did not request recovery");
 
     if (fails)
         return 1;

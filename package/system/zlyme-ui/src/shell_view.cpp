@@ -164,6 +164,8 @@ void apply_idle_blank() {
 }
 
 bool consume_wake_input() {
+    if (idle_blank.suppress_until_release && idle_blank.phase == IdlePhase::Active)
+        return true;
     return idle_consume_wake(&idle_blank, SDL_GetTicks());
 }
 
@@ -4766,6 +4768,10 @@ void take_osd() {
     if (seq == osd_seq_seen)
         return;
     osd_seq_seen = seq;
+    if (idle_blank.phase != IdlePhase::Active) {
+        idle_consume_wake(&idle_blank, SDL_GetTicks());
+        return;
+    }
     if (model.screen == Screen::Quick)
         return;
     if (kind != "volume" && kind != "brightness")
@@ -6397,7 +6403,11 @@ int shell_main(int argc, char** argv) {
     {
         const std::string tool = status_tool("zlyme-brightness");
         const char* args[] = {tool.c_str(), "unblank", nullptr};
-        run_bounded(args, 1500, 64);
+        const CommandResult started = run_bounded(args, 1500, 64);
+        if (!started.finished || started.status != 0) {
+            idle_blank.phase = IdlePhase::Failed;
+            idle_blank.wake_requested = true;
+        }
     }
     if (!usb) {
         start_watch(&worker);
@@ -6716,6 +6726,26 @@ int shell_main(int argc, char** argv) {
             drain_pads(&pads, &worker);
             take_osd();
             sample_stick(&pads, &worker);
+            if (idle_blank.suppress_until_release) {
+                bool held = false;
+                for (const OpenPad& pad : pads) {
+                    if (pad.pad == nullptr)
+                        continue;
+                    const int ax = SDL_GetGamepadAxis(pad.pad, SDL_GAMEPAD_AXIS_LEFTX);
+                    const int ay = SDL_GetGamepadAxis(pad.pad, SDL_GAMEPAD_AXIS_LEFTY);
+                    if (SDL_GetGamepadButton(pad.pad, SDL_GAMEPAD_BUTTON_SOUTH) ||
+                        SDL_GetGamepadButton(pad.pad, SDL_GAMEPAD_BUTTON_EAST) ||
+                        SDL_GetGamepadButton(pad.pad, SDL_GAMEPAD_BUTTON_DPAD_UP) ||
+                        SDL_GetGamepadButton(pad.pad, SDL_GAMEPAD_BUTTON_DPAD_DOWN) ||
+                        SDL_GetGamepadButton(pad.pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT) ||
+                        SDL_GetGamepadButton(pad.pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT) ||
+                        zlyme::stick_abs(ax) >= zlyme::kStickRelease ||
+                        zlyme::stick_abs(ay) >= zlyme::kStickRelease)
+                        held = true;
+                }
+                if (!held)
+                    idle_blank.suppress_until_release = false;
+            }
             idle_event_type = worker.event_type();
             apply_idle_unblank();
             apply_idle_blank();

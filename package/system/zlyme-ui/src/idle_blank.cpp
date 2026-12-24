@@ -16,10 +16,11 @@ bool idle_consume_wake(IdleBlank* idle, std::uint32_t now) {
     if (idle == nullptr)
         return false;
     if (idle->phase != IdlePhase::Blanked && idle->phase != IdlePhase::Blanking &&
-        idle->phase != IdlePhase::Waking)
+        idle->phase != IdlePhase::Waking && idle->phase != IdlePhase::Failed)
         return false;
     idle->last_input = now;
     idle->wake_requested = true;
+    idle->suppress_until_release = true;
     return true;
 }
 
@@ -32,6 +33,8 @@ bool idle_should_blank(const IdleBlank& idle, std::uint32_t now) {
 }
 
 bool idle_should_unblank(const IdleBlank& idle) {
+    if (idle.phase == IdlePhase::Failed && idle.wake_requested)
+        return true;
     return idle.phase == IdlePhase::Blanked && (idle.wake_requested || idle.last_input > idle.blanked_at);
 }
 
@@ -57,7 +60,7 @@ void idle_complete(IdleBlank* idle, bool ok, std::uint32_t now) {
         }
         return;
     }
-    if (idle->phase == IdlePhase::Waking) {
+    if (idle->phase == IdlePhase::Waking || (idle->phase == IdlePhase::Failed && idle->wake_requested)) {
         idle->phase = ok ? IdlePhase::Active : IdlePhase::Failed;
         if (ok)
             idle->wake_requested = false;
