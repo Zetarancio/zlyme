@@ -222,6 +222,13 @@ bool update_shell_pref(const std::string& key, const std::string& value, const s
         return false;
     }
     ShellPrefs next = live.status == ShellPrefsStatus::Ready ? live.value : ShellPrefs{};
+    if (key == "clock" || key == "clock_24h" || key == "haptics" || key == "show_empty") {
+        if (value != "0" && value != "1") {
+            flock(lock, LOCK_UN);
+            close(lock);
+            return false;
+        }
+    }
     if (key == "clock")
         next.show_clock = value == "1";
     else if (key == "clock_24h")

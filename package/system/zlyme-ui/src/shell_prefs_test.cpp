@@ -51,6 +51,7 @@ int main() {
     expect(zlyme::load_shell_prefs_file(path).status == zlyme::ShellPrefsStatus::Invalid, "malformed bool was accepted");
 
     write_file(path, "zlyme-shell 1\nclock=1\nfuture_flag=keep\nend\n");
+    expect(!zlyme::update_shell_pref("clock", "maybe", path), "malformed bool was written");
     expect(zlyme::update_shell_pref("clock", "0", path), "field update failed");
     loaded = zlyme::load_shell_prefs_file(path);
     expect(loaded.status == zlyme::ShellPrefsStatus::Ready && !loaded.value.show_clock, "field update did not apply");

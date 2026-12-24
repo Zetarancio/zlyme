@@ -37,6 +37,7 @@ while [ $# -gt 0 ]; do
 		--migrate) ACTION=migrate; shift ;;
 		--verify) ACTION=verify; shift ;;
 		--status) ACTION=status; shift ;;
+		--resume-identity) ACTION=resume; shift ;;
 		--source-version)
 			[ $# -ge 2 ] || usage
 			SOURCE_VERSION=$2
@@ -278,7 +279,9 @@ if [ -e "$TARGET_ROOT/migration" ]; then
 	case "$rc" in
 		0)
 			# Already validly committed for this schema; idempotent no-op.
-			exit 0
+			if [ "$ACTION" != resume ]; then
+				exit 0
+			fi
 			;;
 		3)
 			echo "zlyme-migrate-45: refusing downgrade from higher schema version" >&2
@@ -288,6 +291,12 @@ if [ -e "$TARGET_ROOT/migration" ]; then
 			die "existing migration manifest is corrupt or modified; refusing overwrite"
 			;;
 	esac
+fi
+
+if [ "$ACTION" = resume ]; then
+	LIBS=${ZLYME_LIBRARIES_FILE:-$RUN_DIR/libraries}
+	VOLS=${ZLYME_LIBRARY_VOLUMES:-$RUN_DIR/library-volumes}
+	publication_ok "$LIBS" "$VOLS" || die "library publication is missing or ambiguous"
 fi
 
 # Determine effective source version.
@@ -319,6 +328,28 @@ record_staged() {
 	_dest_rel=$2
 	_mode=$3
 	printf '%s\t%s\t%s\n' "$_stage_file" "$_dest_rel" "$_mode" >> "$STAGED_LIST"
+}
+
+publication_ok() {
+	_libs=$1
+	_vols=$2
+	[ -f "$_libs" ] && [ ! -L "$_libs" ] || return 1
+	[ -f "$_vols" ] && [ ! -L "$_vols" ] || return 1
+	awk -F '\t' '
+		NF < 2 { exit 1 }
+		$2 == "" || $2 == "-" { next }
+		$2 in seen { exit 1 }
+		{ seen[$2] = 1 }
+	' "$_vols" || return 1
+	while IFS= read -r root || [ -n "$root" ]; do
+		[ -n "$root" ] || continue
+		awk -F '\t' -v r="$root" '$1==r { found=1 } END { exit found ? 0 : 1 }' "$_vols" || return 1
+	done < "$_libs"
+	return 0
+}
+
+escape_field() {
+	printf '%s' "$1" | sed 's/\\/\\\\/g; s/	/\\t/g'
 }
 
 # 1. Migrate minuisettings.txt -> zlyme-ui/settings.conf + zlyme-ui/ra-account.conf
@@ -554,7 +585,7 @@ if [ "$SOURCE_VERSION" != clean ] && [ -d "$LEGACY_ROOT" ]; then
 		fi
 		VOLS=${ZLYME_LIBRARY_VOLUMES:-$RUN_DIR/library-volumes}
 		LIBS=${ZLYME_LIBRARIES_FILE:-$RUN_DIR/libraries}
-		if [ ! -e "$TARGET_ROOT/recents.tsv" ] && [ -f "$VOLS" ] && [ ! -L "$VOLS" ] && [ -f "$LIBS" ] && [ ! -L "$LIBS" ]; then
+		if [ ! -e "$TARGET_ROOT/recents.tsv" ] && publication_ok "$LIBS" "$VOLS"; then
 			STAGE_NATIVE_REC="$STAGING_DIR/recents.tsv"
 			{
 				printf 'zlyme-recents 1\n'
@@ -564,7 +595,11 @@ if [ "$SOURCE_VERSION" != clean ] && [ -d "$LEGACY_ROOT" ]; then
 						[ -n "$rec" ] || continue
 						rec=${rec%%	*}
 						case "$rec" in
-							/Roms/*) rec="/storage$rec" ;;
+							/Roms/*)
+								if grep -qx '/storage' "$LIBS"; then
+									rec="/storage$rec"
+								fi
+								;;
 						esac
 						best=
 						while IFS= read -r root || [ -n "$root" ]; do
@@ -583,7 +618,7 @@ if [ "$SOURCE_VERSION" != clean ] && [ -d "$LEGACY_ROOT" ]; then
 						rel=${rec#"$best"/}
 						[ -n "$rel" ] && [ "$rel" != "$rec" ] || continue
 						[ "$_nrec" -lt 20 ] || break
-						printf '%s\t%s\tlegacy\n' "$vol" "$rel"
+						printf '%s\t%s\tlegacy\n' "$(escape_field "$vol")" "$(escape_field "$rel")"
 						_nrec=$((_nrec + 1))
 					done < "$REC_SRC"
 				fi
@@ -607,7 +642,7 @@ if [ "$SOURCE_VERSION" != clean ] && [ -d "$LEGACY_ROOT" ]; then
 	fi
 	VOLS=${ZLYME_LIBRARY_VOLUMES:-$RUN_DIR/library-volumes}
 	LIBS=${ZLYME_LIBRARIES_FILE:-$RUN_DIR/libraries}
-	if [ -e "$PREFS_SRC" ] && [ ! -e "$TARGET_ROOT/prefs.tsv" ] && [ -f "$VOLS" ] && [ ! -L "$VOLS" ] && [ -f "$LIBS" ] && [ ! -L "$LIBS" ]; then
+	if [ -e "$PREFS_SRC" ] && [ ! -e "$TARGET_ROOT/prefs.tsv" ] && publication_ok "$LIBS" "$VOLS"; then
 		STAGE_NATIVE_PREFS="$STAGING_DIR/prefs.tsv"
 		{
 			printf 'zlyme-prefs 1\n'
@@ -619,18 +654,19 @@ if [ "$SOURCE_VERSION" != clean ] && [ -d "$LEGACY_ROOT" ]; then
 					[ -n "$tag" ] && [ -n "$rel" ] && [ -n "$emu" ] || continue
 					found=
 					vol=
+					native_keep=
+					orig_rel=$rel
 					while IFS= read -r root || [ -n "$root" ]; do
 						[ -n "$root" ] || continue
-						cand="$root/Roms"
 						native=
-						if [ -e "$root/$rel" ]; then
-							native=$rel
-						elif [ -e "$root/Roms/$rel" ]; then
-							native="Roms/$rel"
+						if [ -e "$root/$orig_rel" ]; then
+							native=$orig_rel
+						elif [ -e "$root/Roms/$orig_rel" ]; then
+							native="Roms/$orig_rel"
 						else
 							for folder in "$root/Roms/"*"($tag)"; do
-								[ -e "$folder/$rel" ] || continue
-								native="Roms/$(basename "$folder")/$rel"
+								[ -e "$folder/$orig_rel" ] || continue
+								native="Roms/$(basename "$folder")/$orig_rel"
 								break
 							done
 						fi
@@ -643,10 +679,10 @@ if [ "$SOURCE_VERSION" != clean ] && [ -d "$LEGACY_ROOT" ]; then
 						fi
 						found=$id
 						vol=$id
-						rel=$native
+						native_keep=$native
 					done < "$LIBS"
 					[ -n "$vol" ] && [ "$found" != ambiguous ] || continue
-					printf '%s\t%s\t%s\n' "$vol" "$rel" "$emu"
+					printf '%s\t%s\t%s\n' "$(escape_field "$vol")" "$(escape_field "$native_keep")" "$(escape_field "$emu")"
 				done
 			fi
 			printf 'end\n'
@@ -730,11 +766,14 @@ while IFS=$(printf '\t') read -r _sfile _drel _mode; do
 	printf 'file=%s size=%s sha256=%s\n' "$_drel" "$_sz" "$_sha" >> "$MANIFEST_TMP"
 done < "$STAGED_LIST"
 
-# Commit final migration manifest LAST.
-chmod 0644 "$MANIFEST_TMP"
-sync "$MANIFEST_TMP" 2>/dev/null || sync 2>/dev/null || true
-mv -f "$MANIFEST_TMP" "$TARGET_ROOT/migration" || die "failed committing migration manifest"
-sync "$TARGET_ROOT/migration" 2>/dev/null || sync 2>/dev/null || true
+# Commit final migration manifest LAST. A resume of unresolved identity
+# leaves the historical generation record in place.
+if [ "$ACTION" != resume ] || [ ! -e "$TARGET_ROOT/migration" ]; then
+	chmod 0644 "$MANIFEST_TMP"
+	sync "$MANIFEST_TMP" 2>/dev/null || sync 2>/dev/null || true
+	mv -f "$MANIFEST_TMP" "$TARGET_ROOT/migration" || die "failed committing migration manifest"
+	sync "$TARGET_ROOT/migration" 2>/dev/null || sync 2>/dev/null || true
+fi
 
 # Verify committed result before returning success.
 verify_manifest || die "post-commit verification failed"

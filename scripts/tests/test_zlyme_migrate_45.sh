@@ -156,4 +156,61 @@ printf '999999 12345\n' > "$c7/run/migrate-45.lock/pid"
 ZLYME_CONFIG_ROOT="$c7/cfg" ZLYME_RUN_DIR="$c7/run" sh "$TOOL"
 [ -f "$c7/cfg/zlyme-ui/migration" ] || fail "stale lock was not reaped"
 
+# 8. Publication fixtures: primary library, /Roms history, repeated UUID, missing publication.
+c8="$work/identity"
+mkdir -p "$c8/cfg/nextui/shared/.minui" "$c8/run" "$c8/lib/Roms/Game Boy Advance (GBA)"
+printf 'clock=1\n' > "$c8/cfg/nextui/shared/minuisettings.txt"
+printf '%s\n' "$c8/lib/Roms/Game Boy Advance (GBA)/Game.gba" > "$c8/cfg/nextui/shared/.minui/recent.txt"
+printf 'rom\tGBA\tGame.gba\t\tmgba\n' > "$c8/cfg/nextui/shared/zlyme-prefs.txt"
+printf 'rom\n' > "$c8/lib/Roms/Game Boy Advance (GBA)/Game.gba"
+printf '/storage\n' > "$c8/run/libraries"
+printf '/storage\tuuid-os\n' > "$c8/run/library-volumes"
+# The fixture library root is the temporary tree, not the live card.
+printf '%s\n' "$c8/lib" > "$c8/run/libraries"
+printf '%s\tuuid-os\n' "$c8/lib" > "$c8/run/library-volumes"
+ZLYME_CONFIG_ROOT="$c8/cfg" ZLYME_RUN_DIR="$c8/run" \
+	ZLYME_LIBRARIES_FILE="$c8/run/libraries" ZLYME_LIBRARY_VOLUMES="$c8/run/library-volumes" \
+	sh "$TOOL"
+grep -q 'uuid-os	Roms/Game Boy Advance (GBA)/Game.gba	mgba' "$c8/cfg/zlyme-ui/prefs.tsv" || fail "primary library prefs identity missing"
+grep -q 'uuid-os	Roms/Game Boy Advance (GBA)/Game.gba	legacy' "$c8/cfg/zlyme-ui/recents.tsv" || fail "primary library recents identity missing"
+
+# Repeated UUID refuses native identity publication.
+c9="$work/dup-uuid"
+mkdir -p "$c9/cfg/nextui/shared/.minui" "$c9/run" "$c9/a" "$c9/b"
+printf 'clock=1\n' > "$c9/cfg/nextui/shared/minuisettings.txt"
+printf 'rom\tGBA\tGame.gba\t\tmgba\n' > "$c9/cfg/nextui/shared/zlyme-prefs.txt"
+printf '%s\n%s\n' "$c9/a" "$c9/b" > "$c9/run/libraries"
+printf '%s\tuuid-same\n%s\tuuid-same\n' "$c9/a" "$c9/b" > "$c9/run/library-volumes"
+ZLYME_CONFIG_ROOT="$c9/cfg" ZLYME_RUN_DIR="$c9/run" \
+	ZLYME_LIBRARIES_FILE="$c9/run/libraries" ZLYME_LIBRARY_VOLUMES="$c9/run/library-volumes" \
+	sh "$TOOL"
+[ ! -e "$c9/cfg/zlyme-ui/prefs.tsv" ] || fail "repeated UUID published native prefs"
+
+# Missing publication leaves native tables unpublished and recoverable.
+c10="$work/missing-pub"
+mkdir -p "$c10/cfg/nextui/shared/.minui" "$c10/run"
+printf 'clock=1\n' > "$c10/cfg/nextui/shared/minuisettings.txt"
+printf '/Roms/GBA/Game.gba\n' > "$c10/cfg/nextui/shared/.minui/recent.txt"
+ZLYME_CONFIG_ROOT="$c10/cfg" ZLYME_RUN_DIR="$c10/run" sh "$TOOL"
+[ ! -e "$c10/cfg/zlyme-ui/recents.tsv" ] || fail "missing publication wrote recents.tsv"
+[ -f "$c10/cfg/zlyme-ui/recents-legacy.txt" ] || fail "unresolved recents were not kept"
+
+# Actual native readers accept a migrated table.
+src=$ROOT/package/system/zlyme-ui/src
+cat > "$work/read-prefs.cpp" << 'EOF'
+#include "prefs.h"
+#include <cstdio>
+int main(int argc, char** argv) {
+    const auto file = zlyme::load_prefs(argv[1]);
+    if (file.status != zlyme::PrefsStatus::Ready && file.status != zlyme::PrefsStatus::Absent)
+        return 1;
+    std::printf("prefs-reader %d\n", static_cast<int>(file.rows.size()));
+    return 0;
+}
+EOF
+c++ -std=c++17 -I"$src" -o "$work/read-prefs" "$work/read-prefs.cpp" "$src/prefs.cpp" "$src/text_store.cpp"
+if [ -f "$c8/cfg/zlyme-ui/prefs.tsv" ]; then
+	"$work/read-prefs" "$c8/cfg/zlyme-ui/prefs.tsv" >/dev/null || fail "native prefs reader rejected migrated prefs.tsv"
+fi
+
 echo "zlyme-migrate-45 ok"
