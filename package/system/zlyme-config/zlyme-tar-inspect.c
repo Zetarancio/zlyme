@@ -1,6 +1,12 @@
 /* Inspect ustar/GNU tar headers. Prints: kind size name
  * Does not extract. Original work, MIT.
+ *
+ * BusyBox 1.38.0 tar treats the first empty header as skippable and ends
+ * only on the second consecutive empty header. A short read is a corrupt
+ * archive. This inspector follows that termination rule and refuses a
+ * truncated payload.
  */
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -43,19 +49,51 @@ static int checksum_ok(const unsigned char *hdr)
 	return got == want;
 }
 
-static int read_payload_name(FILE *f, unsigned long sz, char *name, size_t cap)
+static int name_ok(const char *name)
+{
+	const unsigned char *p;
+	if (name[0] == '\0')
+		return 0;
+	for (p = (const unsigned char *)name; *p; p++) {
+		if (*p < 32 || *p == 127)
+			return 0;
+	}
+	return 1;
+}
+
+static int skip_payload(FILE *f, unsigned long sz, long file_size)
 {
 	unsigned long blocks = (sz + 511UL) / 512UL;
+	long need;
+	long pos;
+	if (blocks > (unsigned long)(LONG_MAX / 512L))
+		return -1;
+	need = (long)(blocks * 512UL);
+	pos = ftell(f);
+	if (pos < 0 || need < 0 || pos > file_size || need > file_size - pos)
+		return -1;
+	if (need > 0 && fseek(f, need, SEEK_CUR) != 0)
+		return -1;
+	return 0;
+}
+
+static int read_payload_name(FILE *f, unsigned long sz, char *name, size_t cap, long file_size)
+{
 	if (sz == 0 || sz >= cap)
 		return -1;
 	if (fread(name, 1, sz, f) != sz)
 		return -1;
 	name[sz] = '\0';
+	if (!name_ok(name))
+		return -1;
 	if (sz % 512UL != 0) {
-		if (fseek(f, (long)(512UL - (sz % 512UL)), SEEK_CUR) != 0)
+		unsigned long pad = 512UL - (sz % 512UL);
+		long pos = ftell(f);
+		if (pos < 0 || (long)pad > file_size - pos)
+			return -1;
+		if (fseek(f, (long)pad, SEEK_CUR) != 0)
 			return -1;
 	}
-	(void)blocks;
 	return 0;
 }
 
@@ -66,23 +104,35 @@ int main(int argc, char **argv)
 	char long_name[4096];
 	int have_long = 0;
 	int saw_empty = 0;
+	long file_size;
 	if (argc != 2)
 		return 2;
 	f = fopen(argv[1], "rb");
 	if (!f)
 		return 1;
+	if (fseek(f, 0, SEEK_END) != 0) {
+		fclose(f);
+		return 1;
+	}
+	file_size = ftell(f);
+	if (file_size < 0 || fseek(f, 0, SEEK_SET) != 0) {
+		fclose(f);
+		return 1;
+	}
 	long_name[0] = '\0';
 	for (;;) {
 		char name[4096];
 		char prefix[156];
 		unsigned long sz;
-		unsigned long blocks;
 		const char *kind;
 		size_t n = fread(hdr, 1, 512, f);
 		int empty = 1;
 		size_t i;
-		if (n == 0)
-			break;
+		if (n == 0) {
+			/* BusyBox requires two consecutive empty headers. */
+			fclose(f);
+			return 1;
+		}
 		if (n != 512) {
 			fclose(f);
 			return 1;
@@ -94,8 +144,6 @@ int main(int argc, char **argv)
 			}
 		}
 		if (empty) {
-			/* BusyBox tar treats the first empty header as skippable
-			 * and ends only on the second consecutive empty header. */
 			if (saw_empty)
 				break;
 			saw_empty = 1;
@@ -106,12 +154,16 @@ int main(int argc, char **argv)
 			fclose(f);
 			return 1;
 		}
+		if (memcmp(hdr + 257, "ustar", 5) != 0) {
+			fclose(f);
+			return 1;
+		}
 		if (parse_octal((const char *)hdr + 124, 12, &sz) != 0) {
 			fclose(f);
 			return 1;
 		}
 		if (hdr[156] == 'L') {
-			if (read_payload_name(f, sz, long_name, sizeof(long_name)) != 0) {
+			if (read_payload_name(f, sz, long_name, sizeof(long_name), file_size) != 0) {
 				fclose(f);
 				return 1;
 			}
@@ -139,6 +191,15 @@ int main(int argc, char **argv)
 				memcpy(name, joined, sizeof(name));
 			}
 		}
+		{
+			size_t nlen = strlen(name);
+			if (nlen > 1 && name[nlen - 1] == '/')
+				name[nlen - 1] = '\0';
+		}
+		if (!name_ok(name)) {
+			fclose(f);
+			return 1;
+		}
 		switch (hdr[156]) {
 		case 0:
 		case '0':
@@ -158,14 +219,8 @@ int main(int argc, char **argv)
 			kind = "special";
 			break;
 		}
-		{
-			size_t nlen = strlen(name);
-			if (nlen > 1 && name[nlen - 1] == '/')
-				name[nlen - 1] = '\0';
-		}
 		printf("%s %lu %s\n", kind, sz, name);
-		blocks = (sz + 511UL) / 512UL;
-		if (blocks > 0 && fseek(f, (long)(blocks * 512UL), SEEK_CUR) != 0) {
+		if (skip_payload(f, sz, file_size) != 0) {
 			fclose(f);
 			return 1;
 		}

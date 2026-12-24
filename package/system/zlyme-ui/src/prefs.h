@@ -49,6 +49,9 @@ PublishResult as_publish_result(TextResult result);
 
 PrefsFile load_prefs(const std::string& path);
 PublishResult publish_prefs(const std::string& path, const std::vector<PrefsRow>& rows, std::string* error);
+// Native keys win. A malformed or newer live table is refused.
+bool merge_prefs_files(const std::string& live, const std::string& recovered, const std::string& out,
+                       std::string* error);
 
 // A unique volume id and a relative path with no empty, "." or ".." segment.
 bool preference_key_ok(const std::string& volume, const std::string& relative);

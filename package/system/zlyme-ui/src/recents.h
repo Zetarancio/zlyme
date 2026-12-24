@@ -43,6 +43,9 @@ struct LaunchReceipt {
 
 RecentsFile load_recents(const std::string& path);
 PublishResult publish_recents(const std::string& path, const std::vector<RecentRow>& rows, std::string* error);
+// Identity is volume plus relative path. Native rows win. At most 20 rows.
+bool merge_recents_files(const std::string& live, const std::string& recovered, const std::string& out,
+                         std::string* error);
 LaunchReceipt load_receipt(const std::string& path);
 
 // Publish the confirmed launch, then remove the receipt. A failed publish

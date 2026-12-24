@@ -343,7 +343,7 @@ publication_ok() {
 	_libs=$1
 	_vols=$2
 	_lock=${ZLYME_GENERATION_LOCK:-$RUN_DIR/generation.lock}
-	_gen=${ZLYME_GENERATION_FILE:-$RUN_DIR/generation}
+	_gen=${ZLYME_GENERATION_FILE:-${ZLYME_BIOS_GENERATION:-$RUN_DIR/bios-generation}}
 	[ -f "$_libs" ] && [ ! -L "$_libs" ] || return 1
 	[ -f "$_vols" ] && [ ! -L "$_vols" ] || return 1
 	if command -v flock >/dev/null 2>&1; then
@@ -387,7 +387,7 @@ publication_unchanged() {
 	_libs=$1
 	_vols=$2
 	_lock=${ZLYME_GENERATION_LOCK:-$RUN_DIR/generation.lock}
-	_gen=${ZLYME_GENERATION_FILE:-$RUN_DIR/generation}
+	_gen=${ZLYME_GENERATION_FILE:-${ZLYME_BIOS_GENERATION:-$RUN_DIR/bios-generation}}
 	if command -v flock >/dev/null 2>&1; then
 		exec 7>>"$_lock" || return 1
 		flock -s 7 || return 1
@@ -687,18 +687,11 @@ if [ "$SOURCE_VERSION" != clean ] && [ -d "$LEGACY_ROOT" ]; then
 				printf 'end\n'
 			} > "$STAGE_NATIVE_REC"
 			if [ -f "$TARGET_ROOT/recents.tsv" ] && [ ! -L "$TARGET_ROOT/recents.tsv" ]; then
-				{
-					printf 'zlyme-recents 1\n'
-					awk 'NR>1 && $0!="end" { print }' "$TARGET_ROOT/recents.tsv"
-					awk 'NR>1 && $0!="end" { print }' "$STAGE_NATIVE_REC" | while IFS= read -r row || [ -n "$row" ]; do
-						grep -qxF "$row" "$TARGET_ROOT/recents.tsv" && continue
-						printf '%s\n' "$row"
-					done
-					printf 'end\n'
-				} > "$STAGE_NATIVE_REC.merge"
-				# Keep at most 20 rows. Native rows stay first.
-				awk 'BEGIN{print "zlyme-recents 1"} NR>1 && $0!="end" && n<20 { print; n++ } END{print "end"}' \
-					"$STAGE_NATIVE_REC.merge" > "$STAGE_NATIVE_REC"
+				CHECK=${ZLYME_CONFIG_CHECK:-/usr/sbin/zlyme-config-check}
+				[ -x "$CHECK" ] || die "recents owner merger is missing"
+				"$CHECK" merge-recents "$TARGET_ROOT/recents.tsv" "$STAGE_NATIVE_REC" \
+					"$STAGE_NATIVE_REC.merge" || die "native recents merge refused"
+				mv "$STAGE_NATIVE_REC.merge" "$STAGE_NATIVE_REC"
 			fi
 			chmod 0644 "$STAGE_NATIVE_REC"
 			record_staged "$STAGE_NATIVE_REC" "zlyme-ui/recents.tsv" "0644"
@@ -766,16 +759,10 @@ if [ "$SOURCE_VERSION" != clean ] && [ -d "$LEGACY_ROOT" ]; then
 			printf 'end\n'
 		} > "$STAGE_NATIVE_PREFS"
 		if [ -f "$TARGET_ROOT/prefs.tsv" ] && [ ! -L "$TARGET_ROOT/prefs.tsv" ]; then
-			{
-				printf 'zlyme-prefs 1\n'
-				awk 'NR>1 && $0!="end" { print }' "$TARGET_ROOT/prefs.tsv"
-				awk 'NR>1 && $0!="end" { print }' "$STAGE_NATIVE_PREFS" | while IFS=$(printf '\t') read -r vol rel emu; do
-					awk -F '\t' -v v="$vol" -v r="$rel" '$1==v && $2==r { found=1 } END { exit found ? 0 : 1 }' \
-						"$TARGET_ROOT/prefs.tsv" && continue
-					printf '%s\t%s\t%s\n' "$vol" "$rel" "$emu"
-				done
-				printf 'end\n'
-			} > "$STAGE_NATIVE_PREFS.merge"
+			CHECK=${ZLYME_CONFIG_CHECK:-/usr/sbin/zlyme-config-check}
+			[ -x "$CHECK" ] || die "prefs owner merger is missing"
+			"$CHECK" merge-prefs "$TARGET_ROOT/prefs.tsv" "$STAGE_NATIVE_PREFS" \
+				"$STAGE_NATIVE_PREFS.merge" || die "native prefs merge refused"
 			mv "$STAGE_NATIVE_PREFS.merge" "$STAGE_NATIVE_PREFS"
 		fi
 		chmod 0644 "$STAGE_NATIVE_PREFS"

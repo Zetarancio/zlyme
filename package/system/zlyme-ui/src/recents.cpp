@@ -5,6 +5,7 @@
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -172,6 +173,43 @@ RecentsFile load_recents(const std::string& path) {
     RecentsFile file;
     file.status = RecentsStatus::Unreadable;
     return file;
+}
+
+bool merge_recents_files(const std::string& live, const std::string& recovered, const std::string& out,
+                         std::string* error) {
+    auto reject = [&](const char* why) {
+        if (error != nullptr)
+            *error = why;
+        return false;
+    };
+    const RecentsFile current = load_recents(live);
+    if (current.status == RecentsStatus::Invalid || current.status == RecentsStatus::Newer ||
+        current.status == RecentsStatus::Unreadable)
+        return reject("live recents refused");
+    const RecentsFile incoming = load_recents(recovered);
+    if (incoming.status != RecentsStatus::Ready)
+        return reject("recovered recents refused");
+    std::vector<RecentRow> rows = current.status == RecentsStatus::Ready ? current.rows : std::vector<RecentRow>{};
+    for (const RecentRow& row : incoming.rows) {
+        bool seen = false;
+        for (const RecentRow& have : rows) {
+            if (same_game(have, row.volume, row.relative)) {
+                seen = true;
+                break;
+            }
+        }
+        if (seen)
+            continue;
+        if (rows.size() >= kMaxRows)
+            break;
+        rows.push_back(row);
+    }
+    const std::string body = serialize(rows);
+    std::ofstream dest(out, std::ios::binary | std::ios::trunc);
+    if (!dest)
+        return reject("merge write failed");
+    dest << body;
+    return static_cast<bool>(dest);
 }
 
 PublishResult publish_recents(const std::string& path, const std::vector<RecentRow>& rows, std::string* error) {

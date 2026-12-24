@@ -101,6 +101,38 @@ if sh "$TOOL" stage-restore >/dev/null 2>&1; then
 	fail "duplicate archive member was accepted"
 fi
 
+# Truncated archives and incomplete payloads are refused.
+printf 'zlyme-shell 1\nclock=1\nend\n' > "$work/cfg/zlyme-ui/shell.conf"
+sh "$TOOL" backup >/dev/null
+python3 - << PY
+from pathlib import Path
+p = Path("$ZLYME_BACKUP_ARCHIVE")
+data = p.read_bytes()
+p.write_bytes(data[:600])
+PY
+if "$ZLYME_TAR_INSPECT" "$ZLYME_BACKUP_ARCHIVE" >/dev/null 2>&1; then
+	fail "truncated archive was accepted"
+fi
+if sh "$TOOL" stage-restore >/dev/null 2>&1; then
+	fail "truncated archive was staged"
+fi
+
+# A changed live archive after staging must not replace the sealed candidate.
+sh "$TOOL" backup >/dev/null
+sh "$TOOL" stage-restore >/dev/null
+printf 'changed-after-stage\n' >> "$ZLYME_BACKUP_ARCHIVE"
+if sh "$TOOL" commit-restore >/dev/null 2>&1; then
+	fail "changed archive was committed"
+fi
+
+# An interrupted journal is not replaced by a retry.
+printf 'status=committing\n' > "$ZLYME_BACKUP_ROOT/restore.partial"
+if sh "$TOOL" stage-restore >/dev/null 2>&1; then
+	fail "stage erased interrupted restore evidence"
+fi
+[ -f "$ZLYME_BACKUP_ROOT/restore.partial" ] || fail "interrupted journal was removed"
+rm -f "$ZLYME_BACKUP_ROOT/restore.partial"
+
 # Malformed configuration can be preserved. Restore of invalid critical data is refused.
 printf 'zlyme-shell 1\nclock=maybe\nend\n' > "$work/cfg/zlyme-ui/shell.conf"
 sh "$TOOL" backup >/dev/null || fail "owner-invalid shell.conf could not be preserved"

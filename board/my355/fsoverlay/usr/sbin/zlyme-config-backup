@@ -270,8 +270,11 @@ cmd_stage() {
 	rm -rf "$STAGE_ROOT" "$STAGE_META"
 	mkdir -p "$STAGE_ROOT" "$STAGE_META" || die "cannot create restore stage"
 	[ ! -L "$STAGE_ROOT" ] && [ ! -L "$STAGE_META" ] || die "restore stage is a symlink"
-	inspect_archive "$ARCHIVE"
-	tar -C "$STAGE_ROOT" -xf "$ARCHIVE" || die "stage extract failed"
+	# Bind inspection and extraction to one immutable candidate copy.
+	cp "$ARCHIVE" "$STAGE_META/candidate.tar" || die "cannot copy restore candidate"
+	chmod 0400 "$STAGE_META/candidate.tar" || die "cannot seal restore candidate"
+	inspect_archive "$STAGE_META/candidate.tar"
+	tar -C "$STAGE_ROOT" -xf "$STAGE_META/candidate.tar" || die "stage extract failed"
 	: > "$STAGE_META/members"
 	: > "$STAGE_META/checksums"
 	_stage_walk=$(mktemp) || die "cannot stage extracted walk"
@@ -292,7 +295,8 @@ cmd_stage() {
 		printf '%s %s\n' "$(file_sha256 "$path")" "$rel" >> "$STAGE_META/checksums"
 	done < "$_stage_walk"
 	rm -f "$_stage_walk"
-	_gen=$(file_sha256 "$ARCHIVE")
+	_gen=$(file_sha256 "$STAGE_META/candidate.tar")
+	[ "$(file_sha256 "$ARCHIVE")" = "$_gen" ] || die "archive changed during staging"
 	printf 'generation=%s\nstatus=staged\ncommitted=no\n' "$_gen" > "$STAGE_META/generation"
 	echo "restore=staged"
 	echo "committed=no"
@@ -307,7 +311,16 @@ cmd_commit() {
 	grep -qx 'status=staged' "$STAGE_META/generation" || die "restore stage is not a staged candidate"
 	_want=$(awk -F= '$1=="generation"{print $2; exit}' "$STAGE_META/generation")
 	[ -n "$_want" ] || die "restore generation is missing"
+	[ -f "$STAGE_META/candidate.tar" ] && [ ! -L "$STAGE_META/candidate.tar" ] ||
+		die "restore candidate is missing"
+	[ "$(file_sha256 "$STAGE_META/candidate.tar")" = "$_want" ] || die "restore candidate changed after staging"
 	[ "$(file_sha256 "$ARCHIVE")" = "$_want" ] || die "archive changed after staging"
+	[ ! -e "$BACKUP_ROOT/restore.partial" ] || die "interrupted restore evidence is present"
+	if [ "${ZLYME_RESTORE_ALLOW_LIVE:-}" != 1 ]; then
+		if pidof zlyme-ui >/dev/null 2>&1 || pidof nextui.elf >/dev/null 2>&1; then
+			die "frontend is still running"
+		fi
+	fi
 	while IFS= read -r member || [ -n "$member" ]; do
 		safe_rel "$member" || die "unsafe staged member: $member"
 		src="$STAGE_ROOT/$member"
@@ -337,8 +350,10 @@ cmd_commit() {
 	rm -f "$_dir_walk"
 	_txid=$(date +%Y%m%d%H%M%S).$$
 	_quar="$BACKUP_ROOT/restore-quarantine.$_txid"
+	[ ! -e "$_quar" ] || die "restore quarantine already exists"
 	mkdir -p "$_quar" || die "cannot create restore quarantine"
 	_partial="$BACKUP_ROOT/restore.partial"
+	[ ! -e "$_partial" ] || die "interrupted restore evidence is present"
 	printf 'status=committing\ngeneration=%s\nquarantine=%s\n' "$_want" "$_quar" > "$_partial"
 	: > "$RUN_DIR/config-restore"
 	while IFS= read -r member || [ -n "$member" ]; do

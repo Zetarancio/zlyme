@@ -186,6 +186,16 @@ ZLYME_CONFIG_ROOT="$c9/cfg" ZLYME_RUN_DIR="$c9/run" \
 	sh "$TOOL"
 [ ! -e "$c9/cfg/zlyme-ui/prefs.tsv" ] || fail "repeated UUID published native prefs"
 
+# Compile the owner merger used by resume.
+src=$ROOT/package/system/zlyme-ui/src
+rmlui=$ROOT/output/build/rmlui-ba95ffe8bfb6370efb2cdcca927eaad4710c5413
+rmlui_lib=$ROOT/.cache/zlyme-ui-host/rmlui-ba95ffe8bfb6370efb2cdcca927eaad4710c5413/librmlui.a
+c++ -std=c++17 -Wall -Wextra -Werror -I"$src" -I"$rmlui/Include" -o "$work/zlyme-config-check" \
+	"$src/config_check.cpp" "$src/shell_prefs.cpp" "$src/prefs.cpp" "$src/recents.cpp" \
+	"$src/text_store.cpp" "$src/shell_appearance.cpp" "$src/theme_loader.cpp" \
+	"$rmlui_lib" -lfreetype
+export ZLYME_CONFIG_CHECK="$work/zlyme-config-check"
+
 # Missing publication leaves native tables unpublished and recoverable.
 c10="$work/missing-pub"
 mkdir -p "$c10/cfg/nextui/shared/.minui" "$c10/run" "$c10/lib/Roms/GBA"
@@ -209,7 +219,6 @@ ZLYME_CONFIG_ROOT="$c10/cfg" ZLYME_RUN_DIR="$c10/run" \
 [ "$(grep -c 'uuid-later	Roms/GBA/Game.gba	legacy' "$c10/cfg/zlyme-ui/recents.tsv")" = 1 ] || fail "repeated resume duplicated recents"
 
 # Actual native readers accept a migrated table.
-src=$ROOT/package/system/zlyme-ui/src
 cat > "$work/read-prefs.cpp" << 'EOF'
 #include "prefs.h"
 #include <cstdio>
@@ -259,5 +268,36 @@ ZLYME_CONFIG_ROOT="$c11/cfg" ZLYME_RUN_DIR="$c11/run" \
 	ZLYME_LIBRARIES_FILE="$c11/run/libraries" ZLYME_LIBRARY_VOLUMES="$c11/run/library-volumes" \
 	sh "$TOOL" --resume-identity
 grep -q 'uuid-win	Roms/GBA/Game.gba	gpsba' "$c11/cfg/zlyme-ui/prefs.tsv" || fail "resume overwrote a newer native preference"
+
+# Native recents identity wins even when the launch attempt differs.
+c12="$work/recents-key"
+mkdir -p "$c12/cfg/nextui/shared/.minui" "$c12/cfg/zlyme-ui" "$c12/run" "$c12/lib/Roms/GBA"
+printf 'clock=1\n' > "$c12/cfg/nextui/shared/minuisettings.txt"
+printf '%s\n' "$c12/lib/Roms/GBA/Game.gba" > "$c12/cfg/nextui/shared/.minui/recent.txt"
+printf 'rom\n' > "$c12/lib/Roms/GBA/Game.gba"
+printf '%s\n' "$c12/lib" > "$c12/run/libraries"
+printf '%s\tuuid-key\n' "$c12/lib" > "$c12/run/library-volumes"
+printf '1\n' > "$c12/run/bios-generation"
+ZLYME_CONFIG_ROOT="$c12/cfg" ZLYME_RUN_DIR="$c12/run" \
+	ZLYME_LIBRARIES_FILE="$c12/run/libraries" ZLYME_LIBRARY_VOLUMES="$c12/run/library-volumes" \
+	ZLYME_BIOS_GENERATION="$c12/run/bios-generation" \
+	sh "$TOOL"
+printf 'zlyme-recents 1\nuuid-key\tRoms/GBA/Game.gba\tabcdef0123456789abcdef0123456789\nend\n' > "$c12/cfg/zlyme-ui/recents.tsv"
+ZLYME_CONFIG_ROOT="$c12/cfg" ZLYME_RUN_DIR="$c12/run" \
+	ZLYME_LIBRARIES_FILE="$c12/run/libraries" ZLYME_LIBRARY_VOLUMES="$c12/run/library-volumes" \
+	ZLYME_BIOS_GENERATION="$c12/run/bios-generation" \
+	sh "$TOOL" --resume-identity
+[ "$(grep -c 'uuid-key	Roms/GBA/Game.gba' "$c12/cfg/zlyme-ui/recents.tsv")" = 1 ] || fail "resume duplicated a native recents identity"
+grep -q 'abcdef0123456789abcdef0123456789' "$c12/cfg/zlyme-ui/recents.tsv" || fail "resume replaced a native launch attempt"
+
+# A newer live schema is not rewritten as schema 1.
+printf 'zlyme-recents 2\nend\n' > "$c12/cfg/zlyme-ui/recents.tsv"
+if ZLYME_CONFIG_ROOT="$c12/cfg" ZLYME_RUN_DIR="$c12/run" \
+	ZLYME_LIBRARIES_FILE="$c12/run/libraries" ZLYME_LIBRARY_VOLUMES="$c12/run/library-volumes" \
+	ZLYME_BIOS_GENERATION="$c12/run/bios-generation" \
+	sh "$TOOL" --resume-identity >/dev/null 2>&1; then
+	fail "newer recents schema was downgraded"
+fi
+grep -qx 'zlyme-recents 2' "$c12/cfg/zlyme-ui/recents.tsv" || fail "newer recents schema was rewritten"
 
 echo "zlyme-migrate-45 ok"

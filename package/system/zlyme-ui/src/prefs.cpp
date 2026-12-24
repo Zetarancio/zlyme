@@ -3,6 +3,7 @@
 #include "text_store.h"
 
 #include <cstdlib>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -182,6 +183,34 @@ PublishResult publish_prefs(const std::string& path, const std::vector<PrefsRow>
                                                live.status == PrefsStatus::Invalid || live.status == PrefsStatus::Newer,
                                                hook, error);
     return as_publish_result(published);
+}
+
+bool merge_prefs_files(const std::string& live, const std::string& recovered, const std::string& out,
+                       std::string* error) {
+    auto reject = [&](const char* why) {
+        if (error != nullptr)
+            *error = why;
+        return false;
+    };
+    const PrefsFile current = load_prefs(live);
+    if (current.status == PrefsStatus::Invalid || current.status == PrefsStatus::Newer ||
+        current.status == PrefsStatus::Unreadable)
+        return reject("live prefs refused");
+    const PrefsFile incoming = load_prefs(recovered);
+    if (incoming.status != PrefsStatus::Ready)
+        return reject("recovered prefs refused");
+    std::vector<PrefsRow> rows = current.status == PrefsStatus::Ready ? current.rows : std::vector<PrefsRow>{};
+    for (const PrefsRow& row : incoming.rows) {
+        if (find_pref(PrefsFile{PrefsStatus::Ready, rows}, row.volume, row.relative) != nullptr)
+            continue;
+        rows.push_back(row);
+    }
+    const std::string body = serialize(rows);
+    std::ofstream dest(out, std::ios::binary | std::ios::trunc);
+    if (!dest)
+        return reject("merge write failed");
+    dest << body;
+    return static_cast<bool>(dest);
 }
 
 PublishResult as_publish_result(TextResult result) {

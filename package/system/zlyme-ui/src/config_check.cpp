@@ -8,6 +8,17 @@
 #include <string>
 
 int main(int argc, char** argv) {
+    if (argc == 5 && (std::strcmp(argv[1], "merge-prefs") == 0 || std::strcmp(argv[1], "merge-recents") == 0)) {
+        std::string error;
+        const bool ok = std::strcmp(argv[1], "merge-prefs") == 0
+                            ? zlyme::merge_prefs_files(argv[2], argv[3], argv[4], &error)
+                            : zlyme::merge_recents_files(argv[2], argv[3], argv[4], &error);
+        if (!ok) {
+            std::fprintf(stderr, "%s\n", error.c_str());
+            return 1;
+        }
+        return 0;
+    }
     if (argc != 3) {
         std::fprintf(stderr, "usage: zlyme-config-check KIND PATH\n");
         return 2;
