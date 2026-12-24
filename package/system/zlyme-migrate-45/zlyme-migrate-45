@@ -360,6 +360,8 @@ if [ "$SOURCE_VERSION" != clean ] && [ -d "$LEGACY_ROOT" ]; then
 			keep["show_tools"]=1; keep["show_collections"]=1;
 			keep["folder_backgrounds"]=1; keep["prompt_style"]=1;
 			keep["screen_timeout"]=1; keep["suspend_timeout"]=1;
+			keep["screentimeout"]=1; keep["suspendTimeout"]=1;
+			keep["showclock"]=1; keep["clock24h"]=1;
 			keep["keep_awake_usb"]=1; keep["haptics"]=1;
 			keep["ingame_notifications"]=1; keep["font"]=1;
 			keep["font_weight"]=1; keep["palette"]=1;
@@ -385,7 +387,7 @@ if [ "$SOURCE_VERSION" != clean ] && [ -d "$LEGACY_ROOT" ]; then
 			}
 			seen[k] = 1
 			if (k in retire) next
-			if (k ~ /^ra_/) {
+			if (k ~ /^ra_/ || k ~ /^ra[A-Z]/) {
 				print k "=" v > out_ra
 			} else if (k in keep) {
 				print k "=" v > out_set
@@ -404,6 +406,65 @@ if [ "$SOURCE_VERSION" != clean ] && [ -d "$LEGACY_ROOT" ]; then
 		chmod 0600 "$STAGE_RA"
 		record_staged "$STAGE_SET" "zlyme-ui/settings.conf" "0644"
 		record_staged "$STAGE_RA" "zlyme-ui/ra-account.conf" "0600"
+
+		# Permanent consumers: shell.conf and ra-policy. Do not overwrite a
+		# destination that already exists.
+		if [ ! -e "$TARGET_ROOT/shell.conf" ]; then
+			STAGE_SHELL="$STAGING_DIR/shell.conf"
+			awk '
+			BEGIN {
+				print "zlyme-shell 1"
+				clock=1; clock24=1; haptics=1; empty=0; screen=0; suspend=0
+			}
+			{
+				if ($0 == "end") next
+				eq = index($0, "=")
+				if (eq <= 1) next
+				k = substr($0, 1, eq - 1)
+				v = substr($0, eq + 1)
+				if (k == "clock" || k == "showclock") clock = (v == "0" ? 0 : 1)
+				else if (k == "clock_24h" || k == "clock24h") clock24 = (v == "0" ? 0 : 1)
+				else if (k == "haptics") haptics = (v == "0" ? 0 : 1)
+				else if (k == "show_empty") empty = (v == "1" ? 1 : 0)
+				else if (k == "screen_timeout" || k == "screentimeout") screen = v + 0
+				else if (k == "suspend_timeout" || k == "suspendTimeout") suspend = v + 0
+			}
+			END {
+				print "clock=" clock
+				print "clock_24h=" clock24
+				print "haptics=" haptics
+				print "show_empty=" empty
+				print "screen_timeout=" screen
+				print "suspend_timeout=" suspend
+				print "notify_save=1"
+				print "notify_load=1"
+				print "notify_shot=1"
+				print "end"
+			}
+			' "$STAGE_SET" > "$STAGE_SHELL"
+			chmod 0644 "$STAGE_SHELL"
+			record_staged "$STAGE_SHELL" "zlyme-ui/shell.conf" "0644"
+		fi
+		if [ ! -e "$ZLYME_OS_ROOT/ra-policy" ]; then
+			STAGE_POL="$STAGING_DIR/ra-policy"
+			awk '
+			{
+				if ($0 == "end" || $0 ~ /^zlyme-ra-account/) next
+				eq = index($0, "=")
+				if (eq <= 1) next
+				k = substr($0, 1, eq - 1)
+				v = substr($0, eq + 1)
+				if (k == "ra_username" || k == "raUsername") print "raUsername=" v
+				else if (k == "ra_password" || k == "raPassword") print "raPassword=" v
+				else if (k == "ra_token" || k == "raToken") print "raToken=" v
+				else if (k == "ra_enable" || k == "raEnable") print "raEnable=" v
+				else if (k == "raShowNotifications") print "raShowNotifications=" v
+				else if (k == "raHardcoreMode") print "raHardcoreMode=" v
+			}
+			' "$STAGE_RA" > "$STAGE_POL"
+			chmod 0600 "$STAGE_POL"
+			record_staged "$STAGE_POL" "zlyme/ra-policy" "0600"
+		fi
 	fi
 
 	# 2. Migrate .minui/recent.txt -> zlyme-ui/recents-legacy.txt (non-destructive import record)

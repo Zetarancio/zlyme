@@ -35,9 +35,12 @@ show_recents=1
 font_size=20
 show_battery_percent=1
 fn1=brightness
-ra_username=player1
-ra_password=supersecret
-ra_token=tok123
+raUsername=player1
+raPassword=supersecret
+raToken=tok123
+screentimeout=60
+showclock=1
+clock24h=1
 custom_future_key=keep_me
 EOF
 printf '/storage/Roms/GBA/Game.gba\n' > "$c2/cfg/nextui/shared/.minui/recent.txt"
@@ -60,8 +63,16 @@ grep -qx 'unknown.custom_future_key=keep_me' "$c2/cfg/zlyme-ui/settings.conf" ||
 if grep -Eq 'font_size=|show_battery_percent=|fn1=|ra_password=' "$c2/cfg/zlyme-ui/settings.conf"; then
 	fail "retired or RA key leaked into settings.conf"
 fi
-grep -qx 'ra_password=supersecret' "$c2/cfg/zlyme-ui/ra-account.conf" || fail "RA account missing password"
+grep -qx 'raPassword=supersecret' "$c2/cfg/zlyme-ui/ra-account.conf" || fail "RA account missing password"
 [ "$(stat -c '%a' "$c2/cfg/zlyme-ui/ra-account.conf")" = "600" ] || fail "ra-account.conf not mode 0600"
+grep -qx 'clock_24h=1' "$c2/cfg/zlyme-ui/shell.conf" || fail "shell.conf missing migrated clock"
+grep -qx 'screen_timeout=60' "$c2/cfg/zlyme-ui/shell.conf" || fail "shell.conf missing live screentimeout"
+grep -qx 'end' "$c2/cfg/zlyme-ui/shell.conf" || fail "shell.conf missing end"
+grep -qx 'raUsername=player1' "$c2/cfg/zlyme/ra-policy" || fail "ra-policy missing username"
+grep -qx 'raPassword=supersecret' "$c2/cfg/zlyme/ra-policy" || fail "ra-policy missing password"
+if grep -q 'clock=' "$c2/cfg/zlyme/ra-policy"; then
+	fail "ra-policy copied unrelated settings"
+fi
 grep -qx '/storage/Roms/GBA/Game.gba' "$c2/cfg/zlyme-ui/recents-legacy.txt" || fail "recents not migrated"
 grep -q 'mgba' "$c2/cfg/zlyme/zlyme-prefs.txt" || fail "zlyme-prefs not migrated"
 [ -f "$c2/cfg/zlyme/localtime" ] || fail "localtime not migrated"
