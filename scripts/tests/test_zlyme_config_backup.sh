@@ -31,6 +31,11 @@ grep -qx 'changed' "$work/cfg/zlyme-ui/shell.conf" || fail "stage unpacked over 
 sh "$TOOL" commit-restore > "$work/commit.out"
 grep -qx 'restore=committed' "$work/commit.out" || fail "commit did not report restoration"
 grep -qx 'zlyme-shell 1' "$work/cfg/zlyme-ui/shell.conf" || fail "commit did not publish staged shell.conf"
+printf 'zlyme-shell 1\nclock=0\nend\n' > "$work/cfg/zlyme-ui/shell.conf"
+if sh "$TOOL" commit-restore >/dev/null 2>&1; then
+	fail "second commit overwrote a later live edit"
+fi
+grep -qx 'clock=0' "$work/cfg/zlyme-ui/shell.conf" || fail "second commit changed live shell.conf"
 
 # Traversal and unexpected members are refused.
 mkdir -p "$work/bad"
