@@ -508,6 +508,8 @@ Persistence boundary, 2026-12-24. This does not close 21H. Restore inspects tar 
 
 Preview retirement and persistence corrections, 2026-12-24. This does not close 21H. The interactive workstation preview is retired. Automated host rendering and PNG capture stay. Restore inspects a sealed archive candidate. Recents merge uses volume plus relative path. Timezone replacement is `/storage/.config/zlyme/localtime`, activated only after NextUI `CUR_ZONE_PATH` and `/etc/localtime` can move together at native-only cutover. Compatibility `HOME` replacement is a per-application directory under `/storage/.config/<owner>`, activated at 21J1 after coexistence recovery no longer needs `/storage/.config/nextui/my355`. These host results are not Flip acceptance.
 
+CI checker split, 2026-12-24. This does not close 21H. Push Validation 51580508975 and PR Validation 51580522063 failed on `f724469b` because the configuration checker compiled RmlUi-dependent Appearance sources. Appearance persistence and theme identifier validation now compile without RmlUi. These host results are not Flip acceptance.
+
 ## Consolidation before further screen expansion
 
 The maintainer authorizes an earlier development cutover within Phase 21. Follow engineering principle 27 (expand, migrate, contract). This changes the sequencing, not the acceptance bar or published firmware. The current development baseline and released main are distinct. Architecture and Maintenance reconciliation is accepted. Continue the bounded runtime extraction before new features or broad refactoring; maintain current-document ownership as the source changes. The earlier discovery and implementation records describe their recorded checkpoints, not the remaining sequence.

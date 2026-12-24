@@ -90,6 +90,8 @@ ZLYME_OUTPUT=$PWD/output-coexist \
 
 Keep shared configuration decisions synchronized deliberately. Do not blindly copy the entire full defconfig over the minimal one.
 
+A later authorized coexistence candidate is inspected from the packed root, not from an incremental `output/target`. The checklist is: `/usr/bin/zlyme-ui`, `/usr/sbin/zlyme-config-check`, `/usr/sbin/zlyme-tar-inspect`, `/usr/sbin/zlyme-config-backup`, no automatic `zlyme-migrate-45` boot or OTA hook, native Music/Moonlight/scraper engines, and `/usr/bin/nextui.elf` for recovery. The isolated archive fixture is `scripts/tests/test_target_archive_fixture.sh`. Flip acceptance, when authorized, is: boot and image identity; native rendering and input; representative emulator launch and return; Quick Menu power, audio and brightness; idle blank, wake and held-input suppression; Wi-Fi and Bluetooth; native Tools; isolated target archive validation; recovery frontend availability.
+
 ## Build commands
 
 Canonical entry point:
@@ -460,7 +462,7 @@ The interactive workstation preview is retired. Automated host rendering stays. 
 
 Prerequisites are host SDL 3, SDL3_image, FreeType, GLib, cmake, a C++17 compiler, Python 3, and the pinned RmlUi tree under `output/build`. The persistent RmlUi build lives in `.cache/zlyme-ui-host`, which Git ignores. `scripts/dev/zlyme-ui-host-libs.sh` finds the `sdl3-image` pkg-config module, including a private `$HOME/.local/zlyme-sdl3-image-*` prefix, and checks that `libSDL3_image.so.0` is an x86-64 library. The host binary records that directory as RUNPATH. A missing SONAME, module, or directory is reported before the host binary starts.
 
-`scripts/tests/test_zlyme_ui_host.sh` drives the compiled frontend with `ZLYME_UI_SCRIPT` and writes PNG screenshots. `scripts/dev/capture-zlyme-ui-review.sh` writes a review archive from that same host-test binary. `ZLYME_UI_RENDER_DRIVER=opengl` selects the accelerated renderer. `software` selects the software renderer. Production rendering policy is unchanged. Dummy commands refuse device writes and are not Miyoo Flip acceptance. Contact sheets need Python Pillow.
+`scripts/tests/test_zlyme_ui_host.sh` drives the compiled frontend with `ZLYME_UI_SCRIPT` and writes PNG screenshots. `scripts/dev/capture-zlyme-ui-review.sh` writes a review archive from that same host-test binary. `scripts/dev/capture-zlyme-ui-review-supplement.sh` adds later missing workflow frames without overwriting an earlier archive. `zlyme-config-check` compiles from the Appearance persistence sources and does not need RmlUi, SDL3, or `.cache/zlyme-ui-host`. `ZLYME_UI_RENDER_DRIVER=opengl` selects the accelerated renderer. `software` selects the software renderer. Production rendering policy is unchanged. Dummy commands refuse device writes and are not Miyoo Flip acceptance. Contact sheets need Python Pillow.
 
 ## Validation
 
