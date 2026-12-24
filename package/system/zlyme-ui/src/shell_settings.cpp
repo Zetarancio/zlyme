@@ -106,6 +106,9 @@ RaPolicy read_ra_policy() {
 }
 
 bool write_ra_key(const std::string& key, const std::string& value) {
+    const char* restore = std::getenv("ZLYME_CONFIG_RESTORE");
+    if ((restore != nullptr && restore[0] != '\0') || access("/run/zlyme/config-restore", F_OK) == 0)
+        return false;
     if (!ra_policy_key(key) || value.find('\n') != std::string::npos)
         return false;
     const std::string lock_path = ra_policy_path() + ".lock";

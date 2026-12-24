@@ -7,6 +7,7 @@
 
 ZONEINFO=${ZLYME_ZONEINFO:-/usr/share/zoneinfo}
 TZFILE=${ZLYME_TZ_FILE:-/storage/.config/nextui/shared/localtime}
+RESTORE_MARKER=${ZLYME_CONFIG_RESTORE:-/run/zlyme/config-restore}
 
 utc_source() {
 	for f in "$ZONEINFO/UTC" "$ZONEINFO/Etc/UTC"; do
@@ -78,10 +79,20 @@ apply() {
 }
 
 case "${1:-ensure}" in
-	ensure) ensure ;;
+	ensure)
+		[ ! -e "$RESTORE_MARKER" ] || {
+			echo "zlyme-timezone: configuration restore is in progress" >&2
+			exit 1
+		}
+		ensure
+		;;
 	apply)
 		[ $# -eq 2 ] || {
 			echo "usage: $0 apply ZONE" >&2
+			exit 1
+		}
+		[ ! -e "$RESTORE_MARKER" ] || {
+			echo "zlyme-timezone: configuration restore is in progress" >&2
 			exit 1
 		}
 		apply "$2"

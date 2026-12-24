@@ -2,8 +2,11 @@
 
 #include "text_store.h"
 
+#include <cstdlib>
 #include <string>
 #include <vector>
+
+#include <unistd.h>
 
 namespace zlyme {
 namespace {
@@ -161,6 +164,9 @@ PublishResult publish_prefs(const std::string& path, const std::vector<PrefsRow>
     };
     if (path.empty() || path.find('\0') != std::string::npos || path.front() != '/')
         return reject("path");
+    const char* restore = std::getenv("ZLYME_CONFIG_RESTORE");
+    if ((restore != nullptr && restore[0] != '\0') || access("/run/zlyme/config-restore", F_OK) == 0)
+        return reject("configuration restore is in progress");
     const std::string body = serialize(rows);
     const PrefsFile candidate = parse_prefs(body);
     if (candidate.status != PrefsStatus::Ready || candidate.rows.size() != rows.size())

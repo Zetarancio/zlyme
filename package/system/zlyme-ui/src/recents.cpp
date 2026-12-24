@@ -12,6 +12,13 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+namespace {
+bool restore_in_progress() {
+    const char* restore = std::getenv("ZLYME_CONFIG_RESTORE");
+    return (restore != nullptr && restore[0] != '\0') || access("/run/zlyme/config-restore", F_OK) == 0;
+}
+}
+
 namespace zlyme {
 namespace {
 
@@ -168,6 +175,8 @@ RecentsFile load_recents(const std::string& path) {
 }
 
 PublishResult publish_recents(const std::string& path, const std::vector<RecentRow>& rows, std::string* error) {
+    if (restore_in_progress())
+        return PublishResult::Rejected;
     if (rows.size() > kMaxRows)
         return PublishResult::Rejected;
     const std::string body = serialize(rows);

@@ -3,8 +3,11 @@
 #include <RmlUi/Core/Element.h>
 
 #include <array>
+#include <cstdlib>
 #include <utility>
 #include <vector>
+
+#include <unistd.h>
 
 namespace zlyme {
 namespace {
@@ -156,6 +159,12 @@ AppearanceFile ShellAppearanceStore::load() const {
 }
 
 TextResult ShellAppearanceStore::save(const ShellAppearance& value, std::string* error) const {
+    const char* restore = std::getenv("ZLYME_CONFIG_RESTORE");
+    if ((restore != nullptr && restore[0] != '\0') || access("/run/zlyme/config-restore", F_OK) == 0) {
+        if (error)
+            *error = "configuration restore is in progress";
+        return TextResult::Rejected;
+    }
     if (error)
         error->clear();
     if (!theme_id_ok(value.theme_id)) {

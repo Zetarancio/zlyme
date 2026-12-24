@@ -12,9 +12,12 @@ set -eu
 CONFIG_ROOT=${ZLYME_CONFIG_ROOT:-/storage/.config}
 BACKUP_ROOT=${ZLYME_BACKUP_ROOT:-/storage/.config/zlyme/backup}
 STAGE_ROOT=${ZLYME_RESTORE_STAGE:-/storage/.config/zlyme/restore-stage}
+STAGE_META=${ZLYME_RESTORE_META:-/storage/.config/zlyme/restore-meta}
 ARCHIVE=${ZLYME_BACKUP_ARCHIVE:-$BACKUP_ROOT/config.tar}
 RUN_DIR=${ZLYME_RUN_DIR:-/run/zlyme}
 LOCK_FILE=${ZLYME_BACKUP_LOCK:-$RUN_DIR/config-backup.lock}
+INSPECT=${ZLYME_TAR_INSPECT:-/usr/sbin/zlyme-tar-inspect}
+CHECK=${ZLYME_CONFIG_CHECK:-/usr/sbin/zlyme-config-check}
 MAX_ARCHIVE=${ZLYME_BACKUP_MAX_BYTES:-1073741824}
 MAX_MEMBER=${ZLYME_BACKUP_MAX_MEMBER:-67108864}
 
@@ -41,15 +44,17 @@ take_lock() {
 
 excluded_rel() {
 	case "$1" in
-		zlyme/backup|zlyme/backup/*|zlyme/restore-stage|zlyme/restore-stage/*)
+		zlyme/backup|zlyme/backup/*|zlyme/restore-stage|zlyme/restore-stage/*|\
+		zlyme/restore-meta|zlyme/restore-meta/*)
 			return 0
 			;;
 		zlyme-ui/.staging|zlyme-ui/.staging/*)
 			return 0
 			;;
 		nextui/*/wine-prefix/dosdevices|nextui/*/wine-prefix/dosdevices/*)
-			# The live Wine prefix mounts a tmpfs here with required
-			# c: and z: links. Those links are runtime, not card state.
+			return 0
+			;;
+		*.ready.*|*/.ready.*)
 			return 0
 			;;
 	esac
@@ -57,9 +62,20 @@ excluded_rel() {
 }
 
 safe_rel() {
-	case "$1" in
-		""|/*|*..*|*"\\"*|*$'\n'*) return 1 ;;
+	_rel=$1
+	case "$_rel" in
+		""|/*|*"\\"*|*$'\n'*) return 1 ;;
 	esac
+	_oldifs=$IFS
+	IFS=/
+	set -f
+	for _part in $_rel; do
+		case "$_part" in
+			""|.|..) set +f; IFS=$_oldifs; return 1 ;;
+		esac
+	done
+	set +f
+	IFS=$_oldifs
 	return 0
 }
 
@@ -70,17 +86,20 @@ reject_symlink_components() {
 	_cur=$_base
 	_oldifs=$IFS
 	IFS=/
+	set -f
 	for _part in $_rel; do
 		[ -n "$_part" ] || continue
 		case "$_part" in
-			.|..) IFS=$_oldifs; die "invalid path component in $_rel" ;;
+			.|..) set +f; IFS=$_oldifs; die "invalid path component in $_rel" ;;
 		esac
 		_cur="$_cur/$_part"
 		if [ -L "$_cur" ]; then
+			set +f
 			IFS=$_oldifs
 			die "symlink refused: $_cur"
 		fi
 	done
+	set +f
 	IFS=$_oldifs
 }
 
@@ -88,26 +107,42 @@ available_kb() {
 	df -Pk "$1" | awk 'NR==2 {print $4}'
 }
 
+same_device() {
+	_root=$1
+	_path=$2
+	_root_dev=$(stat -c '%d' "$_root")
+	_path_dev=$(stat -c '%d' "$_path")
+	[ "$_root_dev" = "$_path_dev" ]
+}
+
 walk_config() {
 	_root=$1
 	_out=$2
 	: > "$_out"
 	[ -d "$_root" ] && [ ! -L "$_root" ] || die "configuration root is missing"
-	find "$_root" -print | while IFS= read -r path || [ -n "$path" ]; do
+	_walk=$(mktemp) || die "cannot stage walk list"
+	find "$_root" -xdev -print > "$_walk" || die "configuration walk failed"
+	while IFS= read -r path || [ -n "$path" ]; do
 		[ "$path" = "$_root" ] && continue
 		rel=${path#"$_root"/}
 		safe_rel "$rel" || die "unsafe configuration path: $rel"
 		if excluded_rel "$rel"; then
 			continue
 		fi
+		same_device "$_root" "$path" || die "external mount refused: $rel"
 		if [ -L "$path" ]; then
 			die "symlink refused: $rel"
 		fi
 		if [ -d "$path" ]; then
+			# Empty directories are preserved. Non-empty directories are
+			# implied by their children.
+			if [ -z "$(find "$path" -mindepth 1 -maxdepth 1 -print | head -n 1)" ]; then
+				printf '%s\n' "$rel" >> "$_out"
+			fi
 			continue
 		fi
 		if [ -f "$path" ]; then
-			_nlink=$(stat -c '%h' "$path" 2>/dev/null || echo 1)
+			_nlink=$(stat -c '%h' "$path") || die "stat failed: $rel"
 			[ "$_nlink" = 1 ] || die "hardlink refused: $rel"
 			_sz=$(wc -c < "$path" | tr -d ' ')
 			[ "$_sz" -le "$MAX_MEMBER" ] || die "member exceeds ${MAX_MEMBER} bytes: $rel"
@@ -115,7 +150,8 @@ walk_config() {
 			continue
 		fi
 		die "unsupported special entry: $rel"
-	done
+	done < "$_walk"
+	rm -f "$_walk"
 }
 
 validate_critical() {
@@ -125,50 +161,32 @@ validate_critical() {
 	[ -f "$_path" ] || return 0
 	case "$_rel" in
 		zlyme-ui/shell.conf)
-			grep -qx 'zlyme-shell 1' "$_path" || die "shell.conf schema refused"
-			grep -qx 'end' "$_path" || die "shell.conf missing end"
-			awk -F= '
-				BEGIN { seen_end=0 }
-				NR==1 && $0!="zlyme-shell 1" { exit 1 }
-				$0=="zlyme-shell 1" { next }
-				$0=="end" { seen_end=1; next }
-				seen_end { exit 1 }
-				NF<2 { exit 1 }
-				$1 in seen { exit 1 }
-				{ seen[$1]=1 }
-				$1=="clock" || $1=="clock_24h" || $1=="haptics" || $1=="show_empty" ||
-				$1=="notify_save" || $1=="notify_load" || $1=="notify_shot" {
-					if ($2 != "0" && $2 != "1") exit 1
-				}
-				$1=="screen_timeout" || $1=="suspend_timeout" {
-					if ($2 !~ /^[0-9]+$/ || $2+0 > 600) exit 1
-				}
-				END { if (!seen_end) exit 1 }
-			' "$_path" || die "shell.conf owner grammar refused"
+			if [ -x "$CHECK" ]; then
+				"$CHECK" shell "$_path" || die "shell.conf owner grammar refused"
+			else
+				die "shell.conf owner validator is missing"
+			fi
 			;;
 		zlyme-ui/appearance.tsv)
-			grep -qx 'zlyme-appearance 1' "$_path" || die "appearance.tsv schema refused"
-			grep -qx 'end' "$_path" || die "appearance.tsv missing end"
-			awk -F '\t' '
-				$0=="zlyme-appearance 1" || $0=="end" { next }
-				NF!=2 { exit 1 }
-			' "$_path" || die "appearance.tsv owner grammar refused"
+			if [ -x "$CHECK" ]; then
+				"$CHECK" appearance "$_path" || die "appearance.tsv owner grammar refused"
+			else
+				die "appearance.tsv owner validator is missing"
+			fi
 			;;
 		zlyme-ui/prefs.tsv)
-			grep -qx 'zlyme-prefs 1' "$_path" || die "prefs.tsv schema refused"
-			grep -qx 'end' "$_path" || die "prefs.tsv missing end"
-			awk -F '\t' '
-				$0=="zlyme-prefs 1" || $0=="end" { next }
-				NF<3 { exit 1 }
-			' "$_path" || die "prefs.tsv owner grammar refused"
+			if [ -x "$CHECK" ]; then
+				"$CHECK" prefs "$_path" || die "prefs.tsv owner grammar refused"
+			else
+				die "prefs.tsv owner validator is missing"
+			fi
 			;;
 		zlyme-ui/recents.tsv)
-			grep -qx 'zlyme-recents 1' "$_path" || die "recents.tsv schema refused"
-			grep -qx 'end' "$_path" || die "recents.tsv missing end"
-			awk -F '\t' '
-				$0=="zlyme-recents 1" || $0=="end" { next }
-				NF<3 { exit 1 }
-			' "$_path" || die "recents.tsv owner grammar refused"
+			if [ -x "$CHECK" ]; then
+				"$CHECK" recents "$_path" || die "recents.tsv owner grammar refused"
+			else
+				die "recents.tsv owner validator is missing"
+			fi
 			;;
 		zlyme/localtime|nextui/shared/localtime)
 			_magic=$(dd if="$_path" bs=4 count=1 2>/dev/null || true)
@@ -182,6 +200,37 @@ validate_critical() {
 			esac
 			;;
 	esac
+}
+
+inspect_archive() {
+	_archive=$1
+	_seen=$(mktemp) || die "cannot stage member set"
+	: > "$_seen"
+	[ -x "$INSPECT" ] || die "tar inspector is missing"
+	"$INSPECT" "$_archive" > "$STAGE_META/headers" || die "archive header inspection failed"
+	_total=0
+	while IFS= read -r line || [ -n "$line" ]; do
+		[ -n "$line" ] || continue
+		_kind=${line%% *}
+		_rest=${line#* }
+		_sz=${_rest%% *}
+		_name=${_rest#* }
+		_name=${_name%/}
+		safe_rel "$_name" || die "unsafe archive member: $_name"
+		excluded_rel "$_name" && die "excluded archive member: $_name"
+		case "$_kind" in
+			file|dir) ;;
+			*) die "unsupported archive entry: $_name" ;;
+		esac
+		[ "$_sz" -le "$MAX_MEMBER" ] || die "oversized archive member: $_name"
+		_total=$((_total + _sz))
+		if grep -qxF "$_name" "$_seen"; then
+			die "duplicate archive member: $_name"
+		fi
+		printf '%s\n' "$_name" >> "$_seen"
+	done < "$STAGE_META/headers"
+	[ "$_total" -le "$MAX_ARCHIVE" ] || die "extracted size exceeds bound"
+	rm -f "$_seen"
 }
 
 cmd_backup() {
@@ -209,35 +258,27 @@ cmd_backup() {
 	echo "warning=exFAT does not protect credential permissions"
 }
 
-inspect_names() {
-	_archive=$1
-	_seen=$(mktemp) || die "cannot stage member set"
-	: > "$_seen"
-	# BusyBox tar -tf prints one member name per line. Do not parse
-	# verbose listing columns. Names with spaces stay intact.
-	mkdir -p "$STAGE_ROOT/.meta" || die "cannot create restore metadata"
-	tar -tf "$_archive" > "$STAGE_ROOT/.meta/names" || die "archive listing failed"
-	while IFS= read -r name || [ -n "$name" ]; do
-		[ -n "$name" ] || continue
-		name=${name%/}
-		safe_rel "$name" || die "unsafe archive member: $name"
-		excluded_rel "$name" && die "excluded archive member: $name"
-		if grep -qxF "$name" "$_seen"; then
-			die "duplicate archive member: $name"
-		fi
-		printf '%s\n' "$name" >> "$_seen"
-	done < "$STAGE_ROOT/.meta/names"
-	rm -f "$_seen"
-}
-
-inspect_extracted() {
-	_root=$1
-	find "$_root" -print | while IFS= read -r path || [ -n "$path" ]; do
-		[ "$path" = "$_root" ] && continue
-		rel=${path#"$_root"/}
-		case "$rel" in
-			.meta|.meta/*) continue ;;
-		esac
+cmd_stage() {
+	take_lock
+	[ -f "$ARCHIVE" ] && [ ! -L "$ARCHIVE" ] || die "backup archive is missing"
+	[ ! -e "$BACKUP_ROOT/restore.partial" ] || die "interrupted restore evidence is present"
+	_asz=$(wc -c < "$ARCHIVE" | tr -d ' ')
+	[ "$_asz" -le "$MAX_ARCHIVE" ] || die "archive exceeds ${MAX_ARCHIVE} bytes"
+	_avail=$(available_kb "$(dirname "$STAGE_ROOT")")
+	_need=$(( (_asz / 1024) + 1024 ))
+	[ -n "$_avail" ] && [ "$_avail" -gt "$_need" ] || die "insufficient storage for restore staging"
+	rm -rf "$STAGE_ROOT" "$STAGE_META"
+	mkdir -p "$STAGE_ROOT" "$STAGE_META" || die "cannot create restore stage"
+	[ ! -L "$STAGE_ROOT" ] && [ ! -L "$STAGE_META" ] || die "restore stage is a symlink"
+	inspect_archive "$ARCHIVE"
+	tar -C "$STAGE_ROOT" -xf "$ARCHIVE" || die "stage extract failed"
+	: > "$STAGE_META/members"
+	: > "$STAGE_META/checksums"
+	_stage_walk=$(mktemp) || die "cannot stage extracted walk"
+	find "$STAGE_ROOT" -xdev -print > "$_stage_walk" || die "extracted walk failed"
+	while IFS= read -r path || [ -n "$path" ]; do
+		[ "$path" = "$STAGE_ROOT" ] && continue
+		rel=${path#"$STAGE_ROOT"/}
 		safe_rel "$rel" || die "unsafe extracted path: $rel"
 		if [ -L "$path" ]; then
 			die "extracted symlink refused: $rel"
@@ -245,43 +286,14 @@ inspect_extracted() {
 		if [ -d "$path" ]; then
 			continue
 		fi
-		if [ -f "$path" ]; then
-			_nlink=$(stat -c '%h' "$path" 2>/dev/null || echo 1)
-			[ "$_nlink" = 1 ] || die "extracted hardlink refused: $rel"
-			_sz=$(wc -c < "$path" | tr -d ' ')
-			[ "$_sz" -le "$MAX_MEMBER" ] || die "extracted member exceeds bound: $rel"
-			continue
-		fi
-		die "extracted special entry refused: $rel"
-	done
-}
-
-cmd_stage() {
-	take_lock
-	[ -f "$ARCHIVE" ] && [ ! -L "$ARCHIVE" ] || die "backup archive is missing"
-	_asz=$(wc -c < "$ARCHIVE" | tr -d ' ')
-	[ "$_asz" -le "$MAX_ARCHIVE" ] || die "archive exceeds ${MAX_ARCHIVE} bytes"
-	_avail=$(available_kb "$(dirname "$STAGE_ROOT")")
-	[ -n "$_avail" ] && [ "$_avail" -gt 1024 ] || die "insufficient storage for restore staging"
-	rm -rf "$STAGE_ROOT"
-	mkdir -p "$STAGE_ROOT" || die "cannot create restore stage"
-	[ ! -L "$STAGE_ROOT" ] || die "restore stage is a symlink"
-	inspect_names "$ARCHIVE"
-	tar -C "$STAGE_ROOT" -xf "$ARCHIVE" || die "stage extract failed"
-	inspect_extracted "$STAGE_ROOT"
-	: > "$STAGE_ROOT/.meta/members"
-	: > "$STAGE_ROOT/.meta/checksums"
-	find "$STAGE_ROOT" -type f -print | while IFS= read -r path || [ -n "$path" ]; do
-		rel=${path#"$STAGE_ROOT"/}
-		case "$rel" in
-			.meta|.meta/*) continue ;;
-		esac
+		[ -f "$path" ] || die "extracted special entry refused: $rel"
 		validate_critical "$STAGE_ROOT" "$rel"
-		printf '%s\n' "$rel" >> "$STAGE_ROOT/.meta/members"
-		printf '%s %s\n' "$(file_sha256 "$path")" "$rel" >> "$STAGE_ROOT/.meta/checksums"
-	done
+		printf '%s\n' "$rel" >> "$STAGE_META/members"
+		printf '%s %s\n' "$(file_sha256 "$path")" "$rel" >> "$STAGE_META/checksums"
+	done < "$_stage_walk"
+	rm -f "$_stage_walk"
 	_gen=$(file_sha256 "$ARCHIVE")
-	printf 'generation=%s\nstatus=staged\ncommitted=no\n' "$_gen" > "$STAGE_ROOT/.meta/generation"
+	printf 'generation=%s\nstatus=staged\ncommitted=no\n' "$_gen" > "$STAGE_META/generation"
 	echo "restore=staged"
 	echo "committed=no"
 	echo "generation=$_gen"
@@ -290,18 +302,17 @@ cmd_stage() {
 cmd_commit() {
 	take_lock
 	[ -d "$STAGE_ROOT" ] && [ ! -L "$STAGE_ROOT" ] || die "restore stage is missing"
-	[ -f "$STAGE_ROOT/.meta/members" ] && [ -f "$STAGE_ROOT/.meta/checksums" ] && [ -f "$STAGE_ROOT/.meta/generation" ] ||
+	[ -f "$STAGE_META/members" ] && [ -f "$STAGE_META/checksums" ] && [ -f "$STAGE_META/generation" ] ||
 		die "restore stage has no committed-generation identity"
-	grep -qx 'status=staged' "$STAGE_ROOT/.meta/generation" || die "restore stage is not a staged candidate"
-	_want=$(awk -F= '$1=="generation"{print $2; exit}' "$STAGE_ROOT/.meta/generation")
+	grep -qx 'status=staged' "$STAGE_META/generation" || die "restore stage is not a staged candidate"
+	_want=$(awk -F= '$1=="generation"{print $2; exit}' "$STAGE_META/generation")
 	[ -n "$_want" ] || die "restore generation is missing"
 	[ "$(file_sha256 "$ARCHIVE")" = "$_want" ] || die "archive changed after staging"
-	inspect_extracted "$STAGE_ROOT"
 	while IFS= read -r member || [ -n "$member" ]; do
 		safe_rel "$member" || die "unsafe staged member: $member"
 		src="$STAGE_ROOT/$member"
 		_got=$(file_sha256 "$src")
-		grep -qxF "$_got $member" "$STAGE_ROOT/.meta/checksums" || die "staged member changed: $member"
+		grep -qxF "$_got $member" "$STAGE_META/checksums" || die "staged member changed: $member"
 		validate_critical "$STAGE_ROOT" "$member"
 		reject_symlink_components "$CONFIG_ROOT" "$member"
 		dst="$CONFIG_ROOT/$member"
@@ -309,13 +320,27 @@ cmd_commit() {
 			[ ! -L "$dst" ] || die "destination is a symlink: $dst"
 			[ -f "$dst" ] || die "destination is not a regular file: $dst"
 		fi
-	done < "$STAGE_ROOT/.meta/members"
+	done < "$STAGE_META/members"
 
 	mkdir -p "$BACKUP_ROOT" || die "cannot create backup root"
-	_quar="$BACKUP_ROOT/restore-quarantine"
+	_avail=$(available_kb "$BACKUP_ROOT")
+	[ -n "$_avail" ] && [ "$_avail" -gt 1024 ] || die "insufficient storage for restore commit"
+	_dir_walk=$(mktemp) || die "cannot stage directory walk"
+	find "$STAGE_ROOT" -xdev -type d -print > "$_dir_walk" || die "directory walk failed"
+	while IFS= read -r path || [ -n "$path" ]; do
+		[ "$path" = "$STAGE_ROOT" ] && continue
+		rel=${path#"$STAGE_ROOT"/}
+		safe_rel "$rel" || die "unsafe staged directory: $rel"
+		reject_symlink_components "$CONFIG_ROOT" "$rel"
+		mkdir -p "$CONFIG_ROOT/$rel" || die "cannot restore directory: $rel"
+	done < "$_dir_walk"
+	rm -f "$_dir_walk"
+	_txid=$(date +%Y%m%d%H%M%S).$$
+	_quar="$BACKUP_ROOT/restore-quarantine.$_txid"
 	mkdir -p "$_quar" || die "cannot create restore quarantine"
 	_partial="$BACKUP_ROOT/restore.partial"
-	: > "$_partial"
+	printf 'status=committing\ngeneration=%s\nquarantine=%s\n' "$_want" "$_quar" > "$_partial"
+	: > "$RUN_DIR/config-restore"
 	while IFS= read -r member || [ -n "$member" ]; do
 		src="$STAGE_ROOT/$member"
 		dst="$CONFIG_ROOT/$member"
@@ -323,19 +348,19 @@ cmd_commit() {
 		mkdir -p "$_ddir" || die "cannot create destination directory"
 		[ ! -L "$_ddir" ] || die "destination directory is a symlink: $_ddir"
 		if [ -f "$dst" ] && [ ! -L "$dst" ]; then
-			_qbase=$(printf '%s' "$member" | tr '/' '_')
-			cp "$dst" "$_quar/$_qbase" || die "quarantine copy failed: $member"
+			mkdir -p "$_quar/$(dirname "$member")" || die "quarantine directory failed: $member"
+			cp "$dst" "$_quar/$member" || die "quarantine copy failed: $member"
 		fi
 		ready=$(mktemp "$_ddir/.ready.XXXXXX") || die "cannot create private ready file"
 		cp "$src" "$ready" || die "ready publish failed: $member"
 		chmod "$(stat -c '%a' "$src")" "$ready" || true
 		[ "$(file_sha256 "$ready")" = "$(file_sha256 "$src")" ] || die "ready checksum mismatch: $member"
 		mv -f "$ready" "$dst" || die "destination publish failed: $member"
-		printf '%s\n' "$member" >> "$_partial"
-	done < "$STAGE_ROOT/.meta/members"
+		printf 'published=%s\n' "$member" >> "$_partial"
+	done < "$STAGE_META/members"
 	printf 'generation=%s\nstatus=committed\n' "$_want" > "$BACKUP_ROOT/restore.generation"
-	printf 'generation=%s\nstatus=committed\ncommitted=yes\n' "$_want" > "$STAGE_ROOT/.meta/generation"
-	rm -f "$_partial"
+	printf 'generation=%s\nstatus=committed\ncommitted=yes\n' "$_want" > "$STAGE_META/generation"
+	rm -f "$_partial" "$RUN_DIR/config-restore"
 	echo "restore=committed"
 	echo "rollback=not-lossless"
 	echo "preserved-absent=yes"
@@ -348,9 +373,9 @@ case "${1:-}" in
 	commit-restore) cmd_commit ;;
 	status)
 		[ -f "$ARCHIVE" ] && echo "backup=present" || echo "backup=absent"
-		if [ -f "$STAGE_ROOT/.meta/generation" ]; then
-			awk -F= '$1=="status"{print "restore="$2}' "$STAGE_ROOT/.meta/generation"
-			awk -F= '$1=="generation"{print "generation="$2}' "$STAGE_ROOT/.meta/generation"
+		if [ -f "$STAGE_META/generation" ]; then
+			awk -F= '$1=="status"{print "restore="$2}' "$STAGE_META/generation"
+			awk -F= '$1=="generation"{print "generation="$2}' "$STAGE_META/generation"
 		else
 			echo "restore=absent"
 		fi

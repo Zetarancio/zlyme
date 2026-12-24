@@ -1,0 +1,6 @@
+config BR2_PACKAGE_ZLYME_CONFIG
+	bool "zlyme-config"
+	help
+	  Installs the tar inspector used by isolated configuration backup
+	  and staged restore. This package does not enable a Settings restore
+	  action.

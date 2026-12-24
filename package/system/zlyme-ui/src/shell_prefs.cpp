@@ -185,6 +185,9 @@ ShellPrefs load_shell_prefs(const std::string& path) {
 }
 
 bool save_shell_prefs(const ShellPrefs& prefs, const std::string& path) {
+    const char* restore = std::getenv("ZLYME_CONFIG_RESTORE");
+    if ((restore != nullptr && restore[0] != '\0') || access("/run/zlyme/config-restore", F_OK) == 0)
+        return false;
     const std::string use = prefs_path(path);
     const int lock = lock_file(use);
     if (lock < 0)
@@ -210,6 +213,9 @@ bool save_shell_prefs(const ShellPrefs& prefs, const std::string& path) {
 }
 
 bool update_shell_pref(const std::string& key, const std::string& value, const std::string& path) {
+    const char* restore = std::getenv("ZLYME_CONFIG_RESTORE");
+    if ((restore != nullptr && restore[0] != '\0') || access("/run/zlyme/config-restore", F_OK) == 0)
+        return false;
     const std::string use = prefs_path(path);
     const int lock = lock_file(use);
     if (lock < 0)

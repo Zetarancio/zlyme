@@ -94,6 +94,12 @@ define ZLYME_UI_BUILD_CMDS
 		$(@D)/platform.o $(@D)/renderer.o $(@D)/backend.o \
 		$(addprefix $(@D)/,$(addsuffix .o,$(ZLYME_UI_MODULES))) \
 		$(TARGET_LDFLAGS) -lrmlui -lSDL3_image -lSDL3 -lfreetype -lglib-2.0 -pthread
+	$(TARGET_CXX) $(TARGET_CXXFLAGS) -Wall -Wextra -Werror -std=c++17 \
+		-I$(@D)/src -I$(RMLUI_DIR)/Include -o $(@D)/zlyme-config-check \
+		$(@D)/src/config_check.cpp $(@D)/src/shell_prefs.cpp $(@D)/src/prefs.cpp \
+		$(@D)/src/recents.cpp $(@D)/src/text_store.cpp $(@D)/src/shell_appearance.cpp \
+		$(@D)/src/theme_loader.cpp \
+		$(TARGET_LDFLAGS) -lrmlui -lfreetype
 endef
 
 ZLYME_UI_THEME_MASKS = \
@@ -106,6 +112,7 @@ ZLYME_UI_THEME_MASKS = \
 
 define ZLYME_UI_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(@D)/zlyme-ui $(TARGET_DIR)/usr/bin/zlyme-ui
+	$(INSTALL) -D -m 0755 $(@D)/zlyme-config-check $(TARGET_DIR)/usr/sbin/zlyme-config-check
 	$(INSTALL) -D -m 0644 $(@D)/theme/shell.rml $(TARGET_DIR)/usr/share/zlyme/ui/shell.rml
 	$(INSTALL) -D -m 0644 $(@D)/theme/shell.rcss $(TARGET_DIR)/usr/share/zlyme/ui/shell.rcss
 	$(INSTALL) -D -m 0644 $(@D)/theme/theme.manifest $(TARGET_DIR)/usr/share/zlyme/ui/theme.manifest

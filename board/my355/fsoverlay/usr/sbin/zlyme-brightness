@@ -105,6 +105,14 @@ apply_saved_panel() {
 	apply_panel "$step"
 }
 
+restore_marker=${ZLYME_CONFIG_RESTORE:-/run/zlyme/config-restore}
+refuse_restore_write() {
+	[ ! -e "$restore_marker" ] || {
+		echo "zlyme-brightness: configuration restore is in progress" >&2
+		exit 1
+	}
+}
+
 case "${1:-}" in
 	get)
 		if ! read_saved; then
@@ -123,6 +131,7 @@ case "${1:-}" in
 		pref_unlock
 		;;
 	set)
+		refuse_restore_write
 		valid_step "${2:-}" || exit 1
 		pref_lock || exit 1
 		write_saved "$2" || {
@@ -166,6 +175,7 @@ case "${1:-}" in
 		pref_unlock
 		;;
 	adjust)
+		refuse_restore_write
 		req=${2:-}
 		case "$req" in
 			[+-]*) ;;
