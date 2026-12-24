@@ -1,5 +1,5 @@
-# Host-only SDL3_image discovery for the workstation preview.
-# Sourced by the preview launcher, the host builder, and host tests.
+# Host-only SDL3_image discovery for automated host rendering.
+# Sourced by the host builder and host tests.
 # This does not change the product recipe or the system linker path.
 
 zlyme_ui_host_fail() {
