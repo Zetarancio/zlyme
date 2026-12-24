@@ -14,6 +14,9 @@ c++ -std=c++17 -Wall -Wextra -Werror -I"$src" -o "$work/launch" "$src/launch_rec
 c++ -std=c++17 -Wall -Wextra -Werror -DZLYME_UI_HOST_TEST -I"$src" -o "$work/prefs" \
 	"$src/prefs.cpp" "$src/text_store.cpp" "$src/prefs_test.cpp"
 "$work/prefs"
+c++ -std=c++17 -Wall -Wextra -Werror -I"$src" -o "$work/shell-prefs" \
+	"$src/shell_prefs.cpp" "$src/text_store.cpp" "$src/shell_prefs_test.cpp"
+"$work/shell-prefs"
 c++ -std=c++17 -Wall -Wextra -Werror -DZLYME_UI_HOST_TEST -I"$src" -o "$work/recents" \
 	"$src/recents.cpp" "$src/text_store.cpp" "$src/prefs.cpp" "$src/recents_test.cpp"
 "$work/recents"

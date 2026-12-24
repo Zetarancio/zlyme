@@ -57,6 +57,13 @@ struct RaPolicy {
     std::string ledger = "Absent";
 };
 
+bool ra_policy_key(const std::string& key) {
+    return key == "raEnable" || key == "raUsername" || key == "raPassword" || key == "raToken" ||
+           key == "raHardcoreMode" || key == "raShowNotifications" || key == "raNotificationDuration" ||
+           key == "raProgressNotificationDuration" || key == "notifyManualSave" || key == "notifyLoad" ||
+           key == "notifyScreenshot" || key == "notifyDuration";
+}
+
 RaPolicy read_ra_policy() {
     RaPolicy policy;
     std::string body;
@@ -89,33 +96,62 @@ RaPolicy read_ra_policy() {
 }
 
 bool write_ra_key(const std::string& key, const std::string& value) {
+    if (!ra_policy_key(key) || value.find('\n') != std::string::npos)
+        return false;
     std::string body;
     TextRead live = read_regular(ra_policy_path(), &body, 65536);
     if (live == TextRead::Absent) {
-        const TextRead fallback = read_regular(minui_settings_path(), &body, 65536);
+        std::string legacy;
+        const TextRead fallback = read_regular(minui_settings_path(), &legacy, 65536);
         if (fallback == TextRead::Unreadable || fallback == TextRead::Invalid)
             return false;
-        if (fallback != TextRead::Ok)
-            body.clear();
+        if (fallback == TextRead::Ok) {
+            std::istringstream seed(legacy);
+            std::string line;
+            std::ostringstream imported;
+            while (std::getline(seed, line)) {
+                const auto eq = line.find('=');
+                if (eq == std::string::npos)
+                    continue;
+                if (ra_policy_key(line.substr(0, eq)))
+                    imported << line << "\n";
+            }
+            body = imported.str();
+        }
     } else if (live == TextRead::Unreadable || live == TextRead::Invalid) {
         return false;
     }
     std::ostringstream out;
     bool replaced = false;
+    bool clear_token = key == "raUsername" || key == "raPassword";
     std::istringstream in(body);
     std::string line;
     while (std::getline(in, line)) {
-        if (line.rfind(key + "=", 0) == 0) {
+        if (line.empty())
+            continue;
+        const auto eq = line.find('=');
+        if (eq == std::string::npos)
+            return false;
+        const std::string existing = line.substr(0, eq);
+        if (!ra_policy_key(existing)) {
+            out << line << "\n";
+            continue;
+        }
+        if (existing == key) {
             out << key << "=" << value << "\n";
             replaced = true;
-        } else if (!line.empty()) {
+        } else if (clear_token && existing == "raToken") {
+            out << "raToken=\n";
+        } else {
             out << line << "\n";
         }
     }
     if (!replaced)
         out << key << "=" << value << "\n";
+    if (clear_token && body.find("raToken=") == std::string::npos)
+        out << "raToken=\n";
     std::string error;
-    return publish_bytes(ra_policy_path(), out.str(), ra_policy_path() + ".tmp.",
+    return publish_bytes(ra_policy_path(), out.str(), ".ra-policy.XXXXXX",
                          live == TextRead::Ok || live == TextRead::Absent, false, false, nullptr,
                          &error) == TextResult::Published;
 }
@@ -806,14 +842,20 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         if (!field(status, "failed=").empty())
             row(result, "Update status", "Last update failed");
         if (queued == "yes" && !staged)
-            row(result, "Cancel queued update", "Drop the queued request. The tar stays.",
+            row(result, "Cancel queued update", "Rename the queued tar so boot will not apply it.",
                 SettingsActionKind::UpdateCancel);
         else if (staged)
             row(result, "Cancel queued update", "Unavailable while a pending root is staged");
         break;
     }
     case SettingsSection::Games: {
-        const ShellPrefs prefs = load_shell_prefs(shell_prefs_path());
+        const ShellPrefsFile loaded = load_shell_prefs_file(shell_prefs_path());
+        if (loaded.status == ShellPrefsStatus::Invalid || loaded.status == ShellPrefsStatus::Newer ||
+            loaded.status == ShellPrefsStatus::Unreadable) {
+            row(result, "Game settings", "Saved file could not be read");
+            break;
+        }
+        const ShellPrefs prefs = loaded.value;
         value_row(result, "Show clock", "Left and Right choose. A saves.", {"Off", "On"},
                   {"clock=0", "clock=1"}, prefs.show_clock ? 1 : 0, SettingsActionKind::GamesSetFlag);
         value_row(result, "24-hour clock", "Left and Right choose. A saves.", {"12-hour", "24-hour"},
@@ -1189,7 +1231,11 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
         break;
     case SettingsActionKind::GamesSetFlag:
         if (section == SettingsSection::Games) {
-            ShellPrefs prefs = load_shell_prefs(shell_prefs_path());
+            const ShellPrefsFile loaded = load_shell_prefs_file(shell_prefs_path());
+            if (loaded.status == ShellPrefsStatus::Invalid || loaded.status == ShellPrefsStatus::Newer ||
+                loaded.status == ShellPrefsStatus::Unreadable)
+                return finish(SettingsOutcome::Failed, "Game settings could not be read");
+            ShellPrefs prefs = loaded.value;
             const auto eq = value.find('=');
             if (eq == std::string::npos)
                 return finish(SettingsOutcome::Failed, "Game setting was not saved");
