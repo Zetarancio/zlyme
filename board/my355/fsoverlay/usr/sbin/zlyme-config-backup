@@ -316,10 +316,11 @@ cmd_commit() {
 	[ "$(file_sha256 "$STAGE_META/candidate.tar")" = "$_want" ] || die "restore candidate changed after staging"
 	[ "$(file_sha256 "$ARCHIVE")" = "$_want" ] || die "archive changed after staging"
 	[ ! -e "$BACKUP_ROOT/restore.partial" ] || die "interrupted restore evidence is present"
-	if [ "${ZLYME_RESTORE_ALLOW_LIVE:-}" != 1 ]; then
-		if pidof zlyme-ui >/dev/null 2>&1 || pidof nextui.elf >/dev/null 2>&1; then
-			die "frontend is still running"
-		fi
+	if [ "${ZLYME_RESTORE_ALLOW_LIVE:-}" = 1 ]; then
+		[ "$CONFIG_ROOT" != /storage/.config ] ||
+			die "live restore bypass is refused for /storage/.config"
+	elif pidof zlyme-ui >/dev/null 2>&1 || pidof nextui.elf >/dev/null 2>&1; then
+		die "frontend is still running"
 	fi
 	while IFS= read -r member || [ -n "$member" ]; do
 		safe_rel "$member" || die "unsafe staged member: $member"

@@ -6,10 +6,15 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 fail() { echo "target-archive-fixture: $*" >&2; exit 1; }
 
-work=${ZLYME_ARCHIVE_FIXTURE_ROOT:-$(mktemp -d)}
-cleanup=0
+if [ -n "${ZLYME_ARCHIVE_FIXTURE_ROOT:-}" ]; then
+	work=$ZLYME_ARCHIVE_FIXTURE_ROOT
+	case "$work" in
+	/storage|/storage/*) fail "the fixture root must not be the live configuration tree" ;;
+	esac
+else
+	work=$(mktemp -d)
+fi
 if [ -z "${ZLYME_ARCHIVE_FIXTURE_ROOT:-}" ]; then
-	cleanup=1
 	trap 'rm -rf "$work"' EXIT
 fi
 
@@ -46,8 +51,6 @@ else
 		"$src/text_store.cpp" "$src/shell_appearance.cpp" "$src/theme_ids.cpp"
 	export ZLYME_CONFIG_CHECK="$work/zlyme-config-check"
 fi
-export ZLYME_RESTORE_ALLOW_LIVE=1
-
 if [ -n "${ZLYME_CONFIG_BACKUP:-}" ]; then
 	tool=$ZLYME_CONFIG_BACKUP
 elif [ -x /usr/sbin/zlyme-config-backup ]; then

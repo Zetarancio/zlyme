@@ -139,4 +139,9 @@ if sh "$TOOL" stage-restore >/dev/null 2>&1; then
 	fail "owner-invalid shell.conf was staged for restore"
 fi
 
+# The live-restore bypass cannot apply to the real configuration directory.
+if ZLYME_CONFIG_ROOT=/storage/.config ZLYME_RESTORE_ALLOW_LIVE=1 sh "$TOOL" commit-restore >/dev/null 2>&1; then
+	fail "live restore bypass was accepted for /storage/.config"
+fi
+
 echo "config-backup ok"
