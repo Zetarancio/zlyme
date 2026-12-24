@@ -188,13 +188,11 @@ ZLYME_CONFIG_ROOT="$c9/cfg" ZLYME_RUN_DIR="$c9/run" \
 
 # Compile the owner merger used by resume.
 src=$ROOT/package/system/zlyme-ui/src
-rmlui=$ROOT/output/build/rmlui-ba95ffe8bfb6370efb2cdcca927eaad4710c5413
-rmlui_lib=$ROOT/.cache/zlyme-ui-host/rmlui-ba95ffe8bfb6370efb2cdcca927eaad4710c5413/librmlui.a
-c++ -std=c++17 -Wall -Wextra -Werror -I"$src" -I"$rmlui/Include" -o "$work/zlyme-config-check" \
+c++ -std=c++17 -Wall -Wextra -Werror -I"$src" -o "$work/zlyme-config-check" \
 	"$src/config_check.cpp" "$src/shell_prefs.cpp" "$src/prefs.cpp" "$src/recents.cpp" \
-	"$src/text_store.cpp" "$src/shell_appearance.cpp" "$src/theme_loader.cpp" \
-	"$rmlui_lib" -lfreetype
+	"$src/text_store.cpp" "$src/shell_appearance.cpp" "$src/theme_ids.cpp"
 export ZLYME_CONFIG_CHECK="$work/zlyme-config-check"
+"$work/zlyme-config-check" appearance "$c2/cfg/zlyme-ui/appearance.tsv" || fail "migrated appearance.tsv was rejected"
 
 # Missing publication leaves native tables unpublished and recoverable.
 c10="$work/missing-pub"

@@ -65,8 +65,9 @@ c++ -std=c++17 -Wall -Wextra -Werror $host_define -DRMLUI_SDL_VERSION_MAJOR=3 \
 	"$src/screenshot_path.cpp" "$src/frontend_ready.cpp" "$src/session_error.cpp" "$src/tracer.cpp" \
 	"$src/shell_art.cpp" "$src/shell_games.cpp" "$src/shell_settings.cpp" "$src/settings_panel.cpp" \
 	"$src/present.cpp" \
-	"$src/shell_tools.cpp" "$src/usb_panel.cpp" "$src/tool_menu.cpp" "$src/theme_loader.cpp" \
-	"$src/shell_appearance.cpp" "$src/appearance_panel.cpp" "$src/collection_store.cpp" \
+	"$src/shell_tools.cpp" "$src/usb_panel.cpp" "$src/tool_menu.cpp" "$src/theme_ids.cpp" \
+	"$src/theme_loader.cpp" "$src/shell_appearance.cpp" "$src/shell_appearance_apply.cpp" \
+	"$src/appearance_panel.cpp" "$src/collection_store.cpp" \
 	"$src/overlays_panel.cpp" "$src/controller_panel.cpp" "$src/scrape_panel.cpp" \
 	"$src/moonlight_panel.cpp" "$src/music_panel.cpp" "$src/shell_prefs.cpp" "$src/idle_blank.cpp" \
 	"$rmlui/Backends/RmlUi_Platform_SDL.cpp" \

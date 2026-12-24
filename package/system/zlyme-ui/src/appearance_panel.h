@@ -2,6 +2,7 @@
 
 #include "shell_appearance.h"
 #include "shell_model.h"
+#include "theme_loader.h"
 
 #include <atomic>
 #include <functional>

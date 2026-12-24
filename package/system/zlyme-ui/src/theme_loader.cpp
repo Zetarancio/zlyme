@@ -580,25 +580,6 @@ const char* const* theme_required_ids(std::size_t* count) {
     return kRequiredIds;
 }
 
-const char* theme_color_key(ThemeColor role) {
-    const auto index = static_cast<std::size_t>(role);
-    return index < static_cast<std::size_t>(ThemeColor::Count) ? kTokenNames[index] + 2 : "";
-}
-
-bool theme_color_ok(std::string_view value) {
-    if (value.size() != 7 || value.front() != '#')
-        return false;
-    value.remove_prefix(1);
-    return std::all_of(value.begin(), value.end(), [](char ch) { return hex_digit(ch) >= 0; });
-}
-
-bool theme_id_ok(std::string_view id) {
-    const auto alnum = [](char ch) {
-        return (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9');
-    };
-    return !id.empty() && id.size() <= 48 && alnum(id.front()) && alnum(id.back()) &&
-           std::all_of(id.begin(), id.end(), [&](char ch) { return alnum(ch) || ch == '-'; });
-}
 
 void ShellTheme::adopt(ThemeInfo info, std::array<std::string, 18> tokens, std::string root,
                        std::string document, std::string stylesheet) {

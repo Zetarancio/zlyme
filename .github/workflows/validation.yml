@@ -72,6 +72,7 @@ jobs:
           sh scripts/tests/test_ra_policy.sh
           sh scripts/tests/test_zlyme_ui_shell.sh
           sh scripts/tests/test_zlyme_migrate_45.sh
+          sh scripts/tests/test_zlyme_config_backup.sh
           sh scripts/tests/test_zlyme_led_battery.sh
           sh scripts/tests/test_zlyme_radio_status.sh
           # The audio regression executes the actual WirePlumber Lua hook.

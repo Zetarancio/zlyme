@@ -11,16 +11,14 @@ trap 'rm -rf "$work"' EXIT
 cc -Wall -Wextra -Werror -std=c11 -o "$work/zlyme-tar-inspect" \
 	"$ROOT/package/system/zlyme-config/zlyme-tar-inspect.c"
 src=$ROOT/package/system/zlyme-ui/src
-rmlui=$ROOT/output/build/rmlui-ba95ffe8bfb6370efb2cdcca927eaad4710c5413
-rmlui_lib=$ROOT/.cache/zlyme-ui-host/rmlui-ba95ffe8bfb6370efb2cdcca927eaad4710c5413/librmlui.a
-c++ -std=c++17 -Wall -Wextra -Werror -I"$src" -I"$rmlui/Include" -o "$work/zlyme-config-check" \
+c++ -std=c++17 -Wall -Wextra -Werror -I"$src" -o "$work/zlyme-config-check" \
 	"$src/config_check.cpp" "$src/shell_prefs.cpp" "$src/prefs.cpp" "$src/recents.cpp" \
-	"$src/text_store.cpp" "$src/shell_appearance.cpp" "$src/theme_loader.cpp" \
-	"$rmlui_lib" -lfreetype
+	"$src/text_store.cpp" "$src/shell_appearance.cpp" "$src/theme_ids.cpp"
 
 mkdir -p "$work/cfg/zlyme-ui" "$work/cfg/zlyme" "$work/cfg/vtree" \
 	"$work/cfg/app dir" "$work/cfg/.hidden" "$work/cfg/empty-dir" "$work/cfg/.meta"
 printf 'zlyme-shell 1\nclock=1\nend\n' > "$work/cfg/zlyme-ui/shell.conf"
+printf 'zlyme-appearance 1\ntheme\tdefault\nfont\tatkinson\nweight\tbold\npalette\ttheme\nrecents\ton\nfolder-backgrounds\ton\nprompts\ttext\nend\n' > "$work/cfg/zlyme-ui/appearance.tsv"
 printf 'raUsername=fixture\nraPassword=synthetic\n' > "$work/cfg/zlyme/ra-policy"
 printf 'theme=dark\n' > "$work/cfg/vtree/config.ini"
 printf 'keep-me\n' > "$work/cfg/app dir/file name.txt"
@@ -40,6 +38,7 @@ export ZLYME_RUN_DIR="$work/run"
 export ZLYME_TAR_INSPECT="$work/zlyme-tar-inspect"
 export ZLYME_CONFIG_CHECK="$work/zlyme-config-check"
 mkdir -p "$ZLYME_RUN_DIR" "$ZLYME_BACKUP_ROOT"
+"$work/zlyme-config-check" appearance "$work/cfg/zlyme-ui/appearance.tsv" || fail "valid appearance.tsv was rejected"
 
 sh "$TOOL" backup > "$work/backup.out"
 grep -qx 'credentials=included' "$work/backup.out" || fail "backup did not warn about credentials"

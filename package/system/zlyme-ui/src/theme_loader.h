@@ -1,5 +1,7 @@
 #pragma once
 
+#include "theme_ids.h"
+
 #include <array>
 #include <cstddef>
 #include <string>
@@ -13,15 +15,7 @@ class FileInterface;
 
 namespace zlyme {
 
-inline constexpr char kDefaultThemeId[] = "default";
 inline constexpr char kInstalledThemeRoot[] = "/storage/.config/zlyme-ui/themes";
-
-enum class ThemeColor { Selected, Secondary, Glyph, Text, SelectedText, Hint, Background, Count };
-// Empty custom colors inherit the corresponding color of the resolved theme.
-using ThemeColors = std::array<std::string, static_cast<std::size_t>(ThemeColor::Count)>;
-const char* theme_color_key(ThemeColor role);
-bool theme_color_ok(std::string_view value);
-bool theme_id_ok(std::string_view id);
 
 // Semantic slots the core binds. A theme may move these elements; it may
 // not omit them, add scripts, or name an action the core does not own.

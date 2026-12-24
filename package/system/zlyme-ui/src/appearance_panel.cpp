@@ -1,4 +1,5 @@
 #include "appearance_panel.h"
+#include "shell_appearance_apply.h"
 
 #include <algorithm>
 #include <string_view>

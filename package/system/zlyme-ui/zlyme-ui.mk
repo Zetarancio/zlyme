@@ -20,7 +20,8 @@ ZLYME_UI_LICENSE = MIT, Bitstream-Vera, OFL-1.1
 ZLYME_UI_LICENSE_FILES = LICENSE theme/DejaVu-LICENSE theme/Atkinson-OFL.txt theme/icons/tabler/LICENSE theme/TOKYO-NIGHT-LICENSE
 ZLYME_UI_DEPENDENCIES = rmlui sdl3 sdl3_image freetype libglib2 host-pkgconf zlyme-systems
 ZLYME_UI_MODULES = shell_art shell_games shell_settings settings_panel present \
-	shell_tools usb_panel tool_menu theme_loader shell_appearance appearance_panel \
+	shell_tools usb_panel tool_menu theme_ids theme_loader shell_appearance \
+	shell_appearance_apply appearance_panel \
 	collection_store overlays_panel controller_panel scrape_panel moonlight_panel music_panel \
 	shell_prefs idle_blank
 
@@ -95,11 +96,10 @@ define ZLYME_UI_BUILD_CMDS
 		$(addprefix $(@D)/,$(addsuffix .o,$(ZLYME_UI_MODULES))) \
 		$(TARGET_LDFLAGS) -lrmlui -lSDL3_image -lSDL3 -lfreetype -lglib-2.0 -pthread
 	$(TARGET_CXX) $(TARGET_CXXFLAGS) -Wall -Wextra -Werror -std=c++17 \
-		-I$(@D)/src -I$(RMLUI_DIR)/Include -o $(@D)/zlyme-config-check \
+		-I$(@D)/src -o $(@D)/zlyme-config-check \
 		$(@D)/src/config_check.cpp $(@D)/src/shell_prefs.cpp $(@D)/src/prefs.cpp \
 		$(@D)/src/recents.cpp $(@D)/src/text_store.cpp $(@D)/src/shell_appearance.cpp \
-		$(@D)/src/theme_loader.cpp \
-		$(TARGET_LDFLAGS) -lrmlui -lfreetype
+		$(@D)/src/theme_ids.cpp $(TARGET_LDFLAGS)
 endef
 
 ZLYME_UI_THEME_MASKS = \
