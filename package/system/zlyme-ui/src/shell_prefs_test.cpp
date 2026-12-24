@@ -50,6 +50,13 @@ int main() {
     write_file(path, "zlyme-shell 1\nclock=maybe\nend\n");
     expect(zlyme::load_shell_prefs_file(path).status == zlyme::ShellPrefsStatus::Invalid, "malformed bool was accepted");
 
+    write_file(path, "zlyme-shell 1\nclock=1\nfuture_flag=keep\nend\n");
+    expect(zlyme::update_shell_pref("clock", "0", path), "field update failed");
+    loaded = zlyme::load_shell_prefs_file(path);
+    expect(loaded.status == zlyme::ShellPrefsStatus::Ready && !loaded.value.show_clock, "field update did not apply");
+    expect(loaded.value.unknown.size() == 1 && loaded.value.unknown[0] == "future_flag=keep",
+           "field update dropped an unknown key");
+
     unlink(path.c_str());
     rmdir(dir);
     if (fails)

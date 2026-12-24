@@ -30,5 +30,6 @@ struct ShellPrefsFile {
 ShellPrefsFile load_shell_prefs_file(const std::string& path = kShellPrefsPath);
 ShellPrefs load_shell_prefs(const std::string& path = kShellPrefsPath);
 bool save_shell_prefs(const ShellPrefs& prefs, const std::string& path = kShellPrefsPath);
+bool update_shell_pref(const std::string& key, const std::string& value, const std::string& path = kShellPrefsPath);
 
 }  // namespace zlyme

@@ -67,9 +67,13 @@ ShellPrefsFile marked(ShellPrefsStatus status) {
 ShellPrefsFile parse_prefs(const std::string& body) {
     if (body.size() > kMaxFile || body.find('\0') != std::string::npos || body.find('\r') != std::string::npos)
         return marked(ShellPrefsStatus::Invalid);
+    if (!text_utf8_ok(body))
+        return marked(ShellPrefsStatus::Invalid);
     if (body.empty() || body.back() != '\n')
         return marked(ShellPrefsStatus::Invalid);
     const auto header = body.find('\n');
+    if (header > 1024)
+        return marked(ShellPrefsStatus::Invalid);
     const int schema = text_schema_of(body.substr(0, header), "zlyme-shell ");
     if (schema > kSchema)
         return marked(ShellPrefsStatus::Newer);
@@ -86,6 +90,8 @@ ShellPrefsFile parse_prefs(const std::string& body) {
             return marked(ShellPrefsStatus::Invalid);
         const std::string line = body.substr(at, nl - at);
         at = nl + 1;
+        if (line.size() > 1024)
+            return marked(ShellPrefsStatus::Invalid);
         if (ended)
             return marked(ShellPrefsStatus::Invalid);
         if (line == "end") {
@@ -193,6 +199,58 @@ bool save_shell_prefs(const ShellPrefs& prefs, const std::string& path) {
     ShellPrefs next = prefs;
     if (next.unknown.empty() && live.status == ShellPrefsStatus::Ready)
         next.unknown = live.value.unknown;
+    std::string error;
+    const TextResult published =
+        publish_bytes(use, encode(next), ".shell.XXXXXX",
+                      live.status == ShellPrefsStatus::Ready || live.status == ShellPrefsStatus::Absent, false,
+                      false, nullptr, &error);
+    flock(lock, LOCK_UN);
+    close(lock);
+    return published == TextResult::Published;
+}
+
+bool update_shell_pref(const std::string& key, const std::string& value, const std::string& path) {
+    const std::string use = prefs_path(path);
+    const int lock = lock_file(use);
+    if (lock < 0)
+        return false;
+    const ShellPrefsFile live = load_shell_prefs_file(use);
+    if (live.status == ShellPrefsStatus::Invalid || live.status == ShellPrefsStatus::Newer ||
+        live.status == ShellPrefsStatus::Unreadable) {
+        flock(lock, LOCK_UN);
+        close(lock);
+        return false;
+    }
+    ShellPrefs next = live.status == ShellPrefsStatus::Ready ? live.value : ShellPrefs{};
+    if (key == "clock")
+        next.show_clock = value == "1";
+    else if (key == "clock_24h")
+        next.clock_24h = value == "1";
+    else if (key == "haptics")
+        next.haptics = value == "1";
+    else if (key == "show_empty")
+        next.show_empty = value == "1";
+    else if (key == "screen_timeout") {
+        int timeout = 0;
+        if (!parse_timeout(value, &timeout)) {
+            flock(lock, LOCK_UN);
+            close(lock);
+            return false;
+        }
+        next.screen_timeout = timeout;
+    } else if (key == "suspend_timeout") {
+        int timeout = 0;
+        if (!parse_timeout(value, &timeout)) {
+            flock(lock, LOCK_UN);
+            close(lock);
+            return false;
+        }
+        next.suspend_timeout = timeout;
+    } else {
+        flock(lock, LOCK_UN);
+        close(lock);
+        return false;
+    }
     std::string error;
     const TextResult published =
         publish_bytes(use, encode(next), ".shell.XXXXXX",

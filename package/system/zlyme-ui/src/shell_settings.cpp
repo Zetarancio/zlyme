@@ -13,6 +13,7 @@
 #include <set>
 #include <sstream>
 #include <string_view>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <fstream>
@@ -51,6 +52,9 @@ std::string minui_settings_path() {
 struct RaPolicy {
     bool enable = false;
     bool notify = true;
+    bool notify_save = true;
+    bool notify_load = true;
+    bool notify_shot = true;
     bool password_set = false;
     bool token_set = false;
     std::string user;
@@ -84,6 +88,12 @@ RaPolicy read_ra_policy() {
                 policy.token_set = line.size() > 8;
             else if (line.rfind("raShowNotifications=", 0) == 0)
                 policy.notify = line.substr(20) != "0";
+            else if (line.rfind("notifyManualSave=", 0) == 0)
+                policy.notify_save = line.substr(17) != "0";
+            else if (line.rfind("notifyLoad=", 0) == 0)
+                policy.notify_load = line.substr(11) != "0";
+            else if (line.rfind("notifyScreenshot=", 0) == 0)
+                policy.notify_shot = line.substr(17) != "0";
         }
     }
     const char* shared = std::getenv("SHARED_USERDATA_PATH");
@@ -98,6 +108,13 @@ RaPolicy read_ra_policy() {
 bool write_ra_key(const std::string& key, const std::string& value) {
     if (!ra_policy_key(key) || value.find('\n') != std::string::npos)
         return false;
+    const std::string lock_path = ra_policy_path() + ".lock";
+    const int lock = open(lock_path.c_str(), O_RDWR | O_CREAT, 0600);
+    if (lock < 0 || flock(lock, LOCK_EX) != 0) {
+        if (lock >= 0)
+            close(lock);
+        return false;
+    }
     std::string body;
     TextRead live = read_regular(ra_policy_path(), &body, 65536);
     if (live == TextRead::Absent) {
@@ -151,9 +168,12 @@ bool write_ra_key(const std::string& key, const std::string& value) {
     if (clear_token && body.find("raToken=") == std::string::npos)
         out << "raToken=\n";
     std::string error;
-    return publish_bytes(ra_policy_path(), out.str(), ".ra-policy.XXXXXX",
-                         live == TextRead::Ok || live == TextRead::Absent, false, false, nullptr,
-                         &error) == TextResult::Published;
+    const bool published = publish_bytes(ra_policy_path(), out.str(), ".ra-policy.XXXXXX",
+                                         live == TextRead::Ok || live == TextRead::Absent, false, false, nullptr,
+                                         &error) == TextResult::Published;
+    flock(lock, LOCK_UN);
+    close(lock);
+    return published;
 }
 
 bool cancelled(std::atomic<bool>* cancel) {
@@ -898,12 +918,15 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
             value_row(result, "Suspend timeout", "Stored. Lid and power still own sleep.", std::move(suspend_choices),
                       std::move(suspend_ids), suspend_sel, SettingsActionKind::GamesSetFlag);
         }
-        value_row(result, "Save notification", "Left and Right choose. A saves.", {"Off", "On"},
-                  {"notify_save=0", "notify_save=1"}, prefs.notify_save ? 1 : 0, SettingsActionKind::GamesSetFlag);
-        value_row(result, "Load notification", "Left and Right choose. A saves.", {"Off", "On"},
-                  {"notify_load=0", "notify_load=1"}, prefs.notify_load ? 1 : 0, SettingsActionKind::GamesSetFlag);
-        value_row(result, "Screenshot notification", "Left and Right choose. A saves.", {"Off", "On"},
-                  {"notify_shot=0", "notify_shot=1"}, prefs.notify_shot ? 1 : 0, SettingsActionKind::GamesSetFlag);
+        {
+            const RaPolicy policy = read_ra_policy();
+            value_row(result, "Save notification", "Left and Right choose. A saves.", {"Off", "On"},
+                      {"notify_save=0", "notify_save=1"}, policy.notify_save ? 1 : 0, SettingsActionKind::GamesSetFlag);
+            value_row(result, "Load notification", "Left and Right choose. A saves.", {"Off", "On"},
+                      {"notify_load=0", "notify_load=1"}, policy.notify_load ? 1 : 0, SettingsActionKind::GamesSetFlag);
+            value_row(result, "Screenshot notification", "Left and Right choose. A saves.", {"Off", "On"},
+                      {"notify_shot=0", "notify_shot=1"}, policy.notify_shot ? 1 : 0, SettingsActionKind::GamesSetFlag);
+        }
         row(result, "Keep awake over USB", "Not available on this device");
         break;
     }
@@ -1249,44 +1272,28 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
         break;
     case SettingsActionKind::GamesSetFlag:
         if (section == SettingsSection::Games) {
-            const ShellPrefsFile loaded = load_shell_prefs_file(shell_prefs_path());
-            if (loaded.status == ShellPrefsStatus::Invalid || loaded.status == ShellPrefsStatus::Newer ||
-                loaded.status == ShellPrefsStatus::Unreadable)
-                return finish(SettingsOutcome::Failed, "Game settings could not be read");
-            ShellPrefs prefs = loaded.value;
             const auto eq = value.find('=');
             if (eq == std::string::npos)
                 return finish(SettingsOutcome::Failed, "Game setting was not saved");
             const std::string key = value.substr(0, eq);
             const std::string next = value.substr(eq + 1);
-            if (key == "clock")
-                prefs.show_clock = next == "1";
-            else if (key == "clock_24h")
-                prefs.clock_24h = next == "1";
-            else if (key == "haptics")
-                prefs.haptics = next == "1";
-            else if (key == "show_empty")
-                prefs.show_empty = next == "1";
-            else if (key == "screen_timeout")
-                prefs.screen_timeout = std::atoi(next.c_str());
-            else if (key == "suspend_timeout")
-                prefs.suspend_timeout = std::atoi(next.c_str());
-            else if (key == "notify_save")
-                prefs.notify_save = next == "1";
-            else if (key == "notify_load")
-                prefs.notify_load = next == "1";
-            else if (key == "notify_shot")
-                prefs.notify_shot = next == "1";
-            else
+            if (key == "notify_save") {
+                if (!write_ra_key("notifyManualSave", next))
+                    return finish(SettingsOutcome::Failed, "Save notification was not written");
+                return finish(SettingsOutcome::Verified, "Save notification saved");
+            }
+            if (key == "notify_load") {
+                if (!write_ra_key("notifyLoad", next))
+                    return finish(SettingsOutcome::Failed, "Load notification was not written");
+                return finish(SettingsOutcome::Verified, "Load notification saved");
+            }
+            if (key == "notify_shot") {
+                if (!write_ra_key("notifyScreenshot", next))
+                    return finish(SettingsOutcome::Failed, "Screenshot notification was not written");
+                return finish(SettingsOutcome::Verified, "Screenshot notification saved");
+            }
+            if (!update_shell_pref(key, next, shell_prefs_path()))
                 return finish(SettingsOutcome::Failed, "Game setting was not saved");
-            if (!save_shell_prefs(prefs, shell_prefs_path()))
-                return finish(SettingsOutcome::Failed, "Game setting was not saved");
-            if (key == "notify_save" && !write_ra_key("notifyManualSave", next))
-                return finish(SettingsOutcome::Partial, "Game setting saved; RetroArch notice was not written");
-            if (key == "notify_load" && !write_ra_key("notifyLoad", next))
-                return finish(SettingsOutcome::Partial, "Game setting saved; RetroArch notice was not written");
-            if (key == "notify_shot" && !write_ra_key("notifyScreenshot", next))
-                return finish(SettingsOutcome::Partial, "Game setting saved; RetroArch notice was not written");
             return finish(SettingsOutcome::Verified, "Game setting saved");
         }
         break;
