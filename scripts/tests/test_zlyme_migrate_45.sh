@@ -194,6 +194,14 @@ printf '/Roms/GBA/Game.gba\n' > "$c10/cfg/nextui/shared/.minui/recent.txt"
 ZLYME_CONFIG_ROOT="$c10/cfg" ZLYME_RUN_DIR="$c10/run" sh "$TOOL"
 [ ! -e "$c10/cfg/zlyme-ui/recents.tsv" ] || fail "missing publication wrote recents.tsv"
 [ -f "$c10/cfg/zlyme-ui/recents-legacy.txt" ] || fail "unresolved recents were not kept"
+mkdir -p "$c10/lib/Roms/GBA"
+printf 'rom\n' > "$c10/lib/Roms/GBA/Game.gba"
+printf '%s\n' "$c10/lib" > "$c10/run/libraries"
+printf '%s\tuuid-later\n' "$c10/lib" > "$c10/run/library-volumes"
+ZLYME_CONFIG_ROOT="$c10/cfg" ZLYME_RUN_DIR="$c10/run" \
+	ZLYME_LIBRARIES_FILE="$c10/run/libraries" ZLYME_LIBRARY_VOLUMES="$c10/run/library-volumes" \
+	sh "$TOOL" --resume-identity
+[ -f "$c10/cfg/zlyme-ui/recents.tsv" ] || fail "resume-identity did not publish recents.tsv"
 
 # Actual native readers accept a migrated table.
 src=$ROOT/package/system/zlyme-ui/src

@@ -293,12 +293,6 @@ if [ -e "$TARGET_ROOT/migration" ]; then
 	esac
 fi
 
-if [ "$ACTION" = resume ]; then
-	LIBS=${ZLYME_LIBRARIES_FILE:-$RUN_DIR/libraries}
-	VOLS=${ZLYME_LIBRARY_VOLUMES:-$RUN_DIR/library-volumes}
-	publication_ok "$LIBS" "$VOLS" || die "library publication is missing or ambiguous"
-fi
-
 # Determine effective source version.
 if [ "$SOURCE_VERSION" = auto ]; then
 	if [ -d "$LEGACY_ROOT" ]; then
@@ -337,7 +331,7 @@ publication_ok() {
 	[ -f "$_vols" ] && [ ! -L "$_vols" ] || return 1
 	awk -F '\t' '
 		NF < 2 { exit 1 }
-		$2 == "" || $2 == "-" { next }
+		$2 == "" || $2 == "-" { exit 1 }
 		$2 in seen { exit 1 }
 		{ seen[$2] = 1 }
 	' "$_vols" || return 1
@@ -351,6 +345,12 @@ publication_ok() {
 escape_field() {
 	printf '%s' "$1" | sed 's/\\/\\\\/g; s/	/\\t/g'
 }
+
+if [ "$ACTION" = resume ]; then
+	LIBS=${ZLYME_LIBRARIES_FILE:-$RUN_DIR/libraries}
+	VOLS=${ZLYME_LIBRARY_VOLUMES:-$RUN_DIR/library-volumes}
+	publication_ok "$LIBS" "$VOLS" || die "library publication is missing or ambiguous"
+fi
 
 # 1. Migrate minuisettings.txt -> zlyme-ui/settings.conf + zlyme-ui/ra-account.conf
 find_minui_settings() {
