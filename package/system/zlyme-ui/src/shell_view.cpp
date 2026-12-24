@@ -5688,9 +5688,19 @@ bool script_matches(const std::string& cond) {
                (value == "bound" && usb.state == UsbState::Bound) ||
                (value == "failed" && usb.outcome == UsbOutcome::Failed);
     }
-    if (key == "overlays")
-        return overlays_panel && ((value == "ready" && !overlays_panel->busy()) ||
-                                  (value == "busy" && overlays_panel->busy()));
+    if (key == "overlays") {
+        if (!overlays_panel)
+            return false;
+        if (value == "ready")
+            return !overlays_panel->busy();
+        if (value == "busy")
+            return overlays_panel->busy();
+#ifdef ZLYME_UI_HOST_TEST
+        return overlays_panel->host_state() == value;
+#else
+        return false;
+#endif
+    }
     if (key == "orow")
         return overlays_panel && std::to_string(overlays_panel->row()) == value;
     if (key == "power") {

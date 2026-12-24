@@ -241,10 +241,26 @@ std::string OverlaysPanel::markup() const {
     const int count = static_cast<int>(rows_.size());
     int window = row_ > 7 ? row_ - 7 : 0;
     for (int i = window; i < count && i < window + 8; ++i) {
-        body += std::string("<div class=\"row") + (i == row_ ? " selected" : "") + "\">" +
+        const bool selected = page_ != Page::Preview && i == row_;
+        body += std::string("<div class=\"row") + (selected ? " selected" : "") + "\">" +
                 rml_text(rows_[static_cast<std::size_t>(i)]) + "</div>";
     }
     return body;
 }
+
+#ifdef ZLYME_UI_HOST_TEST
+std::string OverlaysPanel::host_state() const {
+    if (busy_)
+        return "busy";
+    switch (page_) {
+    case Page::Systems: return "catalogue";
+    case Page::Overlays: return "list";
+    case Page::Preview: return preview_ok_ ? "preview" : "preview-failed";
+    case Page::Folders: return "destination";
+    case Page::Message: return "installed";
+    }
+    return "unknown";
+}
+#endif
 
 }  // namespace zlyme

@@ -114,6 +114,7 @@ std::string TextKeyboard::markup() const {
         if ((i + 1) % kColumns == 0)
             out += "</div>";
     }
+    out += "<div class=\"picker-help\">A types · B cancels · Y confirms</div>";
     return out;
 }
 

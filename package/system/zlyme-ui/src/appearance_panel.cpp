@@ -1,4 +1,5 @@
 #include "appearance_panel.h"
+#include "present.h"
 #include "shell_appearance_apply.h"
 
 #include <algorithm>
@@ -193,34 +194,35 @@ void AppearancePanel::paint(Rml::Element& body) const {
 std::string AppearancePanel::markup() const {
     const char* prompts[] = {"Text", "ABXY", "Cardinals", "Shapes"};
     const char* channels[] = {"R", "G", "B"};
-    std::vector<std::pair<std::string, std::string>> rows{
-        {"Theme", theme_.info().name + (theme_.info().id != active_.theme_id ? " (fallback)" : "")},
-        {"Font", debug_font_.empty() ? appearance_font_family(active_.font) : debug_font_},
-        {"Font style", active_.weight == AppearanceWeight::Bold ? "Bold" : "Normal"},
-        {"Color Palette", palette_label(active_.palette)},
-        {"Show Recents", active_.show_recents ? "On" : "Off"},
-        {"Folder backgrounds", active_.folder_backgrounds ? "On" : "Off"},
-        {"Input prompt style", prompts[static_cast<std::size_t>(active_.prompts)]},
+    std::vector<PresentItem> rows;
+    auto add_choice = [&](const char* title, const std::string& value) {
+        PresentItem item;
+        item.title = title;
+        item.detail = value;
+        item.role = PresentRole::Choice;
+        item.selected = static_cast<int>(rows.size()) == row_;
+        rows.push_back(std::move(item));
     };
+    add_choice("Theme", theme_.info().name + (theme_.info().id != active_.theme_id ? " (fallback)" : ""));
+    add_choice("Font", debug_font_.empty() ? appearance_font_family(active_.font) : debug_font_);
+    add_choice("Font style", active_.weight == AppearanceWeight::Bold ? "Bold" : "Normal");
+    add_choice("Color Palette", palette_label(active_.palette));
+    add_choice("Show Recents", active_.show_recents ? "On" : "Off");
+    add_choice("Folder backgrounds", active_.folder_backgrounds ? "On" : "Off");
+    add_choice("Input prompt style", prompts[static_cast<std::size_t>(active_.prompts)]);
     if (active_.palette == AppearancePalette::Custom) {
         const char* names[] = {"Selected", "Secondary", "Glyph", "Text", "Selected text", "Hint", "Background"};
         const auto fallback = theme_.colors();
         for (std::size_t i = 0; i < active_.custom_colors.size(); ++i) {
             const auto& color = active_.custom_colors[i].empty() ? fallback[i] : active_.custom_colors[i];
-            rows.emplace_back(names[i], color + " · " + channels[channel_]);
+            add_choice(names[i], color + " · " + channels[channel_]);
         }
     }
-    std::string out;
     const int first = std::max(0, row_ - 5);
-    for (int i = first; i < first + 6 && i < static_cast<int>(rows.size()); ++i) {
-        out += std::string("<div class=\"row search-row") + (i == row_ ? " selected" : "") +
-               "\"><div class=\"search-name\">" + rml_text(rows[static_cast<std::size_t>(i)].first) +
-               "</div><div class=\"search-source\">" + rml_text(rows[static_cast<std::size_t>(i)].second) +
-               "</div></div>";
-    }
-    if (!message_.empty())
-        out += "<div class=\"line\">" + rml_text(message_) + "</div>";
-    return out;
+    std::vector<PresentItem> visible;
+    for (int i = first; i < first + 6 && i < static_cast<int>(rows.size()); ++i)
+        visible.push_back(rows[static_cast<std::size_t>(i)]);
+    return present_value_list(visible, message_.empty() ? "Left and Right change the current value. Back returns." : message_);
 }
 
 } // namespace zlyme

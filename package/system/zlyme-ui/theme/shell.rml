@@ -8,11 +8,13 @@
 	.search-source { display: block; font-size: 14px; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	#game-picker { position: absolute; width: 100%; height: 100%; top: 0; left: 0; z-index: 9; }
 	#game-picker-shade { position: absolute; width: 100%; height: 100%; background-color: #000c; }
-	#game-picker-body { position: relative; width: 560px; margin: 55px auto; padding: 18px; background-color: var(--color-surface-raised, #191b20); }
-	.picker-draft { height: 37px; overflow: hidden; white-space: nowrap; font-size: 25px; }
-	.picker-row { display: flex; height: 44px; margin-top: 4px; }
-	.picker-key { flex: 1 1 0; text-align: center; padding-top: 7px; margin-right: 4px; background-color: var(--color-surface, #202123); }
+	#game-picker-body { position: relative; box-sizing: border-box; width: 520px; margin: 36px auto; padding: 16px 18px 14px; overflow: hidden; background-color: var(--color-surface-raised, #191b20); }
+	.picker-draft { height: 36px; margin-bottom: 8px; padding: 0 8px; overflow: hidden; white-space: nowrap; font-size: 24px; line-height: 36px; background-color: var(--color-surface, #202123); }
+	.picker-row { display: flex; height: 40px; margin-top: 6px; }
+	.picker-key { flex: 1 1 0; min-width: 0; text-align: center; padding-top: 6px; margin-right: 6px; font-size: 20px; background-color: var(--color-surface, #202123); }
+	.picker-row:last-of-type .picker-key { font-size: 16px; }
 	.picker-key.selected { background-color: var(--color-selected, #fa7c08); color: var(--color-selected-text, #050608); }
+	.picker-help { margin-top: 10px; font-size: 16px; color: var(--color-muted, #9aa0a6); }
 	.compact-theme .row { font-size: 24px; }
 	#theme-heading-badge { display: none; width: 22px; height: 22px; margin-right: 6px; image-color: var(--color-glyph); }
 	.theme-gamepad-badge #theme-heading-badge { display: block; }

@@ -396,6 +396,7 @@ bool MoonlightPanel::input(Action action, const std::function<void()>& wake) {
         }
         if (row_ == server_count + 4) {
             mode_ = Mode::Settings;
+            row_ = 0;
             ready_ = false;
             start_job(Mode::Settings, "", wake);
             return true;

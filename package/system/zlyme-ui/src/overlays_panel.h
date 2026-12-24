@@ -22,6 +22,9 @@ public:
     bool done() const { return exit_; }
     bool busy() const { return busy_; }
     int row() const { return row_; }
+#ifdef ZLYME_UI_HOST_TEST
+    std::string host_state() const;
+#endif
 
 private:
     enum class Page { Systems, Overlays, Preview, Folders, Message };
