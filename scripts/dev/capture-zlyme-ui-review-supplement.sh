@@ -441,6 +441,7 @@ wait music=library
 key confirm
 wait music=playing
 shot $stage/accelerated/tools/music-playing.png
+key down
 key confirm
 wait music=paused
 shot $stage/accelerated/tools/music-paused.png
@@ -448,6 +449,10 @@ key back
 wait music=library
 key back
 wait music=library
+key down
+key down
+key down
+key down
 key down
 key confirm
 wait music=library
