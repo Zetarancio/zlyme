@@ -331,7 +331,7 @@ This section supersedes the current-state reading of the tables above. Those tab
 | --- | --- | --- | --- | --- |
 | fe.empty | native scan | Empty systems stay hidden by default. Games settings can show catalog systems that have no launchable game. | Flip acceptance of the toggle. | required |
 | fe.pico | native scan | PICO still requires `pico8_64` and `pico8.dat`. Finished Splore carts under the shared BBS path are listed when that path sits on a published library. | Device Splore launch. | required |
-| games.preferences | native prefs and Games settings | Per-game emulator choice stays in `prefs.tsv`. Save, load and screenshot notification flags write `shell.conf`. | Folder and system inheritance, governor preference. | required |
+| games.preferences | native prefs and Games settings | Per-game emulator choice stays in `prefs.tsv`. Save, load and screenshot notification flags write `ra-policy`. | Folder and system inheritance, governor preference. | required |
 | set.g.misc, set.sleep | Games settings, `zlyme-brightness` | Clock visibility, 12/24-hour clock, haptics flag, screen timeout and suspend timeout are stored. Screen timeout blanks through `zlyme-brightness`. Lid and power still own sleep. | Idle suspend apply, haptics apply, charging exceptions. | required |
 | set.g.misc keep-awake | none on my355 | The Flip has no USB-connected keep-awake owner. The Games page reports that. | none unless a later USB detect exists | n/a on Flip |
 | set.g.ra, sdk.ra | `ra-policy`, native RetroAchievements page | Enable, user name, password and notification flags write `/storage/.config/zlyme/ra-policy`. A first write imports only the intended RetroAchievements keys from `minuisettings.txt`. Changing credentials clears the stored token. A present token is not authentication. The offline ledger is reported and is not deleted. | Neutral authenticate and ledger sync. | required |
@@ -345,7 +345,7 @@ This section supersedes the current-state reading of the tables above. Those tab
 
 Approved exclusions stay excluded: MinArch resume, unused SDK interfaces, the nine Appearance removals, duplicate Quick Menu controls, inapplicable Flip hardware functions, and exact legacy quickswitcher reproduction.
 
-`zlyme-migrate-45` remains dormant. It now also writes `shell.conf` and `ra-policy` when those destinations are absent. ZlymeUI reads `shell.conf`. Recents identity, brightness, audio, HOME, Overlays, reset, format and ROM deletion are still 21H work. Isolated backup and staged restore exist as `zlyme-config-backup` and are not a production Settings action.
+`zlyme-migrate-45` remains dormant. It writes `shell.conf`, `appearance.tsv`, `ra-policy`, and, when library volumes are published, `prefs.tsv` and `recents.tsv`. A committed migration stays committed after a later user edit. Timezone runtime still uses the NextUI `localtime` path because `/etc/localtime` and NextUI recovery still name that file. Brightness and audio stay with their OS owners. Isolated backup and staged restore exist as `zlyme-config-backup` and are not a production Settings action.
 
 ## 21A4 decisions
 

@@ -498,6 +498,8 @@ Capability closure, 2026-12-24. This does not close 21E, 21F, 21G, 21H, 21I or 2
 
 Persistence integration, 2026-12-24. This does not close 21H. Shell preferences reject malformed and duplicate fields. Music command delivery no longer waits on the frame thread. RetroAchievements writes only policy keys. Migration can publish `shell.conf` and `ra-policy` without overwriting an existing destination. Isolated backup stages before restore. These host results are not Flip acceptance.
 
+Persistent-state ownership, 2026-12-24. This does not close 21H. Backup restore validates archive members and owner grammars before publication. Shell preference writes lock before the authoritative read. Migration publishes Appearance, and it publishes prefs and recents only when library identity is known. A later user edit does not make a committed migration look corrupt. These host results are not Flip acceptance.
+
 ## Consolidation before further screen expansion
 
 The maintainer authorizes an earlier development cutover within Phase 21. Follow engineering principle 27 (expand, migrate, contract). This changes the sequencing, not the acceptance bar or published firmware. The current development baseline and released main are distinct. Architecture and Maintenance reconciliation is accepted. Continue the bounded runtime extraction before new features or broad refactoring; maintain current-document ownership as the source changes. The earlier discovery and implementation records describe their recorded checkpoints, not the remaining sequence.
