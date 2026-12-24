@@ -454,21 +454,13 @@ Classify work as:
 
 Do not add optional work to `rcS` without a demonstrated dependency.
 
-## Host UI preview
+## Host UI rendering
 
-`./scripts/dev/run-zlyme-ui-host.sh` builds the native shell for this x86-64 workstation and opens it in a desktop window. The helper `scripts/dev/build-zlyme-ui-host.sh` uses the same pinned RmlUi source and C++ sources as `scripts/tests/test_zlyme_ui_host.sh`. The preview binary defines `ZLYME_UI_HOST_TEST`. The product recipe does not.
+The interactive workstation preview is retired. Automated host rendering stays. `scripts/dev/build-zlyme-ui-host.sh` builds the native shell from the same pinned RmlUi source and C++ sources as `scripts/tests/test_zlyme_ui_host.sh`. The host-test binary defines `ZLYME_UI_HOST_TEST`. The product recipe does not.
 
-Prerequisites are host SDL 3, SDL3_image, FreeType, GLib, cmake, a C++17 compiler, Python 3, the pinned RmlUi tree under `output/build`, and a graphical session. The persistent build and fixtures live in `.cache/zlyme-ui-host`, which Git ignores. `scripts/dev/zlyme-ui-host-libs.sh` finds the `sdl3-image` pkg-config module, including a private `$HOME/.local/zlyme-sdl3-image-*` prefix, and checks that `libSDL3_image.so.0` is an x86-64 library. The host binary records that directory as RUNPATH. A missing SONAME, module, or directory is reported before the preview starts.
+Prerequisites are host SDL 3, SDL3_image, FreeType, GLib, cmake, a C++17 compiler, Python 3, and the pinned RmlUi tree under `output/build`. The persistent RmlUi build lives in `.cache/zlyme-ui-host`, which Git ignores. `scripts/dev/zlyme-ui-host-libs.sh` finds the `sdl3-image` pkg-config module, including a private `$HOME/.local/zlyme-sdl3-image-*` prefix, and checks that `libSDL3_image.so.0` is an x86-64 library. The host binary records that directory as RUNPATH. A missing SONAME, module, or directory is reported before the host binary starts.
 
-```text
-./scripts/dev/run-zlyme-ui-host.sh
-./scripts/dev/run-zlyme-ui-host.sh --reset
-./scripts/dev/run-zlyme-ui-host.sh --rebuild
-./scripts/dev/run-zlyme-ui-host.sh --renderer software
-./scripts/dev/run-zlyme-ui-host.sh --renderer accelerated
-```
-
-The preview keeps the 640×480 logical composition and normal keyboard or gamepad input. It does not pass `--demo`, an input script, a screenshot path, or a timeout. `scripts/tests/test_controller_ui_async.sh` holds a Controller helper and checks that navigation continues. `scripts/tests/test_zlyme_ui_preview.sh` checks the launcher without opening a window. `--renderer software` selects the SDL `software` driver. `--renderer accelerated` selects `opengl`. Production rendering policy is unchanged. The cache root must resolve to `.cache/zlyme-ui-host` and must not be a symlink. `--reset` deletes only the fixture directory under that root. Search, return, error, receipt, overlay preview, and temporary files stay under the fixture root. Dummy commands refuse device writes and are not Miyoo Flip acceptance. Theme files under `package/system/zlyme-ui/theme` are read on the next launch. `ZLYME_UI_HOST_THEME` can point at another theme directory.
+`scripts/tests/test_zlyme_ui_host.sh` drives the compiled frontend with `ZLYME_UI_SCRIPT` and writes PNG screenshots. `scripts/dev/capture-zlyme-ui-review.sh` writes a review archive from that same host-test binary. `ZLYME_UI_RENDER_DRIVER=opengl` selects the accelerated renderer. `software` selects the software renderer. Production rendering policy is unchanged. Dummy commands refuse device writes and are not Miyoo Flip acceptance. Contact sheets need Python Pillow.
 
 ## Validation
 
