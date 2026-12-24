@@ -61,7 +61,7 @@ python3 - "$work/music/Album/Track.wav" "$work/podcasts/Show/Episode.wav" << 'PY
 import struct, sys
 def wav(path):
     rate = 8000
-    data = b"\x00\x00" * (rate // 4)
+    data = b"\x00\x00" * (rate * 8)
     hdr = struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 36 + len(data), b"WAVE", b"fmt ", 16, 1, 1, rate, rate * 2, 2, 16, b"data", len(data))
     open(path, "wb").write(hdr + data)
 for path in sys.argv[1:]:
