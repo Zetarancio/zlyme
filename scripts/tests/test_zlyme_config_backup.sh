@@ -17,6 +17,7 @@ printf 'keep-me\n' > "$work/cfg/app dir/file name.txt"
 printf 'hidden\n' > "$work/cfg/.hidden/value"
 printf 'malformed-but-valuable\n' > "$work/cfg/zlyme-ui/unknown.cfg"
 printf 'unicode\n' > "$work/cfg/café.txt"
+printf 'top-level names file\n' > "$work/cfg/names"
 
 export ZLYME_CONFIG_ROOT="$work/cfg"
 export ZLYME_BACKUP_ROOT="$work/cfg/zlyme/backup"
@@ -33,6 +34,7 @@ tar -tf "$ZLYME_BACKUP_ARCHIVE" | grep -qx 'app dir/file name.txt' || fail "spac
 tar -tf "$ZLYME_BACKUP_ARCHIVE" | grep -qx '.hidden/value' || fail "hidden file missing"
 tar -tf "$ZLYME_BACKUP_ARCHIVE" | grep -qx 'zlyme-ui/unknown.cfg' || fail "unknown file missing"
 tar -tf "$ZLYME_BACKUP_ARCHIVE" | grep -qx 'café.txt' || fail "non-ASCII filename missing"
+tar -tf "$ZLYME_BACKUP_ARCHIVE" | grep -qx 'names' || fail "top-level names file missing"
 if tar -tf "$ZLYME_BACKUP_ARCHIVE" | grep -q 'zlyme/backup/'; then
 	fail "backup archive included itself"
 fi
@@ -45,6 +47,7 @@ grep -qx 'changed' "$work/cfg/zlyme-ui/shell.conf" || fail "stage unpacked over 
 sh "$TOOL" commit-restore > "$work/commit.out"
 grep -qx 'restore=committed' "$work/commit.out" || fail "commit did not report restoration"
 grep -qx 'zlyme-shell 1' "$work/cfg/zlyme-ui/shell.conf" || fail "commit did not publish staged shell.conf"
+grep -qx 'top-level names file' "$work/cfg/names" || fail "restore omitted a file named names"
 grep -qx 'newer-live' "$work/cfg/zlyme-ui/later.cfg" || fail "restore deleted a file absent from the archive"
 printf 'zlyme-shell 1\nclock=0\nend\n' > "$work/cfg/zlyme-ui/shell.conf"
 if sh "$TOOL" commit-restore >/dev/null 2>&1; then

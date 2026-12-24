@@ -15,8 +15,8 @@ STAGE_ROOT=${ZLYME_RESTORE_STAGE:-/storage/.config/zlyme/restore-stage}
 ARCHIVE=${ZLYME_BACKUP_ARCHIVE:-$BACKUP_ROOT/config.tar}
 RUN_DIR=${ZLYME_RUN_DIR:-/run/zlyme}
 LOCK_FILE=${ZLYME_BACKUP_LOCK:-$RUN_DIR/config-backup.lock}
-MAX_ARCHIVE=${ZLYME_BACKUP_MAX_BYTES:-67108864}
-MAX_MEMBER=${ZLYME_BACKUP_MAX_MEMBER:-8388608}
+MAX_ARCHIVE=${ZLYME_BACKUP_MAX_BYTES:-1073741824}
+MAX_MEMBER=${ZLYME_BACKUP_MAX_MEMBER:-67108864}
 
 usage() {
 	echo "usage: zlyme-config-backup {backup|stage-restore|commit-restore|status}" >&2
@@ -180,7 +180,8 @@ inspect_names() {
 	: > "$_seen"
 	# BusyBox tar -tf prints one member name per line. Do not parse
 	# verbose listing columns. Names with spaces stay intact.
-	tar -tf "$_archive" > "$STAGE_ROOT/names" || die "archive listing failed"
+	mkdir -p "$STAGE_ROOT/.meta" || die "cannot create restore metadata"
+	tar -tf "$_archive" > "$STAGE_ROOT/.meta/names" || die "archive listing failed"
 	while IFS= read -r name || [ -n "$name" ]; do
 		[ -n "$name" ] || continue
 		name=${name%/}
@@ -190,7 +191,7 @@ inspect_names() {
 			die "duplicate archive member: $name"
 		fi
 		printf '%s\n' "$name" >> "$_seen"
-	done < "$STAGE_ROOT/names"
+	done < "$STAGE_ROOT/.meta/names"
 	rm -f "$_seen"
 }
 
@@ -200,7 +201,7 @@ inspect_extracted() {
 		[ "$path" = "$_root" ] && continue
 		rel=${path#"$_root"/}
 		case "$rel" in
-			names|members|checksums|generation|listing) continue ;;
+			.meta|.meta/*) continue ;;
 		esac
 		safe_rel "$rel" || die "unsafe extracted path: $rel"
 		if [ -L "$path" ]; then
@@ -233,19 +234,19 @@ cmd_stage() {
 	inspect_names "$ARCHIVE"
 	tar -C "$STAGE_ROOT" -xf "$ARCHIVE" || die "stage extract failed"
 	inspect_extracted "$STAGE_ROOT"
-	: > "$STAGE_ROOT/members"
-	: > "$STAGE_ROOT/checksums"
+	: > "$STAGE_ROOT/.meta/members"
+	: > "$STAGE_ROOT/.meta/checksums"
 	find "$STAGE_ROOT" -type f -print | while IFS= read -r path || [ -n "$path" ]; do
 		rel=${path#"$STAGE_ROOT"/}
 		case "$rel" in
-			names|members|checksums|generation|listing) continue ;;
+			.meta|.meta/*) continue ;;
 		esac
 		validate_critical "$STAGE_ROOT" "$rel"
-		printf '%s\n' "$rel" >> "$STAGE_ROOT/members"
-		printf '%s %s\n' "$(file_sha256 "$path")" "$rel" >> "$STAGE_ROOT/checksums"
+		printf '%s\n' "$rel" >> "$STAGE_ROOT/.meta/members"
+		printf '%s %s\n' "$(file_sha256 "$path")" "$rel" >> "$STAGE_ROOT/.meta/checksums"
 	done
 	_gen=$(file_sha256 "$ARCHIVE")
-	printf 'generation=%s\nstatus=staged\ncommitted=no\n' "$_gen" > "$STAGE_ROOT/generation"
+	printf 'generation=%s\nstatus=staged\ncommitted=no\n' "$_gen" > "$STAGE_ROOT/.meta/generation"
 	echo "restore=staged"
 	echo "committed=no"
 	echo "generation=$_gen"
@@ -254,10 +255,10 @@ cmd_stage() {
 cmd_commit() {
 	take_lock
 	[ -d "$STAGE_ROOT" ] && [ ! -L "$STAGE_ROOT" ] || die "restore stage is missing"
-	[ -f "$STAGE_ROOT/members" ] && [ -f "$STAGE_ROOT/checksums" ] && [ -f "$STAGE_ROOT/generation" ] ||
+	[ -f "$STAGE_ROOT/.meta/members" ] && [ -f "$STAGE_ROOT/.meta/checksums" ] && [ -f "$STAGE_ROOT/.meta/generation" ] ||
 		die "restore stage has no committed-generation identity"
-	grep -qx 'status=staged' "$STAGE_ROOT/generation" || die "restore stage is not a staged candidate"
-	_want=$(awk -F= '$1=="generation"{print $2; exit}' "$STAGE_ROOT/generation")
+	grep -qx 'status=staged' "$STAGE_ROOT/.meta/generation" || die "restore stage is not a staged candidate"
+	_want=$(awk -F= '$1=="generation"{print $2; exit}' "$STAGE_ROOT/.meta/generation")
 	[ -n "$_want" ] || die "restore generation is missing"
 	[ "$(file_sha256 "$ARCHIVE")" = "$_want" ] || die "archive changed after staging"
 	inspect_extracted "$STAGE_ROOT"
@@ -265,7 +266,7 @@ cmd_commit() {
 		safe_rel "$member" || die "unsafe staged member: $member"
 		src="$STAGE_ROOT/$member"
 		_got=$(file_sha256 "$src")
-		grep -qxF "$_got $member" "$STAGE_ROOT/checksums" || die "staged member changed: $member"
+		grep -qxF "$_got $member" "$STAGE_ROOT/.meta/checksums" || die "staged member changed: $member"
 		validate_critical "$STAGE_ROOT" "$member"
 		reject_symlink_components "$CONFIG_ROOT" "$member"
 		dst="$CONFIG_ROOT/$member"
@@ -273,7 +274,7 @@ cmd_commit() {
 			[ ! -L "$dst" ] || die "destination is a symlink: $dst"
 			[ -f "$dst" ] || die "destination is not a regular file: $dst"
 		fi
-	done < "$STAGE_ROOT/members"
+	done < "$STAGE_ROOT/.meta/members"
 
 	mkdir -p "$BACKUP_ROOT" || die "cannot create backup root"
 	_quar="$BACKUP_ROOT/restore-quarantine"
@@ -292,12 +293,13 @@ cmd_commit() {
 		fi
 		ready=$(mktemp "$_ddir/.ready.XXXXXX") || die "cannot create private ready file"
 		cp "$src" "$ready" || die "ready publish failed: $member"
+		chmod "$(stat -c '%a' "$src")" "$ready" || true
 		[ "$(file_sha256 "$ready")" = "$(file_sha256 "$src")" ] || die "ready checksum mismatch: $member"
 		mv -f "$ready" "$dst" || die "destination publish failed: $member"
 		printf '%s\n' "$member" >> "$_partial"
-	done < "$STAGE_ROOT/members"
+	done < "$STAGE_ROOT/.meta/members"
 	printf 'generation=%s\nstatus=committed\n' "$_want" > "$BACKUP_ROOT/restore.generation"
-	printf 'generation=%s\nstatus=committed\ncommitted=yes\n' "$_want" > "$STAGE_ROOT/generation"
+	printf 'generation=%s\nstatus=committed\ncommitted=yes\n' "$_want" > "$STAGE_ROOT/.meta/generation"
 	rm -f "$_partial"
 	echo "restore=committed"
 	echo "rollback=not-lossless"
@@ -311,9 +313,9 @@ case "${1:-}" in
 	commit-restore) cmd_commit ;;
 	status)
 		[ -f "$ARCHIVE" ] && echo "backup=present" || echo "backup=absent"
-		if [ -f "$STAGE_ROOT/generation" ]; then
-			awk -F= '$1=="status"{print "restore="$2}' "$STAGE_ROOT/generation"
-			awk -F= '$1=="generation"{print "generation="$2}' "$STAGE_ROOT/generation"
+		if [ -f "$STAGE_ROOT/.meta/generation" ]; then
+			awk -F= '$1=="status"{print "restore="$2}' "$STAGE_ROOT/.meta/generation"
+			awk -F= '$1=="generation"{print "generation="$2}' "$STAGE_ROOT/.meta/generation"
 		else
 			echo "restore=absent"
 		fi
