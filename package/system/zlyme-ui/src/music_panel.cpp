@@ -473,6 +473,8 @@ std::string MusicPanel::markup() const {
 
 #ifdef ZLYME_UI_HOST_TEST
 std::string MusicPanel::host_state() const {
+    if (helper_starting_ || job_)
+        return "pending";
     if (tracks_.empty() && folders_.empty())
         return "empty";
     if (state_ == "playing")
