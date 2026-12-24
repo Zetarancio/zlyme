@@ -86,6 +86,12 @@ case "$1" in
 --queue-status)
 	printf '%s\n' 'state=ok' 'owner=idle' 'running=0' 'total=2' 'done=1' 'failed=0' 'pending=0' 'skipped=1' 'identity=abc'
 	exit 0 ;;
+--libraries)
+	printf '%s\n' '/tmp/zlyme-lib	uuid-lib'
+	exit 0 ;;
+--consoles)
+	printf '%s\n' 'GB	/tmp/zlyme-lib/Roms/GB'
+	exit 0 ;;
 --queue-prepare)
 	printf '%s\n' 'prepared=1' 'total=2' 'identity=abc'
 	exit 0 ;;
@@ -93,8 +99,8 @@ case "$1" in
 	printf '%s\n' 'started=1'
 	exit 0 ;;
 --queue-stop)
-	printf '%s\n' 'stopped=1'
-	exit 0 ;;
+	printf '%s\n' 'owner=idle' 'requested=0'
+	exit 2 ;;
 --queue-items)
 	printf '%s\n' '1	Game	pending'
 	exit 0 ;;
@@ -106,7 +112,10 @@ cat > "$work/bin/zlyme-moonlight-ui" << 'EOF'
 case "$1" in
 --list-servers) printf 'Lab\t192.0.2.10\n' ;;
 --discover) printf 'Found\t192.0.2.11\n' ;;
---pair) printf 'PIN 1234\n' ;;
+--pair)
+	printf '1234\n' > /tmp/zlyme-moonlight-pin
+	printf 'pin=1234\n'
+	;;
 --list-apps) printf 'Desktop\nSteam\n' ;;
 --get-settings) printf 'width=1280\nheight=720\nfps=30\nbitrate=10000\n' ;;
 *) exit 0 ;;
@@ -114,8 +123,42 @@ esac
 EOF
 cat > "$work/bin/zlyme-music" << 'EOF'
 #!/bin/sh
+if [ "$1" = --serve ]; then
+	dir=$2
+	mkdir -p "$dir"
+	printf 'Album/Track.mp3\n' > "$dir/list"
+	printf 'state=idle\n' > "$dir/status"
+	while [ -d "$dir" ]; do
+		if [ -f "$dir/cmd" ]; then
+			cmd=$(cat "$dir/cmd")
+			rm -f "$dir/cmd"
+			case "$cmd" in
+			play*) printf 'state=playing\ntitle=Track\n' > "$dir/status" ;;
+			pause) printf 'state=paused\ntitle=Track\n' > "$dir/status" ;;
+			resume) printf 'state=playing\ntitle=Track\n' > "$dir/status" ;;
+			stop) exit 0 ;;
+			esac
+		fi
+		sleep 0.05
+	done
+	exit 0
+fi
 printf '%s\n' 'state=idle'
 EOF
+cp "$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-overlays" "$work/bin/zlyme-overlays"
+cp "$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-overlay" "$work/bin/zlyme-overlay"
+mkdir -p "$work/ov-raw/GB/480p/Author"
+printf '%s\n' '{"tree":[{"path":"GB/480p/Author/Vanilla.png","type":"blob"}]}' > "$work/ov-tree.json"
+python3 - "$work/ov-raw/GB/480p/Author/Vanilla.png" <<'PY'
+import struct, zlib, sys
+def chunk(tag, data):
+    return struct.pack('>I', len(data)) + tag + data + struct.pack('>I', zlib.crc32(tag + data) & 0xffffffff)
+ihdr = struct.pack('>IIBBBBB', 1, 1, 8, 2, 0, 0, 0)
+png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', ihdr) + chunk(b'IDAT', zlib.compress(b'\x00\xff\x00\x00')) + chunk(b'IEND', b'')
+open(sys.argv[1], 'wb').write(png)
+PY
+printf 'track\n' > "$work/music/Album/Track.mp3"
+printf 'episode\n' > "$work/podcasts/Show/Episode.mp3"
 chmod 0755 "$work/bin/"*
 printf '%s\n' 'LX=0 LY=0 RX=0 RY=0' > "$work/stick-out"
 printf 'idle\n' > "$work/bin/zlyme-gamepad-cal.mode"
@@ -143,6 +186,14 @@ run_tour() {
 		ZLYME_LIBRARY_VOLUMES="$work/vol" \
 		ZLYME_STICK_OUT="$work/stick-out" \
 		ZLYME_UI_CLOCK=14:37 \
+		ZLYME_OVERLAYS_TREE="$work/ov-tree.json" \
+		ZLYME_OVERLAYS_RAW="$work/ov-raw" \
+		ZLYME_OVERLAYS_CACHE="$work/ov-cache" \
+		ZLYME_OVERLAY_BIN="$work/bin/zlyme-overlay" \
+		ZLYME_OVERLAY_DB="$work/ov.tsv" \
+		ZLYME_UI_MUSIC_ROOT="$work/music" \
+		ZLYME_UI_PODCAST_ROOT="$work/podcasts" \
+		ZLYME_UI_MUSIC_CONTROL="$work/music-ctl" \
 		timeout --foreground 40 "$work/zlyme-ui" --shell "$@" >"$work/$name.out" 2>"$work/$name.err"
 	then
 		if [ "$renderer" = opengl ]; then
@@ -160,9 +211,9 @@ require_png() {
 
 cat > "$work/disc.txt" << EOF
 wait screen=library ready=1
+key down
 key confirm
 wait screen=games ready=1
-key down
 key down
 key confirm
 wait screen=details
@@ -173,6 +224,7 @@ run_tour disc "$work/disc.txt" opengl
 
 cat > "$work/search.txt" << EOF
 wait screen=library ready=1
+key down
 key confirm
 wait screen=games ready=1
 pad search
@@ -212,6 +264,9 @@ key down
 key confirm
 wait screen=controller-tool
 shot $stage/accelerated/controllers/calibration-range.png
+key confirm
+shell printf '%s\n' center > "$work/bin/zlyme-gamepad-cal.mode"
+shot $stage/accelerated/controllers/calibration-center.png
 quit
 EOF
 run_tour calibration "$work/cal.txt" opengl
@@ -267,12 +322,149 @@ else
 	printf '%s\n' "usb-bound: $(tail -n 3 "$work/usb-bound.err" | tr '\n' ' ')" >> "$missing"
 fi
 
+cat > "$work/overlays.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key right
+wait screen=tools
+key down
+key down
+key down
+key confirm
+wait screen=overlays
+wait overlays=ready
+shot $stage/accelerated/tools/overlays-catalogue.png
+key confirm
+wait overlays=ready
+shot $stage/accelerated/tools/overlays-preview.png
+key confirm
+wait overlays=ready
+shot $stage/accelerated/tools/overlays-destination.png
+quit
+EOF
+run_tour overlays "$work/overlays.txt" opengl
+
+cat > "$work/scrape.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key right
+wait screen=tools
+key down
+key down
+key down
+key down
+key confirm
+wait screen=scrape scrape=idle
+shot $stage/accelerated/tools/zcrapegoat-config.png
+key down
+key confirm
+wait screen=scrape scrape=libraries
+key confirm
+wait screen=scrape scrape=consoles
+key confirm
+wait screen=scrape scrape=mode
+key confirm
+wait screen=scrape scrape=skip
+shot $stage/accelerated/tools/zcrapegoat-review.png
+quit
+EOF
+run_tour scrape "$work/scrape.txt" opengl
+
+cat > "$work/moonlight.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key right
+wait screen=tools
+key down
+key down
+key down
+key down
+key down
+key confirm
+wait screen=moonlight moonlight=servers
+shot $stage/accelerated/tools/moonlight-servers.png
+key down
+key confirm
+wait moonlight=discover
+shot $stage/accelerated/tools/moonlight-discovery.png
+key back
+wait moonlight=servers
+key confirm
+wait moonlight=apps
+shot $stage/accelerated/tools/moonlight-apps.png
+key back
+wait moonlight=servers
+key menu
+wait screen=quick
+key back
+wait moonlight=servers
+key down
+key down
+key confirm
+wait moonlight=settings
+shot $stage/accelerated/tools/moonlight-settings.png
+quit
+EOF
+run_tour moonlight "$work/moonlight.txt" opengl
+
+cat > "$work/music.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key right
+wait screen=tools
+key down
+key down
+key down
+key down
+key down
+key down
+key confirm
+wait screen=music music=library
+shot $stage/accelerated/tools/music-folders.png
+key confirm
+wait music=library
+key confirm
+wait music=playing
+shot $stage/accelerated/tools/music-playing.png
+key confirm
+wait music=paused
+shot $stage/accelerated/tools/music-paused.png
+key back
+wait music=library
+key back
+wait music=library
+key down
+key confirm
+wait music=library
+shot $stage/accelerated/tools/music-podcasts.png
+quit
+EOF
+run_tour music "$work/music.txt" opengl
+
 require_png "$stage/accelerated/games/disc-selection.png"
 require_png "$stage/accelerated/games/search-keyboard.png"
 require_png "$stage/accelerated/games/collections.png"
 require_png "$stage/accelerated/controllers/calibration-range.png"
+require_png "$stage/accelerated/controllers/calibration-center.png"
 require_png "$stage/accelerated/tools/usb-waiting.png"
 require_png "$stage/accelerated/tools/usb-bound.png"
+require_png "$stage/accelerated/tools/overlays-catalogue.png"
+require_png "$stage/accelerated/tools/overlays-preview.png"
+require_png "$stage/accelerated/tools/overlays-destination.png"
+require_png "$stage/accelerated/tools/zcrapegoat-config.png"
+require_png "$stage/accelerated/tools/zcrapegoat-review.png"
+require_png "$stage/accelerated/tools/moonlight-servers.png"
+require_png "$stage/accelerated/tools/moonlight-discovery.png"
+require_png "$stage/accelerated/tools/moonlight-apps.png"
+require_png "$stage/accelerated/tools/moonlight-settings.png"
+require_png "$stage/accelerated/tools/music-folders.png"
+require_png "$stage/accelerated/tools/music-playing.png"
+require_png "$stage/accelerated/tools/music-paused.png"
+require_png "$stage/accelerated/tools/music-podcasts.png"
 
 python3 - "$stage" "$missing" << 'PY'
 import sys
@@ -318,12 +510,7 @@ unique=$(find "$stage" -name '*.png' -exec sha256sum {} \; | awk '{print $1}' | 
 		echo "- none recorded by the capture runner"
 	fi
 	echo
-	echo "Requested states that still need a later fixture if they are absent from this archive:"
-	echo "- Overlays catalogue, preview and destination"
-	echo "- ZcrapeGoat review, pending, running, stop and completion"
-	echo "- Moonlight discovery, PIN, applications and stream settings"
-	echo "- Music Player folders, playing, paused and podcasts"
-	echo "- Calibration center preview"
+	echo "ZcrapeGoat pending, running, stop and completion, and Moonlight PIN, are captured only when those fixtures settle."
 	echo
 	echo "Known limitation: host fixtures are not Miyoo Flip acceptance."
 } > "$stage/MANIFEST.md"
