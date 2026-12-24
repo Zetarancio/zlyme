@@ -251,6 +251,8 @@ Q2. Speaker and wired-headphone volumes are independent saved levels. Authority 
 
 Q3. A configuration backup includes the credential files in its scope. The maintainer accepts the confidentiality risk. The archive does not redact them. The UI warns that the backup contains sensitive information and that exFAT stores no protecting mode. The scope is frontend, service, and application configuration. It is not the whole card. Restore is staged, validated, and published by each owner. It does not unpack over live files. Implementation remains 21H. The shipped backup is still the full `.config` archive. The recommendation to omit secrets is superseded.
 
+Q3 amendment, 2026-12-24. The maintainer replaces the individual-file allowlist with directory ownership. The backup root is `/storage/.config`. Unknown user configuration in that tree is preserved. Backup uses structural and path-safety checks. Restore is stricter and remains staged. Credentials remain included. Restore does not delete files absent from the archive. This is not atomic multi-file durability on exFAT. The original Q3 text above stays as the earlier decision.
+
 ### Persistence
 
 A validated file is a candidate. `migration` commits a generation by naming each expected file and that file's size and SHA-256. `.staging/` and `<file>.tmp` are never loaded. A `.ready` file is loaded only when that record names it. A partial set is a visible failure. Every existing live file stays, and that file is the last known-good copy. A file with no live copy uses defaults for that boot. This is the recovery rule. The 21A4 sentences that load an unnamed `.ready` file, or that boot entirely on defaults after a partial publish, are superseded above.
@@ -499,6 +501,8 @@ Capability closure, 2026-12-24. This does not close 21E, 21F, 21G, 21H, 21I or 2
 Persistence integration, 2026-12-24. This does not close 21H. Shell preferences reject malformed and duplicate fields. Music command delivery no longer waits on the frame thread. RetroAchievements writes only policy keys. Migration can publish `shell.conf` and `ra-policy` without overwriting an existing destination. Isolated backup stages before restore. These host results are not Flip acceptance.
 
 Persistent-state ownership, 2026-12-24. This does not close 21H. Backup restore validates archive members and owner grammars before publication. Shell preference writes lock before the authoritative read. Migration publishes Appearance, and it publishes prefs and recents only when library identity is known. A later user edit does not make a committed migration look corrupt. These host results are not Flip acceptance.
+
+Directory-based backup, 2026-12-24. This does not close 21H. Configuration backup now preserves `/storage/.config` rather than an individual-file allowlist. Idle blank completion is operation-specific. Migration identity uses the published library list and refuses repeated UUIDs. These host results are not Flip acceptance.
 
 ## Consolidation before further screen expansion
 

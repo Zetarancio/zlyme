@@ -345,7 +345,7 @@ This section supersedes the current-state reading of the tables above. Those tab
 
 Approved exclusions stay excluded: MinArch resume, unused SDK interfaces, the nine Appearance removals, duplicate Quick Menu controls, inapplicable Flip hardware functions, and exact legacy quickswitcher reproduction.
 
-`zlyme-migrate-45` remains dormant. It writes `shell.conf`, `appearance.tsv`, `ra-policy`, and, when library volumes are published, `prefs.tsv` and `recents.tsv`. A committed migration stays committed after a later user edit. Timezone runtime still uses the NextUI `localtime` path because `/etc/localtime` and NextUI recovery still name that file. Brightness and audio stay with their OS owners. Isolated backup and staged restore exist as `zlyme-config-backup` and are not a production Settings action.
+`zlyme-migrate-45` remains dormant. It writes `shell.conf`, `appearance.tsv`, `ra-policy`, and, when library volumes are published, `prefs.tsv` and `recents.tsv`. A committed migration stays committed after a later user edit. Timezone runtime still uses the NextUI `localtime` path because `/etc/localtime` and NextUI recovery still name that file. Brightness and audio stay with their OS owners. Isolated backup and staged restore exist as `zlyme-config-backup` and are not a production Settings action. The 2026-12-24 Q3 amendment makes that backup directory-based: `/storage/.config` is preserved, unknown files included, and restore stays staged.
 
 ## 21A4 decisions
 
