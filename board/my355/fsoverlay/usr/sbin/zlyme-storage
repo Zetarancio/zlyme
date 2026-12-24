@@ -685,16 +685,26 @@ scan_add() {
 }
 
 eject_extras() {
-	need_mounts || return 0
+	need_mounts || return 1
+	_eject_rc=0
 	if mounts_has "$(mounts_file)" "$SD2"; then
-		umount "$SD2" 2>/dev/null || umount -l "$SD2" 2>/dev/null || true
+		if ! umount "$SD2"; then
+			echo "zlyme-storage: SD2 unmount failed" >&2
+			_eject_rc=1
+		fi
 	fi
 	ensure_media
 	for d in "$MEDIA"/*; do
 		[ -d "$d" ] || continue
-		umount "$d" 2>/dev/null || umount -l "$d" 2>/dev/null || true
+		if mounts_has "$(mounts_file)" "$d"; then
+			if ! umount "$d"; then
+				echo "zlyme-storage: extra unmount failed: $d" >&2
+				_eject_rc=1
+			fi
+		fi
 	done
 	publish_libraries
+	return "$_eject_rc"
 }
 
 status() {

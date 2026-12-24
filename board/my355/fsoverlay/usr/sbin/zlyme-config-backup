@@ -1,0 +1,113 @@
+#!/bin/sh
+# Configuration backup and staged restore. This is not a whole-card copy.
+# The archive includes credential files in the allowlist. exFAT does not
+# protect those permissions. Restore stages first and does not unpack
+# over live files. Commit validates each allowlisted member and publishes
+# that file. A later failure can leave earlier members already replaced.
+set -eu
+
+CONFIG_ROOT=${ZLYME_CONFIG_ROOT:-/storage/.config}
+BACKUP_ROOT=${ZLYME_BACKUP_ROOT:-/storage/.config/zlyme/backup}
+STAGE_ROOT=${ZLYME_RESTORE_STAGE:-/storage/.config/zlyme/restore-stage}
+ARCHIVE=${ZLYME_BACKUP_ARCHIVE:-$BACKUP_ROOT/config.tar}
+
+usage() {
+	echo "usage: zlyme-config-backup {backup|stage-restore|commit-restore|status}" >&2
+	exit 2
+}
+
+die() {
+	echo "zlyme-config-backup: $*" >&2
+	exit 1
+}
+
+allowlisted() {
+	case "$1" in
+		zlyme-ui/shell.conf|zlyme-ui/appearance.tsv|zlyme-ui/prefs.tsv|zlyme-ui/recents.tsv|\
+		zlyme/ra-policy|zlyme/audio.conf|zlyme/brightness|zlyme/localtime|\
+		vtree/config.ini|moonlight/ui.conf|ZcrapeGoat/settings.json)
+			return 0
+			;;
+	esac
+	return 1
+}
+
+safe_member() {
+	case "$1" in
+		""|/*|*..*|*"\\"*|*/*/*/*) return 1 ;;
+	esac
+	allowlisted "$1"
+}
+
+cmd_backup() {
+	mkdir -p "$BACKUP_ROOT" || die "cannot create backup root"
+	[ ! -L "$BACKUP_ROOT" ] || die "backup root is a symlink"
+	tmp=$(mktemp "$BACKUP_ROOT/config.XXXXXX") || die "cannot stage archive"
+	list=$(mktemp) || die "cannot stage member list"
+	: > "$list"
+	for rel in zlyme-ui/shell.conf zlyme-ui/appearance.tsv zlyme-ui/prefs.tsv zlyme-ui/recents.tsv \
+		zlyme/ra-policy zlyme/audio.conf zlyme/brightness zlyme/localtime \
+		vtree/config.ini moonlight/ui.conf ZcrapeGoat/settings.json
+	do
+		src="$CONFIG_ROOT/$rel"
+		[ -e "$src" ] || continue
+		[ ! -L "$src" ] || die "symlink refused: $src"
+		[ -f "$src" ] || die "non-regular file refused: $src"
+		printf '%s\n' "$rel" >> "$list"
+	done
+	tar -C "$CONFIG_ROOT" -cf "$tmp" -T "$list" || {
+		rm -f "$tmp" "$list"
+		die "archive create failed"
+	}
+	rm -f "$list"
+	mv -f "$tmp" "$ARCHIVE" || die "archive publish failed"
+	echo "backup=staged"
+	echo "credentials=included"
+	echo "warning=exFAT does not protect credential permissions"
+}
+
+cmd_stage() {
+	[ -f "$ARCHIVE" ] && [ ! -L "$ARCHIVE" ] || die "backup archive is missing"
+	rm -rf "$STAGE_ROOT"
+	mkdir -p "$STAGE_ROOT" || die "cannot create restore stage"
+	tar -tf "$ARCHIVE" > "$STAGE_ROOT/members" || die "archive listing failed"
+	while IFS= read -r member || [ -n "$member" ]; do
+		safe_member "$member" || die "unsafe archive member: $member"
+	done < "$STAGE_ROOT/members"
+	tar -C "$STAGE_ROOT" -xf "$ARCHIVE" || die "stage extract failed"
+	echo "restore=staged"
+	echo "committed=no"
+}
+
+cmd_commit() {
+	[ -d "$STAGE_ROOT" ] && [ ! -L "$STAGE_ROOT" ] || die "restore stage is missing"
+	[ -f "$STAGE_ROOT/members" ] || die "restore stage has no member list"
+	while IFS= read -r member || [ -n "$member" ]; do
+		safe_member "$member" || die "unsafe staged member: $member"
+		src="$STAGE_ROOT/$member"
+		dst="$CONFIG_ROOT/$member"
+		[ -f "$src" ] && [ ! -L "$src" ] || die "staged member is not a regular file: $member"
+		mkdir -p "$(dirname "$dst")" || die "cannot create destination directory"
+		[ ! -L "$dst" ] || die "destination is a symlink: $dst"
+		if [ -e "$dst" ] && [ ! -f "$dst" ]; then
+			die "destination is not a regular file: $dst"
+		fi
+		ready="$dst.ready"
+		cp "$src" "$ready" || die "ready publish failed: $member"
+		sync "$ready" 2>/dev/null || true
+		mv -f "$ready" "$dst" || die "destination publish failed: $member"
+	done < "$STAGE_ROOT/members"
+	echo "restore=committed"
+	echo "rollback=not-lossless"
+}
+
+case "${1:-}" in
+	backup) cmd_backup ;;
+	stage-restore) cmd_stage ;;
+	commit-restore) cmd_commit ;;
+	status)
+		[ -f "$ARCHIVE" ] && echo "backup=present" || echo "backup=absent"
+		[ -d "$STAGE_ROOT" ] && echo "restore=staged" || echo "restore=absent"
+		;;
+	*) usage ;;
+esac
