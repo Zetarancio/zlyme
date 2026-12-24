@@ -125,19 +125,23 @@ cat > "$work/bin/zlyme-music" << 'EOF'
 #!/bin/sh
 if [ "$1" = --serve ]; then
 	dir=$2
+	session=$4
 	mkdir -p "$dir"
-	printf 'Album/Track.mp3\n' > "$dir/list"
-	printf 'state=idle\n' > "$dir/status"
+	printf 'session=%s\ncount=1\n0\tTrack\t%s/Album/Track.mp3\nend\n' "$session" "$3" > "$dir/list"
+	printf 'session=%s\nstate=idle\nend\n' "$session" > "$dir/status"
+	seq=0
 	while [ -d "$dir" ]; do
 		if [ -f "$dir/cmd" ]; then
 			cmd=$(cat "$dir/cmd")
 			rm -f "$dir/cmd"
+			seq=$((seq + 1))
 			case "$cmd" in
-			play*) printf 'state=playing\ntitle=Track\n' > "$dir/status" ;;
-			pause) printf 'state=paused\ntitle=Track\n' > "$dir/status" ;;
-			resume) printf 'state=playing\ntitle=Track\n' > "$dir/status" ;;
+			play*) printf 'session=%s\nstate=playing\ntitle=Track\nend\n' "$session" > "$dir/status" ;;
+			pause) printf 'session=%s\nstate=paused\ntitle=Track\nend\n' "$session" > "$dir/status" ;;
+			resume) printf 'session=%s\nstate=playing\ntitle=Track\nend\n' "$session" > "$dir/status" ;;
 			stop) exit 0 ;;
 			esac
+			printf 'session=%s\nseq=%s\nresult=ok\nend\n' "$session" "$seq" > "$dir/ack"
 		fi
 		sleep 0.05
 	done
@@ -397,10 +401,17 @@ wait moonlight=apps
 shot $stage/accelerated/tools/moonlight-apps.png
 key back
 wait moonlight=servers
-key menu
-wait screen=quick
+key down
+key down
+key down
+key confirm
+wait moonlight=pin
+shot $stage/accelerated/tools/moonlight-pin.png
 key back
 wait moonlight=servers
+key down
+key down
+key down
 key down
 key down
 key confirm
@@ -460,6 +471,7 @@ require_png "$stage/accelerated/tools/zcrapegoat-review.png"
 require_png "$stage/accelerated/tools/moonlight-servers.png"
 require_png "$stage/accelerated/tools/moonlight-discovery.png"
 require_png "$stage/accelerated/tools/moonlight-apps.png"
+require_png "$stage/accelerated/tools/moonlight-pin.png"
 require_png "$stage/accelerated/tools/moonlight-settings.png"
 require_png "$stage/accelerated/tools/music-folders.png"
 require_png "$stage/accelerated/tools/music-playing.png"
@@ -510,7 +522,7 @@ unique=$(find "$stage" -name '*.png' -exec sha256sum {} \; | awk '{print $1}' | 
 		echo "- none recorded by the capture runner"
 	fi
 	echo
-	echo "ZcrapeGoat pending, running, stop and completion, and Moonlight PIN, are captured only when those fixtures settle."
+	echo "ZcrapeGoat pending, running, stop and completion are captured only when those fixtures settle."
 	echo
 	echo "Known limitation: host fixtures are not Miyoo Flip acceptance."
 } > "$stage/MANIFEST.md"
