@@ -220,7 +220,7 @@ bool MusicPanel::pump(const std::function<void()>& wake) {
         std::string command;
         {
             std::lock_guard<std::mutex> lock(cmd_mu_);
-            if (!pending_cmds_.empty()) {
+            if (!pending_cmds_.empty() && access((session_dir() + "/cmd").c_str(), F_OK) != 0) {
                 command = pending_cmds_.front();
                 pending_cmds_.erase(pending_cmds_.begin());
             }
@@ -230,17 +230,14 @@ bool MusicPanel::pump(const std::function<void()>& wake) {
         const std::string session = session_;
         const unsigned seq = ++seq_;
         thread_ = std::thread([job, current, dir, session, seq, command, wake] {
-            if (!command.empty()) {
+            std::string deliver = command;
+            if (!deliver.empty() && access((dir + "/cmd").c_str(), F_OK) == 0)
+                deliver.clear();
+            if (!deliver.empty()) {
                 const std::string path = dir + "/cmd";
-                if (access(path.c_str(), F_OK) == 0) {
-                    job->ok = false;
-                    job->done.store(true);
-                    wake();
-                    return;
-                }
                 const std::string tmp = dir + "/cmd.tmp";
                 const int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
-                const std::string line = "seq=" + std::to_string(seq) + " " + command + "\n";
+                const std::string line = "seq=" + std::to_string(seq) + " " + deliver + "\n";
                 if (fd < 0 || write(fd, line.data(), line.size()) < 0) {
                     if (fd >= 0)
                         close(fd);

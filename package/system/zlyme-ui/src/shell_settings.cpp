@@ -864,22 +864,40 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
                   {"haptics=0", "haptics=1"}, prefs.haptics ? 1 : 0, SettingsActionKind::GamesSetFlag);
         value_row(result, "Show empty systems", "Left and Right choose. A saves.", {"Hide", "Show"},
                   {"show_empty=0", "show_empty=1"}, prefs.show_empty ? 1 : 0, SettingsActionKind::GamesSetFlag);
-        value_row(result, "Screen timeout", "Stored. Lid and power still own the panel.",
-                  {"0", "30", "60", "120", "300"},
-                  {"screen_timeout=0", "screen_timeout=30", "screen_timeout=60", "screen_timeout=120",
-                   "screen_timeout=300"},
-                  prefs.screen_timeout == 30 ? 1 : prefs.screen_timeout == 60 ? 2
-                                                : prefs.screen_timeout == 120 ? 3
-                                                : prefs.screen_timeout == 300 ? 4 : 0,
-                  SettingsActionKind::GamesSetFlag);
-        value_row(result, "Suspend timeout", "Stored. Lid and power still own sleep.",
-                  {"0", "60", "120", "300", "600"},
-                  {"suspend_timeout=0", "suspend_timeout=60", "suspend_timeout=120", "suspend_timeout=300",
-                   "suspend_timeout=600"},
-                  prefs.suspend_timeout == 60 ? 1 : prefs.suspend_timeout == 120 ? 2
-                                                 : prefs.suspend_timeout == 300 ? 3
-                                                 : prefs.suspend_timeout == 600 ? 4 : 0,
-                  SettingsActionKind::GamesSetFlag);
+        {
+            std::vector<std::string> screen_choices{"0", "30", "60", "120", "300"};
+            std::vector<std::string> screen_ids{"screen_timeout=0", "screen_timeout=30", "screen_timeout=60",
+                                                "screen_timeout=120", "screen_timeout=300"};
+            int screen_sel = prefs.screen_timeout == 30 ? 1 : prefs.screen_timeout == 60 ? 2
+                                                           : prefs.screen_timeout == 120 ? 3
+                                                           : prefs.screen_timeout == 300 ? 4
+                                                           : prefs.screen_timeout == 0   ? 0
+                                                                                         : -1;
+            if (screen_sel < 0) {
+                screen_choices.insert(screen_choices.begin(), std::to_string(prefs.screen_timeout));
+                screen_ids.insert(screen_ids.begin(), "screen_timeout=" + std::to_string(prefs.screen_timeout));
+                screen_sel = 0;
+            }
+            value_row(result, "Screen timeout", "Left and Right choose. A saves.", std::move(screen_choices),
+                      std::move(screen_ids), screen_sel, SettingsActionKind::GamesSetFlag);
+        }
+        {
+            std::vector<std::string> suspend_choices{"0", "60", "120", "300", "600"};
+            std::vector<std::string> suspend_ids{"suspend_timeout=0", "suspend_timeout=60", "suspend_timeout=120",
+                                                 "suspend_timeout=300", "suspend_timeout=600"};
+            int suspend_sel = prefs.suspend_timeout == 60 ? 1 : prefs.suspend_timeout == 120 ? 2
+                                                            : prefs.suspend_timeout == 300 ? 3
+                                                            : prefs.suspend_timeout == 600 ? 4
+                                                            : prefs.suspend_timeout == 0   ? 0
+                                                                                           : -1;
+            if (suspend_sel < 0) {
+                suspend_choices.insert(suspend_choices.begin(), std::to_string(prefs.suspend_timeout));
+                suspend_ids.insert(suspend_ids.begin(), "suspend_timeout=" + std::to_string(prefs.suspend_timeout));
+                suspend_sel = 0;
+            }
+            value_row(result, "Suspend timeout", "Stored. Lid and power still own sleep.", std::move(suspend_choices),
+                      std::move(suspend_ids), suspend_sel, SettingsActionKind::GamesSetFlag);
+        }
         value_row(result, "Save notification", "Left and Right choose. A saves.", {"Off", "On"},
                   {"notify_save=0", "notify_save=1"}, prefs.notify_save ? 1 : 0, SettingsActionKind::GamesSetFlag);
         value_row(result, "Load notification", "Left and Right choose. A saves.", {"Off", "On"},
