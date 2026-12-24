@@ -187,6 +187,15 @@ bool MusicPanel::pump(const std::function<void()>& wake) {
     }
     if (job_ && job_->done.load() && thread_.joinable()) {
         thread_.join();
+        if (active_ && job_->visit == visit_ && !job_->command_result.empty() && job_->command_result != "ok") {
+            if (job_->command_result == "unknown")
+                message_ = "Playback command outcome is unknown";
+            else if (job_->command_result == "rejected")
+                message_ = "Playback command was rejected";
+            else
+                message_ = "Playback command failed";
+            changed = true;
+        }
         if (active_ && job_->visit == visit_ && job_->ok) {
             if (state_ != job_->state || title_ != job_->title || artist_ != job_->artist ||
                 duration_ != job_->duration)
@@ -238,32 +247,48 @@ bool MusicPanel::pump(const std::function<void()>& wake) {
                 const std::string tmp = dir + "/cmd.tmp";
                 const int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
                 const std::string line = "seq=" + std::to_string(seq) + " " + deliver + "\n";
-                if (fd < 0 || write(fd, line.data(), line.size()) < 0) {
+                if (fd < 0 || write(fd, line.data(), line.size()) != static_cast<ssize_t>(line.size())) {
                     if (fd >= 0)
                         close(fd);
                     unlink(tmp.c_str());
+                    job->command_result = "failed";
                     job->ok = false;
                     job->done.store(true);
                     wake();
                     return;
                 }
-                close(fd);
-                rename(tmp.c_str(), path.c_str());
+                if (close(fd) != 0 || rename(tmp.c_str(), path.c_str()) != 0) {
+                    unlink(tmp.c_str());
+                    job->command_result = "failed";
+                    job->ok = false;
+                    job->done.store(true);
+                    wake();
+                    return;
+                }
                 bool acked = false;
+                std::string result;
                 for (int i = 0; i < 40; ++i) {
                     std::ifstream ack(dir + "/ack");
                     std::ostringstream ack_out;
                     ack_out << ack.rdbuf();
                     const std::string body = ack_out.str();
                     if (complete_record(body) && read_key(body, "session") == session &&
-                        read_key(body, "seq") == std::to_string(seq) && read_key(body, "result") == "ok" &&
-                        access(path.c_str(), F_OK) != 0) {
-                        acked = true;
+                        read_key(body, "seq") == std::to_string(seq) && access(path.c_str(), F_OK) != 0) {
+                        result = read_key(body, "result");
+                        acked = !result.empty();
                         break;
                     }
                     usleep(25000);
                 }
                 if (!acked) {
+                    job->command_result = "unknown";
+                    job->ok = false;
+                    job->done.store(true);
+                    wake();
+                    return;
+                }
+                job->command_result = result;
+                if (result != "ok") {
                     job->ok = false;
                     job->done.store(true);
                     wake();

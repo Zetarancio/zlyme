@@ -48,6 +48,7 @@ private:
         int index = 0;
         int count = 0;
         bool ok = false;
+        std::string command_result;
         std::vector<Track> tracks;
         std::vector<std::string> folders;
     };

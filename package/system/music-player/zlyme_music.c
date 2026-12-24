@@ -188,18 +188,31 @@ static void handle_cmd(char *line)
 	}
 	line = cmd;
 	if (strncmp(line, "scan ", 5) == 0) {
-		scan_dir(line + 5);
+		if (scan_dir(line + 5) < 0)
+			write_ack(seq, "failed");
+		else
+			write_ack(seq, "ok");
+		return;
 	} else if (strncmp(line, "play ", 5) == 0) {
 		const char *path = line + 5;
 		int idx = find_track(path);
 		if (idx >= 0) {
-			play_index(idx);
+			write_ack(seq, play_index(idx) == 0 ? "ok" : "failed");
 		} else if (Player_load(path) == 0) {
 			want_advance = 0;
-			Player_play();
+			write_ack(seq, Player_play() == 0 ? "ok" : "failed");
+		} else {
+			write_ack(seq, "failed");
 		}
+		return;
 	} else if (strncmp(line, "play-index ", 11) == 0) {
-		play_index(atoi(line + 11));
+		int idx = atoi(line + 11);
+		if (idx < 0 || idx >= playlist.track_count) {
+			write_ack(seq, "failed");
+			return;
+		}
+		write_ack(seq, play_index(idx) == 0 ? "ok" : "failed");
+		return;
 	} else if (strcmp(line, "pause") == 0) {
 		Player_pause();
 	} else if (strcmp(line, "resume") == 0) {
@@ -209,17 +222,28 @@ static void handle_cmd(char *line)
 		Player_stop();
 	} else if (strcmp(line, "next") == 0) {
 		int idx = Playlist_next(&playlist);
-		if (idx >= 0)
-			play_index(idx);
+		if (idx < 0) {
+			write_ack(seq, "failed");
+			return;
+		}
+		write_ack(seq, play_index(idx) == 0 ? "ok" : "failed");
+		return;
 	} else if (strcmp(line, "prev") == 0) {
 		int idx = Playlist_prev(&playlist);
-		if (idx >= 0)
-			play_index(idx);
+		if (idx < 0) {
+			write_ack(seq, "failed");
+			return;
+		}
+		write_ack(seq, play_index(idx) == 0 ? "ok" : "failed");
+		return;
 	} else if (strcmp(line, "quit") == 0) {
 		Player_stop();
 		write_status();
 		write_ack(seq, "ok");
 		exit(0);
+	} else {
+		write_ack(seq, "rejected");
+		return;
 	}
 	write_ack(seq, "ok");
 }
