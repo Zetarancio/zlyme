@@ -84,6 +84,43 @@ ScrapePanel scrape_panel;
 MoonlightPanel moonlight_panel;
 MusicPanel music_panel;
 bool dirty = true;
+std::uint32_t last_input_ticks = 0;
+std::uint32_t blanked_at_ticks = 0;
+bool screen_blanked = false;
+
+void note_activity() {
+    last_input_ticks = SDL_GetTicks();
+}
+
+void apply_idle_unblank() {
+    if (!screen_blanked)
+        return;
+    if (last_input_ticks == 0 || last_input_ticks <= blanked_at_ticks)
+        return;
+    const std::string tool = status_tool("zlyme-brightness");
+    const char* args[] = {tool.c_str(), "unblank", nullptr};
+    run_bounded(args, 1500, 64);
+    screen_blanked = false;
+}
+
+void apply_idle_blank() {
+    const ShellPrefsFile prefs = load_shell_prefs_file();
+    if (prefs.status != ShellPrefsStatus::Ready && prefs.status != ShellPrefsStatus::Absent)
+        return;
+    if (prefs.value.screen_timeout <= 0)
+        return;
+    if (last_input_ticks == 0)
+        last_input_ticks = SDL_GetTicks();
+    if (screen_blanked)
+        return;
+    if (SDL_GetTicks() - last_input_ticks < static_cast<std::uint32_t>(prefs.value.screen_timeout) * 1000u)
+        return;
+    const std::string tool = status_tool("zlyme-brightness");
+    const char* args[] = {tool.c_str(), "blank", nullptr};
+    run_bounded(args, 1500, 64);
+    screen_blanked = true;
+    blanked_at_ticks = SDL_GetTicks();
+}
 
 struct RailView {
     LinkState wifi = LinkState::Unknown;
@@ -503,6 +540,7 @@ void apply_note(const Note& note, std::vector<OpenPad>* pads, StatusWorker* work
 OverlaysPanel* overlays_panel = nullptr;
 
 void apply_nav_action(Action action, StatusWorker* worker) {
+    note_activity();
     if (overlays_panel) {
         if (overlays_panel->done()) {
             overlays_panel = nullptr;
@@ -6620,6 +6658,8 @@ int shell_main(int argc, char** argv) {
             drain_pads(&pads, &worker);
             take_osd();
             sample_stick(&pads, &worker);
+            apply_idle_unblank();
+            apply_idle_blank();
             if (model.screen == Screen::SettingsPage)
                 settings_panel.enter(model.settings_page);
             else if (model.screen != Screen::Quick || model.quick_from != Screen::SettingsPage)

@@ -510,6 +510,10 @@ std::string ScrapePanel::markup() const {
         help = "Confirm requests a stop. This does not claim the queue has stopped.";
     else if (stop_requested_ && running_)
         help = "Stop requested. The queue is still running.";
+    else if (step_ == Step::Root && message_.empty() && row_ == 3)
+        help = "Restore reloads a saved queue. It does not start workers.";
+    else if (step_ == Step::Root && message_.empty() && row_ == 4)
+        help = "Settings reports saved account and artwork status. Secrets are not shown.";
     else if (step_ == Step::Root && message_.empty())
         help = "Start scrape stays in ZlymeUI. Standalone scraper is a temporary fallback.";
     return present_value_list(rows, help);
