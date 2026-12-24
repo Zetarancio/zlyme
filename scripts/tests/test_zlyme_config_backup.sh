@@ -88,6 +88,11 @@ fi
 printf 'not-a-shell-file\n' > "$work/cfg/zlyme-ui/shell.conf"
 sh "$TOOL" backup > "$work/malformed.out" || fail "malformed shell.conf could not be preserved"
 sh "$TOOL" stage-restore >/dev/null 2>&1 && fail "invalid critical restore data was staged" || true
+printf 'zlyme-shell 1\nclock=maybe\nend\n' > "$work/cfg/zlyme-ui/shell.conf"
+sh "$TOOL" backup >/dev/null || fail "owner-invalid shell.conf could not be preserved"
+if sh "$TOOL" stage-restore >/dev/null 2>&1; then
+	fail "owner-invalid shell.conf was staged for restore"
+fi
 
 # A symlink in the live tree refuses backup.
 ln -s ra-policy "$work/cfg/zlyme/link-policy"

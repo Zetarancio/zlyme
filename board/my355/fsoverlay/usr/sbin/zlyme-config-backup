@@ -127,18 +127,48 @@ validate_critical() {
 		zlyme-ui/shell.conf)
 			grep -qx 'zlyme-shell 1' "$_path" || die "shell.conf schema refused"
 			grep -qx 'end' "$_path" || die "shell.conf missing end"
+			awk -F= '
+				BEGIN { seen_end=0 }
+				NR==1 && $0!="zlyme-shell 1" { exit 1 }
+				$0=="zlyme-shell 1" { next }
+				$0=="end" { seen_end=1; next }
+				seen_end { exit 1 }
+				NF<2 { exit 1 }
+				$1 in seen { exit 1 }
+				{ seen[$1]=1 }
+				$1=="clock" || $1=="clock_24h" || $1=="haptics" || $1=="show_empty" ||
+				$1=="notify_save" || $1=="notify_load" || $1=="notify_shot" {
+					if ($2 != "0" && $2 != "1") exit 1
+				}
+				$1=="screen_timeout" || $1=="suspend_timeout" {
+					if ($2 !~ /^[0-9]+$/ || $2+0 > 600) exit 1
+				}
+				END { if (!seen_end) exit 1 }
+			' "$_path" || die "shell.conf owner grammar refused"
 			;;
 		zlyme-ui/appearance.tsv)
 			grep -qx 'zlyme-appearance 1' "$_path" || die "appearance.tsv schema refused"
 			grep -qx 'end' "$_path" || die "appearance.tsv missing end"
+			awk -F '\t' '
+				$0=="zlyme-appearance 1" || $0=="end" { next }
+				NF!=2 { exit 1 }
+			' "$_path" || die "appearance.tsv owner grammar refused"
 			;;
 		zlyme-ui/prefs.tsv)
 			grep -qx 'zlyme-prefs 1' "$_path" || die "prefs.tsv schema refused"
 			grep -qx 'end' "$_path" || die "prefs.tsv missing end"
+			awk -F '\t' '
+				$0=="zlyme-prefs 1" || $0=="end" { next }
+				NF<3 { exit 1 }
+			' "$_path" || die "prefs.tsv owner grammar refused"
 			;;
 		zlyme-ui/recents.tsv)
 			grep -qx 'zlyme-recents 1' "$_path" || die "recents.tsv schema refused"
 			grep -qx 'end' "$_path" || die "recents.tsv missing end"
+			awk -F '\t' '
+				$0=="zlyme-recents 1" || $0=="end" { next }
+				NF<3 { exit 1 }
+			' "$_path" || die "recents.tsv owner grammar refused"
 			;;
 		zlyme/localtime|nextui/shared/localtime)
 			_magic=$(dd if="$_path" bs=4 count=1 2>/dev/null || true)
