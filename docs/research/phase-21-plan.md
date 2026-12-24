@@ -504,6 +504,8 @@ Persistent-state ownership, 2026-12-24. This does not close 21H. Backup restore 
 
 Directory-based backup, 2026-12-24. This does not close 21H. Configuration backup now preserves `/storage/.config` rather than an individual-file allowlist. Idle blank completion is operation-specific. Migration identity uses the published library list and refuses repeated UUIDs. These host results are not Flip acceptance.
 
+Persistence boundary, 2026-12-24. This does not close 21H. Restore inspects tar headers before extraction, keeps transaction metadata apart from payload, and quarantines overwritten files under a unique relative hierarchy. Migration reads one library publication under the generation lock and can merge recovered identity rows into existing native tables. Idle wake input is consumed after a failed blank or unblank. Timezone and compatibility `HOME` stay on the NextUI paths while coexistence recovery remains. These host results are not Flip acceptance.
+
 ## Consolidation before further screen expansion
 
 The maintainer authorizes an earlier development cutover within Phase 21. Follow engineering principle 27 (expand, migrate, contract). This changes the sequencing, not the acceptance bar or published firmware. The current development baseline and released main are distinct. Architecture and Maintenance reconciliation is accepted. Continue the bounded runtime extraction before new features or broad refactoring; maintain current-document ownership as the source changes. The earlier discovery and implementation records describe their recorded checkpoints, not the remaining sequence.
