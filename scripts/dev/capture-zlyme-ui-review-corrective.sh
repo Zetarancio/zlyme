@@ -105,7 +105,17 @@ sticks)
 	missing) echo 'stick test unavailable' >&2; exit 1 ;;
 	malformed) printf '%s\n' 'not-a-sample'; exit 0 ;;
 	center) printf '%s\n' 'YL=128 XL=128 YR=128 XR=128'; exit 0 ;;
-	range) printf '%s\n' 'YL=10 XL=10 YR=128 XR=128'; exit 0 ;;
+	range)
+		n=$(cat "$0.n" 2>/dev/null || printf '0\n')
+		n=$((n + 1))
+		printf '%s\n' "$n" > "$0.n"
+		case $((n % 4)) in
+		0) printf '%s\n' 'YL=10 XL=10 YR=128 XR=128' ;;
+		1) printf '%s\n' 'YL=10 XL=240 YR=128 XR=128' ;;
+		2) printf '%s\n' 'YL=240 XL=240 YR=128 XR=128' ;;
+		*) printf '%s\n' 'YL=240 XL=10 YR=128 XR=128' ;;
+		esac
+		exit 0 ;;
 	esac
 	printf '%s\n' 'YL=128 XL=200 YR=40 XR=128'
 	exit 0 ;;
@@ -399,11 +409,6 @@ shot $stage/accelerated/zcrapegoat-config.png
 key confirm
 wait scrape=skip
 shot $stage/accelerated/zcrapegoat-review.png
-key down
-key down
-key down
-key down
-key down
 key confirm
 wait scrape=running
 shot $stage/accelerated/zcrapegoat-running.png
@@ -465,6 +470,7 @@ key back
 wait music=library
 key back
 wait music=library
+key down
 key down
 key down
 key down
