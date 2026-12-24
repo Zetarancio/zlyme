@@ -6,6 +6,8 @@ void idle_note_input(IdleBlank* idle, std::uint32_t now) {
     if (idle == nullptr)
         return;
     idle->last_input = now;
+    if (idle->phase == IdlePhase::Failed)
+        idle->phase = IdlePhase::Active;
 }
 
 bool idle_consume_wake(IdleBlank* idle, std::uint32_t now) {
@@ -15,6 +17,7 @@ bool idle_consume_wake(IdleBlank* idle, std::uint32_t now) {
         idle->phase != IdlePhase::Waking)
         return false;
     idle->last_input = now;
+    idle->wake_requested = true;
     return true;
 }
 
@@ -27,7 +30,7 @@ bool idle_should_blank(const IdleBlank& idle, std::uint32_t now) {
 }
 
 bool idle_should_unblank(const IdleBlank& idle) {
-    return idle.phase == IdlePhase::Blanked && idle.last_input > idle.blanked_at;
+    return idle.phase == IdlePhase::Blanked && (idle.wake_requested || idle.last_input > idle.blanked_at);
 }
 
 void idle_begin_blank(IdleBlank* idle) {
@@ -54,6 +57,8 @@ void idle_complete(IdleBlank* idle, bool ok, std::uint32_t now) {
     }
     if (idle->phase == IdlePhase::Waking) {
         idle->phase = ok ? IdlePhase::Active : IdlePhase::Failed;
+        if (ok)
+            idle->wake_requested = false;
     }
 }
 

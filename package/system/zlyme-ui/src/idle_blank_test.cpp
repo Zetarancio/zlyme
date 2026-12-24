@@ -23,6 +23,7 @@ int main() {
     expect(zlyme::idle_consume_wake(&idle, 2100), "wake during blanking was not consumed");
     zlyme::idle_complete(&idle, true, 2200);
     expect(idle.phase == zlyme::IdlePhase::Blanked, "successful blank was lost");
+    expect(zlyme::idle_should_unblank(idle), "wake during blanking did not request unblank");
     expect(zlyme::idle_screen_blanked(idle), "blanked state was not visible");
 
     expect(zlyme::idle_consume_wake(&idle, 2300), "first wake was not consumed");
@@ -35,6 +36,8 @@ int main() {
     zlyme::idle_complete(&idle, false, 2500);
     expect(idle.phase == zlyme::IdlePhase::Failed, "failed blank was marked successful");
     expect(!zlyme::idle_screen_blanked(idle), "failed blank claimed a blanked screen");
+    zlyme::idle_note_input(&idle, 2600);
+    expect(idle.phase == zlyme::IdlePhase::Active, "failed blank did not recover on later input");
 
     idle.phase = zlyme::IdlePhase::Blanked;
     idle.blanked_at = 3000;

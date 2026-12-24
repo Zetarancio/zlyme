@@ -11,8 +11,7 @@ struct IdleBlank {
     int timeout_s = 0;
     std::uint32_t last_input = 0;
     std::uint32_t blanked_at = 0;
-    bool pending_ok = false;
-    bool pending_fail = false;
+    bool wake_requested = false;
 };
 
 void idle_note_input(IdleBlank* idle, std::uint32_t now);
