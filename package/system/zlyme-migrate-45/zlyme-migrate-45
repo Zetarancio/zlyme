@@ -390,7 +390,7 @@ if [ "$SOURCE_VERSION" != clean ] && [ -d "$LEGACY_ROOT" ]; then
 			}
 			seen[k] = 1
 			if (k in retire) next
-			if (k ~ /^ra_/ || k ~ /^ra[A-Z]/) {
+			if (k ~ /^ra_/ || k ~ /^ra[A-Z]/ || k ~ /^notify/) {
 				print k "=" v > out_ra
 			} else if (k in keep) {
 				print k "=" v > out_set
@@ -517,6 +517,10 @@ if [ "$SOURCE_VERSION" != clean ] && [ -d "$LEGACY_ROOT" ]; then
 				else if (k == "ra_enable" || k == "raEnable") print "raEnable=" v
 				else if (k == "raShowNotifications") print "raShowNotifications=" v
 				else if (k == "raHardcoreMode") print "raHardcoreMode=" v
+				else if (k == "notifyManualSave") print "notifyManualSave=" v
+				else if (k == "notifyLoad") print "notifyLoad=" v
+				else if (k == "notifyScreenshot") print "notifyScreenshot=" v
+				else if (k == "notifyDuration") print "notifyDuration=" v
 			}
 			' "$STAGE_RA" > "$STAGE_POL"
 			chmod 0600 "$STAGE_POL"
@@ -548,9 +552,9 @@ if [ "$SOURCE_VERSION" != clean ] && [ -d "$LEGACY_ROOT" ]; then
 		if [ ! -e "$TARGET_ROOT/recents-legacy.txt" ]; then
 			record_staged "$STAGE_REC" "zlyme-ui/recents-legacy.txt" "0644"
 		fi
-		if [ ! -e "$TARGET_ROOT/recents.tsv" ]; then
-			VOLS=${ZLYME_LIBRARY_VOLUMES:-$RUN_DIR/library-volumes}
-			LIBS=${ZLYME_LIBRARIES_FILE:-$RUN_DIR/libraries}
+		VOLS=${ZLYME_LIBRARY_VOLUMES:-$RUN_DIR/library-volumes}
+		LIBS=${ZLYME_LIBRARIES_FILE:-$RUN_DIR/libraries}
+		if [ ! -e "$TARGET_ROOT/recents.tsv" ] && [ -f "$VOLS" ] && [ ! -L "$VOLS" ] && [ -f "$LIBS" ] && [ ! -L "$LIBS" ]; then
 			STAGE_NATIVE_REC="$STAGING_DIR/recents.tsv"
 			{
 				printf 'zlyme-recents 1\n'
@@ -601,9 +605,9 @@ if [ "$SOURCE_VERSION" != clean ] && [ -d "$LEGACY_ROOT" ]; then
 		chmod 0644 "$STAGING_DIR/zlyme-prefs.txt"
 		record_staged "$STAGING_DIR/zlyme-prefs.txt" "zlyme/zlyme-prefs.txt" "0644"
 	fi
-	if [ -e "$PREFS_SRC" ] && [ ! -e "$TARGET_ROOT/prefs.tsv" ]; then
-		VOLS=${ZLYME_LIBRARY_VOLUMES:-$RUN_DIR/library-volumes}
-		LIBS=${ZLYME_LIBRARIES_FILE:-$RUN_DIR/libraries}
+	VOLS=${ZLYME_LIBRARY_VOLUMES:-$RUN_DIR/library-volumes}
+	LIBS=${ZLYME_LIBRARIES_FILE:-$RUN_DIR/libraries}
+	if [ -e "$PREFS_SRC" ] && [ ! -e "$TARGET_ROOT/prefs.tsv" ] && [ -f "$VOLS" ] && [ ! -L "$VOLS" ] && [ -f "$LIBS" ] && [ ! -L "$LIBS" ]; then
 		STAGE_NATIVE_PREFS="$STAGING_DIR/prefs.tsv"
 		{
 			printf 'zlyme-prefs 1\n'
