@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <mutex>
 #include <sstream>
 
 namespace zlyme {
@@ -86,6 +87,9 @@ void MusicPanel::enter() {
         closedir(d);
         message_.clear();
     }
+    session_ = std::to_string(visit_);
+    seq_ = 0;
+    pending_cmds_.clear();
     start_helper();
 }
 
@@ -101,22 +105,29 @@ void MusicPanel::stop() {
     job_.reset();
 }
 
+std::string MusicPanel::session_dir() const {
+    return control_dir() + "/" + session_;
+}
+
 void MusicPanel::start_helper() {
     const std::string bin = helper_bin();
-    unlink((control_dir() + "/status").c_str());
-    unlink((control_dir() + "/list").c_str());
-    unlink((control_dir() + "/cmd").c_str());
+    const std::string dir = session_dir();
+    mkdir(control_dir().c_str(), 0700);
+    mkdir(dir.c_str(), 0700);
+    unlink((dir + "/status").c_str());
+    unlink((dir + "/list").c_str());
+    unlink((dir + "/cmd").c_str());
+    unlink((dir + "/ack").c_str());
     if (access(bin.c_str(), X_OK) != 0) {
         helper_ok_ = false;
         if (message_.empty())
             message_ = "Playback helper is unavailable";
         return;
     }
-    const std::string dir = control_dir();
-    mkdir(dir.c_str(), 0700);
     const pid_t pid = fork();
     if (pid == 0) {
-        execl(bin.c_str(), bin.c_str(), "--serve", dir.c_str(), current_.c_str(), static_cast<char*>(nullptr));
+        execl(bin.c_str(), bin.c_str(), "--serve", dir.c_str(), current_.c_str(), session_.c_str(),
+              static_cast<char*>(nullptr));
         _exit(127);
     }
     helper_pid_ = pid > 0 ? static_cast<int>(pid) : -1;
@@ -128,7 +139,6 @@ void MusicPanel::start_helper() {
 
 void MusicPanel::stop_helper() {
     if (helper_pid_ > 0) {
-        send("quit");
         kill(helper_pid_, SIGTERM);
         if (waitpid(helper_pid_, nullptr, WNOHANG) == 0) {
             kill(helper_pid_, SIGKILL);
@@ -136,8 +146,11 @@ void MusicPanel::stop_helper() {
         }
         helper_pid_ = -1;
     }
-    unlink((control_dir() + "/status").c_str());
-    unlink((control_dir() + "/list").c_str());
+    const std::string dir = session_dir();
+    unlink((dir + "/status").c_str());
+    unlink((dir + "/list").c_str());
+    unlink((dir + "/cmd").c_str());
+    unlink((dir + "/ack").c_str());
     helper_ok_ = false;
     helper_starting_ = false;
 }
@@ -147,26 +160,12 @@ void MusicPanel::scan_current() {
 }
 
 void MusicPanel::send(const std::string& command) {
-    const std::string dir = control_dir();
-    const std::string path = dir + "/cmd";
-    for (int i = 0; i < 40 && access(path.c_str(), F_OK) == 0; ++i)
-        usleep(25000);
-    if (access(path.c_str(), F_OK) == 0) {
-        message_ = "Previous playback command is still pending";
+    std::lock_guard<std::mutex> lock(cmd_mu_);
+    if (pending_cmds_.size() >= 8) {
+        message_ = "Playback command queue is full";
         return;
     }
-    const std::string tmp = dir + "/cmd.tmp";
-    const int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
-    if (fd < 0)
-        return;
-    const std::string line = command + "\n";
-    if (write(fd, line.data(), line.size()) < 0) {
-        close(fd);
-        unlink(tmp.c_str());
-        return;
-    }
-    close(fd);
-    rename(tmp.c_str(), path.c_str());
+    pending_cmds_.push_back(command);
 }
 
 bool MusicPanel::pump(const std::function<void()>& wake) {
@@ -174,8 +173,8 @@ bool MusicPanel::pump(const std::function<void()>& wake) {
         return false;
     bool changed = false;
     if (helper_starting_ && helper_pid_ > 0) {
-        if (access((control_dir() + "/status").c_str(), R_OK) == 0 &&
-            access((control_dir() + "/list").c_str(), R_OK) == 0) {
+        if (access((session_dir() + "/status").c_str(), R_OK) == 0 &&
+            access((session_dir() + "/list").c_str(), R_OK) == 0) {
             helper_ok_ = true;
             helper_starting_ = false;
             changed = true;
@@ -218,17 +217,72 @@ bool MusicPanel::pump(const std::function<void()>& wake) {
         auto job = std::make_shared<Job>();
         job->visit = visit_;
         job_ = job;
+        std::string command;
+        {
+            std::lock_guard<std::mutex> lock(cmd_mu_);
+            if (!pending_cmds_.empty()) {
+                command = pending_cmds_.front();
+                pending_cmds_.erase(pending_cmds_.begin());
+            }
+        }
         const std::string current = current_;
-        thread_ = std::thread([job, current, wake] {
-            std::ifstream status(control_dir() + "/status");
+        const std::string dir = session_dir();
+        const std::string session = session_;
+        const unsigned seq = ++seq_;
+        thread_ = std::thread([job, current, dir, session, seq, command, wake] {
+            if (!command.empty()) {
+                const std::string path = dir + "/cmd";
+                if (access(path.c_str(), F_OK) == 0) {
+                    job->ok = false;
+                    job->done.store(true);
+                    wake();
+                    return;
+                }
+                const std::string tmp = dir + "/cmd.tmp";
+                const int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+                const std::string line = "seq=" + std::to_string(seq) + " " + command + "\n";
+                if (fd < 0 || write(fd, line.data(), line.size()) < 0) {
+                    if (fd >= 0)
+                        close(fd);
+                    unlink(tmp.c_str());
+                    job->ok = false;
+                    job->done.store(true);
+                    wake();
+                    return;
+                }
+                close(fd);
+                rename(tmp.c_str(), path.c_str());
+                bool acked = false;
+                for (int i = 0; i < 40; ++i) {
+                    std::ifstream ack(dir + "/ack");
+                    std::ostringstream ack_out;
+                    ack_out << ack.rdbuf();
+                    const std::string body = ack_out.str();
+                    if (complete_record(body) && read_key(body, "session") == session &&
+                        read_key(body, "seq") == std::to_string(seq) && read_key(body, "result") == "ok" &&
+                        access(path.c_str(), F_OK) != 0) {
+                        acked = true;
+                        break;
+                    }
+                    usleep(25000);
+                }
+                if (!acked) {
+                    job->ok = false;
+                    job->done.store(true);
+                    wake();
+                    return;
+                }
+            }
+            std::ifstream status(dir + "/status");
             std::ostringstream status_out;
             status_out << status.rdbuf();
             const std::string text = status_out.str();
-            std::ifstream list(control_dir() + "/list");
+            std::ifstream list(dir + "/list");
             std::ostringstream list_out;
             list_out << list.rdbuf();
             const std::string listed = list_out.str();
-            job->ok = complete_record(text) && complete_record(listed) && !read_key(text, "state").empty();
+            job->ok = complete_record(text) && complete_record(listed) && !read_key(text, "state").empty() &&
+                      read_key(text, "session") == session && read_key(listed, "session") == session;
             if (job->ok) {
                 job->state = read_key(text, "state");
                 job->title = read_key(text, "title");

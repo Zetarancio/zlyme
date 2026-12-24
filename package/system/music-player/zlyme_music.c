@@ -28,7 +28,11 @@ static char status_tmp[512];
 static char cmd_path[512];
 static char list_path[512];
 static char list_tmp[512];
+static char ack_path[512];
+static char ack_tmp[512];
 static char scan_root[512];
+static char session_id[64];
+static int generation;
 static PlayerState last_state = PLAYER_STATE_STOPPED;
 static int want_advance;
 
@@ -82,7 +86,8 @@ static void write_status(void)
 	info = Player_getTrackInfo();
 	file = Player_getCurrentFile();
 	n = snprintf(body, sizeof(body),
-		     "state=%s\nposition=%d\nduration=%d\ntitle=%s\nartist=%s\nfile=%s\nindex=%d\ncount=%d\nroot=%s\nend\n",
+		     "session=%s\ngen=%d\nstate=%s\nposition=%d\nduration=%d\ntitle=%s\nartist=%s\nfile=%s\nindex=%d\ncount=%d\nroot=%s\nend\n",
+		     session_id, generation,
 		     state == PLAYER_STATE_PLAYING ? "playing" :
 		     state == PLAYER_STATE_PAUSED ? "paused" : "stopped",
 		     Player_getPosition(), Player_getDuration(),
@@ -102,7 +107,7 @@ static void write_list(void)
 	int i;
 	if (!f)
 		return;
-	fprintf(f, "count=%d\n", playlist.track_count);
+	fprintf(f, "session=%s\ngen=%d\ncount=%d\n", session_id, generation, playlist.track_count);
 	for (i = 0; i < playlist.track_count; i++)
 		fprintf(f, "%d\t%s\t%s\n", i, playlist.tracks[i].name, playlist.tracks[i].path);
 	fprintf(f, "end\n");
@@ -144,8 +149,16 @@ static int scan_dir(const char *path)
 		write_list();
 		return -1;
 	}
+	generation++;
 	write_list();
 	return playlist.track_count;
+}
+
+static void write_ack(const char *seq, const char *result)
+{
+	char body[128];
+	snprintf(body, sizeof(body), "session=%s\nseq=%s\nresult=%s\nend\n", session_id, seq, result);
+	publish_file(ack_tmp, ack_path, body);
 }
 
 static int find_track(const char *path)
@@ -161,8 +174,19 @@ static int find_track(const char *path)
 static void handle_cmd(char *line)
 {
 	char *nl = strchr(line, '\n');
+	char seq[32] = "0";
+	char *cmd = line;
 	if (nl)
 		*nl = '\0';
+	if (strncmp(line, "seq=", 4) == 0) {
+		char *sp = strchr(line, ' ');
+		if (!sp)
+			return;
+		*sp = '\0';
+		snprintf(seq, sizeof(seq), "%.31s", line + 4);
+		cmd = sp + 1;
+	}
+	line = cmd;
 	if (strncmp(line, "scan ", 5) == 0) {
 		scan_dir(line + 5);
 	} else if (strncmp(line, "play ", 5) == 0) {
@@ -194,8 +218,10 @@ static void handle_cmd(char *line)
 	} else if (strcmp(line, "quit") == 0) {
 		Player_stop();
 		write_status();
+		write_ack(seq, "ok");
 		exit(0);
 	}
+	write_ack(seq, "ok");
 }
 
 int main(int argc, char **argv)
@@ -206,11 +232,14 @@ int main(int argc, char **argv)
 		return 2;
 	dir = argv[2];
 	root = argc > 3 ? argv[3] : NULL;
+	snprintf(session_id, sizeof(session_id), "%s", argc > 4 ? argv[4] : "0");
 	snprintf(status_path, sizeof(status_path), "%s/status", dir);
 	snprintf(status_tmp, sizeof(status_tmp), "%s/status.tmp", dir);
 	snprintf(cmd_path, sizeof(cmd_path), "%s/cmd", dir);
 	snprintf(list_path, sizeof(list_path), "%s/list", dir);
 	snprintf(list_tmp, sizeof(list_tmp), "%s/list.tmp", dir);
+	snprintf(ack_path, sizeof(ack_path), "%s/ack", dir);
+	snprintf(ack_tmp, sizeof(ack_tmp), "%s/ack.tmp", dir);
 	mkdir(dir, 0700);
 	if (SDL_Init(SDL_INIT_AUDIO) < 0)
 		return 1;

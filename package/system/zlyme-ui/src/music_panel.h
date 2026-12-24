@@ -6,6 +6,7 @@
 #include <chrono>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -54,14 +55,19 @@ private:
     void start_helper();
     void stop_helper();
     void scan_current();
+    std::string session_dir() const;
     bool active_ = false;
     bool wants_player_ = false;
     bool helper_ok_ = false;
     bool helper_starting_ = false;
     bool podcasts_ = false;
     unsigned visit_ = 0;
+    unsigned seq_ = 0;
     int row_ = 0;
     int helper_pid_ = -1;
+    std::string session_;
+    std::mutex cmd_mu_;
+    std::vector<std::string> pending_cmds_;
     std::vector<Track> tracks_;
     std::vector<std::string> folders_;
     std::string root_;
