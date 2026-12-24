@@ -109,6 +109,10 @@ sticks)
 		n=$(cat "$0.n" 2>/dev/null || printf '0\n')
 		n=$((n + 1))
 		printf '%s\n' "$n" > "$0.n"
+		if [ "$n" -gt 8 ]; then
+			printf '%s\n' 'YL=10 XL=10 YR=128 XR=128'
+			exit 0
+		fi
 		case $((n % 4)) in
 		0) printf '%s\n' 'YL=10 XL=10 YR=128 XR=128' ;;
 		1) printf '%s\n' 'YL=10 XL=240 YR=128 XR=128' ;;
@@ -457,7 +461,7 @@ key confirm
 wait screen=music music=library
 shot $stage/accelerated/music-root.png
 key confirm
-wait music=library
+wait music=folder
 shot $stage/accelerated/music-folder.png
 key confirm
 wait music=playing
@@ -467,7 +471,7 @@ key confirm
 wait music=paused
 shot $stage/accelerated/music-paused.png
 key back
-wait music=library
+wait music=folder
 key back
 wait music=library
 key down

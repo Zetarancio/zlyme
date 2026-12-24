@@ -479,6 +479,8 @@ std::string MusicPanel::host_state() const {
         return "playing";
     if (state_ == "paused")
         return "paused";
+    if (current_ != root_)
+        return "folder";
     return "library";
 }
 #endif
