@@ -60,17 +60,20 @@ reject_symlink_rel() {
 	_cur=$_base
 	_oldifs=$IFS
 	IFS=/
+	set -f
 	for _part in $_rel; do
 		[ -n "$_part" ] || continue
 		case "$_part" in
-			.|..) IFS=$_oldifs; die "invalid path component in $_rel" ;;
+			.|..) set +f; IFS=$_oldifs; die "invalid path component in $_rel" ;;
 		esac
 		_cur="$_cur/$_part"
 		if [ -L "$_cur" ]; then
+			set +f
 			IFS=$_oldifs
 			die "symlink refused: $_cur"
 		fi
 	done
+	set +f
 	IFS=$_oldifs
 }
 
@@ -234,7 +237,13 @@ if [ "$ACTION" = status ]; then
 	rc=0
 	verify_manifest || rc=$?
 	case "$rc" in
-		0) echo "committed" ;;
+		0)
+			if [ -f "$TARGET_ROOT/recents-legacy.txt" ] && [ ! -f "$TARGET_ROOT/recents.tsv" ]; then
+				echo "committed-unresolved-identity"
+			else
+				echo "committed"
+			fi
+			;;
 		3) echo "higher-schema" ; exit 3 ;;
 		*) echo "corrupt" ; exit 1 ;;
 	esac
@@ -324,22 +333,73 @@ record_staged() {
 	printf '%s\t%s\t%s\n' "$_stage_file" "$_dest_rel" "$_mode" >> "$STAGED_LIST"
 }
 
+publication_unlock() {
+	if command -v flock >/dev/null 2>&1; then
+		flock -u 7 || true
+	fi
+}
+
 publication_ok() {
 	_libs=$1
 	_vols=$2
+	_lock=${ZLYME_GENERATION_LOCK:-$RUN_DIR/generation.lock}
+	_gen=${ZLYME_GENERATION_FILE:-$RUN_DIR/generation}
 	[ -f "$_libs" ] && [ ! -L "$_libs" ] || return 1
 	[ -f "$_vols" ] && [ ! -L "$_vols" ] || return 1
+	if command -v flock >/dev/null 2>&1; then
+		exec 7>>"$_lock" || return 1
+		flock -s 7 || return 1
+	fi
+	# Copy one coherent publication, then release the lock before conversion.
+	_snap_libs=$(mktemp) || { publication_unlock; return 1; }
+	_snap_vols=$(mktemp) || { publication_unlock; return 1; }
+	cp "$_libs" "$_snap_libs" || { publication_unlock; return 1; }
+	cp "$_vols" "$_snap_vols" || { publication_unlock; return 1; }
+	_snap_gen=
+	if [ -f "$_gen" ] && [ ! -L "$_gen" ]; then
+		_snap_gen=$(cat "$_gen")
+	fi
+	publication_unlock
 	awk -F '\t' '
 		NF < 2 { exit 1 }
+		$1 == "" { exit 1 }
 		$2 == "" || $2 == "-" { exit 1 }
+		$1 in roots { exit 1 }
 		$2 in seen { exit 1 }
-		{ seen[$2] = 1 }
-	' "$_vols" || return 1
+		{ roots[$1] = 1; seen[$2] = 1 }
+	' "$_snap_vols" || return 1
+	awk '
+		$0 == "" { next }
+		$0 in seen { exit 1 }
+		{ seen[$0] = 1 }
+	' "$_snap_libs" || return 1
 	while IFS= read -r root || [ -n "$root" ]; do
 		[ -n "$root" ] || continue
-		awk -F '\t' -v r="$root" '$1==r { found=1 } END { exit found ? 0 : 1 }' "$_vols" || return 1
-	done < "$_libs"
+		awk -F '\t' -v r="$root" '$1==r { found=1 } END { exit found ? 0 : 1 }' "$_snap_vols" || return 1
+	done < "$_snap_libs"
+	PUB_LIBS=$_snap_libs
+	PUB_VOLS=$_snap_vols
+	PUB_GEN=$_snap_gen
 	return 0
+}
+
+publication_unchanged() {
+	_libs=$1
+	_vols=$2
+	_lock=${ZLYME_GENERATION_LOCK:-$RUN_DIR/generation.lock}
+	_gen=${ZLYME_GENERATION_FILE:-$RUN_DIR/generation}
+	if command -v flock >/dev/null 2>&1; then
+		exec 7>>"$_lock" || return 1
+		flock -s 7 || return 1
+	fi
+	_now_gen=
+	if [ -f "$_gen" ] && [ ! -L "$_gen" ]; then
+		_now_gen=$(cat "$_gen")
+	fi
+	cmp -s "$_libs" "$PUB_LIBS" && cmp -s "$_vols" "$PUB_VOLS" && [ "$_now_gen" = "$PUB_GEN" ]
+	_rc=$?
+	publication_unlock
+	return "$_rc"
 }
 
 escape_field() {
@@ -585,7 +645,9 @@ if [ "$SOURCE_VERSION" != clean ] && [ -d "$LEGACY_ROOT" ]; then
 		fi
 		VOLS=${ZLYME_LIBRARY_VOLUMES:-$RUN_DIR/library-volumes}
 		LIBS=${ZLYME_LIBRARIES_FILE:-$RUN_DIR/libraries}
-		if [ ! -e "$TARGET_ROOT/recents.tsv" ] && publication_ok "$LIBS" "$VOLS"; then
+		if publication_ok "$LIBS" "$VOLS" && { [ ! -e "$TARGET_ROOT/recents.tsv" ] || [ "$ACTION" = resume ]; }; then
+			VOLS=$PUB_VOLS
+			LIBS=$PUB_LIBS
 			STAGE_NATIVE_REC="$STAGING_DIR/recents.tsv"
 			{
 				printf 'zlyme-recents 1\n'
@@ -624,6 +686,20 @@ if [ "$SOURCE_VERSION" != clean ] && [ -d "$LEGACY_ROOT" ]; then
 				fi
 				printf 'end\n'
 			} > "$STAGE_NATIVE_REC"
+			if [ -f "$TARGET_ROOT/recents.tsv" ] && [ ! -L "$TARGET_ROOT/recents.tsv" ]; then
+				{
+					printf 'zlyme-recents 1\n'
+					awk 'NR>1 && $0!="end" { print }' "$TARGET_ROOT/recents.tsv"
+					awk 'NR>1 && $0!="end" { print }' "$STAGE_NATIVE_REC" | while IFS= read -r row || [ -n "$row" ]; do
+						grep -qxF "$row" "$TARGET_ROOT/recents.tsv" && continue
+						printf '%s\n' "$row"
+					done
+					printf 'end\n'
+				} > "$STAGE_NATIVE_REC.merge"
+				# Keep at most 20 rows. Native rows stay first.
+				awk 'BEGIN{print "zlyme-recents 1"} NR>1 && $0!="end" && n<20 { print; n++ } END{print "end"}' \
+					"$STAGE_NATIVE_REC.merge" > "$STAGE_NATIVE_REC"
+			fi
 			chmod 0644 "$STAGE_NATIVE_REC"
 			record_staged "$STAGE_NATIVE_REC" "zlyme-ui/recents.tsv" "0644"
 		fi
@@ -642,7 +718,9 @@ if [ "$SOURCE_VERSION" != clean ] && [ -d "$LEGACY_ROOT" ]; then
 	fi
 	VOLS=${ZLYME_LIBRARY_VOLUMES:-$RUN_DIR/library-volumes}
 	LIBS=${ZLYME_LIBRARIES_FILE:-$RUN_DIR/libraries}
-	if [ -e "$PREFS_SRC" ] && [ ! -e "$TARGET_ROOT/prefs.tsv" ] && publication_ok "$LIBS" "$VOLS"; then
+	if [ -e "$PREFS_SRC" ] && publication_ok "$LIBS" "$VOLS" && { [ ! -e "$TARGET_ROOT/prefs.tsv" ] || [ "$ACTION" = resume ]; }; then
+		VOLS=$PUB_VOLS
+		LIBS=$PUB_LIBS
 		STAGE_NATIVE_PREFS="$STAGING_DIR/prefs.tsv"
 		{
 			printf 'zlyme-prefs 1\n'
@@ -687,6 +765,19 @@ if [ "$SOURCE_VERSION" != clean ] && [ -d "$LEGACY_ROOT" ]; then
 			fi
 			printf 'end\n'
 		} > "$STAGE_NATIVE_PREFS"
+		if [ -f "$TARGET_ROOT/prefs.tsv" ] && [ ! -L "$TARGET_ROOT/prefs.tsv" ]; then
+			{
+				printf 'zlyme-prefs 1\n'
+				awk 'NR>1 && $0!="end" { print }' "$TARGET_ROOT/prefs.tsv"
+				awk 'NR>1 && $0!="end" { print }' "$STAGE_NATIVE_PREFS" | while IFS=$(printf '\t') read -r vol rel emu; do
+					awk -F '\t' -v v="$vol" -v r="$rel" '$1==v && $2==r { found=1 } END { exit found ? 0 : 1 }' \
+						"$TARGET_ROOT/prefs.tsv" && continue
+					printf '%s\t%s\t%s\n' "$vol" "$rel" "$emu"
+				done
+				printf 'end\n'
+			} > "$STAGE_NATIVE_PREFS.merge"
+			mv "$STAGE_NATIVE_PREFS.merge" "$STAGE_NATIVE_PREFS"
+		fi
 		chmod 0644 "$STAGE_NATIVE_PREFS"
 		record_staged "$STAGE_NATIVE_PREFS" "zlyme-ui/prefs.tsv" "0644"
 	fi
@@ -746,6 +837,13 @@ MANIFEST_TMP="$STAGING_DIR/migration.tmp"
 	printf 'source_version=%s\n' "$SOURCE_VERSION"
 	printf 'status=committed\n'
 } > "$MANIFEST_TMP"
+
+# Recheck library identity at the publication boundary.
+if [ -n "${PUB_LIBS:-}" ]; then
+	publication_unchanged "${ZLYME_LIBRARIES_FILE:-$RUN_DIR/libraries}" \
+		"${ZLYME_LIBRARY_VOLUMES:-$RUN_DIR/library-volumes}" ||
+		die "library publication changed before identity publish"
+fi
 
 # Promote staged files via <dest>.ready -> <dest>.
 while IFS=$(printf '\t') read -r _sfile _drel _mode; do

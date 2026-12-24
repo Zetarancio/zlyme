@@ -188,9 +188,10 @@ ZLYME_CONFIG_ROOT="$c9/cfg" ZLYME_RUN_DIR="$c9/run" \
 
 # Missing publication leaves native tables unpublished and recoverable.
 c10="$work/missing-pub"
-mkdir -p "$c10/cfg/nextui/shared/.minui" "$c10/run"
+mkdir -p "$c10/cfg/nextui/shared/.minui" "$c10/run" "$c10/lib/Roms/GBA"
 printf 'clock=1\n' > "$c10/cfg/nextui/shared/minuisettings.txt"
-printf '/Roms/GBA/Game.gba\n' > "$c10/cfg/nextui/shared/.minui/recent.txt"
+printf 'rom\n' > "$c10/lib/Roms/GBA/Game.gba"
+printf '%s\n' "$c10/lib/Roms/GBA/Game.gba" > "$c10/cfg/nextui/shared/.minui/recent.txt"
 ZLYME_CONFIG_ROOT="$c10/cfg" ZLYME_RUN_DIR="$c10/run" sh "$TOOL"
 [ ! -e "$c10/cfg/zlyme-ui/recents.tsv" ] || fail "missing publication wrote recents.tsv"
 [ -f "$c10/cfg/zlyme-ui/recents-legacy.txt" ] || fail "unresolved recents were not kept"
@@ -201,7 +202,11 @@ printf '%s\tuuid-later\n' "$c10/lib" > "$c10/run/library-volumes"
 ZLYME_CONFIG_ROOT="$c10/cfg" ZLYME_RUN_DIR="$c10/run" \
 	ZLYME_LIBRARIES_FILE="$c10/run/libraries" ZLYME_LIBRARY_VOLUMES="$c10/run/library-volumes" \
 	sh "$TOOL" --resume-identity
-[ -f "$c10/cfg/zlyme-ui/recents.tsv" ] || fail "resume-identity did not publish recents.tsv"
+grep -q 'uuid-later	Roms/GBA/Game.gba	legacy' "$c10/cfg/zlyme-ui/recents.tsv" || fail "resume-identity did not recover the exact recents row"
+ZLYME_CONFIG_ROOT="$c10/cfg" ZLYME_RUN_DIR="$c10/run" \
+	ZLYME_LIBRARIES_FILE="$c10/run/libraries" ZLYME_LIBRARY_VOLUMES="$c10/run/library-volumes" \
+	sh "$TOOL" --resume-identity
+[ "$(grep -c 'uuid-later	Roms/GBA/Game.gba	legacy' "$c10/cfg/zlyme-ui/recents.tsv")" = 1 ] || fail "repeated resume duplicated recents"
 
 # Actual native readers accept a migrated table.
 src=$ROOT/package/system/zlyme-ui/src
@@ -220,5 +225,39 @@ c++ -std=c++17 -I"$src" -o "$work/read-prefs" "$work/read-prefs.cpp" "$src/prefs
 if [ -f "$c8/cfg/zlyme-ui/prefs.tsv" ]; then
 	"$work/read-prefs" "$c8/cfg/zlyme-ui/prefs.tsv" >/dev/null || fail "native prefs reader rejected migrated prefs.tsv"
 fi
+cat > "$work/read-recents.cpp" << 'EOF'
+#include "recents.h"
+#include <cstdio>
+int main(int argc, char** argv) {
+    const auto file = zlyme::load_recents(argv[1]);
+    if (file.status != zlyme::RecentsStatus::Ready)
+        return 1;
+    if (file.rows.empty())
+        return 1;
+    std::printf("%s\t%s\t%s\n", file.rows[0].volume.c_str(), file.rows[0].relative.c_str(),
+                file.rows[0].attempt.c_str());
+    return 0;
+}
+EOF
+c++ -std=c++17 -I"$src" -o "$work/read-recents" "$work/read-recents.cpp" "$src/recents.cpp" "$src/prefs.cpp" "$src/text_store.cpp"
+"$work/read-recents" "$c10/cfg/zlyme-ui/recents.tsv" | grep -qx 'uuid-later	Roms/GBA/Game.gba	legacy' ||
+	fail "native recents reader did not return the recovered row"
+
+# Existing native preferences win over older legacy values on resume.
+c11="$work/native-wins"
+mkdir -p "$c11/cfg/nextui/shared" "$c11/cfg/zlyme-ui" "$c11/run" "$c11/lib/Roms/GBA"
+printf 'clock=1\n' > "$c11/cfg/nextui/shared/minuisettings.txt"
+printf 'rom\tGBA\tGame.gba\t\tmgba\n' > "$c11/cfg/nextui/shared/zlyme-prefs.txt"
+printf 'rom\n' > "$c11/lib/Roms/GBA/Game.gba"
+printf '%s\n' "$c11/lib" > "$c11/run/libraries"
+printf '%s\tuuid-win\n' "$c11/lib" > "$c11/run/library-volumes"
+ZLYME_CONFIG_ROOT="$c11/cfg" ZLYME_RUN_DIR="$c11/run" \
+	ZLYME_LIBRARIES_FILE="$c11/run/libraries" ZLYME_LIBRARY_VOLUMES="$c11/run/library-volumes" \
+	sh "$TOOL"
+printf 'zlyme-prefs 1\nuuid-win\tRoms/GBA/Game.gba\tgpsba\nend\n' > "$c11/cfg/zlyme-ui/prefs.tsv"
+ZLYME_CONFIG_ROOT="$c11/cfg" ZLYME_RUN_DIR="$c11/run" \
+	ZLYME_LIBRARIES_FILE="$c11/run/libraries" ZLYME_LIBRARY_VOLUMES="$c11/run/library-volumes" \
+	sh "$TOOL" --resume-identity
+grep -q 'uuid-win	Roms/GBA/Game.gba	gpsba' "$c11/cfg/zlyme-ui/prefs.tsv" || fail "resume overwrote a newer native preference"
 
 echo "zlyme-migrate-45 ok"
