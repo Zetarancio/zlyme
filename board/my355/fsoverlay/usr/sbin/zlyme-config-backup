@@ -47,6 +47,11 @@ excluded_rel() {
 		zlyme-ui/.staging|zlyme-ui/.staging/*)
 			return 0
 			;;
+		nextui/*/wine-prefix/dosdevices|nextui/*/wine-prefix/dosdevices/*)
+			# The live Wine prefix mounts a tmpfs here with required
+			# c: and z: links. Those links are runtime, not card state.
+			return 0
+			;;
 	esac
 	return 1
 }

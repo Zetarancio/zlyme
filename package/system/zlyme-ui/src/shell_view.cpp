@@ -6394,6 +6394,11 @@ int shell_main(int argc, char** argv) {
     open_current_pads(&pads);
     StatusWorker worker;
     active_worker = &worker;
+    {
+        const std::string tool = status_tool("zlyme-brightness");
+        const char* args[] = {tool.c_str(), "unblank", nullptr};
+        run_bounded(args, 1500, 64);
+    }
     if (!usb) {
         start_watch(&worker);
         start_osd_watch(&worker);
