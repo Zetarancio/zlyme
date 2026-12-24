@@ -120,8 +120,11 @@ bool write_ra_key(const std::string& key, const std::string& value) {
     if (live == TextRead::Absent) {
         std::string legacy;
         const TextRead fallback = read_regular(minui_settings_path(), &legacy, 65536);
-        if (fallback == TextRead::Unreadable || fallback == TextRead::Invalid)
+        if (fallback == TextRead::Unreadable || fallback == TextRead::Invalid) {
+            flock(lock, LOCK_UN);
+            close(lock);
             return false;
+        }
         if (fallback == TextRead::Ok) {
             std::istringstream seed(legacy);
             std::string line;
@@ -136,6 +139,8 @@ bool write_ra_key(const std::string& key, const std::string& value) {
             body = imported.str();
         }
     } else if (live == TextRead::Unreadable || live == TextRead::Invalid) {
+        flock(lock, LOCK_UN);
+        close(lock);
         return false;
     }
     std::ostringstream out;
@@ -147,8 +152,11 @@ bool write_ra_key(const std::string& key, const std::string& value) {
         if (line.empty())
             continue;
         const auto eq = line.find('=');
-        if (eq == std::string::npos)
+        if (eq == std::string::npos) {
+            flock(lock, LOCK_UN);
+            close(lock);
             return false;
+        }
         const std::string existing = line.substr(0, eq);
         if (!ra_policy_key(existing)) {
             out << line << "\n";
