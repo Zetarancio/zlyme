@@ -87,39 +87,90 @@ bool dirty = true;
 std::uint32_t last_input_ticks = 0;
 std::uint32_t blanked_at_ticks = 0;
 bool screen_blanked = false;
+bool wake_consumed = false;
+int cached_screen_timeout = 0;
+bool idle_prefs_loaded = false;
+std::atomic<bool> idle_busy{false};
+std::thread idle_thread;
+std::atomic<int> idle_result{0};
+
+void refresh_idle_prefs() {
+    const ShellPrefsFile prefs = load_shell_prefs_file();
+    if (prefs.status == ShellPrefsStatus::Ready || prefs.status == ShellPrefsStatus::Absent) {
+        cached_screen_timeout = prefs.value.screen_timeout;
+        idle_prefs_loaded = true;
+    } else {
+        cached_screen_timeout = 0;
+        idle_prefs_loaded = true;
+    }
+}
 
 void note_activity() {
     last_input_ticks = SDL_GetTicks();
 }
 
+void finish_idle_thread() {
+    if (idle_thread.joinable() && !idle_busy.load())
+        idle_thread.join();
+}
+
+void start_idle_command(const char* verb) {
+    finish_idle_thread();
+    if (idle_busy.load())
+        return;
+    idle_busy.store(true);
+    idle_result.store(0);
+    idle_thread = std::thread([verb] {
+        const std::string tool = status_tool("zlyme-brightness");
+        const char* args[] = {tool.c_str(), verb, nullptr};
+        const CommandResult result = run_bounded(args, 1500, 64);
+        idle_result.store(result.finished && result.status == 0 ? 1 : -1);
+        idle_busy.store(false);
+    });
+}
+
 void apply_idle_unblank() {
+    finish_idle_thread();
+    if (idle_result.load() != 0 && !idle_busy.load()) {
+        if (idle_result.load() > 0 && screen_blanked && last_input_ticks > blanked_at_ticks)
+            screen_blanked = false;
+        idle_result.store(0);
+    }
     if (!screen_blanked)
         return;
     if (last_input_ticks == 0 || last_input_ticks <= blanked_at_ticks)
         return;
-    const std::string tool = status_tool("zlyme-brightness");
-    const char* args[] = {tool.c_str(), "unblank", nullptr};
-    run_bounded(args, 1500, 64);
-    screen_blanked = false;
+    start_idle_command("unblank");
 }
 
 void apply_idle_blank() {
-    const ShellPrefsFile prefs = load_shell_prefs_file();
-    if (prefs.status != ShellPrefsStatus::Ready && prefs.status != ShellPrefsStatus::Absent)
-        return;
-    if (prefs.value.screen_timeout <= 0)
+    finish_idle_thread();
+    if (idle_result.load() != 0 && !idle_busy.load()) {
+        if (idle_result.load() > 0 && !screen_blanked) {
+            screen_blanked = true;
+            blanked_at_ticks = SDL_GetTicks();
+        }
+        idle_result.store(0);
+    }
+    if (!idle_prefs_loaded)
+        refresh_idle_prefs();
+    if (cached_screen_timeout <= 0)
         return;
     if (last_input_ticks == 0)
         last_input_ticks = SDL_GetTicks();
     if (screen_blanked)
         return;
-    if (SDL_GetTicks() - last_input_ticks < static_cast<std::uint32_t>(prefs.value.screen_timeout) * 1000u)
+    if (SDL_GetTicks() - last_input_ticks < static_cast<std::uint32_t>(cached_screen_timeout) * 1000u)
         return;
-    const std::string tool = status_tool("zlyme-brightness");
-    const char* args[] = {tool.c_str(), "blank", nullptr};
-    run_bounded(args, 1500, 64);
-    screen_blanked = true;
-    blanked_at_ticks = SDL_GetTicks();
+    start_idle_command("blank");
+}
+
+bool consume_wake_input() {
+    if (!screen_blanked)
+        return false;
+    note_activity();
+    wake_consumed = true;
+    return true;
 }
 
 struct RailView {
@@ -540,6 +591,8 @@ void apply_note(const Note& note, std::vector<OpenPad>* pads, StatusWorker* work
 OverlaysPanel* overlays_panel = nullptr;
 
 void apply_nav_action(Action action, StatusWorker* worker) {
+    if (consume_wake_input())
+        return;
     note_activity();
     if (overlays_panel) {
         if (overlays_panel->done()) {
@@ -1019,7 +1072,10 @@ void request_library(StatusWorker* worker, bool force) {
     const Uint32 event_type = worker != nullptr ? worker->event_type() : 0;
     library_thread = std::thread([state, event_type] {
         LibraryView view = scan_libraries(registry_path(), generation_path(), systems_dir(), &state->cancel,
-                                          load_shell_prefs().show_empty);
+                                          [] {
+                                              const ShellPrefsFile loaded = load_shell_prefs_file();
+                                              return loaded.status == ShellPrefsStatus::Ready && loaded.value.show_empty;
+                                          }());
         const bool drop = state->cancel.load() || view.cancelled || view.stale ||
                           !same_publication(view.seen, read_publication(registry_path(), generation_path()));
         {
@@ -4573,7 +4629,10 @@ std::string current_clock() {
     std::tm local{};
     if (localtime_r(&now, &local) == nullptr)
         return {};
-    const ShellPrefs prefs = load_shell_prefs();
+    const ShellPrefsFile loaded = load_shell_prefs_file();
+    if (loaded.status != ShellPrefsStatus::Ready && loaded.status != ShellPrefsStatus::Absent)
+        return {};
+    const ShellPrefs prefs = loaded.value;
     if (!prefs.show_clock)
         return {};
     char buf[12];
@@ -6683,6 +6742,7 @@ int shell_main(int argc, char** argv) {
                 }
             }
             if (settings_panel.pump([type = worker.event_type()] { wake_shell(type); })) {
+                idle_prefs_loaded = false;
                 // The timezone owner replaces /etc/localtime. localtime_r
                 // alone does not refresh glibc's cached zone.
                 tzset();
@@ -6902,6 +6962,13 @@ int shell_main(int argc, char** argv) {
                 deadline = minute;
             if (hud_until != 0 && (!deadline || hud_until < *deadline))
                 deadline = hud_until;
+            if (cached_screen_timeout > 0 && !screen_blanked && last_input_ticks != 0) {
+                const std::uint64_t idle_at =
+                    static_cast<std::uint64_t>(last_input_ticks) +
+                    static_cast<std::uint64_t>(cached_screen_timeout) * 1000u;
+                if (!deadline || idle_at < *deadline)
+                    deadline = idle_at;
+            }
             int wait = wait_ms(deadline, static_cast<std::uint64_t>(SDL_GetTicks()));
             const bool scan_ready = scan_state != nullptr && scan_state->done.load();
             // Event type 0 cannot wake the wait. A minute deadline must not
