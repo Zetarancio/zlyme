@@ -12,6 +12,7 @@
 #include "recents.h"
 #include "shell_model.h"
 #include "shell_prefs.h"
+#include "idle_blank.h"
 #include "shell_games.h"
 #include "shell_art.h"
 #include "collection_store.h"
@@ -84,29 +85,27 @@ ScrapePanel scrape_panel;
 MoonlightPanel moonlight_panel;
 MusicPanel music_panel;
 bool dirty = true;
-std::uint32_t last_input_ticks = 0;
-std::uint32_t blanked_at_ticks = 0;
-bool screen_blanked = false;
-bool wake_consumed = false;
-int cached_screen_timeout = 0;
+void wake_shell(std::uint32_t event_type);
+
+IdleBlank idle_blank;
 bool idle_prefs_loaded = false;
 std::atomic<bool> idle_busy{false};
 std::thread idle_thread;
-std::atomic<int> idle_result{0};
+std::atomic<int> idle_blank_result{0};
+std::atomic<int> idle_unblank_result{0};
+std::uint32_t idle_event_type = 0;
 
 void refresh_idle_prefs() {
     const ShellPrefsFile prefs = load_shell_prefs_file();
-    if (prefs.status == ShellPrefsStatus::Ready || prefs.status == ShellPrefsStatus::Absent) {
-        cached_screen_timeout = prefs.value.screen_timeout;
-        idle_prefs_loaded = true;
-    } else {
-        cached_screen_timeout = 0;
-        idle_prefs_loaded = true;
-    }
+    if (prefs.status == ShellPrefsStatus::Ready || prefs.status == ShellPrefsStatus::Absent)
+        idle_blank.timeout_s = prefs.value.screen_timeout;
+    else
+        idle_blank.timeout_s = 0;
+    idle_prefs_loaded = true;
 }
 
 void note_activity() {
-    last_input_ticks = SDL_GetTicks();
+    idle_note_input(&idle_blank, SDL_GetTicks());
 }
 
 void finish_idle_thread() {
@@ -114,63 +113,58 @@ void finish_idle_thread() {
         idle_thread.join();
 }
 
-void start_idle_command(const char* verb) {
+void shutdown_idle_thread() {
+    if (idle_thread.joinable())
+        idle_thread.join();
+}
+
+void start_idle_command(const char* verb, std::atomic<int>* result_slot) {
     finish_idle_thread();
     if (idle_busy.load())
         return;
     idle_busy.store(true);
-    idle_result.store(0);
-    idle_thread = std::thread([verb] {
+    result_slot->store(0);
+    const std::uint32_t wake_type = idle_event_type;
+    idle_thread = std::thread([verb, result_slot, wake_type] {
         const std::string tool = status_tool("zlyme-brightness");
         const char* args[] = {tool.c_str(), verb, nullptr};
         const CommandResult result = run_bounded(args, 1500, 64);
-        idle_result.store(result.finished && result.status == 0 ? 1 : -1);
+        result_slot->store(result.finished && result.status == 0 ? 1 : -1);
         idle_busy.store(false);
+        wake_shell(wake_type);
     });
 }
 
 void apply_idle_unblank() {
     finish_idle_thread();
-    if (idle_result.load() != 0 && !idle_busy.load()) {
-        if (idle_result.load() > 0 && screen_blanked && last_input_ticks > blanked_at_ticks)
-            screen_blanked = false;
-        idle_result.store(0);
+    if (idle_unblank_result.load() != 0 && !idle_busy.load()) {
+        idle_complete(&idle_blank, idle_unblank_result.load() > 0, SDL_GetTicks());
+        idle_unblank_result.store(0);
     }
-    if (!screen_blanked)
+    if (!idle_should_unblank(idle_blank))
         return;
-    if (last_input_ticks == 0 || last_input_ticks <= blanked_at_ticks)
-        return;
-    start_idle_command("unblank");
+    idle_begin_unblank(&idle_blank);
+    start_idle_command("unblank", &idle_unblank_result);
 }
 
 void apply_idle_blank() {
     finish_idle_thread();
-    if (idle_result.load() != 0 && !idle_busy.load()) {
-        if (idle_result.load() > 0 && !screen_blanked) {
-            screen_blanked = true;
-            blanked_at_ticks = SDL_GetTicks();
-        }
-        idle_result.store(0);
+    if (idle_blank_result.load() != 0 && !idle_busy.load()) {
+        idle_complete(&idle_blank, idle_blank_result.load() > 0, SDL_GetTicks());
+        idle_blank_result.store(0);
     }
     if (!idle_prefs_loaded)
         refresh_idle_prefs();
-    if (cached_screen_timeout <= 0)
+    if (idle_blank.last_input == 0)
+        idle_note_input(&idle_blank, SDL_GetTicks());
+    if (!idle_should_blank(idle_blank, SDL_GetTicks()))
         return;
-    if (last_input_ticks == 0)
-        last_input_ticks = SDL_GetTicks();
-    if (screen_blanked)
-        return;
-    if (SDL_GetTicks() - last_input_ticks < static_cast<std::uint32_t>(cached_screen_timeout) * 1000u)
-        return;
-    start_idle_command("blank");
+    idle_begin_blank(&idle_blank);
+    start_idle_command("blank", &idle_blank_result);
 }
 
 bool consume_wake_input() {
-    if (!screen_blanked)
-        return false;
-    note_activity();
-    wake_consumed = true;
-    return true;
+    return idle_consume_wake(&idle_blank, SDL_GetTicks());
 }
 
 struct RailView {
@@ -6717,6 +6711,7 @@ int shell_main(int argc, char** argv) {
             drain_pads(&pads, &worker);
             take_osd();
             sample_stick(&pads, &worker);
+            idle_event_type = worker.event_type();
             apply_idle_unblank();
             apply_idle_blank();
             if (model.screen == Screen::SettingsPage)
@@ -6962,10 +6957,10 @@ int shell_main(int argc, char** argv) {
                 deadline = minute;
             if (hud_until != 0 && (!deadline || hud_until < *deadline))
                 deadline = hud_until;
-            if (cached_screen_timeout > 0 && !screen_blanked && last_input_ticks != 0) {
+            if (idle_blank.timeout_s > 0 && idle_blank.phase == IdlePhase::Active && idle_blank.last_input != 0) {
                 const std::uint64_t idle_at =
-                    static_cast<std::uint64_t>(last_input_ticks) +
-                    static_cast<std::uint64_t>(cached_screen_timeout) * 1000u;
+                    static_cast<std::uint64_t>(idle_blank.last_input) +
+                    static_cast<std::uint64_t>(idle_blank.timeout_s) * 1000u;
                 if (!deadline || idle_at < *deadline)
                     deadline = idle_at;
             }
@@ -7022,6 +7017,7 @@ int shell_main(int argc, char** argv) {
     std::cerr.flush();
     _exit(status);
 #endif
+    shutdown_idle_thread();
     stop_prefs();
     appearance.stop();
     appearance_panel = nullptr;
