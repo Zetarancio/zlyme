@@ -37,7 +37,8 @@ int main() {
     expect(idle.phase == zlyme::IdlePhase::Failed, "failed blank was marked successful");
     expect(!zlyme::idle_screen_blanked(idle), "failed blank claimed a blanked screen");
     zlyme::idle_note_input(&idle, 2600);
-    expect(idle.phase == zlyme::IdlePhase::Active, "failed blank did not recover on later input");
+    expect(idle.phase == zlyme::IdlePhase::Blanked, "failed blank did not recover toward unblank");
+    expect(zlyme::idle_should_unblank(idle), "failed blank recovery did not request unblank");
 
     idle.phase = zlyme::IdlePhase::Blanked;
     idle.blanked_at = 3000;

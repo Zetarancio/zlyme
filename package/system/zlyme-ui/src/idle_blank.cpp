@@ -6,8 +6,10 @@ void idle_note_input(IdleBlank* idle, std::uint32_t now) {
     if (idle == nullptr)
         return;
     idle->last_input = now;
-    if (idle->phase == IdlePhase::Failed)
-        idle->phase = IdlePhase::Active;
+    if (idle->phase == IdlePhase::Failed) {
+        idle->phase = IdlePhase::Blanked;
+        idle->wake_requested = true;
+    }
 }
 
 bool idle_consume_wake(IdleBlank* idle, std::uint32_t now) {
