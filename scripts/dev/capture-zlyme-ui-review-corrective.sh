@@ -460,9 +460,8 @@ key down
 key confirm
 wait screen=music music=library
 shot $stage/accelerated/music-root.png
-key confirm
-wait music=folder
 shot $stage/accelerated/music-folder.png
+key down
 key confirm
 wait music=playing
 shot $stage/accelerated/music-playing.png
@@ -471,9 +470,9 @@ key confirm
 wait music=paused
 shot $stage/accelerated/music-paused.png
 key back
-wait music=folder
-key back
-wait music=library
+wait screen=tools
+key confirm
+wait screen=music music=library
 key down
 key down
 key down
