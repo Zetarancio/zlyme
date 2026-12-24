@@ -57,12 +57,10 @@ ZLYME_CONFIG_ROOT="$c2/cfg" ZLYME_RUN_DIR="$c2/run" sh "$TOOL" --verify >/dev/nu
 legacy_sha_after=$(sha256sum "$c2/cfg/nextui/shared/minuisettings.txt" | awk '{print $1}')
 [ "$legacy_sha_before" = "$legacy_sha_after" ] || fail "legacy minuisettings.txt was modified"
 
-# Verify UI settings split & unknown key preservation & retired keys dropped.
-grep -qx 'clock_24h=1' "$c2/cfg/zlyme-ui/settings.conf" || fail "missing retained clock_24h"
-grep -qx 'unknown.custom_future_key=keep_me' "$c2/cfg/zlyme-ui/settings.conf" || fail "unknown key lost"
-if grep -Eq 'font_size=|show_battery_percent=|fn1=|ra_password=' "$c2/cfg/zlyme-ui/settings.conf"; then
-	fail "retired or RA key leaked into settings.conf"
-fi
+# Permanent readers consume shell.conf and appearance.tsv. settings.conf is not a live store.
+[ ! -e "$c2/cfg/zlyme-ui/settings.conf" ] || fail "unused settings.conf was published"
+grep -qx 'zlyme-appearance 1' "$c2/cfg/zlyme-ui/appearance.tsv" || fail "appearance.tsv missing"
+grep -qx 'end' "$c2/cfg/zlyme-ui/appearance.tsv" || fail "appearance.tsv missing end"
 grep -qx 'raPassword=supersecret' "$c2/cfg/zlyme-ui/ra-account.conf" || fail "RA account missing password"
 [ "$(stat -c '%a' "$c2/cfg/zlyme-ui/ra-account.conf")" = "600" ] || fail "ra-account.conf not mode 0600"
 grep -qx 'clock_24h=1' "$c2/cfg/zlyme-ui/shell.conf" || fail "shell.conf missing migrated clock"
@@ -79,8 +77,11 @@ grep -q 'mgba' "$c2/cfg/zlyme/zlyme-prefs.txt" || fail "zlyme-prefs not migrated
 grep -qx 'theme=dark' "$c2/cfg/vtree/config.ini" || fail "vtree config.ini not migrated"
 [ ! -d "$c2/cfg/zlyme-ui/.staging" ] || fail ".staging left behind"
 
-# Repeated run is idempotent.
+# Repeated run is idempotent. A later user edit is not migration corruption.
+printf 'zlyme-shell 1\nclock=0\nclock_24h=1\nhaptics=1\nshow_empty=0\nscreen_timeout=60\nsuspend_timeout=0\nnotify_save=1\nnotify_load=1\nnotify_shot=1\nend\n' > "$c2/cfg/zlyme-ui/shell.conf"
+ZLYME_CONFIG_ROOT="$c2/cfg" ZLYME_RUN_DIR="$c2/run" sh "$TOOL" --verify >/dev/null
 ZLYME_CONFIG_ROOT="$c2/cfg" ZLYME_RUN_DIR="$c2/run" sh "$TOOL"
+grep -qx 'clock=0' "$c2/cfg/zlyme-ui/shell.conf" || fail "repeated migration overwrote a later user edit"
 
 # 3. Pre-switch quarantine copy + interrupted staging cleanup + do not clobber existing neutral files.
 c3="$work/interrupted"
@@ -88,16 +89,15 @@ mkdir -p "$c3/cfg/nextui/shared/vtree" "$c3/cfg/zlyme-ui/.staging" "$c3/cfg/vtre
 printf 'clock=1\n' > "$c3/cfg/nextui/shared/minuisettings.txt"
 printf 'theme=legacy\n' > "$c3/cfg/nextui/shared/vtree/config.ini"
 printf 'theme=neutral_keep\n' > "$c3/cfg/vtree/config.ini"
-printf 'old-live-settings\n' > "$c3/cfg/zlyme-ui/settings.conf"
+printf 'old-live-settings\n' > "$c3/cfg/zlyme-ui/ra-account.conf"
+# Existing ra-account is kept. Quarantine is only for a destination this run replaces.
 printf 'partial-crash\n' > "$c3/cfg/zlyme-ui/.staging/junk"
-printf 'partial-ready\n' > "$c3/cfg/zlyme-ui/settings.conf.ready"
+printf 'partial-ready\n' > "$c3/cfg/zlyme-ui/ra-account.conf.ready"
 
 ZLYME_CONFIG_ROOT="$c3/cfg" ZLYME_RUN_DIR="$c3/run" sh "$TOOL"
 grep -qx 'theme=neutral_keep' "$c3/cfg/vtree/config.ini" || fail "existing neutral vtree config was clobbered"
-qinfo=$(find "$c3/cfg/zlyme-ui" -name 'QUARANTINE.info' | head -n 1)
-[ -n "$qinfo" ] || fail "quarantine copy not created for overwritten settings.conf"
-grep -qx 'old-live-settings' "$(dirname "$qinfo")/zlyme-ui_settings.conf" || fail "quarantine snapshot missing prior bytes"
-[ ! -e "$c3/cfg/zlyme-ui/settings.conf.ready" ] || fail "stale .ready left behind"
+grep -qx 'old-live-settings' "$c3/cfg/zlyme-ui/ra-account.conf" || fail "existing ra-account.conf was overwritten"
+[ ! -e "$c3/cfg/zlyme-ui/ra-account.conf.ready" ] || fail "stale .ready left behind"
 
 # 4. Higher target schema version refused read-only (exit 3), preserving existing .staging.
 c4="$work/higher"

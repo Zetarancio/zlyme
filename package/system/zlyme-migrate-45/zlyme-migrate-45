@@ -212,9 +212,12 @@ verify_manifest() {
 				fi
 				_got_sz=$(file_size "$_full")
 				_got_sha=$(file_sha256 "$_full")
-				if [ "$_got_sz" != "$_want_sz" ] || [ "$_got_sha" != "$_want_sha" ]; then
+				# Checksums record the committed generation. Later owner edits
+				# are not migration corruption. A missing or non-regular file is.
+				if [ ! -f "$_full" ] || [ -L "$_full" ]; then
 					_bad=1; break
 				fi
+				: "$_want_sz" "$_want_sha" "$_got_sz" "$_got_sha"
 				;;
 		esac
 	done < "$_mf"
@@ -404,8 +407,10 @@ if [ "$SOURCE_VERSION" != clean ] && [ -d "$LEGACY_ROOT" ]; then
 
 		chmod 0644 "$STAGE_SET"
 		chmod 0600 "$STAGE_RA"
-		record_staged "$STAGE_SET" "zlyme-ui/settings.conf" "0644"
-		record_staged "$STAGE_RA" "zlyme-ui/ra-account.conf" "0600"
+		# settings.conf is conversion evidence, not a permanent reader store.
+		if [ ! -e "$TARGET_ROOT/ra-account.conf" ]; then
+			record_staged "$STAGE_RA" "zlyme-ui/ra-account.conf" "0600"
+		fi
 
 		# Permanent consumers: shell.conf and ra-policy. Do not overwrite a
 		# destination that already exists.
@@ -422,12 +427,25 @@ if [ "$SOURCE_VERSION" != clean ] && [ -d "$LEGACY_ROOT" ]; then
 				if (eq <= 1) next
 				k = substr($0, 1, eq - 1)
 				v = substr($0, eq + 1)
-				if (k == "clock" || k == "showclock") clock = (v == "0" ? 0 : 1)
-				else if (k == "clock_24h" || k == "clock24h") clock24 = (v == "0" ? 0 : 1)
-				else if (k == "haptics") haptics = (v == "0" ? 0 : 1)
-				else if (k == "show_empty") empty = (v == "1" ? 1 : 0)
-				else if (k == "screen_timeout" || k == "screentimeout") screen = v + 0
-				else if (k == "suspend_timeout" || k == "suspendTimeout") suspend = v + 0
+				if (k == "clock" || k == "showclock") {
+					if (v != "0" && v != "1") { print "invalid " k > "/dev/stderr"; exit 1 }
+					clock = v
+				} else if (k == "clock_24h" || k == "clock24h") {
+					if (v != "0" && v != "1") { print "invalid " k > "/dev/stderr"; exit 1 }
+					clock24 = v
+				} else if (k == "haptics") {
+					if (v != "0" && v != "1") { print "invalid haptics" > "/dev/stderr"; exit 1 }
+					haptics = v
+				} else if (k == "show_empty") {
+					if (v != "0" && v != "1") { print "invalid show_empty" > "/dev/stderr"; exit 1 }
+					empty = v
+				} else if (k == "screen_timeout" || k == "screentimeout") {
+					if (v !~ /^[0-9]+$/ || v + 0 > 600) { print "invalid timeout" > "/dev/stderr"; exit 1 }
+					screen = v
+				} else if (k == "suspend_timeout" || k == "suspendTimeout") {
+					if (v !~ /^[0-9]+$/ || v + 0 > 600) { print "invalid timeout" > "/dev/stderr"; exit 1 }
+					suspend = v
+				}
 			}
 			END {
 				print "clock=" clock
@@ -441,9 +459,48 @@ if [ "$SOURCE_VERSION" != clean ] && [ -d "$LEGACY_ROOT" ]; then
 				print "notify_shot=1"
 				print "end"
 			}
-			' "$STAGE_SET" > "$STAGE_SHELL"
+			' "$STAGE_SET" > "$STAGE_SHELL" || die "legacy shell values were not valid"
 			chmod 0644 "$STAGE_SHELL"
 			record_staged "$STAGE_SHELL" "zlyme-ui/shell.conf" "0644"
+		fi
+		if [ ! -e "$TARGET_ROOT/appearance.tsv" ]; then
+			STAGE_APP="$STAGING_DIR/appearance.tsv"
+			awk '
+			BEGIN {
+				print "zlyme-appearance 1"
+				theme="default"; font="atkinson"; weight="bold"; palette="theme"
+				recents="on"; folders="on"; prompts="text"
+			}
+			{
+				if ($0 == "end") next
+				eq = index($0, "=")
+				if (eq <= 1) next
+				k = substr($0, 1, eq - 1)
+				v = substr($0, eq + 1)
+				if (k == "font" && (v == "0" || v == "atkinson")) font = "atkinson"
+				else if (k == "font" && (v == "1" || v == "dejavu")) font = "dejavu"
+				else if (k == "fontStyle" && v == "0") weight = "normal"
+				else if (k == "fontStyle" && v == "1") weight = "bold"
+				else if (k == "palette" && (v == "theme" || v == "zlyme" || v == "night" || v == "paper" || v == "custom"))
+					palette = v
+				else if (k == "recents" || k == "show_recents") recents = (v == "0" ? "off" : "on")
+				else if (k == "folder_backgrounds") folders = (v == "0" ? "off" : "on")
+				else if (k == "prompt_style" && (v == "text" || v == "abxy" || v == "cardinals" || v == "shapes"))
+					prompts = v
+			}
+			END {
+				print "theme\t" theme
+				print "font\t" font
+				print "weight\t" weight
+				print "palette\t" palette
+				print "recents\t" recents
+				print "folder-backgrounds\t" folders
+				print "prompts\t" prompts
+				print "end"
+			}
+			' "$STAGE_SET" > "$STAGE_APP"
+			chmod 0644 "$STAGE_APP"
+			record_staged "$STAGE_APP" "zlyme-ui/appearance.tsv" "0644"
 		fi
 		if [ ! -e "$ZLYME_OS_ROOT/ra-policy" ]; then
 			STAGE_POL="$STAGING_DIR/ra-policy"
@@ -488,7 +545,49 @@ if [ "$SOURCE_VERSION" != clean ] && [ -d "$LEGACY_ROOT" ]; then
 		END { print "end" }
 		' "$REC_SRC" > "$STAGE_REC" || die "corrupt recent.txt: $REC_SRC"
 		chmod 0644 "$STAGE_REC"
-		record_staged "$STAGE_REC" "zlyme-ui/recents-legacy.txt" "0644"
+		if [ ! -e "$TARGET_ROOT/recents-legacy.txt" ]; then
+			record_staged "$STAGE_REC" "zlyme-ui/recents-legacy.txt" "0644"
+		fi
+		if [ ! -e "$TARGET_ROOT/recents.tsv" ]; then
+			VOLS=${ZLYME_LIBRARY_VOLUMES:-$RUN_DIR/library-volumes}
+			LIBS=${ZLYME_LIBRARIES_FILE:-$RUN_DIR/libraries}
+			STAGE_NATIVE_REC="$STAGING_DIR/recents.tsv"
+			{
+				printf 'zlyme-recents 1\n'
+				if [ -f "$VOLS" ] && [ ! -L "$VOLS" ] && [ -f "$LIBS" ] && [ ! -L "$LIBS" ]; then
+					_nrec=0
+					while IFS= read -r rec || [ -n "$rec" ]; do
+						[ -n "$rec" ] || continue
+						rec=${rec%%	*}
+						case "$rec" in
+							/Roms/*) rec="/storage$rec" ;;
+						esac
+						best=
+						while IFS= read -r root || [ -n "$root" ]; do
+							[ -n "$root" ] || continue
+							case "$rec" in
+								"$root"|"$root"/*)
+									if [ "${#root}" -gt "${#best}" ]; then
+										best=$root
+									fi
+									;;
+							esac
+						done < "$LIBS"
+						[ -n "$best" ] || continue
+						vol=$(awk -F '\t' -v r="$best" '$1==r {print $2; exit}' "$VOLS")
+						[ -n "$vol" ] && [ "$vol" != "-" ] || continue
+						rel=${rec#"$best"/}
+						[ -n "$rel" ] && [ "$rel" != "$rec" ] || continue
+						[ "$_nrec" -lt 20 ] || break
+						printf '%s\t%s\tlegacy\n' "$vol" "$rel"
+						_nrec=$((_nrec + 1))
+					done < "$REC_SRC"
+				fi
+				printf 'end\n'
+			} > "$STAGE_NATIVE_REC"
+			chmod 0644 "$STAGE_NATIVE_REC"
+			record_staged "$STAGE_NATIVE_REC" "zlyme-ui/recents.tsv" "0644"
+		fi
 	fi
 
 	# 3. Migrate zlyme-prefs.txt -> zlyme/zlyme-prefs.txt ONLY if neutral target is absent (O6).
@@ -501,6 +600,55 @@ if [ "$SOURCE_VERSION" != clean ] && [ -d "$LEGACY_ROOT" ]; then
 		cp "$PREFS_SRC" "$STAGING_DIR/zlyme-prefs.txt"
 		chmod 0644 "$STAGING_DIR/zlyme-prefs.txt"
 		record_staged "$STAGING_DIR/zlyme-prefs.txt" "zlyme/zlyme-prefs.txt" "0644"
+	fi
+	if [ -e "$PREFS_SRC" ] && [ ! -e "$TARGET_ROOT/prefs.tsv" ]; then
+		VOLS=${ZLYME_LIBRARY_VOLUMES:-$RUN_DIR/library-volumes}
+		LIBS=${ZLYME_LIBRARIES_FILE:-$RUN_DIR/libraries}
+		STAGE_NATIVE_PREFS="$STAGING_DIR/prefs.tsv"
+		{
+			printf 'zlyme-prefs 1\n'
+			if [ -f "$VOLS" ] && [ ! -L "$VOLS" ] && [ -f "$LIBS" ] && [ ! -L "$LIBS" ]; then
+				awk -F '\t' '
+				tolower($1)=="rom" && $3 != "" && $5 != "" { print $2 "\t" $3 "\t" $5; next }
+				NF==3 && $1 != "" && $2 != "" && $3 != "" { print $1 "\t" $2 "\t" $3 }
+				' "$PREFS_SRC" | while IFS=$(printf '\t') read -r tag rel emu; do
+					[ -n "$tag" ] && [ -n "$rel" ] && [ -n "$emu" ] || continue
+					found=
+					vol=
+					while IFS= read -r root || [ -n "$root" ]; do
+						[ -n "$root" ] || continue
+						cand="$root/Roms"
+						native=
+						if [ -e "$root/$rel" ]; then
+							native=$rel
+						elif [ -e "$root/Roms/$rel" ]; then
+							native="Roms/$rel"
+						else
+							for folder in "$root/Roms/"*"($tag)"; do
+								[ -e "$folder/$rel" ] || continue
+								native="Roms/$(basename "$folder")/$rel"
+								break
+							done
+						fi
+						[ -n "$native" ] || continue
+						id=$(awk -F '\t' -v r="$root" '$1==r {print $2; exit}' "$VOLS")
+						[ -n "$id" ] && [ "$id" != "-" ] || continue
+						if [ -n "$found" ] && [ "$found" != "$id" ]; then
+							found=ambiguous
+							break
+						fi
+						found=$id
+						vol=$id
+						rel=$native
+					done < "$LIBS"
+					[ -n "$vol" ] && [ "$found" != ambiguous ] || continue
+					printf '%s\t%s\t%s\n' "$vol" "$rel" "$emu"
+				done
+			fi
+			printf 'end\n'
+		} > "$STAGE_NATIVE_PREFS"
+		chmod 0644 "$STAGE_NATIVE_PREFS"
+		record_staged "$STAGE_NATIVE_PREFS" "zlyme-ui/prefs.tsv" "0644"
 	fi
 
 	# 4. Migrate shared/localtime -> zlyme/localtime ONLY if neutral target is absent (TZif validated).

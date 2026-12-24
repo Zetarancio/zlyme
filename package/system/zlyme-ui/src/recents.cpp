@@ -25,6 +25,8 @@ TextFault recents_fault = TextFault::None;
 #endif
 
 bool attempt_ok(const std::string& id) {
+    if (id == "legacy")
+        return true;
     if (id.empty() || id.size() > 64)
         return false;
     for (unsigned char ch : id) {
