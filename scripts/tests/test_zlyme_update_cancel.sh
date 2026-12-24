@@ -41,6 +41,22 @@ grep -qx 'queued-tar' "$storage/.update/zlyme-my355-update.tar.cancelled" || fai
 status=$(run status)
 printf '%s\n' "$status" | grep -qx 'queued=no' || fail "cancelled tar still counted as queued"
 
+# A second cancel must not overwrite the existing cancelled archive.
+printf 'second-tar\n' >"$storage/.update/zlyme-my355-update.tar"
+printf '%s\n' "$storage/.update/zlyme-my355-update.tar" >"$storage/.update/WANT"
+if run cancel 2>"$work/collision.err"; then
+	fail "cancel overwrote an existing cancelled archive"
+fi
+grep -q 'cancelled archive already exists' "$work/collision.err" || fail "collision diagnostic missing"
+grep -qx 'queued-tar' "$storage/.update/zlyme-my355-update.tar.cancelled" || fail "collision changed the cancelled archive"
+grep -qx 'second-tar' "$storage/.update/zlyme-my355-update.tar" || fail "collision removed the queued tar"
+[ -f "$storage/.update/WANT" ] || fail "collision removed WANT"
+
+# Repeated cancel of an already cancelled queue is a no-op on the archive.
+rm -f "$storage/.update/zlyme-my355-update.tar" "$storage/.update/WANT"
+run cancel
+grep -qx 'queued-tar' "$storage/.update/zlyme-my355-update.tar.cancelled" || fail "repeat cancel changed the cancelled archive"
+
 # A staged pending root awaiting commit is refused. Cancel must not delete it.
 mkdir -p "$storage/.update/pending"
 printf 'ver\n' >"$storage/.update/pending/VERSION"
@@ -53,14 +69,19 @@ if run cancel; then
 fi
 [ -f "$storage/.update/pending/zlyme" ] || fail "refused cancel removed the staged root"
 [ -f "$boot/Image.gz" ] || fail "refused cancel changed the temporary boot tree"
+rm -rf "$storage/.update/pending"
 
-# A held lock refuses cancel.
+# A held lock refuses cancel of a valid queued update with no pending root.
+printf 'lock-tar\n' >"$storage/.update/zlyme-my355-update.tar"
+printf '%s\n' "$storage/.update/zlyme-my355-update.tar" >"$storage/.update/WANT"
 exec 8>"$storage/.update/update.lock"
 flock -n 8 || fail "could not hold the update lock"
-if run cancel; then
+if run cancel 2>"$work/lock.err"; then
 	fail "cancel ran while the update lock was held"
 fi
-[ -f "$storage/.update/pending/zlyme" ] || fail "locked cancel removed the staged root"
+grep -q 'another update operation is running' "$work/lock.err" || fail "lock diagnostic missing"
+grep -qx 'lock-tar' "$storage/.update/zlyme-my355-update.tar" || fail "locked cancel changed the queued tar"
+[ -f "$storage/.update/WANT" ] || fail "locked cancel removed WANT"
 flock -u 8
 
 echo "update-cancel helper ok"

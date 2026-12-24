@@ -1334,6 +1334,10 @@ case "$cmd" in
 				echo "zlyme-update: queued tar is a symlink; cancel refused" >&2
 				exit 1
 			}
+			if [ -e "$tarf.cancelled" ]; then
+				echo "zlyme-update: cancelled archive already exists; cancel refused" >&2
+				exit 1
+			fi
 			mv "$tarf" "$tarf.cancelled" || {
 				echo "zlyme-update: could not quarantine the queued tar" >&2
 				exit 1
