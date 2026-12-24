@@ -16,9 +16,12 @@ export ZLYME_CONFIG_ROOT="$work/cfg"
 export ZLYME_BACKUP_ROOT="$work/cfg/zlyme/backup"
 export ZLYME_RESTORE_STAGE="$work/cfg/zlyme/restore-stage"
 export ZLYME_BACKUP_ARCHIVE="$work/cfg/zlyme/backup/config.tar"
+export ZLYME_RUN_DIR="$work/run"
+mkdir -p "$ZLYME_RUN_DIR"
 
 sh "$TOOL" backup > "$work/backup.out"
 grep -qx 'credentials=included' "$work/backup.out" || fail "backup did not warn about credentials"
+grep -qx 'warning=backup contains sensitive information' "$work/backup.out" || fail "confidentiality warning missing"
 tar -tf "$ZLYME_BACKUP_ARCHIVE" | grep -qx 'zlyme/ra-policy' || fail "allowlisted credential file missing"
 
 printf 'changed\n' > "$work/cfg/zlyme-ui/shell.conf"
@@ -35,6 +38,31 @@ printf 'nope\n' > "$work/bad/evil"
 tar -C "$work/bad" -cf "$ZLYME_BACKUP_ARCHIVE" evil
 if sh "$TOOL" stage-restore >/dev/null 2>&1; then
 	fail "unsafe archive member was accepted"
+fi
+
+# Duplicate members are refused.
+mkdir -p "$work/dup/zlyme-ui"
+printf 'zlyme-shell 1\nclock=1\nend\n' > "$work/dup/zlyme-ui/shell.conf"
+tar -C "$work/dup" -cf "$ZLYME_BACKUP_ARCHIVE" zlyme-ui/shell.conf zlyme-ui/shell.conf
+if sh "$TOOL" stage-restore >/dev/null 2>&1; then
+	fail "duplicate archive member was accepted"
+fi
+
+# A symlink member is refused.
+ln -s shell.conf "$work/dup/zlyme-ui/appearance.tsv"
+tar -C "$work/dup" -cf "$ZLYME_BACKUP_ARCHIVE" zlyme-ui/appearance.tsv
+if sh "$TOOL" stage-restore >/dev/null 2>&1; then
+	fail "symlink archive member was accepted"
+fi
+
+# Malformed owner data is refused before publication.
+printf 'not-a-shell-file\n' > "$work/cfg/zlyme-ui/shell.conf"
+if sh "$TOOL" backup >/dev/null 2>&1; then
+	fail "malformed shell.conf was archived"
+fi
+printf 'zlyme-shell 1\nclock=maybe\nend\n' > "$work/cfg/zlyme-ui/shell.conf"
+if sh "$TOOL" backup >/dev/null 2>&1; then
+	fail "owner-invalid shell.conf was archived"
 fi
 
 echo "config-backup ok"

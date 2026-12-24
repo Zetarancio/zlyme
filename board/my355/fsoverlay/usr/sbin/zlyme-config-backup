@@ -1,15 +1,18 @@
 #!/bin/sh
 # Configuration backup and staged restore. This is not a whole-card copy.
 # The archive includes credential files in the allowlist. exFAT does not
-# protect those permissions. Restore stages first and does not unpack
-# over live files. Commit validates each allowlisted member and publishes
-# that file. A later failure can leave earlier members already replaced.
+# protect those permissions. Restore stages first. Commit validates every
+# staged member before publishing any live file. A later failure can leave
+# earlier members already replaced. That is not atomic multi-file durability.
 set -eu
 
 CONFIG_ROOT=${ZLYME_CONFIG_ROOT:-/storage/.config}
 BACKUP_ROOT=${ZLYME_BACKUP_ROOT:-/storage/.config/zlyme/backup}
 STAGE_ROOT=${ZLYME_RESTORE_STAGE:-/storage/.config/zlyme/restore-stage}
 ARCHIVE=${ZLYME_BACKUP_ARCHIVE:-$BACKUP_ROOT/config.tar}
+RUN_DIR=${ZLYME_RUN_DIR:-/run/zlyme}
+LOCK_FILE=${ZLYME_BACKUP_LOCK:-$RUN_DIR/config-backup.lock}
+MAX_MEMBER=65536
 
 usage() {
 	echo "usage: zlyme-config-backup {backup|stage-restore|commit-restore|status}" >&2
@@ -21,40 +24,162 @@ die() {
 	exit 1
 }
 
-allowlisted() {
-	case "$1" in
-		zlyme-ui/shell.conf|zlyme-ui/appearance.tsv|zlyme-ui/prefs.tsv|zlyme-ui/recents.tsv|\
-		zlyme/ra-policy|zlyme/audio.conf|zlyme/brightness|zlyme/localtime|\
-		vtree/config.ini|moonlight/ui.conf|ZcrapeGoat/settings.json)
-			return 0
-			;;
-	esac
-	return 1
+# member|owner|max|mode|grammar
+members() {
+	cat <<'EOF'
+zlyme-ui/shell.conf|shell|65536|0644|shell
+zlyme-ui/appearance.tsv|appearance|4096|0644|appearance
+zlyme-ui/prefs.tsv|prefs|65536|0644|prefs
+zlyme-ui/recents.tsv|recents|65536|0644|recents
+zlyme/ra-policy|ra|65536|0600|kv
+zlyme/audio.conf|audio|65536|0644|kv
+zlyme/brightness|brightness|16|0644|brightness
+zlyme/localtime|timezone|65536|0644|tzif
+zlyme/zlyme-prefs.txt|launcher-prefs|65536|0644|text
+zlyme/proxy.conf|proxy|65536|0600|kv
+zlyme/ssh.password|ssh|256|0600|secret
+zlyme/samba.account|samba|4096|0600|text
+wpa_supplicant.conf|wifi|65536|0600|text
+vtree/config.ini|vtree|65536|0644|text
+moonlight/ui.conf|moonlight|65536|0644|kv
+ZcrapeGoat/settings.json|scraper|65536|0600|json
+EOF
 }
 
-safe_member() {
+member_field() {
+	_want=$1
+	_idx=$2
+	members | awk -F'|' -v w="$_want" -v i="$_idx" '$1==w {print $i; exit}'
+}
+
+allowlisted() {
+	[ -n "$(member_field "$1" 1)" ]
+}
+
+safe_name() {
 	case "$1" in
 		""|/*|*..*|*"\\"*|*/*/*/*) return 1 ;;
 	esac
 	allowlisted "$1"
 }
 
+reject_symlink_components() {
+	_base=$1
+	_rel=$2
+	[ ! -L "$_base" ] || die "symlink refused: $_base"
+	_cur=$_base
+	_oldifs=$IFS
+	IFS=/
+	for _part in $_rel; do
+		[ -n "$_part" ] || continue
+		case "$_part" in
+			.|..) IFS=$_oldifs; die "invalid path component in $_rel" ;;
+		esac
+		_cur="$_cur/$_part"
+		if [ -L "$_cur" ]; then
+			IFS=$_oldifs
+			die "symlink refused: $_cur"
+		fi
+	done
+	IFS=$_oldifs
+}
+
+file_sha256() {
+	sha256sum "$1" | awk '{print $1}'
+}
+
+take_lock() {
+	mkdir -p "$RUN_DIR" || die "cannot create $RUN_DIR"
+	[ ! -L "$RUN_DIR" ] || die "symlink refused: $RUN_DIR"
+	exec 9>"$LOCK_FILE" || die "cannot open restore lock"
+	flock -n 9 || die "another configuration writer holds the lock"
+}
+
+validate_member() {
+	_path=$1
+	_grammar=$2
+	_max=$3
+	[ ! -L "$_path" ] || die "symlink refused: $_path"
+	[ -f "$_path" ] || die "not a regular file: $_path"
+	_nlink=$(stat -c '%h' "$_path" 2>/dev/null || echo 1)
+	[ "$_nlink" = 1 ] || die "hardlink refused: $_path"
+	_sz=$(wc -c < "$_path" | tr -d ' ')
+	[ "$_sz" -le "$_max" ] || die "member exceeds ${_max} bytes: $_path"
+	case "$_grammar" in
+		shell)
+			grep -qx 'zlyme-shell 1' "$_path" || die "shell.conf schema refused"
+			grep -qx 'end' "$_path" || die "shell.conf missing end"
+			awk -F= '
+				$0=="zlyme-shell 1" || $0=="end" { next }
+				NF<2 { exit 1 }
+				$1=="clock" || $1=="clock_24h" || $1=="haptics" || $1=="show_empty" ||
+				$1=="notify_save" || $1=="notify_load" || $1=="notify_shot" {
+					if ($2 != "0" && $2 != "1") exit 1
+					next
+				}
+				$1=="screen_timeout" || $1=="suspend_timeout" {
+					if ($2 !~ /^[0-9]+$/ || $2+0 > 600) exit 1
+					next
+				}
+			' "$_path" || die "shell.conf owner grammar refused"
+			;;
+		appearance)
+			grep -qx 'zlyme-appearance 1' "$_path" || die "appearance.tsv schema refused"
+			grep -qx 'end' "$_path" || die "appearance.tsv missing end"
+			awk -F '\t' '
+				$0=="zlyme-appearance 1" || $0=="end" { next }
+				NF!=2 { exit 1 }
+			' "$_path" || die "appearance.tsv owner grammar refused"
+			;;
+		prefs)
+			grep -qx 'zlyme-prefs 1' "$_path" || die "prefs.tsv schema refused"
+			grep -qx 'end' "$_path" || die "prefs.tsv missing end"
+			;;
+		recents)
+			grep -qx 'zlyme-recents 1' "$_path" || die "recents.tsv schema refused"
+			grep -qx 'end' "$_path" || die "recents.tsv missing end"
+			;;
+		kv|text|secret)
+			if grep -q "$(printf '\r')" "$_path"; then
+				die "CR refused: $_path"
+			fi
+			;;
+		brightness)
+			_v=$(tr -d ' \n' < "$_path")
+			case "$_v" in
+				[0-9]|10) ;;
+				*) die "brightness value refused" ;;
+			esac
+			;;
+		tzif)
+			_magic=$(dd if="$_path" bs=4 count=1 2>/dev/null || true)
+			[ "$_magic" = "TZif" ] || die "localtime is not TZif"
+			;;
+		json)
+			grep -q '^{' "$_path" || die "settings.json is not an object"
+			;;
+		*)
+			die "unknown grammar $_grammar"
+			;;
+	esac
+}
+
 cmd_backup() {
+	take_lock
 	mkdir -p "$BACKUP_ROOT" || die "cannot create backup root"
 	[ ! -L "$BACKUP_ROOT" ] || die "backup root is a symlink"
 	tmp=$(mktemp "$BACKUP_ROOT/config.XXXXXX") || die "cannot stage archive"
 	list=$(mktemp) || die "cannot stage member list"
 	: > "$list"
-	for rel in zlyme-ui/shell.conf zlyme-ui/appearance.tsv zlyme-ui/prefs.tsv zlyme-ui/recents.tsv \
-		zlyme/ra-policy zlyme/audio.conf zlyme/brightness zlyme/localtime \
-		vtree/config.ini moonlight/ui.conf ZcrapeGoat/settings.json
-	do
+	members > "$list.owners"
+	while IFS='|' read -r rel _owner max _mode grammar; do
 		src="$CONFIG_ROOT/$rel"
 		[ -e "$src" ] || continue
-		[ ! -L "$src" ] || die "symlink refused: $src"
-		[ -f "$src" ] || die "non-regular file refused: $src"
+		reject_symlink_components "$CONFIG_ROOT" "$rel"
+		validate_member "$src" "$grammar" "$max"
 		printf '%s\n' "$rel" >> "$list"
-	done
+	done < "$list.owners"
+	rm -f "$list.owners"
 	tar -C "$CONFIG_ROOT" -cf "$tmp" -T "$list" || {
 		rm -f "$tmp" "$list"
 		die "archive create failed"
@@ -63,42 +188,104 @@ cmd_backup() {
 	mv -f "$tmp" "$ARCHIVE" || die "archive publish failed"
 	echo "backup=staged"
 	echo "credentials=included"
+	echo "warning=backup contains sensitive information"
 	echo "warning=exFAT does not protect credential permissions"
 }
 
+inspect_archive() {
+	_archive=$1
+	_seen=$(mktemp) || die "cannot stage member set"
+	: > "$_seen"
+	tar -tvf "$_archive" > "$STAGE_ROOT/listing" || die "archive listing failed"
+	while IFS= read -r line || [ -n "$line" ]; do
+		[ -n "$line" ] || continue
+		_type=$(printf '%s' "$line" | cut -c1)
+		_name=$(printf '%s\n' "$line" | awk '{print $NF}')
+		case "$_type" in
+			-) ;;
+			l|h) die "link refused: $_name" ;;
+			*) die "non-regular archive member refused: $_name" ;;
+		esac
+		safe_name "$_name" || die "unsafe archive member: $_name"
+		if grep -qx "$_name" "$_seen"; then
+			die "duplicate archive member: $_name"
+		fi
+		printf '%s\n' "$_name" >> "$_seen"
+		_sz=$(printf '%s\n' "$line" | awk '{print $3}')
+		_max=$(member_field "$_name" 3)
+		[ "$_sz" -le "$_max" ] || die "oversized archive member: $_name"
+	done < "$STAGE_ROOT/listing"
+	rm -f "$_seen"
+}
+
 cmd_stage() {
+	take_lock
 	[ -f "$ARCHIVE" ] && [ ! -L "$ARCHIVE" ] || die "backup archive is missing"
 	rm -rf "$STAGE_ROOT"
 	mkdir -p "$STAGE_ROOT" || die "cannot create restore stage"
-	tar -tf "$ARCHIVE" > "$STAGE_ROOT/members" || die "archive listing failed"
-	while IFS= read -r member || [ -n "$member" ]; do
-		safe_member "$member" || die "unsafe archive member: $member"
-	done < "$STAGE_ROOT/members"
-	tar -C "$STAGE_ROOT" -xf "$ARCHIVE" || die "stage extract failed"
+	[ ! -L "$STAGE_ROOT" ] || die "restore stage is a symlink"
+	inspect_archive "$ARCHIVE"
+	tar -C "$STAGE_ROOT" -xf "$ARCHIVE" --no-same-owner --no-same-permissions || die "stage extract failed"
+	: > "$STAGE_ROOT/members"
+	: > "$STAGE_ROOT/checksums"
+	while IFS= read -r line || [ -n "$line" ]; do
+		_name=$(printf '%s\n' "$line" | awk '{print $NF}')
+		src="$STAGE_ROOT/$_name"
+		validate_member "$src" "$(member_field "$_name" 5)" "$(member_field "$_name" 3)"
+		printf '%s\n' "$_name" >> "$STAGE_ROOT/members"
+		printf '%s %s\n' "$(file_sha256 "$src")" "$_name" >> "$STAGE_ROOT/checksums"
+	done < "$STAGE_ROOT/listing"
+	_gen=$(file_sha256 "$ARCHIVE")
+	printf 'generation=%s\nstatus=staged\ncommitted=no\n' "$_gen" > "$STAGE_ROOT/generation"
 	echo "restore=staged"
 	echo "committed=no"
+	echo "generation=$_gen"
 }
 
 cmd_commit() {
+	take_lock
 	[ -d "$STAGE_ROOT" ] && [ ! -L "$STAGE_ROOT" ] || die "restore stage is missing"
-	[ -f "$STAGE_ROOT/members" ] || die "restore stage has no member list"
+	[ -f "$STAGE_ROOT/members" ] && [ -f "$STAGE_ROOT/checksums" ] && [ -f "$STAGE_ROOT/generation" ] ||
+		die "restore stage has no committed-generation identity"
+	grep -qx 'status=staged' "$STAGE_ROOT/generation" || die "restore stage is not a staged candidate"
+	_want=$(awk -F= '$1=="generation"{print $2; exit}' "$STAGE_ROOT/generation")
+	[ -n "$_want" ] || die "restore generation is missing"
+	[ "$(file_sha256 "$ARCHIVE")" = "$_want" ] || die "archive changed after staging"
 	while IFS= read -r member || [ -n "$member" ]; do
-		safe_member "$member" || die "unsafe staged member: $member"
+		safe_name "$member" || die "unsafe staged member: $member"
+		src="$STAGE_ROOT/$member"
+		_got=$(file_sha256 "$src")
+		grep -qx "$_got $member" "$STAGE_ROOT/checksums" || die "staged member changed: $member"
+		validate_member "$src" "$(member_field "$member" 5)" "$(member_field "$member" 3)"
+		reject_symlink_components "$CONFIG_ROOT" "$member"
+		dst="$CONFIG_ROOT/$member"
+		if [ -e "$dst" ]; then
+			[ ! -L "$dst" ] || die "destination is a symlink: $dst"
+			[ -f "$dst" ] || die "destination is not a regular file: $dst"
+		fi
+	done < "$STAGE_ROOT/members"
+
+	mkdir -p "$BACKUP_ROOT" || die "cannot create backup root"
+	_partial="$BACKUP_ROOT/restore.partial"
+	: > "$_partial"
+	while IFS= read -r member || [ -n "$member" ]; do
 		src="$STAGE_ROOT/$member"
 		dst="$CONFIG_ROOT/$member"
-		[ -f "$src" ] && [ ! -L "$src" ] || die "staged member is not a regular file: $member"
-		mkdir -p "$(dirname "$dst")" || die "cannot create destination directory"
-		[ ! -L "$dst" ] || die "destination is a symlink: $dst"
-		if [ -e "$dst" ] && [ ! -f "$dst" ]; then
-			die "destination is not a regular file: $dst"
-		fi
-		ready="$dst.ready"
+		_ddir=$(dirname "$dst")
+		mkdir -p "$_ddir" || die "cannot create destination directory"
+		[ ! -L "$_ddir" ] || die "destination directory is a symlink: $_ddir"
+		ready=$(mktemp "$_ddir/.ready.XXXXXX") || die "cannot create private ready file"
 		cp "$src" "$ready" || die "ready publish failed: $member"
-		sync "$ready" 2>/dev/null || true
+		chmod "$(member_field "$member" 4)" "$ready" || true
+		[ "$(file_sha256 "$ready")" = "$(file_sha256 "$src")" ] || die "ready checksum mismatch: $member"
 		mv -f "$ready" "$dst" || die "destination publish failed: $member"
+		printf '%s\n' "$member" >> "$_partial"
 	done < "$STAGE_ROOT/members"
+	printf 'generation=%s\nstatus=committed\n' "$_want" > "$BACKUP_ROOT/restore.generation"
+	rm -f "$_partial"
 	echo "restore=committed"
 	echo "rollback=not-lossless"
+	echo "generation=$_want"
 }
 
 case "${1:-}" in
@@ -107,7 +294,13 @@ case "${1:-}" in
 	commit-restore) cmd_commit ;;
 	status)
 		[ -f "$ARCHIVE" ] && echo "backup=present" || echo "backup=absent"
-		[ -d "$STAGE_ROOT" ] && echo "restore=staged" || echo "restore=absent"
+		if [ -f "$STAGE_ROOT/generation" ]; then
+			echo "restore=staged"
+			awk -F= '$1=="generation"{print "generation="$2}' "$STAGE_ROOT/generation"
+		else
+			echo "restore=absent"
+		fi
+		[ -f "$BACKUP_ROOT/restore.partial" ] && echo "partial=yes" || echo "partial=no"
 		;;
 	*) usage ;;
 esac
