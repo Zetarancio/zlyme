@@ -136,10 +136,10 @@ if [ "$1" = --serve ]; then
 			rm -f "$dir/cmd"
 			seq=$((seq + 1))
 			case "$cmd" in
-			play*) printf 'session=%s\nstate=playing\ntitle=Track\nend\n' "$session" > "$dir/status" ;;
-			pause) printf 'session=%s\nstate=paused\ntitle=Track\nend\n' "$session" > "$dir/status" ;;
-			resume) printf 'session=%s\nstate=playing\ntitle=Track\nend\n' "$session" > "$dir/status" ;;
-			stop) exit 0 ;;
+			*play*) printf 'session=%s\nstate=playing\ntitle=Track\nend\n' "$session" > "$dir/status" ;;
+			*pause*) printf 'session=%s\nstate=paused\ntitle=Track\nend\n' "$session" > "$dir/status" ;;
+			*resume*) printf 'session=%s\nstate=playing\ntitle=Track\nend\n' "$session" > "$dir/status" ;;
+			*stop*) exit 0 ;;
 			esac
 			printf 'session=%s\nseq=%s\nresult=ok\nend\n' "$session" "$seq" > "$dir/ack"
 		fi
