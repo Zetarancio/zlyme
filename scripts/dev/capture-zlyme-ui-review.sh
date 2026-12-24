@@ -165,9 +165,9 @@ run_tour empty "$work/empty.txt" opengl "$work/empty-libs" "$work/empty-vol"
 cat > "$work/quick.txt" << EOF
 wait screen=library ready=1
 key menu
-wait screen=quick
+wait screen=quick row=0
 shot $stage/accelerated/quick-menu/quick-menu.png
-key down
+wait screen=quick row=0
 shot $stage/accelerated/quick-menu/quick-volume.png
 key back
 wait screen=library
@@ -208,31 +208,37 @@ key back
 key back
 key down
 key confirm
-wait screen=settings-page
+wait screen=settings-page settings=Network
 shot $stage/accelerated/settings/network.png
 key back
 key down
 key confirm
+wait screen=settings-page settings=Audio
 shot $stage/accelerated/settings/audio.png
 key back
 key down
 key confirm
+wait screen=settings-page settings=System
 shot $stage/accelerated/settings/system.png
 key back
 key down
 key confirm
+wait screen=settings-page settings=Update
 shot $stage/accelerated/settings/update.png
 key back
 key down
 key confirm
+wait screen=settings-page settings=Games
 shot $stage/accelerated/settings/games.png
 key back
 key down
 key confirm
+wait screen=settings-page settings=RetroAchievements
 shot $stage/accelerated/settings/retroachievements.png
 key back
 key down
 key confirm
+wait screen=settings-page settings=Recovery
 shot $stage/accelerated/settings/recovery.png
 quit
 EOF
