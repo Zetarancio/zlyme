@@ -31,7 +31,7 @@ public:
 private:
     ThemeLoader loader_;
     ShellAppearanceStore store_;
-    ShellAppearance active_, candidate_;
+    ShellAppearance active_, candidate_, draft_;
     ShellTheme theme_, candidate_theme_;
     std::vector<ThemeInfo> choices_;
     std::string message_, error_;

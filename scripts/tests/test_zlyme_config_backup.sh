@@ -140,8 +140,10 @@ if sh "$TOOL" stage-restore >/dev/null 2>&1; then
 fi
 
 # The live-restore bypass cannot apply to the real configuration directory.
-if ZLYME_CONFIG_ROOT=/storage/.config ZLYME_RESTORE_ALLOW_LIVE=1 sh "$TOOL" commit-restore >/dev/null 2>&1; then
+if ZLYME_CONFIG_ROOT=/storage/.config ZLYME_RESTORE_ALLOW_LIVE=1 sh "$TOOL" commit-restore >"$work/live.out" 2>"$work/live.err"; then
 	fail "live restore bypass was accepted for /storage/.config"
 fi
+grep -q 'live restore bypass is refused for /storage/.config' "$work/live.err" ||
+	fail "live restore refusal did not name the real configuration directory ($(cat "$work/live.err"))"
 
 echo "config-backup ok"

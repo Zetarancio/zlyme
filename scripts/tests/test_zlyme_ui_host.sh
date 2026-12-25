@@ -301,10 +301,12 @@ wait screen=settings focus=rail
 pad right
 pad confirm
 wait screen=appearance
+pad right
 pad confirm
 wait theme=harbor
 shot $visual_dir/feature-harbor.png
 boxes $visual_dir/feature-harbor.boxes
+pad right
 pad confirm
 wait theme=tide
 shot $visual_dir/feature-tide.png
@@ -2068,6 +2070,9 @@ if [ "$1" = adjust ]; then
 	if [ -f "$0.fail" ]; then
 		exit 1
 	fi
+	exit 0
+fi
+if [ "$1" = unblank ] || [ "$1" = blank ]; then
 	exit 0
 fi
 exit 1
@@ -3932,6 +3937,9 @@ if [ "$1" = adjust ]; then
 	[ "$cur" -lt 0 ] && cur=0
 	[ "$cur" -gt 10 ] && cur=10
 	printf '%s\n' "$cur" > "$store"
+	exit 0
+fi
+if [ "$1" = unblank ] || [ "$1" = blank ]; then
 	exit 0
 fi
 exit 1

@@ -460,7 +460,7 @@ key down
 key confirm
 wait screen=music music=library
 shot $stage/accelerated/music-root.png
-shot $stage/accelerated/music-folder.png
+shot $stage/accelerated/music-folder-selected.png
 key down
 key confirm
 wait music=playing
@@ -505,7 +505,7 @@ require_png "$stage/accelerated/zcrapegoat-config.png"
 require_png "$stage/accelerated/zcrapegoat-review.png"
 require_png "$stage/accelerated/zcrapegoat-running.png"
 require_png "$stage/accelerated/moonlight-settings.png"
-require_png "$stage/accelerated/music-folder.png"
+require_png "$stage/accelerated/music-folder-selected.png"
 require_png "$stage/accelerated/music-playing.png"
 require_png "$stage/accelerated/music-paused.png"
 require_png "$stage/accelerated/music-podcasts.png"

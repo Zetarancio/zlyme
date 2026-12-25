@@ -510,6 +510,8 @@ Preview retirement and persistence corrections, 2026-12-24. This does not close 
 
 CI checker split, 2026-12-24. This does not close 21H. Push Validation 51580508975 and PR Validation 51580522063 failed on `f724469b` because the configuration checker compiled RmlUi-dependent Appearance sources. Appearance persistence and theme identifier validation now compile without RmlUi. These host results are not Flip acceptance.
 
+Host visual and fixture corrections, 2026-12-25. This does not close 21H. Appearance uses the inline Settings row. The search keyboard stays inside the 640×480 panel. Moonlight stream settings select the first row. Overlays preview selects only the install action. The target archive fixture no longer bypasses the running-frontend guard. Corrective screenshots are host evidence, not Flip acceptance. Entering a Music folder from the native page left the helper list empty in the host fixture; playback from the root-listed track worked.
+
 ## Consolidation before further screen expansion
 
 The maintainer authorizes an earlier development cutover within Phase 21. Follow engineering principle 27 (expand, migrate, contract). This changes the sequencing, not the acceptance bar or published firmware. The current development baseline and released main are distinct. Architecture and Maintenance reconciliation is accepted. Continue the bounded runtime extraction before new features or broad refactoring; maintain current-document ownership as the source changes. The earlier discovery and implementation records describe their recorded checkpoints, not the remaining sequence.

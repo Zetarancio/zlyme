@@ -566,7 +566,7 @@ std::string MoonlightPanel::host_state() const {
     if (mode_ == Mode::Apps)
         return apps_.empty() ? "apps-empty" : "apps";
     if (mode_ == Mode::Settings)
-        return "settings";
+        return ready_ ? "settings" : "pending";
     if (mode_ == Mode::ForgetAsk)
         return "forget";
     if (!ready_)
