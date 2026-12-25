@@ -78,6 +78,8 @@ bool AppearancePanel::input(Action action, const std::function<void()>& wake) {
         return true;
     }
     if (action == Action::Back) {
+        if (thread_.joinable())
+            return true;
         if (draft_.theme_id != active_.theme_id || draft_.font != active_.font || draft_.weight != active_.weight ||
             draft_.palette != active_.palette || draft_.show_recents != active_.show_recents ||
             draft_.folder_backgrounds != active_.folder_backgrounds || draft_.prompts != active_.prompts ||
@@ -209,7 +211,7 @@ void AppearancePanel::paint(Rml::Element& body) const {
         fallback = "DejaVu Sans";
     if (fallback.empty() && active_.font == AppearanceFont::DejaVu && !dejavu_ && atkinson_)
         fallback = "Atkinson Hyperlegible";
-    apply_shell_appearance(body, draft_.theme_id.empty() ? active_ : draft_, theme_, loader_.default_theme(), fallback);
+    apply_shell_appearance(body, active_, theme_, loader_.default_theme(), fallback);
 }
 
 std::string AppearancePanel::markup() const {
