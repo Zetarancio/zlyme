@@ -9,9 +9,10 @@ fail() {
 	exit 1
 }
 
-SEED=$ROOT/package/system/nextui/zlyme/zlyme-stock-seed
-SYNC=$ROOT/package/system/nextui/zlyme/zlyme-core-sync
-RA=$ROOT/package/system/nextui/zlyme/ra-run.sh
+SEED=$ROOT/package/system/zlyme-session/zlyme-stock-seed
+SYNC=$ROOT/package/system/zlyme-session/zlyme-core-sync
+RA=$ROOT/package/system/zlyme-session/ra-run.sh
+export ZLYME_RA_POLICY=$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-ra-policy
 CLEAN=$ROOT/package/system/nextui/zlyme/zlyme-game-cleanup.sh
 STOCK=$ROOT/board/my355/fsoverlay/usr/share/zlyme/retroarch/retroarch.cfg
 FLY=$ROOT/board/my355/fsoverlay/usr/share/zlyme/emu-defaults/flycast/emu.cfg
@@ -40,14 +41,14 @@ if grep -q 'settle_user_cfg\|cfg_replace\|zlyme-ra-cores' "$RA"; then
 	fail "ra-run still migrates a configuration or builds a core view"
 fi
 if grep -q 'fly_ensure_resume\|maple_sdl_joystick' \
-	"$ROOT/package/system/nextui/paks/Emus/DC.pak/launch.sh"; then
+	"$ROOT/package/system/zlyme-emu-paks/paks/Emus/DC.pak/launch.sh"; then
 	fail "Flycast still rewrites an existing configuration"
 fi
 grep -q '^Dreamcast.AutoSaveState = yes$' "$FLY" || fail "flycast stock missed auto save"
 grep -q '^Dreamcast.AutoLoadState = yes$' "$FLY" || fail "flycast stock missed auto load"
 for launcher in \
-	"$ROOT/package/system/nextui/paks/Emus/FBNEO.pak/launch.sh" \
-	"$ROOT/package/system/nextui/paks/Emus/MAME.pak/launch.sh" \
+	"$ROOT/package/system/zlyme-emu-paks/paks/Emus/FBNEO.pak/launch.sh" \
+	"$ROOT/package/system/zlyme-emu-paks/paks/Emus/MAME.pak/launch.sh" \
 	"$ROOT/package/system/nextui/nextui.mk"
 do
 	if grep -q 'zlyme-arcade-stage' "$launcher"; then

@@ -112,6 +112,51 @@ int main(void)
 	}
 
 	{
+		char cfgdir[] = "/tmp/zlyme-prefs-canon-XXXXXX";
+		char legdir[] = "/tmp/zlyme-prefs-legacy-XXXXXX";
+		char canon[512];
+		char legacy[512];
+
+		if (!mkdtemp(cfgdir) || !mkdtemp(legdir))
+			return 1;
+		snprintf(canon, sizeof(canon), "%s/zlyme-prefs.txt", cfgdir);
+		snprintf(legacy, sizeof(legacy), "%s/zlyme-prefs.txt", legdir);
+		unsetenv("ZLYME_PREFS_FILE");
+		setenv("ZLYME_CFG", cfgdir, 1);
+		setenv("SHARED_USERDATA_PATH", legdir, 1);
+		prefsSet("rom", "GB", "native.gb", "play", "gambatte");
+		expect(contains(canon, "native.gb"), "a new preference was not the OS file");
+		expect(!contains(legacy, "native.gb"), "a new preference also wrote the legacy file");
+		unlink(canon);
+		f = fopen(legacy, "w");
+		if (!f)
+			return 1;
+		fputs("rom\tGB\told.gb\tidle\tfceumm\n", f);
+		if (fclose(f) != 0)
+			return 1;
+		prefsGetExact("rom", "GB", "old.gb", gov, sizeof(gov), emu, sizeof(emu));
+		expect(strcmp(emu, "fceumm") == 0, "an existing legacy file was ignored");
+		prefsSet("rom", "GB", "old.gb", "smart", "fceumm");
+		expect(contains(legacy, "smart"), "the legacy file was not the writer");
+		expect(!contains(canon, "old.gb"), "writing the legacy file created a second database");
+		f = fopen(canon, "w");
+		if (!f)
+			return 1;
+		fputs("rom\tGB\told.gb\tplay\tgambatte\n", f);
+		if (fclose(f) != 0)
+			return 1;
+		prefsGetExact("rom", "GB", "old.gb", gov, sizeof(gov), emu, sizeof(emu));
+		expect(strcmp(gov, "play") == 0, "the OS file lost to the legacy file");
+		unlink(canon);
+		unlink(legacy);
+		rmdir(cfgdir);
+		rmdir(legdir);
+		setenv("ZLYME_PREFS_FILE", path, 1);
+		unsetenv("ZLYME_CFG");
+		unsetenv("SHARED_USERDATA_PATH");
+	}
+
+	{
 		FILE *big;
 		int i;
 		char line[64];

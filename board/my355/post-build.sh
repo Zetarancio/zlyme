@@ -19,6 +19,13 @@ br2_selected() {
 	grep -qx "${sym}=y" "${BR2_CONFIG}"
 }
 
+# Opt-in development flags must fail closed (unselected) when BR2_CONFIG is absent.
+br2_explicitly_selected() {
+	local sym=$1
+	[ -n "${BR2_CONFIG:-}" ] && [ -f "${BR2_CONFIG}" ] || return 1
+	grep -qx "${sym}=y" "${BR2_CONFIG}"
+}
+
 chmod_if() {
 	local f
 	for f in "$@"; do
@@ -59,7 +66,8 @@ fi
 
 if [ -e "${TARGET_DIR}/usr/bin/nextui.elf" ]; then
 	for b in usr/bin/minui.elf usr/lib/libmsettings.so \
-		usr/sbin/nextui-session usr/share/nextui/res/assets@2x.png \
+		usr/sbin/zlyme-session usr/sbin/nextui-session \
+		usr/share/nextui/res/assets@2x.png \
 		usr/share/nextui/res/font1.ttf; do
 		[ -e "${TARGET_DIR}/${b}" ] || note "${b} is missing"
 	done
@@ -211,21 +219,14 @@ fi
 # first_run path.
 # Keep PRETTY_NAME so About → OS stays the Buildroot string.
 pm_short_version() {
-	local root="" zver="" verfile=""
+	local root="" zver=""
 	root="${BR2_EXTERNAL_ZLYME_PATH:-}"
 	if [ -z "$root" ]; then
 		root=$(cd "$(dirname "$0")/../.." && pwd)
 	fi
-	verfile="${root}/ZLYME_VERSION"
-	if [ ! -f "$verfile" ]; then
-		echo "post-build: ${verfile} is missing" >&2
-		return 1
-	fi
-	zver=$(tr -d ' \t\r\n' < "$verfile")
-	if [ -z "$zver" ]; then
-		echo "post-build: ZLYME_VERSION is empty" >&2
-		return 1
-	fi
+	# shellcheck disable=SC1091
+	. "$(cd "$(dirname "$0")" && pwd)/image-version.sh"
+	zver=$(zlyme_image_version "$root") || return 1
 	# The NextUI package install date is not the OS image date.
 	# This string uses the date from this build.sh invocation.
 	# shellcheck disable=SC1091
@@ -403,12 +404,37 @@ rm -f "${TARGET_DIR}/usr/share/zlyme/retroarch/rgui-theme.cfg"
 # nextui.mk hashes the PAK tree when calibrate.elf is installed.
 # Target finalize strips that ELF afterward, so recompute the stamp
 # from the binaries that actually ship.
-if br2_selected BR2_PACKAGE_NEXTUI; then
+# Native-only and dev-coexistence images name zlyme-ui here. The product
+# image selects NextUI and must not keep stale frontend or coexist markers.
+_frontend_marker="${TARGET_DIR}/usr/share/zlyme/frontend"
+_coexist_marker="${TARGET_DIR}/usr/share/zlyme/coexist-dev"
+if br2_explicitly_selected BR2_ZLYME_DEV_COEXIST_ZLYME_UI; then
+	if ! br2_selected BR2_PACKAGE_NEXTUI || ! br2_selected BR2_PACKAGE_ZLYME_UI; then
+		note "BR2_ZLYME_DEV_COEXIST_ZLYME_UI requires both NEXTUI and ZLYME_UI"
+	else
+		mkdir -p "${TARGET_DIR}/usr/share/zlyme"
+		printf '%s\n' 'name=zlyme-ui' > "${_frontend_marker}"
+		printf '%s\n' 'mode=dev-coexist-zlyme-ui' > "${_coexist_marker}"
+	fi
+elif br2_selected BR2_PACKAGE_NEXTUI || ! br2_selected BR2_PACKAGE_ZLYME_UI; then
+	rm -f "${_frontend_marker}" "${_coexist_marker}"
+else
+	mkdir -p "${TARGET_DIR}/usr/share/zlyme"
+	printf '%s\n' 'name=zlyme-ui' > "${_frontend_marker}"
+	rm -f "${_coexist_marker}"
+fi
+
+if br2_selected BR2_PACKAGE_ZLYME_SESSION; then
 	paks_ver="$(cd "$(dirname "$0")/../../package/system/nextui" && pwd)/paks-version.sh"
 	sh "$paks_ver" \
 		"${TARGET_DIR}/usr/share/nextui/paks" \
 		"${TARGET_DIR}/usr/share/nextui/paks-version.txt"
-	core_sync="$(cd "$(dirname "$0")/../../package/system/nextui/zlyme" && pwd)/zlyme-core-sync"
+fi
+# zlyme-core-sync belongs to zlyme-session. The stamp is the shipped
+# core set, not a NextUI pak version. The minimal image selects neither
+# this package nor the libretro cores.
+if br2_selected BR2_PACKAGE_ZLYME_SESSION; then
+	core_sync="$(cd "$(dirname "$0")/../../package/system/zlyme-session" && pwd)/zlyme-core-sync"
 	if [ -d "${TARGET_DIR}/usr/lib/libretro" ]; then
 		sh "$core_sync" stamp \
 			"${TARGET_DIR}/usr/lib/libretro" \

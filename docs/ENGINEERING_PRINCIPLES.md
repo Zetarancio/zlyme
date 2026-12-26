@@ -157,7 +157,10 @@ Examples:
 - NextUI platform name;
 - update prefix;
 - DTB name;
-- patch ordering.
+- patch ordering;
+- a native UI length. The stylesheet owns the size. Application code owns the value shown there, not a second copy of the width or the position.
+
+A parent container places its children. Prefer normal flow, flexible layout, and a size relative to that parent. Absolute positioning is for an overlay, background artwork, or an element anchored to its containing box. The production logical composition stays 640×480 until a later display gate, and one future scale belongs to the renderer. Do not also scale the document.
 
 Duplication is acceptable for assertions that deliberately verify another source.
 
@@ -374,4 +377,16 @@ For hardware-facing work, test the contract:
 
 A feature is not supported merely because it builds.
 
-A regression test stays when it can fail for a distinct reason. The same safety-critical behavior may be checked again at a different layer or failure boundary. Prefer a small, deterministic, isolated check, and keep a device, a network, or a clock out of a host test unless the contract requires it. A hardware or recovery check stays manual when CI would need a device, a destructive path, or a result that is not deterministic. Do not add a test that fails only for a reason an existing test already catches, or whose only failure is a wording preference. Keep the test in proportion to the behavior it protects. Deleting one is a behavior change. The evidence required first is in [Regression checks](AUDITING.md#regression-checks).
+The requirement comes before the test. A maintainer-approved behavior, the architecture, and the hardware contract decide what the software does. An existing test is a regression guard. It is not a requirement by itself. A test may be written first when it states that requirement. It is not a reason to keep an obsolete store, helper, or environment variable, or to add a production branch that only a fixture uses. When a regression assertion changes, the requirement it protected stays covered, including a meaningful negative case. A host test, a compilation, and acceptance on the Miyoo Flip are different evidence.
+
+A regression test stays when it can fail for a distinct reason. The same safety-critical behavior may be checked again at a different layer or failure boundary. Prefer a small, deterministic, isolated check, and keep a device, a network, or a clock out of a host test unless the contract requires it. A hardware or recovery check stays manual when CI would need a device, a destructive path, or a result that is not deterministic. Do not add a test that fails only for a reason an existing test already catches, or whose only failure is a wording preference. Keep the test in proportion to the behavior it protects. Deleting one is a behavior change. A deliberate interface change keeps a meaningful negative test: the test is updated to the new contract and still fails when that contract is broken. A failing test is not a reason to weaken the contract it protects. The evidence required first is in [Regression checks](AUDITING.md#regression-checks).
+
+## 27. Make replacements incremental, then contract the old system
+
+Use [Branch by Abstraction](https://martinfowler.com/bliki/BranchByAbstraction.html) (Martin Fowler) and [Parallel Change](https://martinfowler.com/bliki/ParallelChange.html) (Danilo Sato) for substantial replacements. Adapt these patterns to the product rather than introduce an abstraction solely to follow a pattern.
+
+- **Expand:** identify the actual consumers, persistent state and runtime owners. Establish the smallest common contract, move shared behavior into one owner, and prove a complete minimal path through the replacement.
+- **Migrate:** switch consumers in independently testable steps. Keep one authoritative writer for each state. Give transitional adapters an explicit owner, consumer, acceptance gate and removal condition. Keep a recoverable, pinned source baseline instead of maintaining two indefinitely diverging implementations.
+- **Contract:** as soon as the replacement satisfies the required contracts of the development baseline and no live consumer needs the old implementation, remove obsolete implementation, adapters, tests and current documentation. Preserve shared regressions, necessary migration readers and fixtures, licenses, provenance and indispensable evidence. Apply principle 22 and WRITING; do not make a passing obsolete test a reason to keep an obsolete interface.
+
+Separate development cutover from production cutover when the released system is independently recoverable and the new development tree can build, run and be tested in isolation. Full feature parity need not precede development cutover; required data integrity, recovery, resource ownership and applicable hardware gates do. Keep the product release and device-install authorization separate. Do not equate an archived source ref with rollback of migrated user data. Plan the contraction at the start of the migration, and update the current contract when ownership changes, not at the end of the project.

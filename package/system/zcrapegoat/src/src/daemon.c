@@ -12,6 +12,8 @@
 #include "systems.h"
 #include "cJSON.h"
 
+#include <openssl/sha.h>
+
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -185,84 +187,263 @@ static int serialize_queue(const char *path, const queue_item *items, int count)
     return 0;
 }
 
+static int copy_bounded(char *dst, size_t dst_len, const char *src) {
+    size_t n;
+    if (!dst || dst_len == 0)
+        return -1;
+    if (!src) {
+        dst[0] = '\0';
+        return 0;
+    }
+    n = strlen(src);
+    if (n >= dst_len)
+        return -1;
+    memcpy(dst, src, n + 1);
+    return 0;
+}
+
+static int known_status(const char *text) {
+    return text &&
+           (strcmp(text, "idle") == 0 || strcmp(text, "searching") == 0 ||
+            strcmp(text, "downloading") == 0 || strcmp(text, "cloning") == 0 ||
+            strcmp(text, "matching") == 0 || strcmp(text, "done") == 0 ||
+            strcmp(text, "not_found") == 0 || strcmp(text, "error") == 0 ||
+            strcmp(text, "skipped") == 0);
+}
+
+static int decode_queue_item(cJSON *obj, queue_item *it) {
+    cJSON *v;
+    const char *type_text;
+    const char *status_text;
+    bool invalid_cheat_dir = false;
+
+    if (!cJSON_IsObject(obj) || !it)
+        return -1;
+    memset(it, 0, sizeof(*it));
+    v = cJSON_GetObjectItem(obj, "type");
+    type_text = (v && cJSON_IsString(v)) ? v->valuestring : NULL;
+    v = cJSON_GetObjectItem(obj, "status");
+    status_text = (v && cJSON_IsString(v)) ? v->valuestring : NULL;
+    v = cJSON_GetObjectItem(obj, "rom_path");
+    if (!type_text || !status_text || !known_status(status_text) ||
+        (strcmp(type_text, "artwork") != 0 && strcmp(type_text, "cheat") != 0 &&
+         strcmp(type_text, "manual") != 0) ||
+        !v || !cJSON_IsString(v) || !v->valuestring[0] ||
+        copy_bounded(it->rom_path, sizeof(it->rom_path), v->valuestring) != 0)
+        return -1;
+    it->type = str_to_type(type_text);
+    it->status = str_to_status(status_text);
+    if ((v = cJSON_GetObjectItem(obj, "id")) && cJSON_IsNumber(v) &&
+        v->valuedouble >= 0 && v->valuedouble <= 4294967295.0)
+        it->id = (uint32_t)v->valuedouble;
+    if ((v = cJSON_GetObjectItem(obj, "rom_display"))) {
+        if (!cJSON_IsString(v) || copy_bounded(it->rom_display, sizeof(it->rom_display), v->valuestring) != 0)
+            return -1;
+    }
+    if ((v = cJSON_GetObjectItem(obj, "system_tag"))) {
+        if (!cJSON_IsString(v) || copy_bounded(it->system_tag, sizeof(it->system_tag), v->valuestring) != 0)
+            return -1;
+    }
+    if ((v = cJSON_GetObjectItem(obj, "system_display"))) {
+        if (!cJSON_IsString(v) ||
+            copy_bounded(it->system_display, sizeof(it->system_display), v->valuestring) != 0)
+            return -1;
+    }
+    if ((v = cJSON_GetObjectItem(obj, "console_path"))) {
+        if (!cJSON_IsString(v) || copy_bounded(it->console_path, sizeof(it->console_path), v->valuestring) != 0)
+            return -1;
+    }
+    if ((v = cJSON_GetObjectItem(obj, "system_id"))) {
+        if (!cJSON_IsNumber(v) || v->valuedouble < -1 || v->valuedouble > 100000)
+            return -1;
+        it->system_id = (int)v->valuedouble;
+    }
+    if ((v = cJSON_GetObjectItem(obj, "cheat_dir"))) {
+        invalid_cheat_dir = !cJSON_IsString(v) ||
+                            (v->valuestring[0] && !systems_valid_provider_dir(v->valuestring));
+        if (!invalid_cheat_dir &&
+            copy_bounded(it->cheat_dir, sizeof(it->cheat_dir), v->valuestring) != 0)
+            return -1;
+    }
+    if ((v = cJSON_GetObjectItem(obj, "error_msg"))) {
+        if (!cJSON_IsString(v) || copy_bounded(it->error_msg, sizeof(it->error_msg), v->valuestring) != 0)
+            return -1;
+    }
+    if ((v = cJSON_GetObjectItem(obj, "force")) && cJSON_IsBool(v))
+        it->force = cJSON_IsTrue(v);
+    if (it->type == QUEUE_TYPE_CHEAT && invalid_cheat_dir) {
+        it->status = QUEUE_ERROR;
+        snprintf(it->error_msg, sizeof(it->error_msg), "Saved cheat database name is invalid");
+    }
+    return 0;
+}
+
+static int decode_queue_array(cJSON *arr, queue_item *out, int max_items) {
+    int n;
+    if (!arr || !cJSON_IsArray(arr) || !out || max_items <= 0)
+        return -1;
+    n = cJSON_GetArraySize(arr);
+    if (n > max_items)
+        return -1;
+    for (int i = 0; i < n; i++) {
+        if (decode_queue_item(cJSON_GetArrayItem(arr, i), &out[i]) != 0)
+            return -1;
+    }
+    return n;
+}
+
 static int deserialize_queue(const char *path, queue_item *out, int max_items) {
     FILE *f = fopen(path, "rb");
-    if (!f) return 0;
+    long fsize;
+    char *data;
+    size_t bytes_read;
+    cJSON *arr;
+    int n;
 
-    fseek(f, 0, SEEK_END);
-    long fsize = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    if (fsize <= 0) { fclose(f); return 0; }
-
-    char *data = malloc((size_t)fsize + 1);
-    if (!data) { fclose(f); return 0; }
-    size_t bytes_read = fread(data, 1, (size_t)fsize, f);
+    if (!f)
+        return 0;
+    if (fseek(f, 0, SEEK_END) != 0) {
+        fclose(f);
+        return 0;
+    }
+    fsize = ftell(f);
+    if (fsize <= 0 || fsize > 8 * 1024 * 1024 || fseek(f, 0, SEEK_SET) != 0) {
+        fclose(f);
+        return 0;
+    }
+    data = malloc((size_t)fsize + 1);
+    if (!data) {
+        fclose(f);
+        return 0;
+    }
+    bytes_read = fread(data, 1, (size_t)fsize, f);
     fclose(f);
     if (bytes_read != (size_t)fsize) {
         free(data);
         return 0;
     }
     data[bytes_read] = '\0';
-
-    cJSON *arr = cJSON_Parse(data);
+    arr = cJSON_Parse(data);
     free(data);
-    if (!arr || !cJSON_IsArray(arr)) {
-        cJSON_Delete(arr);
-        return 0;
-    }
-
-    int n = cJSON_GetArraySize(arr);
-    if (n > max_items) n = max_items;
-
-    for (int i = 0; i < n; i++) {
-        cJSON *obj = cJSON_GetArrayItem(arr, i);
-        queue_item *it = &out[i];
-        memset(it, 0, sizeof(*it));
-
-        cJSON *v;
-        if ((v = cJSON_GetObjectItem(obj, "id")) && cJSON_IsNumber(v))
-            it->id = (uint32_t)v->valuedouble;
-        if ((v = cJSON_GetObjectItem(obj, "type")) && cJSON_IsString(v))
-            it->type = str_to_type(v->valuestring);
-        if ((v = cJSON_GetObjectItem(obj, "rom_display")) && cJSON_IsString(v))
-            snprintf(it->rom_display, sizeof(it->rom_display), "%s", v->valuestring);
-        if ((v = cJSON_GetObjectItem(obj, "rom_path")) && cJSON_IsString(v))
-            snprintf(it->rom_path, sizeof(it->rom_path), "%s", v->valuestring);
-        if ((v = cJSON_GetObjectItem(obj, "system_tag")) && cJSON_IsString(v))
-            snprintf(it->system_tag, sizeof(it->system_tag), "%s", v->valuestring);
-        if ((v = cJSON_GetObjectItem(obj, "system_display")) && cJSON_IsString(v))
-            snprintf(it->system_display, sizeof(it->system_display), "%s", v->valuestring);
-        if ((v = cJSON_GetObjectItem(obj, "console_path")) && cJSON_IsString(v))
-            snprintf(it->console_path, sizeof(it->console_path), "%s", v->valuestring);
-        if ((v = cJSON_GetObjectItem(obj, "system_id")) && cJSON_IsNumber(v))
-            it->system_id = (int)v->valuedouble;
-        bool invalid_cheat_dir = false;
-        if ((v = cJSON_GetObjectItem(obj, "cheat_dir"))) {
-            invalid_cheat_dir = !cJSON_IsString(v)
-                || (v->valuestring[0] && !systems_valid_provider_dir(v->valuestring));
-            if (!invalid_cheat_dir)
-                snprintf(it->cheat_dir, sizeof(it->cheat_dir), "%s", v->valuestring);
-        }
-        if ((v = cJSON_GetObjectItem(obj, "status")) && cJSON_IsString(v))
-            it->status = str_to_status(v->valuestring);
-        if ((v = cJSON_GetObjectItem(obj, "error_msg")) && cJSON_IsString(v))
-            snprintf(it->error_msg, sizeof(it->error_msg), "%s", v->valuestring);
-        if ((v = cJSON_GetObjectItem(obj, "force")) && cJSON_IsBool(v))
-            it->force = cJSON_IsTrue(v);
-        if (it->type == QUEUE_TYPE_CHEAT && invalid_cheat_dir) {
-            it->status = QUEUE_ERROR;
-            snprintf(it->error_msg, sizeof(it->error_msg),
-                     "Saved cheat database name is invalid");
-        }
-    }
-
+    n = decode_queue_array(arr, out, max_items);
     cJSON_Delete(arr);
-    return n;
+    return n < 0 ? 0 : n;
 }
 
 /* ── Settings serialization (daemon-specific path) ───────── */
 
 /* ── Detection ───────────────────────────────────────────── */
+
+static bool daemon_pid_is_daemon(pid_t pid) {
+    char path[64];
+    char buf[256];
+    int fd;
+    ssize_t n;
+
+    snprintf(path, sizeof(path), "/proc/%d/cmdline", (int)pid);
+    fd = open(path, O_RDONLY);
+    if (fd < 0)
+        return false;
+    n = read(fd, buf, sizeof(buf) - 1);
+    close(fd);
+    if (n <= 0)
+        return false;
+    buf[n] = '\0';
+    for (ssize_t i = 0; i < n; i++) {
+        if (buf[i] == '\0')
+            buf[i] = ' ';
+    }
+    return strstr(buf, "--daemon") != NULL;
+}
+
+daemon_owner daemon_probe_owner(void) {
+    char lock_path[PATH_MAX];
+    char pid_path[PATH_MAX];
+    int lock_fd;
+    FILE *f;
+    pid_t pid = 0;
+
+    daemon_lock_path(lock_path, sizeof(lock_path));
+    lock_fd = open(lock_path, O_RDWR);
+    if (lock_fd >= 0) {
+        if (flock(lock_fd, LOCK_SH | LOCK_NB) == 0) {
+            flock(lock_fd, LOCK_UN);
+            close(lock_fd);
+            return DAEMON_OWNER_IDLE;
+        }
+        close(lock_fd);
+    }
+
+    daemon_pid_path(pid_path, sizeof(pid_path));
+    f = fopen(pid_path, "r");
+    if (!f)
+        return lock_fd < 0 ? DAEMON_OWNER_IDLE : DAEMON_OWNER_STALE;
+    if (fscanf(f, "%d", &pid) != 1 || pid <= 0) {
+        fclose(f);
+        return DAEMON_OWNER_STALE;
+    }
+    fclose(f);
+    if (kill(pid, 0) != 0 && errno != EPERM)
+        return DAEMON_OWNER_STALE;
+    if (!daemon_pid_is_daemon(pid))
+        return DAEMON_OWNER_STALE;
+    return DAEMON_OWNER_RUNNING;
+}
+
+int daemon_op_lock(void) {
+    char dir[PATH_MAX];
+    char path[PATH_MAX];
+    int fd;
+
+    daemon_dir(dir, sizeof(dir));
+    mkdirs(dir);
+    snprintf(path, sizeof(path), "%s/daemon.op", dir);
+    fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+    if (fd < 0)
+        return -1;
+    if (flock(fd, LOCK_EX) != 0) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+void daemon_op_unlock(int fd) {
+    if (fd < 0)
+        return;
+    flock(fd, LOCK_UN);
+    close(fd);
+}
+
+static char g_inspect_identity[65];
+
+const char *daemon_inspect_identity(void) {
+    return g_inspect_identity;
+}
+
+int daemon_queue_identity(char *out, size_t out_len) {
+    char path[PATH_MAX];
+    unsigned char digest[SHA256_DIGEST_LENGTH];
+    FILE *f;
+    unsigned char buf[4096];
+    size_t n;
+    SHA256_CTX ctx;
+
+    if (!out || out_len < SHA256_DIGEST_LENGTH * 2 + 1)
+        return -1;
+    daemon_queue_path(path, sizeof(path));
+    f = fopen(path, "rb");
+    if (!f)
+        return -1;
+    SHA256_Init(&ctx);
+    while ((n = fread(buf, 1, sizeof(buf), f)) > 0)
+        SHA256_Update(&ctx, buf, n);
+    fclose(f);
+    SHA256_Final(digest, &ctx);
+    for (int i = 0; i < SHA256_DIGEST_LENGTH; i++)
+        snprintf(out + i * 2, 3, "%02x", digest[i]);
+    return 0;
+}
 
 bool daemon_is_running(void) {
     char pid_path[PATH_MAX];
@@ -289,6 +470,299 @@ bool daemon_is_running(void) {
 }
 
 /* ── State I/O ───────────────────────────────────────────── */
+
+static void daemon_volume_path(char *buf, size_t len) {
+    char dir[PATH_MAX];
+    daemon_dir(dir, sizeof(dir));
+    snprintf(buf, len, "%s/queue.volume", dir);
+}
+
+int daemon_store_volume(const char *library, const char *volume) {
+    char path[PATH_MAX];
+    char tmp[PATH_MAX];
+    FILE *f;
+    int fd;
+    if (!library || !volume || !zlyme_volume_durable(volume))
+        return -1;
+    daemon_volume_path(path, sizeof(path));
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    f = fopen(tmp, "w");
+    if (!f)
+        return -1;
+    if (fprintf(f, "%s\t%s\n", library, volume) < 0) {
+        fclose(f);
+        unlink(tmp);
+        return -1;
+    }
+    fflush(f);
+    fd = fileno(f);
+    if (fsync(fd) != 0 || fclose(f) != 0) {
+        unlink(tmp);
+        return -1;
+    }
+    if (rename(tmp, path) != 0) {
+        unlink(tmp);
+        return -1;
+    }
+    return 0;
+}
+
+static char g_session_library[PATH_MAX];
+static char g_session_volume[128];
+static int g_session_bound;
+
+int daemon_bind_path_volume(const char *rom_path) {
+    const char *library = zlyme_library_of(rom_path);
+    char live[128];
+    char stored_lib[PATH_MAX];
+    char stored[128];
+    if (!library || !library[0] || zlyme_library_volume(library, live, sizeof(live)) != 0)
+        return -1;
+    if (g_session_bound)
+        return strcmp(g_session_library, library) == 0 && strcmp(g_session_volume, live) == 0 ? 0 : -1;
+    if (daemon_read_volume(stored_lib, sizeof(stored_lib), stored, sizeof(stored)) == 0) {
+        if (strcmp(stored_lib, library) == 0 && strcmp(stored, live) == 0)
+            return 0;
+        {
+            queue_item *items = calloc(QUEUE_MAX_ITEMS, sizeof(*items));
+            queue_stats stats;
+            queue_snap_state snap;
+            if (!items)
+                return -1;
+            snap = daemon_inspect_queue(items, QUEUE_MAX_ITEMS, &stats, NULL);
+            free(items);
+            if (snap == QUEUE_SNAP_OK && stats.pending > 0)
+                return -1;
+        }
+    }
+    return daemon_store_volume(library, live);
+}
+
+int daemon_bind_session_volume(void) {
+    if (g_session_bound)
+        return 0;
+    if (daemon_read_volume(g_session_library, sizeof(g_session_library),
+                           g_session_volume, sizeof(g_session_volume)) != 0)
+        return -1;
+    g_session_bound = 1;
+    return 0;
+}
+
+int daemon_session_volume(char *volume, size_t volume_len) {
+    if (!g_session_bound || !volume || volume_len == 0)
+        return -1;
+    snprintf(volume, volume_len, "%s", g_session_volume);
+    return 0;
+}
+
+int daemon_committed_state_ok(void) {
+    char library[PATH_MAX];
+    char volume[128];
+    char identity[65];
+    if (daemon_read_volume(library, sizeof(library), volume, sizeof(volume)) != 0)
+        return 0;
+    if (daemon_queue_identity(identity, sizeof(identity)) != 0)
+        return 0;
+    return daemon_commit_matches(identity, volume);
+}
+
+int daemon_path_volume_ok(const char *rom_path) {
+    if (!g_session_bound && daemon_bind_session_volume() != 0)
+        return 0;
+    return zlyme_path_volume_matches(rom_path, g_session_volume);
+}
+
+int daemon_read_volume(char *library, size_t library_len, char *volume, size_t volume_len) {
+    char path[PATH_MAX];
+    char line[PATH_MAX + 128];
+    char *tab;
+    FILE *f;
+    daemon_volume_path(path, sizeof(path));
+    f = fopen(path, "r");
+    if (!f || !fgets(line, sizeof(line), f)) {
+        if (f)
+            fclose(f);
+        return -1;
+    }
+    fclose(f);
+    tab = strchr(line, '\t');
+    if (!tab)
+        return -1;
+    *tab = '\0';
+    snprintf(library, library_len, "%s", line);
+    snprintf(volume, volume_len, "%s", tab + 1);
+    {
+        size_t n = strlen(volume);
+        while (n > 0 && (volume[n - 1] == '\n' || volume[n - 1] == '\r'))
+            volume[--n] = '\0';
+    }
+    return zlyme_volume_durable(volume) ? 0 : -1;
+}
+
+static void daemon_commit_path(char *buf, size_t len) {
+    char dir[PATH_MAX];
+    daemon_dir(dir, sizeof(dir));
+    snprintf(buf, len, "%s/queue.commit", dir);
+}
+
+int daemon_publish_prepared(const queue_item *items, int count, const char *library, const char *volume) {
+    char commit[PATH_MAX];
+    char identity[65];
+    FILE *f;
+    daemon_commit_path(commit, sizeof(commit));
+    unlink(commit);
+    if (daemon_store_queue(items, count) != 0 || daemon_store_volume(library, volume) != 0)
+        return -1;
+    if (daemon_queue_identity(identity, sizeof(identity)) != 0)
+        return -1;
+    f = fopen(commit, "w");
+    if (!f)
+        return -1;
+    if (fprintf(f, "%s\t%s\n", identity, volume) < 0) {
+        fclose(f);
+        unlink(commit);
+        return -1;
+    }
+    if (fflush(f) != 0 || fsync(fileno(f)) != 0 || fclose(f) != 0) {
+        unlink(commit);
+        return -1;
+    }
+    return 0;
+}
+
+int daemon_commit_matches(const char *identity, const char *volume) {
+    char path[PATH_MAX];
+    char line[192];
+    char *tab;
+    FILE *f;
+    daemon_commit_path(path, sizeof(path));
+    f = fopen(path, "r");
+    if (!f || !fgets(line, sizeof(line), f)) {
+        if (f)
+            fclose(f);
+        return 0;
+    }
+    fclose(f);
+    tab = strchr(line, '\t');
+    if (!tab)
+        return 0;
+    *tab = '\0';
+    {
+        char *stored = tab + 1;
+        size_t n = strlen(stored);
+        while (n > 0 && (stored[n - 1] == '\n' || stored[n - 1] == '\r'))
+            stored[--n] = '\0';
+        return identity && volume && strcmp(line, identity) == 0 && strcmp(stored, volume) == 0;
+    }
+}
+
+int daemon_store_queue(const queue_item *items, int count) {
+    char dir[PATH_MAX];
+    char path[PATH_MAX];
+
+    daemon_dir(dir, sizeof(dir));
+    mkdirs(dir);
+    daemon_queue_path(path, sizeof(path));
+    return serialize_queue(path, items, count);
+}
+
+queue_snap_state daemon_inspect_queue(queue_item *out, int max_items, queue_stats *stats_out,
+                                      int *skipped_out) {
+    char path[PATH_MAX];
+    FILE *f;
+    long fsize;
+    char *data;
+    size_t bytes_read;
+    cJSON *arr;
+    int n;
+    int skipped = 0;
+
+    if (stats_out)
+        memset(stats_out, 0, sizeof(*stats_out));
+    if (skipped_out)
+        *skipped_out = 0;
+    daemon_queue_path(path, sizeof(path));
+    f = fopen(path, "rb");
+    if (!f)
+        return errno == ENOENT ? QUEUE_SNAP_ABSENT : QUEUE_SNAP_UNREADABLE;
+    if (fseek(f, 0, SEEK_END) != 0) {
+        fclose(f);
+        return QUEUE_SNAP_UNREADABLE;
+    }
+    fsize = ftell(f);
+    if (fsize < 0) {
+        fclose(f);
+        return QUEUE_SNAP_UNREADABLE;
+    }
+    if (fsize == 0) {
+        fclose(f);
+        return QUEUE_SNAP_MALFORMED;
+    }
+    if (fsize > 8 * 1024 * 1024) {
+        fclose(f);
+        return QUEUE_SNAP_OVERSIZED;
+    }
+    if (fseek(f, 0, SEEK_SET) != 0) {
+        fclose(f);
+        return QUEUE_SNAP_UNREADABLE;
+    }
+    data = malloc((size_t)fsize + 1);
+    if (!data) {
+        fclose(f);
+        return QUEUE_SNAP_UNREADABLE;
+    }
+    bytes_read = fread(data, 1, (size_t)fsize, f);
+    fclose(f);
+    if (bytes_read != (size_t)fsize) {
+        free(data);
+        return QUEUE_SNAP_UNREADABLE;
+    }
+    data[bytes_read] = '\0';
+    {
+        unsigned char digest[SHA256_DIGEST_LENGTH];
+        SHA256((const unsigned char *)data, bytes_read, digest);
+        for (int i = 0; i < SHA256_DIGEST_LENGTH; i++)
+            snprintf(g_inspect_identity + i * 2, 3, "%02x", digest[i]);
+    }
+    arr = cJSON_Parse(data);
+    free(data);
+    if (!arr || !cJSON_IsArray(arr)) {
+        cJSON_Delete(arr);
+        return QUEUE_SNAP_MALFORMED;
+    }
+    n = cJSON_GetArraySize(arr);
+    if (n > max_items) {
+        cJSON_Delete(arr);
+        return QUEUE_SNAP_OVERSIZED;
+    }
+    n = decode_queue_array(arr, out, max_items);
+    cJSON_Delete(arr);
+    if (n < 0)
+        return QUEUE_SNAP_MALFORMED;
+    if (stats_out) {
+        stats_out->total = n;
+        for (int i = 0; i < n; i++) {
+            switch (out[i].status) {
+            case QUEUE_DONE:
+                stats_out->done++;
+                break;
+            case QUEUE_NOT_FOUND:
+            case QUEUE_ERROR:
+                stats_out->failed++;
+                break;
+            case QUEUE_SKIPPED:
+                skipped++;
+                break;
+            default:
+                stats_out->pending++;
+                break;
+            }
+        }
+    }
+    if (skipped_out)
+        *skipped_out = skipped;
+    return n == 0 ? QUEUE_SNAP_EMPTY : QUEUE_SNAP_OK;
+}
 
 int daemon_read_queue(queue_item *out, int max_items, queue_stats *stats_out) {
     char path[PATH_MAX];
@@ -323,20 +797,35 @@ int daemon_read_queue(queue_item *out, int max_items, queue_stats *stats_out) {
 
 static bool daemon_write_command(const char *command) {
     char path[PATH_MAX];
-    daemon_control_path(path, sizeof(path));
-
+    char dir[PATH_MAX];
     char tmp[PATH_MAX];
-    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    int fd;
+    size_t len;
+    ssize_t wrote;
 
-    FILE *f = fopen(tmp, "w");
-    if (f) {
-        fputs(command, f);
-        fclose(f);
-        if (rename(tmp, path) == 0)
-            return true;
+    daemon_control_path(path, sizeof(path));
+    daemon_dir(dir, sizeof(dir));
+    mkdirs(dir);
+    snprintf(tmp, sizeof(tmp), "%s/daemon.control.XXXXXX", dir);
+    fd = mkstemp(tmp);
+    if (fd < 0)
+        return false;
+    len = strlen(command);
+    wrote = write(fd, command, len);
+    if (wrote != (ssize_t)len || fsync(fd) != 0) {
+        close(fd);
         unlink(tmp);
+        return false;
     }
-    return false;
+    if (close(fd) != 0) {
+        unlink(tmp);
+        return false;
+    }
+    if (rename(tmp, path) != 0) {
+        unlink(tmp);
+        return false;
+    }
+    return true;
 }
 
 bool daemon_request_stop(void) {
@@ -353,8 +842,7 @@ void daemon_cleanup(void) {
     daemon_pid_path(path, sizeof(path));
     unlink(path);
 
-    daemon_lock_path(path, sizeof(path));
-    unlink(path);
+    /* Keep daemon.lock. Unlinking it can split flock ownership across inodes. */
 
     daemon_queue_path(path, sizeof(path));
     /* Keep queue.json — the app reads final results from it */
@@ -366,14 +854,27 @@ void daemon_cleanup(void) {
     unlink(path);
 }
 
+void daemon_cleanup_ipc(void) {
+    char path[PATH_MAX];
+
+    daemon_pid_path(path, sizeof(path));
+    unlink(path);
+    daemon_control_path(path, sizeof(path));
+    unlink(path);
+    daemon_settings_path(path, sizeof(path));
+    unlink(path);
+}
+
 void daemon_cleanup_all(void) {
     char path[PATH_MAX];
 
     daemon_pid_path(path, sizeof(path));
     unlink(path);
-    daemon_lock_path(path, sizeof(path));
-    unlink(path);
     daemon_queue_path(path, sizeof(path));
+    unlink(path);
+    daemon_volume_path(path, sizeof(path));
+    unlink(path);
+    daemon_commit_path(path, sizeof(path));
     unlink(path);
     daemon_control_path(path, sizeof(path));
     unlink(path);
@@ -389,10 +890,30 @@ int daemon_launch(const queue_item *items, int count) {
     /* Serialize queue */
     char qpath[PATH_MAX];
     daemon_queue_path(qpath, sizeof(qpath));
+    if (daemon_probe_owner() != DAEMON_OWNER_IDLE)
+        return -1;
     if (serialize_queue(qpath, items, count) != 0)
         return -1;
+    {
+        char library[PATH_MAX];
+        char volume[128];
+        char identity[65];
+        char commit[PATH_MAX];
+        FILE *f;
+        if (daemon_read_volume(library, sizeof(library), volume, sizeof(volume)) != 0 ||
+            daemon_queue_identity(identity, sizeof(identity)) != 0)
+            return -1;
+        daemon_commit_path(commit, sizeof(commit));
+        f = fopen(commit, "w");
+        if (!f || fprintf(f, "%s\t%s\n", identity, volume) < 0) {
+            if (f)
+                fclose(f);
+            return -1;
+        }
+        fclose(f);
+    }
 
-    /* Remove any stale control command */
+    /* Remove a stale control command only while no daemon owns the queue. */
     char control_path[PATH_MAX];
     daemon_control_path(control_path, sizeof(control_path));
     unlink(control_path);
@@ -595,6 +1116,16 @@ int daemon_main(int ready_fd) {
     char qpath[PATH_MAX];
     daemon_queue_path(qpath, sizeof(qpath));
     int item_count = deserialize_queue(qpath, items, QUEUE_MAX_ITEMS);
+
+    if (daemon_bind_session_volume() != 0 || !daemon_committed_state_ok()) {
+        fprintf(stderr, "scrapegoat-daemon: committed queue state is not valid\n");
+        free(items);
+        systems_shutdown();
+        flock(lock_fd, LOCK_UN);
+        close(lock_fd);
+        daemon_report_ready(ready_fd, false);
+        return 1;
+    }
 
     if (item_count <= 0) {
         fprintf(stderr, "scrapegoat-daemon: no items to process\n");

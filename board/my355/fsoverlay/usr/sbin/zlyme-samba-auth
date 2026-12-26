@@ -445,11 +445,42 @@ cmd_set() {
 	printf '%s\n' "Samba password updated"
 }
 
+cmd_status() {
+	if [ ! -f "$store" ]; then
+		printf '%s\n' default
+		return 0
+	fi
+	# MD4(UTF-16LE("zlyme")). The hash is not printed.
+	nt=$(awk -F: '$1=="zlyme" { print toupper($4); n++ } END { if (n!=1) exit 1 }' "$store") || {
+		printf '%s\n' unavailable
+		return 0
+	}
+	case "$nt" in
+	????????????????????????????????) ;;
+	*)
+		printf '%s\n' unavailable
+		return 0
+		;;
+	esac
+	case "$nt" in
+	*[!0-9A-F]*)
+		printf '%s\n' unavailable
+		return 0
+		;;
+	esac
+	if [ "$nt" = 2FCB1348153EAC6843A3DF162CEFD64F ]; then
+		printf '%s\n' default
+	else
+		printf '%s\n' set
+	fi
+}
+
 case "${1:-}" in
 	prepare) cmd_prepare ;;
 	set) cmd_set ;;
+	status) cmd_status ;;
 	*)
-		printf '%s\n' "usage: zlyme-samba-auth {prepare|set}" >&2
+		printf '%s\n' "usage: zlyme-samba-auth {prepare|set|status}" >&2
 		exit 1
 		;;
 esac

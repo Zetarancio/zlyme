@@ -15,30 +15,54 @@ start() {
 		echo "NextUI: deferred (OTA)"
 		return 0
 	fi
-	if [ ! -x /usr/sbin/nextui-session ] && [ ! -x /usr/sbin/minui-session ]; then
-		echo "NextUI: missing"
+	# Same latch the session enforces. A restart must not be a bypass.
+	# Reboot clears /run, which is the recovery.
+	_latch=${ZLYME_PAK_CLEANUP_FAILED:-/run/zlyme/pak-cleanup-failed}
+	if [ -e "$_latch" ] || [ -L "$_latch" ]; then
+		echo "frontend session: pak cleanup unresolved"
 		return 0
 	fi
-	if pidof nextui-session >/dev/null 2>&1 || pidof minui-session >/dev/null 2>&1; then
-		echo "NextUI: already running"
+	_primary=${ZLYME_SESSION_BIN:-/usr/sbin/zlyme-session}
+	_compat=${ZLYME_NEXTUI_SESSION_BIN:-/usr/sbin/nextui-session}
+	_legacy=${ZLYME_MINUI_SESSION_BIN:-/usr/sbin/minui-session}
+	if [ ! -x "$_primary" ] && [ ! -x "$_compat" ] && [ ! -x "$_legacy" ]; then
+		echo "frontend session: missing"
 		return 0
 	fi
-	printf "Starting NextUI: "
+	if pidof zlyme-session >/dev/null 2>&1 || pidof nextui-session >/dev/null 2>&1 || pidof minui-session >/dev/null 2>&1; then
+		echo "frontend session: already running"
+		return 0
+	fi
+	mkdir -p /storage/.config/zlyme /tmp
+	# The same marker rc.late reads. The product image has no marker,
+	# so this stays /usr/bin/nextui.elf. A missing binary is not a
+	# reason to switch. Seed reads this choice and must not run first.
+	if [ -z "${ZLYME_FRONTEND:-}" ] && [ -r /etc/zlyme.conf ]; then
+		# shellcheck disable=SC1091
+		. /etc/zlyme.conf
+		ZLYME_FRONTEND=$(zlyme_selected_frontend)
+		export ZLYME_FRONTEND
+		if [ "$(basename "$ZLYME_FRONTEND")" = zlyme-ui ]; then
+			export ZLYME_UI_SESSION=1
+		fi
+	fi
+	printf "Starting frontend: "
 	if [ -x /usr/sbin/zlyme-stock-seed ]; then
 		/usr/sbin/zlyme-stock-seed || echo "stock configuration seed failed"
 	fi
 	if [ -x /usr/sbin/zlyme-core-sync ]; then
 		/usr/sbin/zlyme-core-sync || echo "libretro core sync failed"
 	fi
-	mkdir -p /storage/.config/zlyme /tmp
 	# The session descriptor stays on tmpfs. S15's seed already calls
 	# zlyme-logs in the background. Doing it here would sit on the
 	# first-frame path and could remount the boot volume.
 	_session_log=/tmp/nextui-session.log
-	if [ -x /usr/sbin/nextui-session ]; then
-		nextui-session >> "$_session_log" 2>&1 &
+	if [ -x "$_primary" ]; then
+		"$_primary" >> "$_session_log" 2>&1 &
+	elif [ -x "$_compat" ]; then
+		"$_compat" >> "$_session_log" 2>&1 &
 	else
-		minui-session >> "$_session_log" 2>&1 &
+		"$_legacy" >> "$_session_log" 2>&1 &
 	fi
 	echo "OK"
 }

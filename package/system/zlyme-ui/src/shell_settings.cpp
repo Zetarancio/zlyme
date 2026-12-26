@@ -1,0 +1,1341 @@
+#include "shell_settings.h"
+
+#include "shell_prefs.h"
+#include "text_store.h"
+
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <cstdlib>
+#include <fcntl.h>
+#include <initializer_list>
+#include <optional>
+#include <set>
+#include <sstream>
+#include <string_view>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <fstream>
+#include <utility>
+
+namespace zlyme {
+namespace {
+
+constexpr int kReadMs = 1500;
+constexpr int kListCap = 16384;
+constexpr const char* kWifi = "zlyme-wifi";
+constexpr const char* kBluetooth = "zlyme-bluetooth";
+constexpr const char* kAudio = "zlyme-audio";
+constexpr const char* kCtl = "zlyme-ctl";
+constexpr const char* kTimezone = "zlyme-timezone";
+constexpr const char* kZoneRoot = "/usr/share/zoneinfo/";
+
+std::string shell_prefs_path() {
+    const char* env = std::getenv("ZLYME_UI_SHELL_PREFS");
+    return env && env[0] ? env : kShellPrefsPath;
+}
+
+std::string ra_policy_path() {
+    const char* env = std::getenv("ZLYME_RA_POLICY_FILE");
+    if (env && env[0])
+        return env;
+    return "/storage/.config/zlyme/ra-policy";
+}
+
+std::string minui_settings_path() {
+    const char* shared = std::getenv("SHARED_USERDATA_PATH");
+    return std::string(shared && shared[0] ? shared : "/storage/.config/nextui/shared") +
+           "/minuisettings.txt";
+}
+
+struct RaPolicy {
+    bool enable = false;
+    bool notify = true;
+    bool notify_save = true;
+    bool notify_load = true;
+    bool notify_shot = true;
+    bool password_set = false;
+    bool token_set = false;
+    std::string user;
+    std::string ledger = "Absent";
+};
+
+bool ra_policy_key(const std::string& key) {
+    return key == "raEnable" || key == "raUsername" || key == "raPassword" || key == "raToken" ||
+           key == "raHardcoreMode" || key == "raShowNotifications" || key == "raNotificationDuration" ||
+           key == "raProgressNotificationDuration" || key == "notifyManualSave" || key == "notifyLoad" ||
+           key == "notifyScreenshot" || key == "notifyDuration";
+}
+
+RaPolicy read_ra_policy() {
+    RaPolicy policy;
+    std::string body;
+    TextRead got = read_regular(ra_policy_path(), &body, 65536);
+    if (got != TextRead::Ok)
+        got = read_regular(minui_settings_path(), &body, 65536);
+    if (got == TextRead::Ok) {
+        std::istringstream in(body);
+        std::string line;
+        while (std::getline(in, line)) {
+            if (line.rfind("raEnable=", 0) == 0)
+                policy.enable = line.substr(9) == "1";
+            else if (line.rfind("raUsername=", 0) == 0)
+                policy.user = line.substr(11);
+            else if (line.rfind("raPassword=", 0) == 0)
+                policy.password_set = line.size() > 11;
+            else if (line.rfind("raToken=", 0) == 0)
+                policy.token_set = line.size() > 8;
+            else if (line.rfind("raShowNotifications=", 0) == 0)
+                policy.notify = line.substr(20) != "0";
+            else if (line.rfind("notifyManualSave=", 0) == 0)
+                policy.notify_save = line.substr(17) != "0";
+            else if (line.rfind("notifyLoad=", 0) == 0)
+                policy.notify_load = line.substr(11) != "0";
+            else if (line.rfind("notifyScreenshot=", 0) == 0)
+                policy.notify_shot = line.substr(17) != "0";
+        }
+    }
+    const char* shared = std::getenv("SHARED_USERDATA_PATH");
+    const std::string ledger = std::string(shared && shared[0] ? shared : "/storage/.config/nextui/shared") +
+                               "/.ra/offline/ledger.bin";
+    struct stat st;
+    if (lstat(ledger.c_str(), &st) == 0 && S_ISREG(st.st_mode) && !S_ISLNK(st.st_mode))
+        policy.ledger = "Present. Pending unlocks are kept.";
+    return policy;
+}
+
+bool write_ra_key(const std::string& key, const std::string& value) {
+    const char* restore = std::getenv("ZLYME_CONFIG_RESTORE");
+    if ((restore != nullptr && restore[0] != '\0') || access("/run/zlyme/config-restore", F_OK) == 0)
+        return false;
+    if (!ra_policy_key(key) || value.find('\n') != std::string::npos)
+        return false;
+    const std::string lock_path = ra_policy_path() + ".lock";
+    const int lock = open(lock_path.c_str(), O_RDWR | O_CREAT, 0600);
+    if (lock < 0 || flock(lock, LOCK_EX) != 0) {
+        if (lock >= 0)
+            close(lock);
+        return false;
+    }
+    std::string body;
+    TextRead live = read_regular(ra_policy_path(), &body, 65536);
+    if (live == TextRead::Absent) {
+        std::string legacy;
+        const TextRead fallback = read_regular(minui_settings_path(), &legacy, 65536);
+        if (fallback == TextRead::Unreadable || fallback == TextRead::Invalid) {
+            flock(lock, LOCK_UN);
+            close(lock);
+            return false;
+        }
+        if (fallback == TextRead::Ok) {
+            std::istringstream seed(legacy);
+            std::string line;
+            std::ostringstream imported;
+            while (std::getline(seed, line)) {
+                const auto eq = line.find('=');
+                if (eq == std::string::npos)
+                    continue;
+                if (ra_policy_key(line.substr(0, eq)))
+                    imported << line << "\n";
+            }
+            body = imported.str();
+        }
+    } else if (live == TextRead::Unreadable || live == TextRead::Invalid) {
+        flock(lock, LOCK_UN);
+        close(lock);
+        return false;
+    }
+    std::ostringstream out;
+    bool replaced = false;
+    bool clear_token = key == "raUsername" || key == "raPassword";
+    std::istringstream in(body);
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.empty())
+            continue;
+        const auto eq = line.find('=');
+        if (eq == std::string::npos) {
+            flock(lock, LOCK_UN);
+            close(lock);
+            return false;
+        }
+        const std::string existing = line.substr(0, eq);
+        if (!ra_policy_key(existing)) {
+            out << line << "\n";
+            continue;
+        }
+        if (existing == key) {
+            out << key << "=" << value << "\n";
+            replaced = true;
+        } else if (clear_token && existing == "raToken") {
+            out << "raToken=\n";
+        } else {
+            out << line << "\n";
+        }
+    }
+    if (!replaced)
+        out << key << "=" << value << "\n";
+    if (clear_token && body.find("raToken=") == std::string::npos)
+        out << "raToken=\n";
+    std::string error;
+    const bool published = publish_bytes(ra_policy_path(), out.str(), ".ra-policy.XXXXXX",
+                                         live == TextRead::Ok || live == TextRead::Absent, false, false, nullptr,
+                                         &error) == TextResult::Published;
+    flock(lock, LOCK_UN);
+    close(lock);
+    return published;
+}
+
+bool cancelled(std::atomic<bool>* cancel) {
+    return cancel != nullptr && cancel->load();
+}
+
+bool completed(const CommandResult& result) {
+    return result.started && result.finished && !result.killed && !result.truncated &&
+           !result.io_error && !result.kill_failed && !result.wait_failed;
+}
+
+bool ok(const CommandResult& result) {
+    return completed(result) && result.status == 0;
+}
+
+CommandResult command(const char* tool, std::initializer_list<std::string> tokens,
+                      std::atomic<bool>* cancel, int timeout = kReadMs, int cap = 512,
+                      const std::string* stdin_bytes = nullptr) {
+    if (cancelled(cancel))
+        return {};
+    const std::string bin = status_tool(tool);
+    std::vector<const char*> args{bin.c_str()};
+    for (const auto& token : tokens)
+        args.push_back(token.c_str());
+    args.push_back(nullptr);
+    return run_bounded(args.data(), timeout, cap, cancel, stdin_bytes);
+}
+
+std::vector<std::string_view> split(std::string_view text, char delimiter) {
+    std::vector<std::string_view> parts;
+    for (;;) {
+        const auto end = text.find(delimiter);
+        parts.push_back(text.substr(0, end));
+        if (end == text.npos)
+            return parts;
+        text.remove_prefix(end + 1);
+    }
+}
+
+std::string_view no_final_newline(std::string_view text) {
+    if (!text.empty() && text.back() == '\n')
+        text.remove_suffix(1);
+    return text;
+}
+
+std::string one_line(const CommandResult& result) {
+    if (!ok(result))
+        return {};
+    const auto text = no_final_newline(result.output);
+    if (text.find_first_of("\r\n") != text.npos)
+        return {};
+    return std::string(text);
+}
+
+std::string field(const CommandResult& result, std::string_view prefix) {
+    if (!ok(result))
+        return {};
+    std::string value;
+    bool seen = false;
+    for (const auto line : split(no_final_newline(result.output), '\n')) {
+        if (line.substr(0, prefix.size()) != prefix)
+            continue;
+        if (seen)
+            return {};
+        value = line.substr(prefix.size());
+        seen = true;
+    }
+    return value;
+}
+
+bool display_record(std::string_view value, size_t max_len) {
+    return value.size() <= max_len && std::none_of(value.begin(), value.end(), [](unsigned char ch) {
+        return ch < 0x20 || ch == 0x7f;
+    });
+}
+
+void row(SettingsResult& result, std::string title, std::string detail,
+         SettingsActionKind kind = SettingsActionKind::None, std::string value = {},
+         std::string expected = {}) {
+    SettingsRow item;
+    item.title = std::move(title);
+    item.detail = std::move(detail);
+    item.action = {kind, result.section, std::move(value), std::move(expected), {}};
+    item.form = kind == SettingsActionKind::None ? SettingsForm::Status : SettingsForm::Command;
+    result.rows.push_back(std::move(item));
+}
+
+void link_row(SettingsResult& result, const char* title, std::string detail, SettingsSection next) {
+    SettingsRow item;
+    item.title = title;
+    item.detail = std::move(detail);
+    item.action = {SettingsActionKind::Open, next, {}, {}, {}};
+    item.form = SettingsForm::Submenu;
+    result.rows.push_back(std::move(item));
+}
+
+void value_row(SettingsResult& result, std::string title, std::string detail,
+               std::vector<std::string> choices, std::vector<std::string> ids, int selected,
+               SettingsActionKind kind) {
+    SettingsRow item;
+    item.title = std::move(title);
+    item.detail = std::move(detail);
+    item.form = SettingsForm::Value;
+    item.choices = std::move(choices);
+    item.choice_ids = std::move(ids);
+    item.choice = selected;
+    if (selected >= 0 && selected < static_cast<int>(item.choice_ids.size()))
+        item.action = {kind, result.section, item.choice_ids[static_cast<std::size_t>(selected)], {}, {}};
+    result.rows.push_back(std::move(item));
+}
+
+const char* link_label(LinkState state) {
+    switch (state) {
+    case LinkState::Connected: return "Connected";
+    case LinkState::Disconnected: return "Disconnected";
+    case LinkState::Off: return "Off · enable from Quick Menu";
+    case LinkState::Unavailable: return "Unavailable";
+    case LinkState::Unknown: return "Status unknown";
+    }
+    return "Status unknown";
+}
+
+bool radio_up(LinkState state) {
+    return state == LinkState::Connected || state == LinkState::Disconnected;
+}
+
+LinkState wifi_link(std::atomic<bool>* cancel) {
+    const auto result = command(kWifi, {"link"}, cancel);
+    return ok(result) ? parse_link_line(result.output, "wifi") : LinkState::Unknown;
+}
+
+LinkState bluetooth_link(std::atomic<bool>* cancel) {
+    const auto result = command(kBluetooth, {"status"}, cancel, 2500);
+    return ok(result) ? parse_link_line(result.output, "bluetooth") : LinkState::Unknown;
+}
+
+bool profile_id(std::string_view value) {
+    if (value.empty() || value.front() < '0' || value.front() > '9' ||
+        (value.size() > 1 && value.front() == '0'))
+        return false;
+    int number = -1;
+    const auto read = std::from_chars(value.data(), value.data() + value.size(), number);
+    return read.ec == std::errc{} && read.ptr == value.data() + value.size() && number >= 0;
+}
+
+constexpr std::array<std::pair<std::string_view, const char*>, 6> kCountries{{
+    {"00", "World / default"}, {"US", "United States"}, {"IT", "Italy"},
+    {"GB", "United Kingdom"}, {"DE", "Germany"}, {"JP", "Japan"}
+}};
+
+bool country_code(std::string_view value) {
+    return value == "00" || (value.size() == 2 && value[0] >= 'A' && value[0] <= 'Z' &&
+                             value[1] >= 'A' && value[1] <= 'Z' && value != "EU");
+}
+
+std::string country(std::atomic<bool>* cancel) {
+    const std::string value = one_line(command(kWifi, {"country"}, cancel));
+    return country_code(value) ? value : std::string{};
+}
+
+void wifi_profiles(SettingsResult& result, std::atomic<bool>* cancel) {
+    const auto response = command(kWifi, {"profiles"}, cancel, kReadMs, kListCap);
+    const auto lines = split(no_final_newline(response.output), '\n');
+    std::set<std::string_view> ids;
+    if (!ok(response) || lines[0] != "network id / ssid / bssid / flags") {
+        row(result, "Saved networks", "Unavailable");
+        return;
+    }
+    for (size_t i = 1; i < lines.size(); ++i) {
+        const auto columns = split(lines[i], '\t');
+        if (columns.size() != 4 || !profile_id(columns[0]) ||
+            !display_record(columns[1], 128) || !ids.insert(columns[0]).second) {
+            row(result, "Saved networks", "Invalid response");
+            return;
+        }
+    }
+    size_t count = 0;
+    for (size_t i = 1; i < lines.size(); ++i) {
+        const auto columns = split(lines[i], '\t');
+        if (columns[3].find("[P2P-PERSISTENT]") != columns[3].npos)
+            continue;
+        if (++count > 40) {
+            row(result, "Saved networks", "More profiles are not shown");
+            break;
+        }
+        const bool current = columns[3].find("[CURRENT]") != columns[3].npos;
+        if (columns[1].empty()) {
+            row(result, "Unnamed saved network", "Reconnect requires a saved SSID");
+            continue;
+        }
+        const std::string name(columns[1]);
+        row(result, name, std::string(current ? "Current profile · saved #" : "Reconnect · saved #") +
+                          std::string(columns[0]),
+            SettingsActionKind::WifiReconnect, std::string(columns[0]), std::string(columns[1]));
+    }
+    if (count == 0)
+        row(result, "Saved networks", "No saved profiles reported");
+}
+
+const char* wifi_scan_failure(const CommandResult& response) {
+    if (response.killed || response.status == 124)
+        return "Wi-Fi scan timed out";
+    if (!response.started)
+        return "Wi-Fi scan could not start";
+    const auto text = no_final_newline(response.output);
+    const auto line = split(text, '\n');
+    if (!line.empty()) {
+        if (line[0] == "wifi-scan=radio-off")
+            return "Wi-Fi is off. Enable it from Quick Menu";
+        if (line[0] == "wifi-scan=adapter-missing")
+            return "Wi-Fi adapter is missing";
+        if (line[0] == "wifi-scan=service-unavailable")
+            return "Wi-Fi service did not answer";
+        if (line[0] == "wifi-scan=request-refused")
+            return "Wi-Fi scan was refused";
+        if (line[0] == "wifi-scan=request-timed-out")
+            return "Wi-Fi scan timed out";
+        if (line[0] == "wifi-scan=malformed")
+            return "Wi-Fi scan snapshot was not usable";
+    }
+    return "Wi-Fi scan snapshot was not usable";
+}
+
+bool wifi_scan_rows(SettingsResult& result, const CommandResult& response) {
+    const auto lines = split(no_final_newline(response.output), '\n');
+    if (!ok(response) || lines.empty() || lines[0] != "bssid / frequency / signal level / flags / ssid")
+        return false;
+    std::set<std::string_view> names;
+    for (size_t i = 1; i < lines.size(); ++i) {
+        const auto columns = split(lines[i], '\t');
+        if (columns.size() != 5 || !display_record(columns[4], 128))
+            return false;
+        if (!columns[4].empty())
+            names.insert(columns[4]);
+    }
+    row(result, "Nearby networks", names.empty() ? "No named networks in this snapshot" :
+                                                  "Select a network to connect");
+    size_t count = 0;
+    for (size_t i = 1; i < lines.size(); ++i) {
+        const auto columns = split(lines[i], '\t');
+        if (columns[4].empty() || !names.count(columns[4]))
+            continue;
+        names.erase(columns[4]);
+        if (++count > 40) {
+            row(result, "Nearby networks", "More results are not shown");
+            break;
+        }
+        const bool secured = columns[3].find("WPA") != columns[3].npos ||
+                             columns[3].find("WEP") != columns[3].npos ||
+                             columns[3].find("PSK") != columns[3].npos;
+        row(result, std::string(columns[4]), secured ? "Secured · enter passphrase" : "Open network",
+            secured ? SettingsActionKind::WifiConnectSecret : SettingsActionKind::WifiConnect,
+            std::string(columns[4]));
+    }
+    return true;
+}
+
+bool bt_address(std::string_view address) {
+    if (address.size() != 17)
+        return false;
+    for (size_t i = 0; i < address.size(); ++i) {
+        const char ch = address[i];
+        if (i % 3 == 2 ? ch != ':' : !((ch >= 'A' && ch <= 'F') || (ch >= '0' && ch <= '9')))
+            return false;
+    }
+    return true;
+}
+
+void paired_rows(SettingsResult& result, std::atomic<bool>* cancel) {
+    const auto response = command(kBluetooth, {"paired"}, cancel, 5000, kListCap);
+    const auto lines = split(no_final_newline(response.output), '\n');
+    if (!ok(response) || lines[0] != "address\tconnected\tname") {
+        row(result, "Paired devices", "Unavailable");
+        return;
+    }
+
+    std::set<std::string_view> addresses;
+    bool more = false;
+    std::vector<SettingsRow> devices;
+    for (size_t i = 1; i < lines.size(); ++i) {
+        if (i + 1 == lines.size() && lines[i] == "incomplete") {
+            more = true;
+            break;
+        }
+        const auto columns = split(lines[i], '\t');
+        if (columns.size() != 3 || !bt_address(columns[0]) || !display_record(columns[2], 128) ||
+            !addresses.insert(columns[0]).second ||
+            (columns[1] != "true" && columns[1] != "false" && columns[1] != "unknown")) {
+            row(result, "Paired devices", "Invalid response");
+            return;
+        }
+        const char* connection = columns[1] == "true" ? "Connected" :
+                                 columns[1] == "false" ? "Not connected" : "Connection unknown";
+        const std::string address(columns[0]);
+        const bool connected = columns[1] == "true";
+        SettingsRow device;
+        device.title = columns[2].empty() ? address : std::string(columns[2]);
+        device.detail = address + " · paired · " + connection;
+        device.action = {connected ? SettingsActionKind::BluetoothDisconnect : SettingsActionKind::BluetoothConnect,
+                         result.section, address, {}, {}};
+        device.form = SettingsForm::Command;
+        devices.push_back(std::move(device));
+    }
+    if (devices.empty() && !more)
+        row(result, "Paired devices", "No paired devices reported");
+    for (auto& device : devices)
+        result.rows.push_back(std::move(device));
+    if (more)
+        row(result, "Paired devices", "Some devices could not be listed");
+}
+
+constexpr std::array<std::pair<std::string_view, const char*>, 4> kSinks{{
+    {"auto", "Automatic"}, {"codec", "Speaker or headphones"}, {"hdmi", "HDMI"}, {"bt", "Bluetooth"}
+}};
+
+bool sink_id(std::string_view sink) {
+    return std::any_of(kSinks.begin(), kSinks.end(), [sink](const auto& choice) {
+        return sink == choice.first;
+    });
+}
+
+void audio_rows(SettingsResult& result, std::atomic<bool>* cancel) {
+    const auto status = command(kAudio, {"status"}, cancel);
+    const auto saved = one_line(command(kAudio, {"get"}, cancel));
+    const auto live = field(status, "sink: ");
+    const auto state = field(status, "state: ");
+    std::string route = "Unavailable";
+    for (const auto& sink : kSinks) {
+        if (live != sink.first)
+            continue;
+        if (state == "available" || sink.first == "auto")
+            route = sink.second;
+        else if (state.compare(0, 15, "unavailable -- ") == 0)
+            route = std::string(sink.second) + " · unavailable";
+    }
+    row(result, "Active route", route);
+    if (!sink_id(saved)) {
+        row(result, "Output", "Saved preference unavailable");
+        return;
+    }
+    std::vector<std::string> labels;
+    std::vector<std::string> ids;
+    int selected = 0;
+    for (std::size_t i = 0; i < kSinks.size(); ++i) {
+        labels.emplace_back(kSinks[i].second);
+        ids.emplace_back(kSinks[i].first);
+        if (kSinks[i].first == saved)
+            selected = static_cast<int>(i);
+    }
+    value_row(result, "Output", "Saved preference. Left and Right choose. A saves.", std::move(labels),
+              std::move(ids), selected, SettingsActionKind::AudioSetSink);
+}
+
+std::optional<bool> log_flag(std::string_view value) {
+    if (value == "on" || value == "1" || value == "yes")
+        return true;
+    if (value == "off" || value == "0" || value == "no")
+        return false;
+    return std::nullopt;
+}
+
+const char* log_label(std::optional<bool> value) {
+    return !value ? "Unavailable" : *value ? "On" : "Off";
+}
+
+std::optional<bool> saved_logs(std::atomic<bool>* cancel) {
+    return log_flag(one_line(command(kCtl, {"get", "logs"}, cancel)));
+}
+
+std::optional<bool> effective_logs(std::atomic<bool>* cancel) {
+    const auto result = command(kCtl, {"want", "logs"}, cancel);
+    if (completed(result) && result.output.empty() && (result.status == 0 || result.status == 1))
+        return result.status == 0;
+    return std::nullopt;
+}
+
+std::string read_regular(const std::string& path, size_t cap) {
+    const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+    if (fd < 0)
+        return {};
+    struct stat st {};
+    std::string result;
+    if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode)) {
+        char buffer[4096];
+        for (;;) {
+            const ssize_t count = read(fd, buffer, sizeof buffer);
+            if (count == 0)
+                break;
+            if (count < 0 || static_cast<size_t>(count) > cap - result.size()) {
+                result.clear();
+                break;
+            }
+            result.append(buffer, static_cast<size_t>(count));
+        }
+    }
+    close(fd);
+    return result;
+}
+
+bool zone_name(std::string_view name) {
+    if (name.empty() || name.size() > 128 || name.front() == '/' || name.back() == '/' ||
+        name.find("//") != name.npos)
+        return false;
+    return std::all_of(name.begin(), name.end(), [](char ch) {
+        return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+               (ch >= '0' && ch <= '9') || ch == '/' || ch == '_' || ch == '+' || ch == '-';
+    });
+}
+
+std::string timezone() {
+    constexpr char localtime[] = "/etc/localtime";
+    constexpr size_t limit = 65536;
+    const auto live = read_regular(localtime, limit);
+    if (live.compare(0, 4, "TZif") != 0)
+        return {};
+    // Follow the public localtime link to the owner's sidecar without
+    // making the frontend know the legacy persistence directory.
+    char link[512];
+    const ssize_t size = readlink(localtime, link, sizeof link);
+    if (size > 0 && static_cast<size_t>(size) < sizeof link) {
+        std::string target(link, static_cast<size_t>(size));
+        if (target.front() != '/')
+            target.insert(0, "/etc/");
+        const auto saved = read_regular(target + ".zone", 256);
+        const auto zone = no_final_newline(saved);
+        if (zone_name(zone) && live == read_regular(kZoneRoot + std::string(zone), limit))
+            return std::string(zone);
+    }
+    if (live == read_regular(std::string(kZoneRoot) + "Etc/UTC", limit) ||
+        live == read_regular(std::string(kZoneRoot) + "UTC", limit))
+        return "UTC";
+    return {};
+}
+
+std::set<std::string> zones() {
+    const auto table = read_regular(std::string(kZoneRoot) + "zone.tab", 65536);
+    std::set<std::string> result;
+    for (const auto line : split(table, '\n')) {
+        if (line.empty() || line.front() == '#')
+            continue;
+        const auto columns = split(line, '\t');
+        if (columns.size() >= 3 && zone_name(columns[2]))
+            result.emplace(columns[2]);
+    }
+    return result;
+}
+
+bool zone_exists(std::string_view zone) {
+    const auto file = read_regular(kZoneRoot + std::string(zone), 65536);
+    return file.compare(0, 4, "TZif") == 0;
+}
+
+void timezone_rows(SettingsResult& result, std::atomic<bool>* cancel) {
+    const auto current = timezone();
+    row(result, "Time zone", current.empty() ? "Current zone name unavailable" : current);
+    if (zone_exists("UTC"))
+        row(result, "UTC", current == "UTC" ? "In use" : "Set time zone",
+            SettingsActionKind::SystemSetTimezone, "UTC");
+    else if (zone_exists("Etc/UTC"))
+        row(result, "UTC", current == "Etc/UTC" || current == "UTC" ? "In use" : "Set time zone",
+            SettingsActionKind::SystemSetTimezone, "Etc/UTC");
+    const auto list = zones();
+    for (const auto& zone : list) {
+        if (cancelled(cancel))
+            break;
+        // A product fixture can list zones omitted by a tzdata build.
+        if (access((kZoneRoot + zone).c_str(), R_OK) == 0)
+            row(result, zone, current == zone ? "In use" : "Set time zone",
+                SettingsActionKind::SystemSetTimezone, zone);
+    }
+    if (list.empty())
+        row(result, "Regional time zones", "Catalog unavailable");
+}
+
+SettingsResult refreshed(SettingsSection section, SettingsOutcome outcome, const char* message,
+                         std::atomic<bool>* cancel) {
+    auto result = read_settings(section, cancel);
+    if (!cancelled(cancel)) {
+        result.outcome = outcome;
+        result.message = message;
+    }
+    return result;
+}
+
+}  // namespace
+
+SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel) {
+    SettingsResult result;
+    result.section = section;
+    if (cancelled(cancel)) {
+        result.outcome = SettingsOutcome::Cancelled;
+        return result;
+    }
+    switch (section) {
+    case SettingsSection::Network:
+        link_row(result, "Wi-Fi", link_label(wifi_link(cancel)), SettingsSection::WifiNetworks);
+        link_row(result, "Bluetooth", link_label(bluetooth_link(cancel)), SettingsSection::Bluetooth);
+        {
+            const auto proxy = command("zlyme-proxy", {"get"}, cancel, kReadMs, 512);
+            const auto enabled = field(proxy, "enabled=");
+            link_row(result, "Proxy", enabled == "1" ? "On" : enabled == "0" ? "Off" : "Unavailable",
+                     SettingsSection::Proxy);
+        }
+        {
+            const auto ssh = command("zlyme-ssh-auth", {"status"}, cancel);
+            const auto state = ssh.output;
+            link_row(result, "SSH password",
+                     state.find("set") == 0 ? "Set" : state.find("empty") == 0 ? "Empty" : "Unavailable",
+                     SettingsSection::SshAuth);
+        }
+        {
+            const auto samba = command("zlyme-samba-auth", {"status"}, cancel);
+            const auto state = samba.output;
+            link_row(result, "Samba password",
+                     state.find("set") == 0 ? "Set" : state.find("default") == 0 ? "Default" : "Unavailable",
+                     SettingsSection::SambaAuth);
+        }
+        link_row(result, "Syncthing", "Account details stay in Syncthing", SettingsSection::Syncthing);
+        break;
+    case SettingsSection::Proxy: {
+        const auto proxy = command("zlyme-proxy", {"get"}, cancel, kReadMs, 512);
+        const auto enabled = field(proxy, "enabled=");
+        row(result, "Enabled", enabled == "1" ? "Yes" : enabled == "0" ? "No" : "Unavailable",
+            enabled == "1" ? SettingsActionKind::ProxyDisable : SettingsActionKind::ProxyEnable);
+        const auto protocol = field(proxy, "protocol=");
+        row(result, "Protocol", protocol.empty() ? "Unavailable" : protocol,
+            SettingsActionKind::ProxyProtocol, protocol == "socks5" ? "http" : "socks5");
+        const auto host = field(proxy, "host=");
+        row(result, "Host", host.empty() ? "None" : host, SettingsActionKind::ProxySetHost);
+        const auto port = field(proxy, "port=");
+        row(result, "Port", port.empty() ? "None" : port, SettingsActionKind::ProxySetPort);
+        row(result, "Test", "Check the saved proxy", SettingsActionKind::ProxyTest);
+        break;
+    }
+    case SettingsSection::SshAuth: {
+        const auto ssh = command("zlyme-ssh-auth", {"status"}, cancel);
+        row(result, "SSH password",
+            ssh.output.find("set") == 0 ? "Set" : ssh.output.find("empty") == 0 ? "Empty" : "Unavailable");
+        row(result, "Password value", "Not shown");
+        row(result, "Set password", "Typed on this page; not shown", SettingsActionKind::SshSet);
+        row(result, "Clear password", "Restore the empty password", SettingsActionKind::SshClear);
+        break;
+    }
+    case SettingsSection::SambaAuth: {
+        const auto samba = command("zlyme-samba-auth", {"status"}, cancel);
+        row(result, "Samba password",
+            samba.output.find("set") == 0 ? "Set" : samba.output.find("default") == 0 ? "Default" : "Unavailable");
+        row(result, "Password value", "Not shown");
+        row(result, "Set password", "Typed on this page; not shown", SettingsActionKind::SambaSet);
+        break;
+    }
+    case SettingsSection::Syncthing: {
+        const char* conf = std::getenv("ZLYME_SYNCTHING_CONFIG");
+        const std::string path = (conf != nullptr && conf[0] != '\0')
+                                     ? conf
+                                     : "/storage/.config/syncthing/config.xml";
+        const auto about = command("zlyme-syncthing-gui", {"about", path}, cancel, kReadMs, 256);
+        std::string user = "Unavailable";
+        std::string password = "Unavailable";
+        if (ok(about)) {
+            const auto lines = split(no_final_newline(about.output), '\n');
+            if (lines.size() == 2 && display_record(lines[0], 128) && display_record(lines[1], 32)) {
+                user = std::string(lines[0]);
+                password = std::string(lines[1]);
+            }
+        }
+        row(result, "GUI user", user);
+        row(result, "GUI password", password);
+        row(result, "Radio", "Quick Menu owns the on/off toggle");
+        break;
+    }
+    case SettingsSection::WifiNetworks: {
+        const auto link = wifi_link(cancel);
+        row(result, "Wi-Fi", link_label(link));
+        const auto saved = country(cancel);
+        link_row(result, "Regulatory country", saved.empty() ? "Saved country unavailable" : saved,
+                 SettingsSection::WifiCountry);
+        if (radio_up(link)) {
+            row(result, "Scan networks", "Read nearby access points", SettingsActionKind::WifiScan);
+            if (link == LinkState::Connected)
+                row(result, "Disconnect", "Keep saved profiles", SettingsActionKind::WifiDisconnect);
+            wifi_profiles(result, cancel);
+        }
+        break;
+    }
+    case SettingsSection::WifiCountry: {
+        const auto saved = country(cancel);
+        std::vector<std::string> labels;
+        std::vector<std::string> ids;
+        int selected = 0;
+        for (std::size_t i = 0; i < kCountries.size(); ++i) {
+            labels.emplace_back(kCountries[i].second);
+            ids.emplace_back(kCountries[i].first);
+            if (kCountries[i].first == saved)
+                selected = static_cast<int>(i);
+        }
+        if (saved.empty())
+            row(result, "Regulatory country", "Saved country unavailable");
+        else {
+            bool known = false;
+            for (const auto& id : ids) {
+                if (id == saved)
+                    known = true;
+            }
+            if (!known) {
+                labels.insert(labels.begin(), saved + " · saved");
+                ids.insert(ids.begin(), saved);
+                selected = 0;
+            }
+            value_row(result, "Regulatory country", "Left and Right choose. A saves the shown code.",
+                      std::move(labels), std::move(ids), selected, SettingsActionKind::WifiSetCountry);
+        }
+        break;
+    }
+    case SettingsSection::Bluetooth: {
+        const auto link = bluetooth_link(cancel);
+        const char* bluetooth = "Service did not answer";
+        if (link == LinkState::Connected)
+            bluetooth = "Connected";
+        else if (link == LinkState::Disconnected)
+            bluetooth = "Disconnected";
+        else if (link == LinkState::Off)
+            bluetooth = "Off · enable from Quick Menu";
+        else if (link == LinkState::Unavailable)
+            bluetooth = "Adapter not present";
+        row(result, "Bluetooth", bluetooth);
+        if (radio_up(link)) {
+            const auto audio = command(kAudio, {"status"}, cancel);
+            const auto sink = field(audio, "sink: ");
+            row(result, "Audio route", sink == "bt" ? "Bluetooth" : sink.empty() ? "Unavailable" : sink);
+            row(result, "Scan devices", "Bounded discovery", SettingsActionKind::BluetoothScan);
+            paired_rows(result, cancel);
+        }
+        break;
+    }
+    case SettingsSection::Audio:
+        audio_rows(result, cancel);
+        break;
+    case SettingsSection::System: {
+        const auto zone = timezone();
+        link_row(result, "Time zone", zone.empty() ? "Current zone name unavailable" : zone,
+                 SettingsSection::Timezone);
+        const auto saved = saved_logs(cancel);
+        if (saved)
+            value_row(result, "Requested boot logs", "Left and Right choose. A saves.", {"Off", "On"},
+                      {"logs=off", "logs=on"}, *saved ? 1 : 0, SettingsActionKind::SystemSetFlag);
+        else
+            row(result, "Requested boot logs", "Unavailable");
+        row(result, "Logs this boot", log_label(effective_logs(cancel)));
+        const auto hdmi = one_line(command(kCtl, {"get", "hdmi"}, cancel));
+        if (hdmi == "on" || hdmi == "off")
+            value_row(result, "HDMI", "Left and Right choose. A saves.", {"Off", "On"},
+                      {"hdmi=off", "hdmi=on"}, hdmi == "on" ? 1 : 0, SettingsActionKind::SystemSetFlag);
+        else
+            row(result, "HDMI", "Unavailable");
+        const auto led = one_line(command(kCtl, {"get", "led"}, cancel));
+        if (led == "battery" || led == "off" || led == "green" || led == "red") {
+            int selected = led == "off" ? 1 : led == "green" ? 2 : led == "red" ? 3 : 0;
+            value_row(result, "LED", "Left and Right choose. A saves.",
+                      {"Battery", "Off", "Green", "Red"},
+                      {"led=battery", "led=off", "led=green", "led=red"}, selected,
+                      SettingsActionKind::SystemSetFlag);
+        } else
+            row(result, "LED", "Unavailable");
+        const auto zram = one_line(command(kCtl, {"get", "zram"}, cancel));
+        if (zram == "on" || zram == "off")
+            value_row(result, "ZRAM", "Left and Right choose. A saves.", {"Off", "On"},
+                      {"zram=off", "zram=on"}, zram == "on" ? 1 : 0, SettingsActionKind::SystemSetFlag);
+        else
+            row(result, "ZRAM", "Unavailable");
+        break;
+    }
+    case SettingsSection::Timezone:
+        timezone_rows(result, cancel);
+        break;
+    case SettingsSection::Update: {
+        const auto status = command("zlyme-update", {"status"}, cancel, kReadMs, 2048);
+        const auto queued = field(status, "queued=");
+        row(result, "Update queued", queued == "yes" ? "Yes" : queued == "no" ? "No" : "Unavailable");
+        const auto pending = field(status, "pending=");
+        if (!pending.empty() && display_record(pending, 128))
+            row(result, "Pending version", pending);
+        const bool staged = field(status, "pending/zlyme=") == "yes (reboot to commit)";
+        if (staged)
+            row(result, "Staged update", "Restart to commit");
+        if (!field(status, "failed=").empty())
+            row(result, "Update status", "Last update failed");
+        if (queued == "yes" && !staged)
+            row(result, "Cancel queued update", "Rename the queued tar so boot will not apply it.",
+                SettingsActionKind::UpdateCancel);
+        else if (staged)
+            row(result, "Cancel queued update", "Unavailable while a pending root is staged");
+        break;
+    }
+    case SettingsSection::Games: {
+        const ShellPrefsFile loaded = load_shell_prefs_file(shell_prefs_path());
+        if (loaded.status == ShellPrefsStatus::Invalid || loaded.status == ShellPrefsStatus::Newer ||
+            loaded.status == ShellPrefsStatus::Unreadable) {
+            row(result, "Game settings", "Saved file could not be read");
+            break;
+        }
+        const ShellPrefs prefs = loaded.value;
+        value_row(result, "Show clock", "Left and Right choose. A saves.", {"Off", "On"},
+                  {"clock=0", "clock=1"}, prefs.show_clock ? 1 : 0, SettingsActionKind::GamesSetFlag);
+        value_row(result, "24-hour clock", "Left and Right choose. A saves.", {"12-hour", "24-hour"},
+                  {"clock_24h=0", "clock_24h=1"}, prefs.clock_24h ? 1 : 0, SettingsActionKind::GamesSetFlag);
+        value_row(result, "Haptic feedback", "Left and Right choose. A saves.", {"Off", "On"},
+                  {"haptics=0", "haptics=1"}, prefs.haptics ? 1 : 0, SettingsActionKind::GamesSetFlag);
+        value_row(result, "Show empty systems", "Left and Right choose. A saves.", {"Hide", "Show"},
+                  {"show_empty=0", "show_empty=1"}, prefs.show_empty ? 1 : 0, SettingsActionKind::GamesSetFlag);
+        {
+            std::vector<std::string> screen_choices{"0", "30", "60", "120", "300"};
+            std::vector<std::string> screen_ids{"screen_timeout=0", "screen_timeout=30", "screen_timeout=60",
+                                                "screen_timeout=120", "screen_timeout=300"};
+            int screen_sel = prefs.screen_timeout == 30 ? 1 : prefs.screen_timeout == 60 ? 2
+                                                           : prefs.screen_timeout == 120 ? 3
+                                                           : prefs.screen_timeout == 300 ? 4
+                                                           : prefs.screen_timeout == 0   ? 0
+                                                                                         : -1;
+            if (screen_sel < 0) {
+                screen_choices.insert(screen_choices.begin(), std::to_string(prefs.screen_timeout));
+                screen_ids.insert(screen_ids.begin(), "screen_timeout=" + std::to_string(prefs.screen_timeout));
+                screen_sel = 0;
+            }
+            value_row(result, "Screen timeout", "Left and Right choose. A saves.", std::move(screen_choices),
+                      std::move(screen_ids), screen_sel, SettingsActionKind::GamesSetFlag);
+        }
+        {
+            std::vector<std::string> suspend_choices{"0", "60", "120", "300", "600"};
+            std::vector<std::string> suspend_ids{"suspend_timeout=0", "suspend_timeout=60", "suspend_timeout=120",
+                                                 "suspend_timeout=300", "suspend_timeout=600"};
+            int suspend_sel = prefs.suspend_timeout == 60 ? 1 : prefs.suspend_timeout == 120 ? 2
+                                                            : prefs.suspend_timeout == 300 ? 3
+                                                            : prefs.suspend_timeout == 600 ? 4
+                                                            : prefs.suspend_timeout == 0   ? 0
+                                                                                           : -1;
+            if (suspend_sel < 0) {
+                suspend_choices.insert(suspend_choices.begin(), std::to_string(prefs.suspend_timeout));
+                suspend_ids.insert(suspend_ids.begin(), "suspend_timeout=" + std::to_string(prefs.suspend_timeout));
+                suspend_sel = 0;
+            }
+            value_row(result, "Suspend timeout", "Stored. Lid and power still own sleep.", std::move(suspend_choices),
+                      std::move(suspend_ids), suspend_sel, SettingsActionKind::GamesSetFlag);
+        }
+        {
+            const RaPolicy policy = read_ra_policy();
+            value_row(result, "Save notification", "Left and Right choose. A saves.", {"Off", "On"},
+                      {"notify_save=0", "notify_save=1"}, policy.notify_save ? 1 : 0, SettingsActionKind::GamesSetFlag);
+            value_row(result, "Load notification", "Left and Right choose. A saves.", {"Off", "On"},
+                      {"notify_load=0", "notify_load=1"}, policy.notify_load ? 1 : 0, SettingsActionKind::GamesSetFlag);
+            value_row(result, "Screenshot notification", "Left and Right choose. A saves.", {"Off", "On"},
+                      {"notify_shot=0", "notify_shot=1"}, policy.notify_shot ? 1 : 0, SettingsActionKind::GamesSetFlag);
+        }
+        row(result, "Keep awake over USB", "Not available on this device");
+        break;
+    }
+    case SettingsSection::RetroAchievements: {
+        const auto policy = read_ra_policy();
+        value_row(result, "Achievements", "Left and Right choose. A saves.", {"Off", "On"},
+                  {"raEnable=0", "raEnable=1"}, policy.enable ? 1 : 0, SettingsActionKind::RaSetFlag);
+        row(result, "User name", policy.user.empty() ? "Not set" : policy.user, SettingsActionKind::RaSetUser);
+        row(result, "Password", policy.password_set ? "Set" : "Empty", SettingsActionKind::RaSetPassword);
+        row(result, "Token", policy.token_set ? "Present" : "Absent");
+        row(result, "Account", "A token is not authentication");
+        value_row(result, "Notifications", "Left and Right choose. A saves.", {"Off", "On"},
+                  {"raShowNotifications=0", "raShowNotifications=1"}, policy.notify ? 1 : 0,
+                  SettingsActionKind::RaSetFlag);
+        row(result, "Authenticate", "Unavailable until a neutral account owner exists");
+        row(result, "Offline ledger", policy.ledger);
+        row(result, "Sync offline unlocks", "Unavailable. Pending unlocks are kept.");
+        break;
+    }
+    case SettingsSection::Recovery: {
+        const auto status = command("zlyme-preloader", {"status-machine"}, cancel, 2500, 2048);
+        if (!ok(status))
+            row(result, "Preloader", "Status unavailable");
+        else {
+            std::string line;
+            std::istringstream in(status.output);
+            int shown = 0;
+            while (std::getline(in, line) && shown < 8) {
+                if (line.empty() || line.find('=') == std::string::npos)
+                    continue;
+                row(result, line.substr(0, line.find('=')), line.substr(line.find('=') + 1));
+                ++shown;
+            }
+        }
+        row(result, "Arm recovery", "Unavailable from this page");
+        row(result, "Restore stock", "Unavailable from this page");
+        break;
+    }
+    }
+    if (cancelled(cancel)) {
+        result.rows.clear();
+        result.outcome = SettingsOutcome::Cancelled;
+    }
+    return result;
+}
+
+SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* cancel) {
+    const auto section = action.section;
+    const auto& value = action.value;
+    auto finish = [&](SettingsOutcome outcome, const char* message) {
+        return refreshed(section, outcome, message, cancel);
+    };
+    if (cancelled(cancel))
+        return read_settings(section, cancel);
+    switch (action.kind) {
+    case SettingsActionKind::None:
+    case SettingsActionKind::Open:
+        return read_settings(section, cancel);
+    case SettingsActionKind::WifiScan:
+        if (section == SettingsSection::WifiNetworks) {
+            auto scan = command(kWifi, {"scan-details"}, cancel, 9000, kListCap);
+            auto result = read_settings(section, cancel);
+            if (!cancelled(cancel)) {
+                if (!wifi_scan_rows(result, scan)) {
+                    result.outcome = SettingsOutcome::Failed;
+                    result.message = wifi_scan_failure(scan);
+                } else {
+                    result.outcome = SettingsOutcome::Verified;
+                    result.message = "Read the current Wi-Fi scan snapshot";
+                }
+            }
+            return result;
+        }
+        break;
+    case SettingsActionKind::WifiReconnect:
+        if (section == SettingsSection::WifiNetworks && profile_id(value) &&
+            !action.expected.empty() && display_record(action.expected, 128)) {
+            const auto changed = command(kWifi, {"reconnect", value, action.expected}, cancel, 35000);
+            if (ok(changed) && wifi_link(cancel) == LinkState::Connected)
+                return finish(SettingsOutcome::Verified, "Associated with the saved network");
+            return finish(SettingsOutcome::Failed, "Saved network association was not confirmed");
+        }
+        break;
+    case SettingsActionKind::WifiDisconnect:
+        if (section == SettingsSection::WifiNetworks) {
+            const auto changed = command(kWifi, {"disconnect"}, cancel);
+            if (ok(changed) && wifi_link(cancel) == LinkState::Disconnected)
+                return finish(SettingsOutcome::Verified, "Disconnected; saved profiles retained");
+            return finish(SettingsOutcome::Failed, "Wi-Fi disconnect was not confirmed");
+        }
+        break;
+    case SettingsActionKind::WifiConnect:
+    case SettingsActionKind::WifiConnectSecret:
+        if (section == SettingsSection::WifiNetworks && !value.empty() && display_record(value, 128)) {
+            CommandResult changed;
+            if (action.kind == SettingsActionKind::WifiConnectSecret) {
+                if (action.secret.size() < 8 || action.secret.size() > 63)
+                    return finish(SettingsOutcome::Failed, "Passphrase was not accepted");
+                std::string secret = action.secret;
+                secret.push_back('\n');
+                changed = command(kWifi, {"connect-psk", value}, cancel, 35000, 512, &secret);
+                secret.assign(secret.size(), '\0');
+            } else
+                changed = command(kWifi, {"connect", value}, cancel, 35000);
+            const auto status = command(kWifi, {"status"}, cancel, kReadMs, 2048);
+            const auto ssid = field(status, "ssid=");
+            if (ok(changed) && wifi_link(cancel) == LinkState::Connected && ssid == value)
+                return finish(SettingsOutcome::Verified, "Associated with the selected network");
+            return finish(SettingsOutcome::Failed, "Association with the selected network was not confirmed");
+        }
+        break;
+    case SettingsActionKind::BluetoothScan:
+        if (section == SettingsSection::Bluetooth) {
+            const auto scan = command(kBluetooth, {"scan"}, cancel, 24000, kListCap);
+            auto result = read_settings(section, cancel);
+            if (cancelled(cancel) || scan.killed || scan.status == 124) {
+                command(kBluetooth, {"scan-off"}, nullptr, 3000);
+            }
+            if (cancelled(cancel)) {
+                result.outcome = SettingsOutcome::Cancelled;
+                result.message = "Bluetooth discovery cancelled";
+            } else if (scan.killed || scan.status == 124) {
+                result.outcome = SettingsOutcome::Failed;
+                result.message = "Bluetooth discovery timed out";
+            } else {
+                const auto lines = split(no_final_newline(scan.output), '\n');
+                if (!ok(scan) || lines.empty() || lines[0] != "address\tpaired\ttrusted\tconnected\tname") {
+                    result.outcome = SettingsOutcome::Failed;
+                    result.message = "Bluetooth discovery snapshot unavailable";
+                } else {
+                    result.outcome = SettingsOutcome::Verified;
+                    result.message = "Discovery finished; pairing is a separate action";
+                    for (size_t i = 1; i < lines.size() && i <= 8; ++i) {
+                        const auto columns = split(lines[i], '\t');
+                        if (columns.size() != 5 || !bt_address(columns[0]) || !display_record(columns[4], 128))
+                            continue;
+                        if (columns[1] == "true")
+                            continue;
+                        const std::string address(columns[0]);
+                        row(result, columns[4].empty() ? address : std::string(columns[4]),
+                            address + " · discovered", SettingsActionKind::BluetoothPair, address);
+                    }
+                }
+            }
+            return result;
+        }
+        break;
+    case SettingsActionKind::BluetoothPair:
+        if (section == SettingsSection::Bluetooth && bt_address(value)) {
+            const auto changed = command(kBluetooth, {"pair", value}, cancel, 25000);
+            if (ok(changed))
+                return finish(SettingsOutcome::Verified, "Paired; connection is reported separately");
+            return finish(SettingsOutcome::Failed, "Pairing was not confirmed");
+        }
+        break;
+    case SettingsActionKind::BluetoothConnect:
+        if (section == SettingsSection::Bluetooth && bt_address(value)) {
+            const auto changed = command(kBluetooth, {"connect", value}, cancel, 20000);
+            if (ok(changed))
+                return finish(SettingsOutcome::Verified, "Connected");
+            return finish(SettingsOutcome::Failed, "Connection was not confirmed");
+        }
+        break;
+    case SettingsActionKind::BluetoothDisconnect:
+        if (section == SettingsSection::Bluetooth && bt_address(value)) {
+            const auto changed = command(kBluetooth, {"disconnect", value}, cancel, 15000);
+            if (ok(changed))
+                return finish(SettingsOutcome::Verified, "Disconnected; pairing retained");
+            return finish(SettingsOutcome::Failed, "Disconnect was not confirmed");
+        }
+        break;
+    case SettingsActionKind::WifiSetCountry:
+        if (section == SettingsSection::WifiCountry && country_code(value)) {
+            const auto saved = country(cancel);
+            if (saved.empty())
+                return finish(SettingsOutcome::Failed, "Saved country is unreadable");
+            if (saved == value)
+                return finish(SettingsOutcome::Verified, "Saved country unchanged");
+            const auto changed = command(kWifi, {"country", value}, cancel, 3500);
+            if (country(cancel) == value) {
+                if (ok(changed))
+                    return finish(SettingsOutcome::Verified, "Saved country verified");
+                return finish(SettingsOutcome::Partial, "Country is saved; radio apply was not confirmed");
+            }
+            return finish(SettingsOutcome::Failed, "Saved country was not verified");
+        }
+        break;
+    case SettingsActionKind::AudioSetSink:
+        if (section == SettingsSection::Audio && sink_id(value)) {
+            const auto saved = one_line(command(kAudio, {"get"}, cancel));
+            if (!sink_id(saved))
+                return finish(SettingsOutcome::Failed, "Current sink preference is unreadable");
+            if (saved == value)
+                return finish(SettingsOutcome::Verified, "Saved audio preference unchanged");
+            const auto changed = command(kAudio, {"set", value}, cancel, 3500);
+            if (one_line(command(kAudio, {"get"}, cancel)) == value) {
+                if (ok(changed))
+                    return finish(SettingsOutcome::Verified, "Preference saved; current output is reported separately");
+                return finish(SettingsOutcome::Partial, "Preference is saved; command completion was not confirmed");
+            }
+            return finish(SettingsOutcome::Failed, "Saved audio preference was not verified");
+        }
+        break;
+    case SettingsActionKind::ProxyEnable:
+    case SettingsActionKind::ProxyDisable:
+    case SettingsActionKind::ProxyProtocol:
+    case SettingsActionKind::ProxySetHost:
+    case SettingsActionKind::ProxySetPort:
+        if (section == SettingsSection::Proxy) {
+            const auto current = command("zlyme-proxy", {"get"}, cancel, kReadMs, 512);
+            auto enabled = field(current, "enabled=");
+            auto protocol = field(current, "protocol=");
+            auto host = field(current, "host=");
+            auto port = field(current, "port=");
+            if (enabled != "0" && enabled != "1")
+                return finish(SettingsOutcome::Failed, "Current proxy state is unreadable");
+            if (action.kind == SettingsActionKind::ProxyEnable)
+                enabled = "1";
+            else if (action.kind == SettingsActionKind::ProxyDisable)
+                enabled = "0";
+            else if (action.kind == SettingsActionKind::ProxyProtocol) {
+                if (value != "http" && value != "socks5")
+                    return finish(SettingsOutcome::Failed, "Proxy protocol was not accepted");
+                protocol = value;
+            } else if (action.kind == SettingsActionKind::ProxySetHost) {
+                if (!display_record(value, 253))
+                    return finish(SettingsOutcome::Failed, "Proxy host was not accepted");
+                host = value;
+            } else if (action.kind == SettingsActionKind::ProxySetPort) {
+                if (value.empty() || value.size() > 5 ||
+                    !std::all_of(value.begin(), value.end(), [](unsigned char ch) { return ch >= '0' && ch <= '9'; }))
+                    return finish(SettingsOutcome::Failed, "Proxy port was not accepted");
+                port = value;
+            }
+            if (protocol != "http" && protocol != "socks5")
+                protocol = "http";
+            const auto changed = command("zlyme-proxy", {"set", enabled, protocol, host, port}, cancel);
+            const auto after = command("zlyme-proxy", {"get"}, cancel, kReadMs, 512);
+            if (ok(changed) && field(after, "enabled=") == enabled && field(after, "protocol=") == protocol &&
+                field(after, "host=") == host && field(after, "port=") == port)
+                return finish(SettingsOutcome::Verified, "Proxy configuration verified");
+            return finish(SettingsOutcome::Failed, "Proxy configuration was not verified");
+        }
+        break;
+    case SettingsActionKind::ProxyTest:
+        if (section == SettingsSection::Proxy) {
+            const auto tested = command("zlyme-proxy", {"test"}, cancel, 25000, 256);
+            if (ok(tested))
+                return finish(SettingsOutcome::Verified, "Proxy test succeeded");
+            return finish(SettingsOutcome::Failed, "Proxy test failed");
+        }
+        break;
+    case SettingsActionKind::SshSet:
+        if (section == SettingsSection::SshAuth) {
+            if (action.secret.empty() || action.secret.size() > 256)
+                return finish(SettingsOutcome::Failed, "SSH password was not accepted");
+            std::string secret = action.secret;
+            secret.push_back('\n');
+            const auto changed = command("zlyme-ssh-auth", {"set"}, cancel, 3500, 128, &secret);
+            secret.assign(secret.size(), '\0');
+            const auto status = command("zlyme-ssh-auth", {"status"}, cancel);
+            if (ok(changed) && ok(status) && status.output.find("set") == 0)
+                return finish(SettingsOutcome::Verified, "SSH password is set");
+            return finish(SettingsOutcome::Failed, "SSH password was not verified");
+        }
+        break;
+    case SettingsActionKind::SshClear:
+        if (section == SettingsSection::SshAuth) {
+            const auto changed = command("zlyme-ssh-auth", {"clear"}, cancel, 3500);
+            const auto status = command("zlyme-ssh-auth", {"status"}, cancel);
+            if (ok(changed) && ok(status) && status.output.find("empty") == 0)
+                return finish(SettingsOutcome::Verified, "SSH password is empty");
+            return finish(SettingsOutcome::Failed, "SSH password clear was not verified");
+        }
+        break;
+    case SettingsActionKind::SambaSet:
+        if (section == SettingsSection::SambaAuth) {
+            if (action.secret.empty() || action.secret.size() > 256)
+                return finish(SettingsOutcome::Failed, "Samba password was not accepted");
+            std::string secret = action.secret;
+            secret.push_back('\n');
+            const auto changed = command("zlyme-samba-auth", {"set"}, cancel, 8000, 128, &secret);
+            secret.assign(secret.size(), '\0');
+            const auto status = command("zlyme-samba-auth", {"status"}, cancel);
+            const bool default_password = action.secret == "zlyme";
+            if (ok(changed) && ok(status) &&
+                ((default_password && status.output.find("default") == 0) ||
+                 (!default_password && status.output.find("set") == 0)))
+                return finish(SettingsOutcome::Verified, "Samba password is set");
+            return finish(SettingsOutcome::Failed, "Samba password was not verified");
+        }
+        break;
+    case SettingsActionKind::SystemSetFlag:
+        if (section == SettingsSection::System) {
+            const auto eq = value.find('=');
+            if (eq == std::string::npos)
+                return finish(SettingsOutcome::Failed, "System setting was not accepted");
+            const auto name = value.substr(0, eq);
+            const auto next = value.substr(eq + 1);
+            if (name != "hdmi" && name != "led" && name != "zram" && name != "logs")
+                return finish(SettingsOutcome::Failed, "System setting was not accepted");
+            const auto current = one_line(command(kCtl, {"get", name}, cancel));
+            if (current.empty())
+                return finish(SettingsOutcome::Failed, "Current system setting is unreadable");
+            if (current == next)
+                return finish(SettingsOutcome::Verified, "System setting unchanged");
+            const auto changed = command(kCtl, {"set", name, next}, cancel);
+            CommandResult applied;
+            applied.started = true;
+            applied.finished = true;
+            applied.status = 0;
+            // HDMI overlay apply writes the boot filesystem. Keep the saved
+            // flag and leave that apply to the existing boot owner.
+            if (name == "led")
+                applied = command(kCtl, {"apply-led"}, cancel, 3500);
+            else if (name == "zram")
+                applied = command(kCtl, {"apply-zram"}, cancel, 3500);
+            else if (name == "logs")
+                applied = command(kCtl, {"apply-logs"}, cancel, 3500);
+            const bool saved = ok(changed) && one_line(command(kCtl, {"get", name}, cancel)) == next;
+            if (saved && ok(applied))
+                return finish(SettingsOutcome::Verified, "System setting verified");
+            if (saved)
+                return finish(SettingsOutcome::Partial, "System setting was saved; runtime apply was not verified");
+            return finish(SettingsOutcome::Failed, "System setting was not verified");
+        }
+        break;
+    case SettingsActionKind::UpdateCancel:
+        if (section == SettingsSection::Update) {
+            const auto status = command("zlyme-update", {"status"}, cancel, kReadMs, 2048);
+            if (field(status, "pending/zlyme=") == "yes (reboot to commit)")
+                return finish(SettingsOutcome::Failed, "A staged pending root cannot be cancelled here");
+            const auto cancelled_update = command("zlyme-update", {"cancel"}, cancel, 2500, 512);
+            if (!ok(cancelled_update))
+                return finish(SettingsOutcome::Failed, "Queued update was not cancelled");
+            const auto after = command("zlyme-update", {"status"}, cancel, kReadMs, 2048);
+            if (field(after, "pending/zlyme=") == "yes (reboot to commit)")
+                return finish(SettingsOutcome::Failed, "Cancel left a staged pending root");
+            if (field(after, "queued=") == "yes")
+                return finish(SettingsOutcome::Failed, "Cancel left a queued update");
+            return finish(SettingsOutcome::Verified, "Queued update cancelled");
+        }
+        break;
+    case SettingsActionKind::GamesSetFlag:
+        if (section == SettingsSection::Games) {
+            const auto eq = value.find('=');
+            if (eq == std::string::npos)
+                return finish(SettingsOutcome::Failed, "Game setting was not saved");
+            const std::string key = value.substr(0, eq);
+            const std::string next = value.substr(eq + 1);
+            if (key == "notify_save") {
+                if (!write_ra_key("notifyManualSave", next))
+                    return finish(SettingsOutcome::Failed, "Save notification was not written");
+                return finish(SettingsOutcome::Verified, "Save notification saved");
+            }
+            if (key == "notify_load") {
+                if (!write_ra_key("notifyLoad", next))
+                    return finish(SettingsOutcome::Failed, "Load notification was not written");
+                return finish(SettingsOutcome::Verified, "Load notification saved");
+            }
+            if (key == "notify_shot") {
+                if (!write_ra_key("notifyScreenshot", next))
+                    return finish(SettingsOutcome::Failed, "Screenshot notification was not written");
+                return finish(SettingsOutcome::Verified, "Screenshot notification saved");
+            }
+            if (!update_shell_pref(key, next, shell_prefs_path()))
+                return finish(SettingsOutcome::Failed, "Game setting was not saved");
+            return finish(SettingsOutcome::Verified, "Game setting saved");
+        }
+        break;
+    case SettingsActionKind::RaSetFlag:
+        if (section == SettingsSection::RetroAchievements) {
+            const auto eq = value.find('=');
+            if (eq == std::string::npos || !write_ra_key(value.substr(0, eq), value.substr(eq + 1)))
+                return finish(SettingsOutcome::Failed, "Achievement setting was not saved");
+            return finish(SettingsOutcome::Verified, "Achievement setting saved");
+        }
+        break;
+    case SettingsActionKind::RaSetUser:
+        if (section == SettingsSection::RetroAchievements && display_record(value, 64) &&
+            write_ra_key("raUsername", value))
+            return finish(SettingsOutcome::Verified, "User name saved. This is not authentication.");
+        return finish(SettingsOutcome::Failed, "User name was not saved");
+    case SettingsActionKind::RaSetPassword:
+        if (section == SettingsSection::RetroAchievements && write_ra_key("raPassword", action.secret))
+            return finish(SettingsOutcome::Verified, "Password saved. This is not authentication.");
+        return finish(SettingsOutcome::Failed, "Password was not saved");
+    case SettingsActionKind::SystemSetTimezone:
+        if (section == SettingsSection::Timezone && zone_name(value) &&
+            (value == "UTC" || value == "Etc/UTC" || zones().count(value) != 0) && zone_exists(value)) {
+            const auto changed = command(kTimezone, {"apply", value}, cancel);
+            if (ok(changed) && timezone() == value)
+                return finish(SettingsOutcome::Verified, "Time zone verified");
+            return finish(SettingsOutcome::Failed, "Time zone write was not verified");
+        }
+        break;
+    }
+    return finish(SettingsOutcome::Failed, "Action is not valid for this page");
+}
+
+}  // namespace zlyme

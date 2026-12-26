@@ -1,0 +1,125 @@
+<rml>
+<head>
+<title>Zlyme</title>
+<link type="text/rcss" href="shell.rcss"/>
+<style>
+	.search-row { display: block; padding-top: 3px; }
+	.search-name { display: block; font-size: 23px; line-height: 27px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.search-source { display: block; font-size: 14px; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	#game-picker { position: absolute; width: 100%; height: 100%; top: 0; left: 0; z-index: 9; }
+	#game-picker-shade { position: absolute; width: 100%; height: 100%; background-color: #000c; }
+	#game-picker-body { position: relative; width: 560px; margin: 55px auto; padding: 18px; background-color: var(--color-surface-raised, #191b20); }
+	.picker-draft { height: 37px; overflow: hidden; white-space: nowrap; font-size: 25px; }
+	.picker-row { display: flex; height: 44px; margin-top: 4px; }
+	.picker-key { flex: 1 1 0; text-align: center; padding-top: 7px; margin-right: 4px; background-color: var(--color-surface, #202123); }
+	.picker-key.selected { background-color: var(--color-selected, #fa7c08); color: var(--color-selected-text, #050608); }
+	.compact-theme .row { font-size: 24px; }
+	#theme-heading-badge { display: none; width: 22px; height: 22px; margin-right: 6px; image-color: var(--color-glyph); }
+	.theme-gamepad-badge #theme-heading-badge { display: block; }
+</style>
+</head>
+<body>
+<div id="shell">
+<img id="system-art" class="system-art hidden"/>
+<div id="stage">
+<div id="canvas">
+<div id="heading-row">
+<img id="theme-heading-badge" src="rail-games.png"/>
+<div id="heading">Games</div>
+<div id="count"></div>
+</div>
+<div id="home" class="page">
+<div id="row-library" class="row selected">Library</div>
+<div id="row-status" class="row">Status</div>
+<div id="row-quick" class="row">Quick</div>
+<div id="row-settings" class="row">Settings</div>
+</div>
+<div id="library" class="page hidden">
+<div id="system-list" class="list"></div>
+</div>
+<div id="games" class="page hidden">
+<div id="game-list" class="list"></div>
+</div>
+<div id="collections" class="page hidden">
+<div id="collection-list" class="list"></div>
+</div>
+<div id="collection" class="page hidden">
+<div id="collection-games" class="list"></div>
+</div>
+<div id="quick" class="page hidden">
+<div id="quick-body"></div>
+</div>
+<div id="tools" class="page hidden">
+<div id="tools-body"></div>
+</div>
+<div id="settings" class="page hidden">
+<div id="settings-body"></div>
+</div>
+<div id="settings-page" class="page hidden">
+<div id="settings-page-body"></div>
+</div>
+<div id="appearance" class="page hidden">
+<div id="appearance-body"></div>
+</div>
+<div id="about" class="page hidden">
+<div id="about-body"></div>
+</div>
+<div id="storage" class="page hidden">
+<div id="storage-body"></div>
+</div>
+<div id="controllers" class="page hidden">
+<div id="controllers-body"></div>
+</div>
+<div id="controller-values" class="page hidden">
+<div id="controller-values-body"></div>
+</div>
+<div id="status" class="page hidden">
+<div id="volume" class="line">Volume pending</div>
+<div id="brightness" class="line">Brightness pending</div>
+</div>
+<img id="game-art" class="game-art hidden"/>
+</div>
+<div id="footer">
+<div id="hint-primary" class="hint"></div>
+<div id="hint-back" class="hint"></div>
+<div id="hint-menu" class="hint"></div>
+</div>
+</div>
+<div id="rail">
+<div id="rail-games" class="nav"><img class="nav-icon" src="rail-games.png"/><div class="nav-label">Games</div></div>
+<div id="rail-tools" class="nav"><img class="nav-icon" src="rail-tools.png"/><div class="nav-label">Tools</div></div>
+<div id="rail-settings" class="nav"><img class="nav-icon" src="rail-settings.png"/><div class="nav-label">Settings</div></div>
+<div id="rail-quick" class="nav"><img class="nav-icon" src="rail-quick.png"/><div class="nav-label">Quick</div></div>
+<div id="rail-status">
+<div id="rail-clock"></div>
+<div id="rail-radios">
+<img id="wifi-icon" class="status-icon hidden" src="status-wifi.png"/>
+<img id="bt-icon" class="status-icon hidden" src="status-bt.png"/>
+</div>
+<div id="rail-power">
+<img id="battery-icon" class="status-icon hidden" src="status-battery.png"/>
+<div id="battery-text"></div>
+</div>
+</div>
+</div>
+</div>
+<div id="details" class="hidden">
+<div id="detail-shade"></div>
+<div id="detail-panel"><div id="detail-body"></div></div>
+</div>
+<div id="hud" class="hidden">
+<img id="hud-icon" src="q-volume.png"/>
+<div id="hud-title">Volume</div>
+<div id="hud-value"></div>
+<div id="hud-track"><div id="hud-fill"></div></div>
+</div>
+<div id="game-picker" class="hidden">
+<div id="game-picker-shade"></div>
+<div id="game-picker-body"></div>
+</div>
+<div id="session-error" class="hidden">
+<div id="session-error-shade"></div>
+<div id="session-error-panel"><div id="session-error-body"></div></div>
+</div>
+</body>
+</rml>

@@ -2,7 +2,7 @@
 # Phase 9L: one resolve per launch, cached BIOS, defaults, format UI.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
-LIB="$ROOT/package/system/nextui/zlyme/zlyme-library.sh"
+LIB="$ROOT/package/system/zlyme-session/zlyme-library.sh"
 PY="$ROOT/board/my355/fsoverlay/usr/share/zlyme/bios-union.py"
 DEF="$ROOT/package/system/nextui/emu-defaults.txt"
 td=$(mktemp -d)
@@ -58,12 +58,12 @@ test "$ZLYME_BIOS_SCANS" = 2
 test "$(cat "$td/run/bios/GB/gb_bios.bin")" = lose
 
 # PAK sources must not resolve again after pak-log
-if grep -n zlyme_library_for "$ROOT/package/system/nextui/paks/Emus/PICO.pak/launch.sh" \
-	"$ROOT/package/system/nextui/paks/Emus/P8.pak/launch.sh"; then
+if grep -n zlyme_library_for "$ROOT/package/system/zlyme-emu-paks/paks/Emus/PICO.pak/launch.sh" \
+	"$ROOT/package/system/zlyme-emu-paks/paks/Emus/P8.pak/launch.sh"; then
 	echo "PICO/P8 resolve after pak-log" >&2
 	exit 1
 fi
-if ! grep -q 'ZLYME_RESOLVED_ROM' "$ROOT/package/system/nextui/zlyme/ra-run.sh"; then
+if ! grep -q 'ZLYME_RESOLVED_ROM' "$ROOT/package/system/zlyme-session/ra-run.sh"; then
 	echo "ra-run always resolves" >&2
 	exit 1
 fi
@@ -82,7 +82,7 @@ want MS genesis_plus_gx
 want GG genesis_plus_gx
 want PICO native
 want P8 fake08
-for pak in "$ROOT"/package/system/nextui/paks/Emus/*.pak/launch.sh; do
+for pak in "$ROOT"/package/system/zlyme-emu-paks/paks/Emus/*.pak/launch.sh; do
 	tag=$(basename "$(dirname "$pak")" .pak)
 	exe=$(sed -n 's/^EMU_EXE=//p' "$pak" | head -n 1)
 	[ -n "$exe" ] || continue

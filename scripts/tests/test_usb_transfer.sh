@@ -175,6 +175,11 @@ set_cables() {
 }
 
 run_helper() {
+	if [ "${FOREIGN_GROUP:-0}" = 1 ]; then
+		set -- setsid --wait "$HELPER" "$@"
+	else
+		set -- "$HELPER" "$@"
+	fi
 	ZLYME_USB_RUN="$work/run" \
 	ZLYME_USB_CONFIGFS="$work/configfs" \
 	ZLYME_USB_UDC_CLASS="$work/udc" \
@@ -209,10 +214,30 @@ run_helper() {
 	ZLYME_FAKE_CONFIGFS_FAIL="${CONFIGFS_FAIL:-}" \
 	ZLYME_FAKE_BIND_FAIL="${BIND_FAIL:-}" \
 	ZLYME_FAKE_UMOUNT_DELAY="${UMOUNT_DELAY:-}" \
-	"$HELPER" "$@"
+	"$@"
 }
 
 gadget=$work/configfs/usb_gadget/zlyme-mtp
+
+if [ "${1:-}" = --native-ownership ]; then
+	# All resources and helper writes are in the mock tree. A competing
+	# group must neither adopt the reaper nor interrupt an active transfer.
+	reset_tree
+	run_helper start-owned
+	owner=$(cat "$work/run/native-owner")
+	foreign_rc=0
+	FOREIGN_GROUP=1 run_helper start-owned || foreign_rc=$?
+	[ "$foreign_rc" -eq 3 ] || fail "a competing native Start was not refused"
+	foreign_rc=0
+	FOREIGN_GROUP=1 run_helper stop-owned || foreign_rc=$?
+	[ "$foreign_rc" -eq 3 ] || fail "a competing native Stop was not refused"
+	[ "$(cat "$work/run/native-owner")" = "$owner" ] || fail "competing Start changed owner"
+	[ -d "$gadget" ] || fail "competing Stop removed the gadget"
+	run_helper stop-owned
+	[ "$(run_helper status)" = state=off ] || fail "the owner could not stop the gadget"
+	echo "USB Transfer native ownership ok"
+	exit 0
+fi
 
 # Default off: status does not start a responder.
 reset_tree

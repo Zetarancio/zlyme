@@ -14,6 +14,9 @@ config BR2_PACKAGE_NEXTUI
 	select BR2_PACKAGE_ZSTD
 	select BR2_PACKAGE_MINUI_LIST
 	select BR2_PACKAGE_MINUI_PRESENTER
+	select BR2_PACKAGE_ZLYME_EMU_PAKS
+	select BR2_PACKAGE_ZLYME_SESSION
+	select BR2_PACKAGE_ZLYME_SYSTEMS
 	help
 	  NextUI launcher (nextui.elf) and Settings, fetched from
 	  Zetarancio/NextUI at the commit in nextui.mk. The platform

@@ -46,7 +46,7 @@ drm_lines() {
 }
 
 session_pid() {
-	pidof nextui-session 2>/dev/null | awk '{print $1}'
+	pidof zlyme-session nextui-session minui-session 2>/dev/null | awk '{print $1}'
 }
 
 nextui_pid() {
@@ -213,7 +213,7 @@ handoff() {
 		blocked "$_tag no-session"
 		return 1
 	fi
-	if [ "$(pidof nextui-session 2>/dev/null | wc -w)" -ne 1 ]; then
+	if [ "$(pidof zlyme-session nextui-session minui-session 2>/dev/null | wc -w)" -ne 1 ]; then
 		blocked "$_tag session-count"
 		return 1
 	fi

@@ -21,10 +21,13 @@ printf 'swf' > "$lib/Roms/Flash (FLASH)/Game.swf"
 printf 'progress' > "$lib/flash_data/storage/game"
 printf '%s\n' "$lib" > "$work/libs"
 out=$(ZLYME_RUFFLE_DRY=1 ZLYME_STATE_ROOT=$work/os \
-	ZLYME_LIBRARY_SH=$ROOT/package/system/nextui/zlyme/zlyme-library.sh \
+	ZLYME_LAUNCH_PREP_SH=$ROOT/package/system/zlyme-session/launch-prep.sh \
+	ZLYME_LIBRARY_SH=$ROOT/package/system/zlyme-session/zlyme-library.sh \
 	ZLYME_LIBRARIES_FILE=$work/libs \
+	ZLYME_RUN_DIR=$work/run \
+	ZLYME_BIOS_PY=$ROOT/board/my355/fsoverlay/usr/share/zlyme/bios-union.py \
 	ROM="$lib/Roms/Flash (FLASH)/Game.swf" \
-	"$ROOT/package/system/nextui/paks/Emus/FLASH.pak/launch.sh" \
+	"$ROOT/package/system/zlyme-emu-paks/paks/Emus/FLASH.pak/launch.sh" \
 	"$lib/Roms/Flash (FLASH)/Game.swf")
 printf '%s\n' "$out" | grep -F -q "data=$lib/Saves/FLASH/flash_data"
 printf '%s\n' "$out" | grep -F -q "romroot=$lib"
@@ -50,13 +53,15 @@ grep -q 'auto_update=0' \
 
 # GZDoom config follows HOME and does not hardcode a card path.
 mkdir -p "$work/doom/Saves"
+printf '%s\n' 'return 0 2>/dev/null || exit 0' > "$work/prep-ok.sh"
 out=$(ZLYME_DOOM_DRY=1 ZLYME_STATE_ROOT=$work/doom \
+	ZLYME_LAUNCH_PREP_SH=$work/prep-ok.sh \
 	BIOS_PATH=$work/doom/Bios SAVES_PATH=$work/doom/Saves \
-	"$ROOT/package/system/nextui/paks/Emus/DOOM.pak/launch.sh" "$work/doom/game.wad")
+	"$ROOT/package/system/zlyme-emu-paks/paks/Emus/DOOM.pak/launch.sh" "$work/doom/game.wad")
 printf '%s\n' "$out" | grep -F -q "home=$work/doom"
 printf '%s\n' "$out" | grep -F -q "config=$work/doom/.config/gzdoom"
 if grep -q 'menu_confirm\|menu_back' \
-	"$ROOT/package/system/nextui/paks/Emus/DOOM.pak/launch.sh"
+	"$ROOT/package/system/zlyme-emu-paks/paks/Emus/DOOM.pak/launch.sh"
 then
 	echo "doom launcher still sets menu_confirm" >&2
 	exit 1

@@ -2,9 +2,10 @@
 # Stock PAK logs follow pak-log.sh. Logging off creates no diagnostic file.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
-PAK=$ROOT/package/system/nextui/zlyme/pak-log.sh
-RA=$ROOT/package/system/nextui/zlyme/ra-run.sh
-EMUS=$ROOT/package/system/nextui/paks/Emus
+PAK=$ROOT/package/system/zlyme-session/pak-log.sh
+RA=$ROOT/package/system/zlyme-session/ra-run.sh
+export ZLYME_RA_POLICY=$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-ra-policy
+EMUS=$ROOT/package/system/zlyme-emu-paks/paks/Emus
 TOOLS=$ROOT/package/system/nextui/paks/Tools
 
 fail() {
@@ -38,6 +39,10 @@ trap restore EXIT
 
 mkdir -p "$work/bin"
 export PATH="$work/bin:/usr/bin:/bin"
+cat > "$work/prep-ok.sh" << 'EOF'
+return 0 2>/dev/null || exit 0
+EOF
+export ZLYME_LAUNCH_PREP_SH=$work/prep-ok.sh
 
 # Every stock launcher uses the shared helper and does not open its own log.
 found=0
@@ -46,6 +51,11 @@ for tree in "$EMUS" "$TOOLS"; do
 		[ -f "$f" ] || continue
 		found=$((found + 1))
 		grep -q 'pak-log.sh' "$f" || fail "$f does not source pak-log.sh"
+		case "$f" in
+		"$EMUS"/*)
+			grep -q '/usr/share/zlyme/pak-log.sh' "$f" || fail "$f does not source the neutral pak-log helper"
+			;;
+		esac
 		if grep -n -E 'exec >>|LOG_FILE=|^set -x$' "$f"; then
 			fail "$f opens its own diagnostic log"
 		fi
@@ -111,7 +121,7 @@ copy_launch() {
 	src=$1
 	dest_dir=$2
 	mkdir -p "$dest_dir"
-	sed "s|/usr/share/nextui/bin/pak-log.sh|$PAK|g" "$src" > "$dest_dir/launch.sh"
+	sed -e "s|/usr/share/zlyme/pak-log.sh|$PAK|g" -e "s|/usr/share/nextui/bin/pak-log.sh|$PAK|g" "$src" > "$dest_dir/launch.sh"
 	chmod 0755 "$dest_dir/launch.sh"
 }
 

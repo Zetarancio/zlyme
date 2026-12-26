@@ -1,0 +1,33 @@
+Default shell color roles, 2026-12-15.
+
+The nineteen NextUI palette files stay in package/system/nextui/res/palettes under that package's license. They are not copied here. The optional themes stay deferred.
+
+The default roles use the already shipped Zlyme palette, package/system/nextui/res/palettes/Zlyme.txt:
+
+- selected, #FA7C08, color1
+- selected text, #050608, color5
+- text, #F2F3F5, color4
+- hint, #EC2A01, color6
+
+Background is #000000. The prototype notice records that pure black as a presentation override, separate from color7 (#050608). That override is the approved default background. color7 is not the background.
+
+Muted, surface, border, and focus are derived for this one default, with the prototype's blend of those roles. They are not another palette file.
+
+- muted #aeafb0, text toward black by 0.28
+- surface #1f2022, secondary #050608 toward text by 0.11
+- border #3a3a3b, black toward text by 0.24
+- focus #301802, black toward selected by 0.19
+
+Rail icons, the clock, battery, and radio glyphs are not drawn. Those readings are not produced by this screen. Search, resume, and letter jump are not footer actions, because those commands are not implemented.
+
+Correction, 2026-12-15. The four rail glyphs are original 34x34 transparent PNG line drawings for ZlymeUI, MIT, not extracted from the private prototype or NextUI. RmlUi tints their white masks using the existing default roles. Tools is shown as unavailable until its integration. This does not claim clock, battery, or radio readings.
+
+Correction, 2026-12-15, status glyphs. The clock, battery, charging, Wi-Fi, and Bluetooth marks are original 22x22 white masks, MIT, drawn for this shell. They are not copied from the prototype SVG paths or from NextUI. Connected and charging marks use the selected orange. Disconnected and off marks use the unavailable gray. An unknown or unavailable reading is not given a glyph or a percentage.
+
+Correction, 2026-12-15, Quick Menu glyphs. `q-wifi.png`, `q-bt.png`, `q-ssh.png`, `q-samba.png`, `q-sync.png`, `q-sleep.png`, `q-power.png`, and `q-reboot.png` are original 28x28 white masks, MIT, drawn for this shell. They are not copied from the prototype. Sleep, Shutdown, and Reboot stay unavailable.
+
+Correction, 2026-12-15, slider glyphs. `q-volume.png` and `q-bright.png` are original 28x28 white masks, MIT, drawn for this shell. They are not copied from the prototype. RmlUi tints them with the tile color.
+
+The muted #a3a4aa, dialog surface #191b20 and dialog border #36383e in this correction are presentation roles of the approved ZlymeUI prototype at 8b055d4b, not another imported palette. The previous blended roles above record the earlier shell. The unavailable Tools glyph is dimmed to #65666a. The selected, selected-text, text, hint, black background and active-rail roles remain as recorded above.
+
+Correction, 2026-12-16, upstream masks. The rail, Quick Menu, and status PNGs are no longer the original drawings described above. Those sentences stay as the record of the masks they replaced. The current masks are Tabler Icons v3.59.0, commit `c703485ba549bed90bbaae32d87b74f794f97f9f`, MIT. `icons/ICON-PROVENANCE` lists each source SVG and the raster command. The stylesheet still tints the white masks.

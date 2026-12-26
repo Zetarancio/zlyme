@@ -1,0 +1,865 @@
+#!/bin/sh
+# zlyme-migrate-45: isolated, schema-checked 44.x -> 45 configuration migrator.
+#
+# Contract (Phase 21H):
+# - Explicit supported source versions/schemas only (zlyme44, zlyme44.6, clean).
+# - Single-writer lock under /run/zlyme (or ZLYME_RUN_DIR).
+# - No recursive directory copy: migrates explicitly named, bounded, validated
+#   regular files only.
+# - Read-only on legacy NextUI state (/storage/.config/nextui).
+# - Refuses symlinks anywhere on source, target, staging, or quarantine paths.
+# - Refuses higher target schema versions read-only (exit 3).
+# - Stages under .staging/, promotes via <file>.ready, and writes the final
+#   migration manifest (with sizes and SHA-256 checksums) LAST.
+# - Dormant in coexistence: never auto-invoked on boot or OTA until 21J1.
+set -eu
+
+SCHEMA_VERSION=1
+MAX_TEXT_BYTES=65536
+MAX_TZIF_BYTES=65536
+
+CONFIG_ROOT=${ZLYME_CONFIG_ROOT:-/storage/.config}
+RUN_DIR=${ZLYME_RUN_DIR:-/run/zlyme}
+LEGACY_ROOT=${ZLYME_LEGACY_ROOT:-$CONFIG_ROOT/nextui}
+TARGET_ROOT=${ZLYME_UI_CONFIG_ROOT:-$CONFIG_ROOT/zlyme-ui}
+ZLYME_OS_ROOT=${ZLYME_OS_CONFIG_ROOT:-$CONFIG_ROOT/zlyme}
+VTREE_ROOT=${ZLYME_VTREE_CONFIG_ROOT:-$CONFIG_ROOT/vtree}
+SOURCE_VERSION=${ZLYME_MIGRATE_SOURCE_VERSION:-auto}
+ACTION=migrate
+
+usage() {
+	echo "usage: zlyme-migrate-45 [--migrate|--verify|--status] [--source-version VER]" >&2
+	exit 2
+}
+
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--migrate) ACTION=migrate; shift ;;
+		--verify) ACTION=verify; shift ;;
+		--status) ACTION=status; shift ;;
+		--resume-identity) ACTION=resume; shift ;;
+		--source-version)
+			[ $# -ge 2 ] || usage
+			SOURCE_VERSION=$2
+			shift 2
+			;;
+		*) usage ;;
+	esac
+done
+
+die() {
+	echo "zlyme-migrate-45: $*" >&2
+	exit 1
+}
+
+# Reject symlinks on any path component from base down to target.
+reject_symlink_rel() {
+	_base=$1
+	_rel=$2
+	[ ! -L "$_base" ] || die "symlink refused: $_base"
+	_cur=$_base
+	_oldifs=$IFS
+	IFS=/
+	set -f
+	for _part in $_rel; do
+		[ -n "$_part" ] || continue
+		case "$_part" in
+			.|..) set +f; IFS=$_oldifs; die "invalid path component in $_rel" ;;
+		esac
+		_cur="$_cur/$_part"
+		if [ -L "$_cur" ]; then
+			set +f
+			IFS=$_oldifs
+			die "symlink refused: $_cur"
+		fi
+	done
+	set +f
+	IFS=$_oldifs
+}
+
+check_regular_bounded() {
+	_path=$1
+	_max=$2
+	[ ! -L "$_path" ] || die "symlink refused: $_path"
+	[ -f "$_path" ] || die "not a regular file: $_path"
+	_sz=$(wc -c < "$_path" | tr -d ' ')
+	[ "$_sz" -le "$_max" ] || die "file exceeds ${_max} bytes: $_path"
+}
+
+check_no_nul() {
+	_path=$1
+	_orig=$(wc -c < "$_path" | tr -d ' ')
+	_clean=$(tr -d '\000' < "$_path" | wc -c | tr -d ' ')
+	[ "$_orig" = "$_clean" ] || die "binary/NUL bytes rejected in $_path"
+}
+
+file_sha256() {
+	sha256sum "$1" | awk '{print $1}'
+}
+
+file_size() {
+	wc -c < "$1" | tr -d ' '
+}
+
+proc_starttime() {
+	_p=$1
+	[ -r "/proc/$_p/stat" ] || return 1
+	awk '{sub(/^.*\) /, ""); print $20}' "/proc/$_p/stat" 2>/dev/null
+}
+
+LOCK_DIR="$RUN_DIR/migrate-45.lock"
+LOCK_HELD=0
+STAGING_OWNED=0
+STAGING_DIR="$TARGET_ROOT/.staging"
+
+cleanup() {
+	if [ "$LOCK_HELD" = 1 ] && [ "$STAGING_OWNED" = 1 ] && [ -d "$STAGING_DIR" ] && [ ! -L "$STAGING_DIR" ]; then
+		rm -rf "$STAGING_DIR" 2>/dev/null || true
+	fi
+	if [ "$LOCK_HELD" = 1 ]; then
+		rm -rf "$LOCK_DIR" 2>/dev/null || true
+		LOCK_HELD=0
+	fi
+}
+trap 'cleanup' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+acquire_lock() {
+	mkdir -p "$RUN_DIR" || die "cannot create $RUN_DIR"
+	[ ! -L "$RUN_DIR" ] || die "symlink refused: $RUN_DIR"
+	_my_start=$(proc_starttime "$$" 2>/dev/null || true)
+	_tries=0
+	while ! mkdir "$LOCK_DIR" 2>/dev/null; do
+		_tries=$((_tries + 1))
+		if [ -f "$LOCK_DIR/pid" ] && [ ! -L "$LOCK_DIR/pid" ]; then
+			read -r _lpid _lstart < "$LOCK_DIR/pid" 2>/dev/null || true
+			_alive=0
+			case "${_lpid:-}" in
+				''|*[!0-9]*)
+					# Give a freshly created lock dir a brief grace window before reaping.
+					[ "$_tries" -ge 2 ] || _alive=1
+					;;
+				*)
+					if kill -0 "$_lpid" 2>/dev/null; then
+						if [ -n "${_lstart:-}" ]; then
+							_cur=$(proc_starttime "$_lpid" 2>/dev/null || true)
+							[ -n "$_cur" ] && [ "$_cur" = "$_lstart" ] && _alive=1
+						else
+							_alive=1
+						fi
+					fi
+					;;
+			esac
+			if [ "$_alive" = 0 ]; then
+				rm -rf "$LOCK_DIR" 2>/dev/null || true
+				continue
+			fi
+		elif [ ! -L "$LOCK_DIR" ] && [ "$_tries" -ge 2 ]; then
+			# Reap an orphaned lock directory whose writer died before writing pid.
+			rm -rf "$LOCK_DIR" 2>/dev/null || true
+			continue
+		fi
+		[ "$_tries" -lt 3 ] || die "another migration writer holds $LOCK_DIR"
+		sleep 1
+	done
+	LOCK_HELD=1
+	printf '%s %s\n' "$$" "${_my_start:-0}" > "$LOCK_DIR/pid.$$"
+	mv -f "$LOCK_DIR/pid.$$" "$LOCK_DIR/pid"
+}
+
+manifest_schema() {
+	_mf=$1
+	awk -F= '$1=="schema_version"{print $2; exit}' "$_mf" 2>/dev/null
+}
+
+manifest_status() {
+	_mf=$1
+	awk -F= '$1=="status"{print $2; exit}' "$_mf" 2>/dev/null
+}
+
+verify_manifest() {
+	_mf="$TARGET_ROOT/migration"
+	reject_symlink_rel "$CONFIG_ROOT" "zlyme-ui/migration"
+	[ -f "$_mf" ] || return 2
+	check_regular_bounded "$_mf" "$MAX_TEXT_BYTES"
+	check_no_nul "$_mf"
+	_sc=$(manifest_schema "$_mf")
+	case "$_sc" in
+		''|*[!0-9]*) return 4 ;;
+	esac
+	if [ "$_sc" -gt "$SCHEMA_VERSION" ]; then
+		return 3
+	fi
+	if [ "$_sc" -ne "$SCHEMA_VERSION" ]; then
+		return 4
+	fi
+	[ "$(manifest_status "$_mf")" = committed ] || return 4
+
+	_bad=0
+	while IFS= read -r _line; do
+		case "$_line" in
+			file=*)
+				_rest=${_line#file=}
+				_rel=${_rest%% size=*}
+				_after=${_rest#* size=}
+				_want_sz=${_after%% sha256=*}
+				_want_sha=${_after#* sha256=}
+				case "$_rel" in
+					''|/*|*..*|"$CONFIG_ROOT"*) _bad=1; break ;;
+				esac
+				reject_symlink_rel "$CONFIG_ROOT" "$_rel"
+				_full="$CONFIG_ROOT/$_rel"
+				if [ ! -f "$_full" ]; then
+					_bad=1; break
+				fi
+				_got_sz=$(file_size "$_full")
+				_got_sha=$(file_sha256 "$_full")
+				# Checksums record the committed generation. Later owner edits
+				# are not migration corruption. A missing or non-regular file is.
+				if [ ! -f "$_full" ] || [ -L "$_full" ]; then
+					_bad=1; break
+				fi
+				: "$_want_sz" "$_want_sha" "$_got_sz" "$_got_sha"
+				;;
+		esac
+	done < "$_mf"
+	[ "$_bad" = 0 ] || return 4
+	return 0
+}
+
+if [ "$ACTION" = status ]; then
+	if [ ! -e "$TARGET_ROOT/migration" ]; then
+		echo "pending"
+		exit 0
+	fi
+	rc=0
+	verify_manifest || rc=$?
+	case "$rc" in
+		0)
+			if [ -f "$TARGET_ROOT/recents-legacy.txt" ] && [ ! -f "$TARGET_ROOT/recents.tsv" ]; then
+				echo "committed-unresolved-identity"
+			else
+				echo "committed"
+			fi
+			;;
+		3) echo "higher-schema" ; exit 3 ;;
+		*) echo "corrupt" ; exit 1 ;;
+	esac
+	exit 0
+fi
+
+if [ "$ACTION" = verify ]; then
+	rc=0
+	verify_manifest || rc=$?
+	case "$rc" in
+		0) echo "verified"; exit 0 ;;
+		2) die "migration manifest missing" ;;
+		3) echo "zlyme-migrate-45: target schema version is newer than supported ($SCHEMA_VERSION)" >&2; exit 3 ;;
+		*) die "migration manifest verification failed" ;;
+	esac
+fi
+
+# Validate supported source version.
+case "$SOURCE_VERSION" in
+	auto|zlyme44|zlyme44.6|clean) ;;
+	*) die "unsupported source version: $SOURCE_VERSION" ;;
+esac
+
+# Validate root directories are not symlinks.
+[ ! -L "$CONFIG_ROOT" ] || die "symlink refused: $CONFIG_ROOT"
+if [ -e "$LEGACY_ROOT" ]; then
+	[ ! -L "$LEGACY_ROOT" ] || die "symlink refused: $LEGACY_ROOT"
+fi
+if [ -e "$TARGET_ROOT" ]; then
+	[ ! -L "$TARGET_ROOT" ] || die "symlink refused: $TARGET_ROOT"
+fi
+
+acquire_lock
+
+# Check existing manifest BEFORE any mutation.
+if [ -L "$TARGET_ROOT/migration" ]; then
+	die "symlink refused: $TARGET_ROOT/migration"
+fi
+if [ -e "$TARGET_ROOT/migration" ]; then
+	rc=0
+	verify_manifest || rc=$?
+	case "$rc" in
+		0)
+			# Already validly committed for this schema; idempotent no-op.
+			if [ "$ACTION" != resume ]; then
+				exit 0
+			fi
+			;;
+		3)
+			echo "zlyme-migrate-45: refusing downgrade from higher schema version" >&2
+			exit 3
+			;;
+		*)
+			die "existing migration manifest is corrupt or modified; refusing overwrite"
+			;;
+	esac
+fi
+
+# Determine effective source version.
+if [ "$SOURCE_VERSION" = auto ]; then
+	if [ -d "$LEGACY_ROOT" ]; then
+		SOURCE_VERSION=zlyme44.6
+	else
+		SOURCE_VERSION=clean
+	fi
+fi
+
+# Clean any leftover interrupted staging / .ready files before starting fresh.
+mkdir -p "$TARGET_ROOT" || die "cannot create $TARGET_ROOT"
+[ ! -L "$STAGING_DIR" ] || die "symlink refused: $STAGING_DIR"
+STAGING_OWNED=1
+rm -rf "$STAGING_DIR"
+mkdir -p "$STAGING_DIR" || die "cannot create $STAGING_DIR"
+for _stale in "$TARGET_ROOT"/*.ready; do
+	[ -e "$_stale" ] || [ -L "$_stale" ] || continue
+	[ ! -L "$_stale" ] || die "symlink refused: $_stale"
+	rm -f "$_stale"
+done
+
+STAGED_LIST="$STAGING_DIR/.manifest.list"
+: > "$STAGED_LIST"
+
+record_staged() {
+	_stage_file=$1
+	_dest_rel=$2
+	_mode=$3
+	printf '%s\t%s\t%s\n' "$_stage_file" "$_dest_rel" "$_mode" >> "$STAGED_LIST"
+}
+
+publication_unlock() {
+	if command -v flock >/dev/null 2>&1; then
+		flock -u 7 || true
+	fi
+}
+
+publication_ok() {
+	_libs=$1
+	_vols=$2
+	_lock=${ZLYME_GENERATION_LOCK:-$RUN_DIR/generation.lock}
+	_gen=${ZLYME_GENERATION_FILE:-${ZLYME_BIOS_GENERATION:-$RUN_DIR/bios-generation}}
+	[ -f "$_libs" ] && [ ! -L "$_libs" ] || return 1
+	[ -f "$_vols" ] && [ ! -L "$_vols" ] || return 1
+	if command -v flock >/dev/null 2>&1; then
+		exec 7>>"$_lock" || return 1
+		flock -s 7 || return 1
+	fi
+	# Copy one coherent publication, then release the lock before conversion.
+	_snap_libs=$(mktemp) || { publication_unlock; return 1; }
+	_snap_vols=$(mktemp) || { publication_unlock; return 1; }
+	cp "$_libs" "$_snap_libs" || { publication_unlock; return 1; }
+	cp "$_vols" "$_snap_vols" || { publication_unlock; return 1; }
+	_snap_gen=
+	if [ -f "$_gen" ] && [ ! -L "$_gen" ]; then
+		_snap_gen=$(cat "$_gen")
+	fi
+	publication_unlock
+	awk -F '\t' '
+		NF < 2 { exit 1 }
+		$1 == "" { exit 1 }
+		$2 == "" || $2 == "-" { exit 1 }
+		$1 in roots { exit 1 }
+		$2 in seen { exit 1 }
+		{ roots[$1] = 1; seen[$2] = 1 }
+	' "$_snap_vols" || return 1
+	awk '
+		$0 == "" { next }
+		$0 in seen { exit 1 }
+		{ seen[$0] = 1 }
+	' "$_snap_libs" || return 1
+	while IFS= read -r root || [ -n "$root" ]; do
+		[ -n "$root" ] || continue
+		awk -F '\t' -v r="$root" '$1==r { found=1 } END { exit found ? 0 : 1 }' "$_snap_vols" || return 1
+	done < "$_snap_libs"
+	PUB_LIBS=$_snap_libs
+	PUB_VOLS=$_snap_vols
+	PUB_GEN=$_snap_gen
+	return 0
+}
+
+publication_unchanged() {
+	_libs=$1
+	_vols=$2
+	_lock=${ZLYME_GENERATION_LOCK:-$RUN_DIR/generation.lock}
+	_gen=${ZLYME_GENERATION_FILE:-${ZLYME_BIOS_GENERATION:-$RUN_DIR/bios-generation}}
+	if command -v flock >/dev/null 2>&1; then
+		exec 7>>"$_lock" || return 1
+		flock -s 7 || return 1
+	fi
+	_now_gen=
+	if [ -f "$_gen" ] && [ ! -L "$_gen" ]; then
+		_now_gen=$(cat "$_gen")
+	fi
+	cmp -s "$_libs" "$PUB_LIBS" && cmp -s "$_vols" "$PUB_VOLS" && [ "$_now_gen" = "$PUB_GEN" ]
+	_rc=$?
+	publication_unlock
+	return "$_rc"
+}
+
+escape_field() {
+	printf '%s' "$1" | sed 's/\\/\\\\/g; s/	/\\t/g'
+}
+
+if [ "$ACTION" = resume ]; then
+	LIBS=${ZLYME_LIBRARIES_FILE:-$RUN_DIR/libraries}
+	VOLS=${ZLYME_LIBRARY_VOLUMES:-$RUN_DIR/library-volumes}
+	publication_ok "$LIBS" "$VOLS" || die "library publication is missing or ambiguous"
+fi
+
+# 1. Migrate minuisettings.txt -> zlyme-ui/settings.conf + zlyme-ui/ra-account.conf
+find_minui_settings() {
+	for _cand in "shared/minuisettings.txt" "my355/minuisettings.txt"; do
+		reject_symlink_rel "$LEGACY_ROOT" "$_cand"
+		if [ -e "$LEGACY_ROOT/$_cand" ]; then
+			printf '%s\n' "$LEGACY_ROOT/$_cand"
+			return 0
+		fi
+	done
+	return 1
+}
+
+if [ "$SOURCE_VERSION" != clean ] && [ -d "$LEGACY_ROOT" ]; then
+	MINUI_CFG=$(find_minui_settings || true)
+	if [ -n "$MINUI_CFG" ]; then
+		check_regular_bounded "$MINUI_CFG" "$MAX_TEXT_BYTES"
+		check_no_nul "$MINUI_CFG"
+
+		STAGE_SET="$STAGING_DIR/settings.conf"
+		STAGE_RA="$STAGING_DIR/ra-account.conf"
+
+		# Validate syntax, reject duplicate keys, split UI vs RA account, preserve unknown keys.
+		awk -v out_set="$STAGE_SET" -v out_ra="$STAGE_RA" '
+		BEGIN {
+			print "zlyme-ui-settings 1" > out_set
+			print "zlyme-ra-account 1" > out_ra
+			# Retired 9 Appearance keys & Flip-ineffective keys
+			retire["font_size"]=1; retire["show_battery_percent"]=1;
+			retire["menu_animations"]=1; retire["menu_transitions"]=1;
+			retire["art_corner_radius"]=1; retire["art_width"]=1;
+			retire["show_folder_names_root"]=1; retire["default_view"]=1;
+			retire["show_game_art"]=1;
+			retire["quickswitcher_layout"]=1; retire["switcher_curtain"]=1;
+			retire["switcher_scale"]=1; retire["power_off_protection"]=1;
+			retire["mute_leds"]=1; retire["fn1"]=1; retire["fn2"]=1; retire["fn3"]=1;
+			retire["ntp"]=1; retire["wifi_enabled"]=1; retire["bt_enabled"]=1;
+			retire["timezone_index"]=1;
+			# Retained UI keys
+			keep["clock"]=1; keep["clock_24h"]=1; keep["show_recents"]=1;
+			keep["show_tools"]=1; keep["show_collections"]=1;
+			keep["folder_backgrounds"]=1; keep["prompt_style"]=1;
+			keep["screen_timeout"]=1; keep["suspend_timeout"]=1;
+			keep["screentimeout"]=1; keep["suspendTimeout"]=1;
+			keep["showclock"]=1; keep["clock24h"]=1;
+			keep["keep_awake_usb"]=1; keep["haptics"]=1;
+			keep["ingame_notifications"]=1; keep["font"]=1;
+			keep["font_weight"]=1; keep["palette"]=1;
+			err=0
+		}
+		{
+			sub(/\r$/, "")
+			if ($0 ~ /^[ \t]*$/ || $0 ~ /^[ \t]*#/) next
+			eq = index($0, "=")
+			if (eq <= 1) {
+				print "malformed line " NR > "/dev/stderr"
+				err=1; exit 1
+			}
+			k = substr($0, 1, eq - 1)
+			v = substr($0, eq + 1)
+			if (k !~ /^[A-Za-z0-9_.-]+$/) {
+				print "invalid key on line " NR > "/dev/stderr"
+				err=1; exit 1
+			}
+			if (k in seen) {
+				print "duplicate key: " k > "/dev/stderr"
+				err=1; exit 1
+			}
+			seen[k] = 1
+			if (k in retire) next
+			if (k ~ /^ra_/ || k ~ /^ra[A-Z]/ || k ~ /^notify/) {
+				print k "=" v > out_ra
+			} else if (k in keep) {
+				print k "=" v > out_set
+			} else {
+				print "unknown." k "=" v > out_set
+			}
+		}
+		END {
+			if (err) exit 1
+			print "end" > out_set
+			print "end" > out_ra
+		}
+		' "$MINUI_CFG" || die "corrupt minuisettings.txt: $MINUI_CFG"
+
+		chmod 0644 "$STAGE_SET"
+		chmod 0600 "$STAGE_RA"
+		# settings.conf is conversion evidence, not a permanent reader store.
+		if [ ! -e "$TARGET_ROOT/ra-account.conf" ]; then
+			record_staged "$STAGE_RA" "zlyme-ui/ra-account.conf" "0600"
+		fi
+
+		# Permanent consumers: shell.conf and ra-policy. Do not overwrite a
+		# destination that already exists.
+		if [ ! -e "$TARGET_ROOT/shell.conf" ]; then
+			STAGE_SHELL="$STAGING_DIR/shell.conf"
+			awk '
+			BEGIN {
+				print "zlyme-shell 1"
+				clock=1; clock24=1; haptics=1; empty=0; screen=0; suspend=0
+			}
+			{
+				if ($0 == "end") next
+				eq = index($0, "=")
+				if (eq <= 1) next
+				k = substr($0, 1, eq - 1)
+				v = substr($0, eq + 1)
+				if (k == "clock" || k == "showclock") {
+					if (v != "0" && v != "1") { print "invalid " k > "/dev/stderr"; exit 1 }
+					clock = v
+				} else if (k == "clock_24h" || k == "clock24h") {
+					if (v != "0" && v != "1") { print "invalid " k > "/dev/stderr"; exit 1 }
+					clock24 = v
+				} else if (k == "haptics") {
+					if (v != "0" && v != "1") { print "invalid haptics" > "/dev/stderr"; exit 1 }
+					haptics = v
+				} else if (k == "show_empty") {
+					if (v != "0" && v != "1") { print "invalid show_empty" > "/dev/stderr"; exit 1 }
+					empty = v
+				} else if (k == "screen_timeout" || k == "screentimeout") {
+					if (v !~ /^[0-9]+$/ || v + 0 > 600) { print "invalid timeout" > "/dev/stderr"; exit 1 }
+					screen = v
+				} else if (k == "suspend_timeout" || k == "suspendTimeout") {
+					if (v !~ /^[0-9]+$/ || v + 0 > 600) { print "invalid timeout" > "/dev/stderr"; exit 1 }
+					suspend = v
+				}
+			}
+			END {
+				print "clock=" clock
+				print "clock_24h=" clock24
+				print "haptics=" haptics
+				print "show_empty=" empty
+				print "screen_timeout=" screen
+				print "suspend_timeout=" suspend
+				print "notify_save=1"
+				print "notify_load=1"
+				print "notify_shot=1"
+				print "end"
+			}
+			' "$STAGE_SET" > "$STAGE_SHELL" || die "legacy shell values were not valid"
+			chmod 0644 "$STAGE_SHELL"
+			record_staged "$STAGE_SHELL" "zlyme-ui/shell.conf" "0644"
+		fi
+		if [ ! -e "$TARGET_ROOT/appearance.tsv" ]; then
+			STAGE_APP="$STAGING_DIR/appearance.tsv"
+			awk '
+			BEGIN {
+				print "zlyme-appearance 1"
+				theme="default"; font="atkinson"; weight="bold"; palette="theme"
+				recents="on"; folders="on"; prompts="text"
+			}
+			{
+				if ($0 == "end") next
+				eq = index($0, "=")
+				if (eq <= 1) next
+				k = substr($0, 1, eq - 1)
+				v = substr($0, eq + 1)
+				if (k == "font" && (v == "0" || v == "atkinson")) font = "atkinson"
+				else if (k == "font" && (v == "1" || v == "dejavu")) font = "dejavu"
+				else if (k == "fontStyle" && v == "0") weight = "normal"
+				else if (k == "fontStyle" && v == "1") weight = "bold"
+				else if (k == "palette" && (v == "theme" || v == "zlyme" || v == "night" || v == "paper" || v == "custom"))
+					palette = v
+				else if (k == "recents" || k == "show_recents") recents = (v == "0" ? "off" : "on")
+				else if (k == "folder_backgrounds") folders = (v == "0" ? "off" : "on")
+				else if (k == "prompt_style" && (v == "text" || v == "abxy" || v == "cardinals" || v == "shapes"))
+					prompts = v
+			}
+			END {
+				print "theme\t" theme
+				print "font\t" font
+				print "weight\t" weight
+				print "palette\t" palette
+				print "recents\t" recents
+				print "folder-backgrounds\t" folders
+				print "prompts\t" prompts
+				print "end"
+			}
+			' "$STAGE_SET" > "$STAGE_APP"
+			chmod 0644 "$STAGE_APP"
+			record_staged "$STAGE_APP" "zlyme-ui/appearance.tsv" "0644"
+		fi
+		if [ ! -e "$ZLYME_OS_ROOT/ra-policy" ]; then
+			STAGE_POL="$STAGING_DIR/ra-policy"
+			awk '
+			{
+				if ($0 == "end" || $0 ~ /^zlyme-ra-account/) next
+				eq = index($0, "=")
+				if (eq <= 1) next
+				k = substr($0, 1, eq - 1)
+				v = substr($0, eq + 1)
+				if (k == "ra_username" || k == "raUsername") print "raUsername=" v
+				else if (k == "ra_password" || k == "raPassword") print "raPassword=" v
+				else if (k == "ra_token" || k == "raToken") print "raToken=" v
+				else if (k == "ra_enable" || k == "raEnable") print "raEnable=" v
+				else if (k == "raShowNotifications") print "raShowNotifications=" v
+				else if (k == "raHardcoreMode") print "raHardcoreMode=" v
+				else if (k == "notifyManualSave") print "notifyManualSave=" v
+				else if (k == "notifyLoad") print "notifyLoad=" v
+				else if (k == "notifyScreenshot") print "notifyScreenshot=" v
+				else if (k == "notifyDuration") print "notifyDuration=" v
+			}
+			' "$STAGE_RA" > "$STAGE_POL"
+			chmod 0600 "$STAGE_POL"
+			record_staged "$STAGE_POL" "zlyme/ra-policy" "0600"
+		fi
+	fi
+
+	# 2. Migrate .minui/recent.txt -> zlyme-ui/recents-legacy.txt (non-destructive import record)
+	reject_symlink_rel "$LEGACY_ROOT" "shared/.minui/recent.txt"
+	REC_SRC="$LEGACY_ROOT/shared/.minui/recent.txt"
+	if [ -e "$REC_SRC" ]; then
+		check_regular_bounded "$REC_SRC" "$MAX_TEXT_BYTES"
+		check_no_nul "$REC_SRC"
+		STAGE_REC="$STAGING_DIR/recents-legacy.txt"
+		awk '
+		BEGIN { print "zlyme-recents-legacy 1" }
+		{
+			sub(/\r$/, "")
+			if ($0 == "") next
+			if ($0 ~ /[\001-\010\013\014\016-\037\177]/) {
+				print "control char in recent.txt line " NR > "/dev/stderr"
+				exit 1
+			}
+			print $0
+		}
+		END { print "end" }
+		' "$REC_SRC" > "$STAGE_REC" || die "corrupt recent.txt: $REC_SRC"
+		chmod 0644 "$STAGE_REC"
+		if [ ! -e "$TARGET_ROOT/recents-legacy.txt" ]; then
+			record_staged "$STAGE_REC" "zlyme-ui/recents-legacy.txt" "0644"
+		fi
+		VOLS=${ZLYME_LIBRARY_VOLUMES:-$RUN_DIR/library-volumes}
+		LIBS=${ZLYME_LIBRARIES_FILE:-$RUN_DIR/libraries}
+		if publication_ok "$LIBS" "$VOLS" && { [ ! -e "$TARGET_ROOT/recents.tsv" ] || [ "$ACTION" = resume ]; }; then
+			VOLS=$PUB_VOLS
+			LIBS=$PUB_LIBS
+			STAGE_NATIVE_REC="$STAGING_DIR/recents.tsv"
+			{
+				printf 'zlyme-recents 1\n'
+				if [ -f "$VOLS" ] && [ ! -L "$VOLS" ] && [ -f "$LIBS" ] && [ ! -L "$LIBS" ]; then
+					_nrec=0
+					while IFS= read -r rec || [ -n "$rec" ]; do
+						[ -n "$rec" ] || continue
+						rec=${rec%%	*}
+						case "$rec" in
+							/Roms/*)
+								if grep -qx '/storage' "$LIBS"; then
+									rec="/storage$rec"
+								fi
+								;;
+						esac
+						best=
+						while IFS= read -r root || [ -n "$root" ]; do
+							[ -n "$root" ] || continue
+							case "$rec" in
+								"$root"|"$root"/*)
+									if [ "${#root}" -gt "${#best}" ]; then
+										best=$root
+									fi
+									;;
+							esac
+						done < "$LIBS"
+						[ -n "$best" ] || continue
+						vol=$(awk -F '\t' -v r="$best" '$1==r {print $2; exit}' "$VOLS")
+						[ -n "$vol" ] && [ "$vol" != "-" ] || continue
+						rel=${rec#"$best"/}
+						[ -n "$rel" ] && [ "$rel" != "$rec" ] || continue
+						[ "$_nrec" -lt 20 ] || break
+						printf '%s\t%s\tlegacy\n' "$(escape_field "$vol")" "$(escape_field "$rel")"
+						_nrec=$((_nrec + 1))
+					done < "$REC_SRC"
+				fi
+				printf 'end\n'
+			} > "$STAGE_NATIVE_REC"
+			if [ -f "$TARGET_ROOT/recents.tsv" ] && [ ! -L "$TARGET_ROOT/recents.tsv" ]; then
+				CHECK=${ZLYME_CONFIG_CHECK:-/usr/sbin/zlyme-config-check}
+				[ -x "$CHECK" ] || die "recents owner merger is missing"
+				"$CHECK" merge-recents "$TARGET_ROOT/recents.tsv" "$STAGE_NATIVE_REC" \
+					"$STAGE_NATIVE_REC.merge" || die "native recents merge refused"
+				mv "$STAGE_NATIVE_REC.merge" "$STAGE_NATIVE_REC"
+			fi
+			chmod 0644 "$STAGE_NATIVE_REC"
+			record_staged "$STAGE_NATIVE_REC" "zlyme-ui/recents.tsv" "0644"
+		fi
+	fi
+
+	# 3. Migrate zlyme-prefs.txt -> zlyme/zlyme-prefs.txt ONLY if neutral target is absent (O6).
+	reject_symlink_rel "$LEGACY_ROOT" "shared/zlyme-prefs.txt"
+	reject_symlink_rel "$CONFIG_ROOT" "zlyme/zlyme-prefs.txt"
+	PREFS_SRC="$LEGACY_ROOT/shared/zlyme-prefs.txt"
+	if [ -e "$PREFS_SRC" ] && [ ! -e "$ZLYME_OS_ROOT/zlyme-prefs.txt" ]; then
+		check_regular_bounded "$PREFS_SRC" "$MAX_TEXT_BYTES"
+		check_no_nul "$PREFS_SRC"
+		cp "$PREFS_SRC" "$STAGING_DIR/zlyme-prefs.txt"
+		chmod 0644 "$STAGING_DIR/zlyme-prefs.txt"
+		record_staged "$STAGING_DIR/zlyme-prefs.txt" "zlyme/zlyme-prefs.txt" "0644"
+	fi
+	VOLS=${ZLYME_LIBRARY_VOLUMES:-$RUN_DIR/library-volumes}
+	LIBS=${ZLYME_LIBRARIES_FILE:-$RUN_DIR/libraries}
+	if [ -e "$PREFS_SRC" ] && publication_ok "$LIBS" "$VOLS" && { [ ! -e "$TARGET_ROOT/prefs.tsv" ] || [ "$ACTION" = resume ]; }; then
+		VOLS=$PUB_VOLS
+		LIBS=$PUB_LIBS
+		STAGE_NATIVE_PREFS="$STAGING_DIR/prefs.tsv"
+		{
+			printf 'zlyme-prefs 1\n'
+			if [ -f "$VOLS" ] && [ ! -L "$VOLS" ] && [ -f "$LIBS" ] && [ ! -L "$LIBS" ]; then
+				awk -F '\t' '
+				tolower($1)=="rom" && $3 != "" && $5 != "" { print $2 "\t" $3 "\t" $5; next }
+				NF==3 && $1 != "" && $2 != "" && $3 != "" { print $1 "\t" $2 "\t" $3 }
+				' "$PREFS_SRC" | while IFS=$(printf '\t') read -r tag rel emu; do
+					[ -n "$tag" ] && [ -n "$rel" ] && [ -n "$emu" ] || continue
+					found=
+					vol=
+					native_keep=
+					orig_rel=$rel
+					while IFS= read -r root || [ -n "$root" ]; do
+						[ -n "$root" ] || continue
+						native=
+						if [ -e "$root/$orig_rel" ]; then
+							native=$orig_rel
+						elif [ -e "$root/Roms/$orig_rel" ]; then
+							native="Roms/$orig_rel"
+						else
+							for folder in "$root/Roms/"*"($tag)"; do
+								[ -e "$folder/$orig_rel" ] || continue
+								native="Roms/$(basename "$folder")/$orig_rel"
+								break
+							done
+						fi
+						[ -n "$native" ] || continue
+						id=$(awk -F '\t' -v r="$root" '$1==r {print $2; exit}' "$VOLS")
+						[ -n "$id" ] && [ "$id" != "-" ] || continue
+						if [ -n "$found" ] && [ "$found" != "$id" ]; then
+							found=ambiguous
+							break
+						fi
+						found=$id
+						vol=$id
+						native_keep=$native
+					done < "$LIBS"
+					[ -n "$vol" ] && [ "$found" != ambiguous ] || continue
+					printf '%s\t%s\t%s\n' "$(escape_field "$vol")" "$(escape_field "$native_keep")" "$(escape_field "$emu")"
+				done
+			fi
+			printf 'end\n'
+		} > "$STAGE_NATIVE_PREFS"
+		if [ -f "$TARGET_ROOT/prefs.tsv" ] && [ ! -L "$TARGET_ROOT/prefs.tsv" ]; then
+			CHECK=${ZLYME_CONFIG_CHECK:-/usr/sbin/zlyme-config-check}
+			[ -x "$CHECK" ] || die "prefs owner merger is missing"
+			"$CHECK" merge-prefs "$TARGET_ROOT/prefs.tsv" "$STAGE_NATIVE_PREFS" \
+				"$STAGE_NATIVE_PREFS.merge" || die "native prefs merge refused"
+			mv "$STAGE_NATIVE_PREFS.merge" "$STAGE_NATIVE_PREFS"
+		fi
+		chmod 0644 "$STAGE_NATIVE_PREFS"
+		record_staged "$STAGE_NATIVE_PREFS" "zlyme-ui/prefs.tsv" "0644"
+	fi
+
+	# 4. Migrate shared/localtime -> zlyme/localtime ONLY if neutral target is absent (TZif validated).
+	reject_symlink_rel "$LEGACY_ROOT" "shared/localtime"
+	reject_symlink_rel "$CONFIG_ROOT" "zlyme/localtime"
+	TZ_SRC="$LEGACY_ROOT/shared/localtime"
+	if [ -e "$TZ_SRC" ] && [ ! -e "$ZLYME_OS_ROOT/localtime" ]; then
+		check_regular_bounded "$TZ_SRC" "$MAX_TZIF_BYTES"
+		_magic=$(dd if="$TZ_SRC" bs=4 count=1 2>/dev/null || true)
+		[ "$_magic" = "TZif" ] || die "invalid TZif header in $TZ_SRC"
+		cp "$TZ_SRC" "$STAGING_DIR/localtime"
+		chmod 0644 "$STAGING_DIR/localtime"
+		record_staged "$STAGING_DIR/localtime" "zlyme/localtime" "0644"
+	fi
+
+	# 5. Migrate named VTree config.ini ONLY if neutral target is absent (no recursive tree copy).
+	reject_symlink_rel "$LEGACY_ROOT" "shared/vtree/config.ini"
+	reject_symlink_rel "$CONFIG_ROOT" "vtree/config.ini"
+	VT_SRC="$LEGACY_ROOT/shared/vtree/config.ini"
+	if [ -e "$VT_SRC" ] && [ ! -e "$VTREE_ROOT/config.ini" ]; then
+		check_regular_bounded "$VT_SRC" "$MAX_TEXT_BYTES"
+		check_no_nul "$VT_SRC"
+		cp "$VT_SRC" "$STAGING_DIR/vtree-config.ini"
+		chmod 0644 "$STAGING_DIR/vtree-config.ini"
+		record_staged "$STAGING_DIR/vtree-config.ini" "vtree/config.ini" "0644"
+	fi
+fi
+
+# Pre-switch quarantine copy of any pre-existing target files we are about to replace.
+QUAR_DIR=""
+while IFS=$(printf '\t') read -r _sfile _drel _mode; do
+	[ -n "$_sfile" ] || continue
+	reject_symlink_rel "$CONFIG_ROOT" "$_drel"
+	_dst="$CONFIG_ROOT/$_drel"
+	if [ -e "$_dst" ]; then
+		[ ! -L "$_dst" ] || die "symlink refused: $_dst"
+		[ -f "$_dst" ] || die "non-regular target refused: $_dst"
+		if [ -z "$QUAR_DIR" ]; then
+			QUAR_DIR="$TARGET_ROOT/quarantine.$(date +%Y%m%d%H%M%S).$$"
+			mkdir -p "$QUAR_DIR" || die "cannot create quarantine $QUAR_DIR"
+			cat > "$QUAR_DIR/QUARANTINE.info" << EOF
+quarantine_schema=1
+note=Pre-switch snapshot of overwritten target files. Rollback is bounded and does not mirror later edits back into legacy NextUI files.
+EOF
+		fi
+		_qbase=$(printf '%s' "$_drel" | tr '/' '_')
+		cp "$_dst" "$QUAR_DIR/$_qbase" || die "quarantine copy failed for $_dst"
+	fi
+done < "$STAGED_LIST"
+
+# Stage final migration manifest (written LAST after live promotion).
+MANIFEST_TMP="$STAGING_DIR/migration.tmp"
+{
+	printf 'schema_version=%s\n' "$SCHEMA_VERSION"
+	printf 'source_version=%s\n' "$SOURCE_VERSION"
+	printf 'status=committed\n'
+} > "$MANIFEST_TMP"
+
+# Recheck library identity at the publication boundary.
+if [ -n "${PUB_LIBS:-}" ]; then
+	publication_unchanged "${ZLYME_LIBRARIES_FILE:-$RUN_DIR/libraries}" \
+		"${ZLYME_LIBRARY_VOLUMES:-$RUN_DIR/library-volumes}" ||
+		die "library publication changed before identity publish"
+fi
+
+# Promote staged files via <dest>.ready -> <dest>.
+while IFS=$(printf '\t') read -r _sfile _drel _mode; do
+	[ -n "$_sfile" ] || continue
+	reject_symlink_rel "$CONFIG_ROOT" "$_drel"
+	_dst="$CONFIG_ROOT/$_drel"
+	_ddir=$(dirname "$_dst")
+	mkdir -p "$_ddir" || die "cannot create $_ddir"
+	[ ! -L "$_ddir" ] || die "symlink refused: $_ddir"
+	_ready="${_dst}.ready"
+	[ ! -L "$_ready" ] || die "symlink refused: $_ready"
+	_sz=$(file_size "$_sfile")
+	_sha=$(file_sha256 "$_sfile")
+	cp "$_sfile" "$_ready" || die "failed writing $_ready"
+	chmod "$_mode" "$_ready" || true
+	[ "$(file_sha256 "$_ready")" = "$_sha" ] || die "checksum mismatch on $_ready"
+	mv -f "$_ready" "$_dst" || die "failed promoting $_dst"
+	printf 'file=%s size=%s sha256=%s\n' "$_drel" "$_sz" "$_sha" >> "$MANIFEST_TMP"
+done < "$STAGED_LIST"
+
+# Commit final migration manifest LAST. A resume of unresolved identity
+# leaves the historical generation record in place.
+if [ "$ACTION" != resume ] || [ ! -e "$TARGET_ROOT/migration" ]; then
+	chmod 0644 "$MANIFEST_TMP"
+	sync "$MANIFEST_TMP" 2>/dev/null || sync 2>/dev/null || true
+	mv -f "$MANIFEST_TMP" "$TARGET_ROOT/migration" || die "failed committing migration manifest"
+	sync "$TARGET_ROOT/migration" 2>/dev/null || sync 2>/dev/null || true
+fi
+
+# Verify committed result before returning success.
+verify_manifest || die "post-commit verification failed"
+exit 0

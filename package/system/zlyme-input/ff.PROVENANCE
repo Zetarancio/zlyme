@@ -1,0 +1,14 @@
+ff_gain.c, ff_gain.h, ff_gain_test.c, and zlyme-gamepad-ff.c
+
+These four files were added in this repository at
+81aadf44dd03d02daf4ceb282e3e8a6f7a53646c. Later commits in this
+repository changed the same files: 4d1c1d44, 53b0442f, and
+00ba2b66. They are not NextUI upstream source. The helper uses standard C and Linux evdev. It
+does not include msettings.h and does not link libmsettings.
+
+gamecontrollerdb.MIT is the repository MIT grant for this original
+Zlyme work. The GPL-2.0-or-later license of zlyme-input.c does not
+cover these files. The NextUI package LICENSE does not name them.
+
+settings.elf compiles the same ff_gain.c. That is one implementation,
+not a second copy.

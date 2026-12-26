@@ -1,0 +1,7 @@
+id=tide
+name=Tide
+author=Zlyme contributors
+license=MIT
+theme_api=1
+layout=compact
+badge=gamepad

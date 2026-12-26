@@ -31,6 +31,27 @@ int main(void) {
     assert(mkdtemp(root));
     setenv("SDCARD_PATH", root, 1);
     setenv("SCRAPEGOAT_SYSTEMS_JSON", "resources/systems.json", 1);
+    {
+        char libraries[PATH_MAX], volumes[PATH_MAX], lock[PATH_MAX], state[PATH_MAX];
+        snprintf(libraries, sizeof(libraries), "%s/libraries", root);
+        snprintf(volumes, sizeof(volumes), "%s/library-volumes", root);
+        snprintf(lock, sizeof(lock), "%s/generation.lock", root);
+        snprintf(state, sizeof(state), "%s/state", root);
+        {
+            char line[PATH_MAX + 2];
+            snprintf(line, sizeof(line), "%s\n", root);
+            put_file(libraries, line);
+        }
+        {
+            char line[PATH_MAX + 16];
+            snprintf(line, sizeof(line), "%s\tuuid-test\n", root);
+            put_file(volumes, line);
+        }
+        put_file(lock, "");
+        setenv("ZLYME_LIBRARIES_FILE", libraries, 1);
+        setenv("ZLYME_LIBRARY_VOLUMES", volumes, 1);
+        setenv("ZLYME_ZCRAPEGOAT_STATE", state, 1);
+    }
     assert(systems_init() == 0);
     queue_init();
 
@@ -102,17 +123,17 @@ int main(void) {
     const char *bad_values[] = {"123", "null", "\"..\"", "\"bad/path\"", "\"bad\\\\path\""};
     char json[1024];
     for (size_t i = 0; i < sizeof(bad_values) / sizeof(bad_values[0]); i++) {
-        snprintf(json, sizeof(json), "[{\"type\":\"cheat\",\"cheat_dir\":%s,\"status\":\"idle\",\"error_msg\":\"\"}]", bad_values[i]);
+        snprintf(json, sizeof(json), "[{\"type\":\"cheat\",\"rom_path\":\"/rom\",\"cheat_dir\":%s,\"status\":\"idle\",\"error_msg\":\"\"}]", bad_values[i]);
         put_file(path, json);
         assert(deserialize_queue(path, restored, 1) == 1);
         assert(restored[0].status == QUEUE_ERROR && restored[0].error_msg[0]);
     }
     char long_dir[301]; memset(long_dir, 'x', 300); long_dir[300] = '\0';
-    snprintf(json, sizeof(json), "[{\"type\":\"cheat\",\"cheat_dir\":\"%s\",\"status\":\"idle\"}]", long_dir);
+    snprintf(json, sizeof(json), "[{\"type\":\"cheat\",\"rom_path\":\"/rom\",\"cheat_dir\":\"%s\",\"status\":\"idle\"}]", long_dir);
     put_file(path, json);
     assert(deserialize_queue(path, restored, 1) == 1 && restored[0].status == QUEUE_ERROR);
     assert(restored[0].cheat_dir[0] == '\0');
-    put_file(path, "[{\"type\":\"artwork\",\"system_id\":9876,\"status\":\"idle\"}]");
+    put_file(path, "[{\"type\":\"artwork\",\"rom_path\":\"/rom\",\"system_id\":9876,\"status\":\"idle\"}]");
     assert(deserialize_queue(path, restored, 1) == 1);
     restore_cheat_target_locked(&restored[0]);
     assert(restored[0].system_id == 9876 && restored[0].status == QUEUE_IDLE);

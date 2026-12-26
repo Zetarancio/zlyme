@@ -1,0 +1,7 @@
+config BR2_PACKAGE_ZLYME_MIGRATE_45
+	bool "zlyme-migrate-45"
+	help
+	  Isolated, detachable 44.x -> 45 configuration migration tool for
+	  Phase 21H. Installs /usr/sbin/zlyme-migrate-45 without enabling
+	  any automatic boot or OTA hook. Auto-activation stays dormant
+	  until 21J1 single-frontend cutover.

@@ -150,8 +150,21 @@ def _block(data, offset, wide):
     return times, which, offsets, pos
 
 
-def load_zone(path):
-    data = Path(path).read_bytes()
+def _zone_path(root, name):
+    if not name or name.startswith("/") or ".." in Path(name).parts:
+        raise ValueError("invalid zone name: %s" % name)
+    resolved_root = Path(root).resolve(strict=True)
+    if not resolved_root.is_dir():
+        raise ValueError("zoneinfo root is not a directory: %s" % root)
+    candidate = (resolved_root / name).resolve(strict=True)
+    if not candidate.is_relative_to(resolved_root) or not candidate.is_file():
+        raise ValueError("zone path escapes zoneinfo root: %s" % name)
+    return candidate
+
+
+def load_zone(path, zone_root=None):
+    target = _zone_path(zone_root, path) if zone_root is not None else Path(path).resolve(strict=True)
+    data = target.read_bytes()
     if data[:4] != b"TZif":
         raise ValueError("not a TZif file: %s" % path)
     version = data[4:5]
@@ -195,13 +208,13 @@ def choose(members):
 
 
 def representatives(zone_root, names):
-    root = Path(zone_root)
+    root = Path(zone_root).resolve(strict=True)
+    if not root.is_dir():
+        raise FileNotFoundError(root)
     groups = {}
     order = []
     for name in names:
-        path = root / name
-        if not path.is_file():
-            raise FileNotFoundError(path)
+        path = _zone_path(root, name)
         times, which, offsets = load_zone(path)
         mark = fingerprint(times, which, offsets)
         if mark not in groups:

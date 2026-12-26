@@ -51,6 +51,40 @@ if [ "${ZLYME_POST_IMAGE_TEST:-}" = pack-final ]; then
 	exit 0
 fi
 
+# Buildroot exports BR2_CONFIG for the post-image script. The selected
+# session package is the gate. A missing executable is a failed image,
+# not a reason to skip the packed-rootfs check. The minimal image does
+# not select that package.
+session_package_selected() {
+	local cfg=${BR2_CONFIG:-}
+	if [ -z "$cfg" ] || [ ! -f "$cfg" ]; then
+		echo "post-image: BR2_CONFIG is missing" >&2
+		return 2
+	fi
+	grep -qx 'BR2_PACKAGE_ZLYME_SESSION=y' "$cfg"
+}
+
+run_session_rootfs_gate() {
+	local selected=0
+	session_package_selected || selected=$?
+	if [ "$selected" -eq 2 ]; then
+		exit 1
+	fi
+	if [ "$selected" -ne 0 ]; then
+		return 0
+	fi
+	if [ ! -e "${TARGET_DIR}/usr/sbin/zlyme-session" ]; then
+		echo "post-image: zlyme-session is selected but the executable is missing" >&2
+		exit 1
+	fi
+	"${BOARD_DIR}/assert-input-rootfs.sh" "${BINARIES_DIR}/rootfs.squashfs"
+}
+
+if [ "${ZLYME_POST_IMAGE_TEST:-}" = session-gate ]; then
+	run_session_rootfs_gate
+	exit 0
+fi
+
 install -D -m 0644 "${BOARD_DIR}/extlinux.conf" \
 	"${BINARIES_DIR}/extlinux/extlinux.conf"
 install -D -m 0644 "${BOARD_DIR}/zlyme-boot.conf" \
@@ -82,9 +116,8 @@ gzip -9 -n -c "${BINARIES_DIR}/Image" > "${BINARIES_DIR}/Image.gz"
 	{ echo "post-image: rootfs.squashfs is missing" >&2
 	  exit 1; }
 
-if [ -f "${TARGET_DIR}/usr/sbin/nextui-session" ]; then
-	"${BOARD_DIR}/assert-input-rootfs.sh" "${BINARIES_DIR}/rootfs.squashfs"
-fi
+# The packed marker and nextui.elf choose the assertion mode.
+run_session_rootfs_gate
 
 # Squashfs lives on FAT as "zlyme" (ROCKNIX SYSTEM / Knulli knulli).
 ln -f "${BINARIES_DIR}/rootfs.squashfs" "${BINARIES_DIR}/zlyme"

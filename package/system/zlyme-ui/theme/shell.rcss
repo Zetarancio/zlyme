@@ -1,0 +1,876 @@
+/* Native shell layout. theme_loader applies validated tokens to the document body. */
+
+body {
+	position: relative;
+	width: 640px;
+	height: 480px;
+	margin: 0px;
+	padding: 0px;
+	font-family: "Atkinson Hyperlegible";
+	font-size: 30px;
+	color: var(--color-text);
+	background-color: var(--color-background);
+	overflow: hidden;
+}
+
+#shell {
+	position: relative;
+	display: flex;
+	width: 100%;
+	height: 100%;
+}
+
+#rail {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	flex-shrink: 0;
+	width: 64px;
+	height: 100%;
+	background-color: var(--color-background);
+	z-index: 2;
+}
+
+#rail-status {
+	position: absolute;
+	left: 0px;
+	bottom: 12px;
+	display: flex;
+	flex-direction: column;
+	width: 64px;
+}
+
+#rail-radios, #rail-power {
+	display: flex;
+	align-items: center;
+	width: 64px;
+	height: 22px;
+}
+
+.nav {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	box-sizing: border-box;
+	width: 58px;
+	height: 76px;
+	margin: 4px 3px 0px 3px;
+	padding: 0px;
+	font-size: 15px;
+	color: var(--color-muted);
+	border-radius: var(--radius-row);
+	text-align: center;
+	overflow: hidden;
+}
+
+#rail-games {
+	margin-top: 8px;
+}
+
+.nav.active {
+	color: var(--color-selected);
+	background-color: var(--color-focus-idle);
+}
+
+.nav.focused {
+	border-width: 1px;
+	border-color: var(--color-selected);
+}
+
+#stage.rail-focus .row.selected {
+	background-color: var(--color-focus-idle);
+	color: var(--color-text);
+	font-weight: normal;
+}
+
+.nav-icon {
+	width: 34px;
+	height: 34px;
+	margin-top: 10px;
+	image-color: var(--color-muted);
+}
+
+.nav.active .nav-icon {
+	image-color: var(--color-selected);
+}
+
+.nav.unavailable {
+	color: var(--color-inactive);
+}
+
+.nav.unavailable .nav-icon {
+	image-color: var(--color-inactive);
+}
+
+.nav-label {
+	width: 58px;
+	height: 20px;
+	margin-top: 4px;
+	font-size: 15px;
+	line-height: 20px;
+	text-align: center;
+	white-space: nowrap;
+}
+
+#rail-clock {
+	width: 64px;
+	height: 22px;
+	font-size: 16px;
+	font-weight: bold;
+	line-height: 22px;
+	text-align: center;
+	color: var(--color-text);
+}
+
+#rail-radios {
+	margin-top: 4px;
+}
+
+#wifi-icon, #bt-icon, #battery-icon {
+	width: 22px;
+	height: 22px;
+}
+
+#wifi-icon {
+	margin-left: 6px;
+}
+
+#bt-icon {
+	margin-left: 8px;
+}
+
+#rail-power {
+	margin-top: 6px;
+}
+
+#battery-icon {
+	margin-left: 2px;
+}
+
+#battery-text {
+	width: 38px;
+	height: 22px;
+	font-size: 14px;
+	line-height: 22px;
+	color: var(--color-text);
+}
+
+/* Unknown and unavailable stay in the flex slot. display:none would close it
+ * and slide the other radio icon across. */
+.status-blank {
+	visibility: hidden;
+}
+
+.status-on {
+	image-color: var(--color-selected);
+}
+
+.status-idle, .status-off {
+	image-color: var(--color-inactive);
+}
+
+#stage {
+	position: relative;
+	flex-grow: 1;
+	flex-basis: 0px;
+	width: auto;
+	height: 100%;
+	z-index: 1;
+}
+
+#canvas {
+	position: absolute;
+	left: 0px;
+	right: 0px;
+	top: 0px;
+	bottom: 32px;
+	width: auto;
+	height: auto;
+}
+
+#heading-row {
+	position: absolute;
+	left: 8px;
+	top: 8px;
+	box-sizing: border-box;
+	display: flex;
+	align-items: center;
+	width: 320px;
+	height: 42px;
+	padding: 0px 4px;
+	overflow: hidden;
+	z-index: 2;
+}
+
+#heading {
+	min-width: 0px;
+	flex-shrink: 1;
+	font-size: 26px;
+	font-weight: bold;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+#count {
+	flex-shrink: 0;
+	margin-left: 8px;
+	font-size: 18px;
+	white-space: nowrap;
+}
+
+.page {
+	position: absolute;
+	left: 8px;
+	top: 50px;
+	width: 320px;
+	height: 378px;
+	overflow: hidden;
+	z-index: 2;
+}
+
+#library {
+	top: 8px;
+	height: 432px;
+}
+
+#quick {
+	left: 8px;
+	right: 8px;
+	top: 8px;
+	width: auto;
+	height: 436px;
+}
+
+.q-gap {
+	margin-bottom: 8px;
+}
+
+.q-slider {
+	display: flex;
+	align-items: center;
+	box-sizing: border-box;
+	width: 100%;
+	height: 52px;
+	padding: 0px 6px;
+	column-gap: 8px;
+	background-color: var(--color-secondary);
+	border-width: 2px;
+	border-color: var(--color-secondary);
+	border-radius: var(--radius-card);
+}
+
+.q-slider.focused {
+	border-color: var(--color-selected);
+}
+
+.q-name {
+	width: 114px;
+	font-size: 22px;
+	font-weight: bold;
+	color: var(--color-text);
+}
+
+.q-track {
+	position: relative;
+	display: block;
+	flex-grow: 1;
+	flex-basis: 0px;
+	width: auto;
+	height: 8px;
+	background-color: var(--color-track);
+	border-radius: 4px;
+}
+
+.q-fill {
+	display: block;
+	height: 8px;
+	background-color: var(--color-selected);
+	border-radius: 4px;
+}
+
+/* The lane is the track minus the 18 px thumb. left: N% then moves the
+ * thumb by that fraction of the remaining travel, at either track width. */
+.q-thumb-lane {
+	position: absolute;
+	left: 0px;
+	right: 18px;
+	top: -5px;
+	height: 18px;
+	width: auto;
+}
+
+.q-thumb {
+	position: absolute;
+	top: 0px;
+	margin-left: 0px;
+	width: 18px;
+	height: 18px;
+	background-color: var(--color-selected);
+	border-radius: 9px;
+}
+
+.q-value {
+	width: 72px;
+	font-size: 22px;
+	font-weight: bold;
+	color: var(--color-text);
+	text-align: right;
+}
+
+.q-value.word {
+	font-size: 16px;
+}
+
+.q-label {
+	font-size: 23px;
+	font-weight: bold;
+	color: var(--color-text);
+}
+
+.q-state {
+	font-size: 16px;
+	color: var(--color-muted);
+}
+
+.q-row {
+	display: flex;
+	column-gap: 8px;
+	width: 100%;
+	height: 100px;
+}
+
+.q-tile {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+	flex-grow: 1;
+	flex-basis: 0px;
+	width: auto;
+	height: 100px;
+	padding: 4px;
+	background-color: var(--color-secondary);
+	border-width: 2px;
+	border-color: var(--color-secondary);
+	border-radius: var(--radius-card);
+	color: var(--color-text);
+}
+
+.q-tile.focused {
+	border-color: var(--color-selected);
+}
+
+.q-tile.on {
+	background-color: var(--color-selected);
+	color: var(--color-selected-text);
+}
+
+.q-tile.on .q-label, .q-tile.on .q-state {
+	color: var(--color-selected-text);
+}
+
+.q-tile.on.focused {
+	border-color: var(--color-text);
+}
+
+.q-tile.blocked {
+	background-color: var(--color-blocked-surface);
+	color: var(--color-text);
+}
+
+.q-tile.blocked .q-label {
+	color: var(--color-text);
+}
+
+.q-tile.blocked .q-state {
+	color: var(--color-blocked-text);
+}
+
+.q-tile.failed .q-state {
+	color: var(--color-hint);
+}
+
+.q-icon {
+	width: 28px;
+	height: 28px;
+	image-color: var(--color-glyph);
+}
+
+.q-tile.on .q-icon {
+	image-color: var(--color-selected-text);
+}
+
+.q-tile.power .q-icon {
+	image-color: var(--color-selected);
+}
+
+.list {
+	display: block;
+	width: 100%;
+	height: 378px;
+	overflow: hidden;
+}
+
+#system-list {
+	height: 432px;
+}
+
+.row {
+	display: block;
+	box-sizing: border-box;
+	width: 100%;
+	height: 54px;
+	margin: 0px;
+	padding: 0px 8px;
+	font-size: 30px;
+	line-height: 54px;
+	font-weight: normal;
+	color: var(--color-text);
+	border-radius: var(--radius-row);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.row.selected {
+	background-color: var(--color-selected);
+	color: var(--color-selected-text);
+	font-weight: var(--selected-font-weight, bold);
+	animation: select-in 0.11s;
+}
+
+@keyframes select-in {
+	from { opacity: 0.68; }
+	to { opacity: 1; }
+}
+
+#stage.wide-page #heading-row {
+	width: 560px;
+}
+
+#stage.wide-page .page {
+	right: 8px;
+	width: auto;
+}
+
+.split {
+	display: block;
+	position: relative;
+	width: 100%;
+	height: 378px;
+}
+
+.split .row {
+	height: 54px;
+	line-height: normal;
+	padding-top: 2px;
+}
+
+.split-options {
+	position: absolute;
+	left: 0px;
+	top: 0px;
+	width: 248px;
+	height: 378px;
+	overflow: hidden;
+}
+
+.split-choices {
+	position: absolute;
+	left: 256px;
+	right: 0px;
+	top: 0px;
+	width: auto;
+	height: 378px;
+	overflow: hidden;
+}
+
+.present-title {
+	display: block;
+	height: 32px;
+	font-size: 22px;
+	line-height: 32px;
+	font-weight: bold;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.present-detail {
+	display: block;
+	height: 20px;
+	margin-top: -4px;
+	font-size: 15px;
+	line-height: 20px;
+	color: var(--color-muted);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.row.choice, .row.status, .row.notice {
+	height: 54px;
+}
+
+.row.selected .present-detail {
+	color: var(--color-selected-text);
+}
+
+.row.unavailable {
+	color: var(--color-inactive);
+}
+
+.row.status, .row.notice, .notice, .help {
+	color: var(--color-muted);
+}
+
+.value-row {
+	display: block;
+	position: relative;
+	box-sizing: border-box;
+	width: 100%;
+	height: 54px;
+	color: var(--color-text);
+	border-radius: var(--radius-row);
+}
+
+.value-row.selected {
+	background-color: var(--color-selected);
+	color: var(--color-selected-text);
+}
+
+.value-label, .value-current {
+	position: absolute;
+	top: 0px;
+	height: 54px;
+	font-size: 22px;
+	line-height: 54px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.value-label {
+	left: 8px;
+	width: 248px;
+	font-weight: bold;
+}
+
+.value-current {
+	right: 8px;
+	width: 292px;
+	text-align: right;
+}
+
+.value-row.pending .value-current {
+	color: var(--color-hint);
+}
+
+.value-row.selected.pending .value-current {
+	color: var(--color-selected-text);
+}
+
+.stick-pair {
+	display: block;
+	width: 100%;
+	height: 188px;
+	text-align: center;
+}
+
+.stick-plot {
+	display: inline-block;
+	position: relative;
+	width: 160px;
+	height: 160px;
+	margin: 8px 18px;
+	border-width: 2px;
+	border-color: var(--color-muted);
+	border-radius: 80px;
+	background-color: var(--color-surface-raised);
+}
+
+.stick-cross-h, .stick-cross-v {
+	position: absolute;
+	background-color: var(--color-muted);
+}
+
+.stick-cross-h {
+	left: 12px;
+	top: 79px;
+	width: 136px;
+	height: 2px;
+}
+
+.stick-cross-v {
+	left: 79px;
+	top: 12px;
+	width: 2px;
+	height: 136px;
+}
+
+.stick-deadzone {
+	position: absolute;
+	border-width: 2px;
+	border-color: var(--color-selected);
+	border-radius: 80px;
+}
+
+.stick-dot {
+	position: absolute;
+	width: 8%;
+	height: 8%;
+	margin-left: -4%;
+	margin-top: -4%;
+	border-radius: 6px;
+	background-color: var(--color-text);
+}
+
+.help, .notice {
+	display: block;
+	box-sizing: border-box;
+	width: 100%;
+	margin-top: 8px;
+	padding: 0px 8px;
+	font-size: 16px;
+	line-height: 20px;
+	height: 40px;
+	white-space: normal;
+	overflow: hidden;
+}
+
+.line {
+	display: block;
+	box-sizing: border-box;
+	width: 100%;
+	margin: 4px 0px;
+	padding: 0px 8px;
+	font-size: 21px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.system-art {
+	position: absolute;
+	left: 0px;
+	top: 0px;
+	width: 640px;
+	height: 480px;
+	z-index: 0;
+}
+
+.game-art {
+	position: absolute;
+	left: 336px;
+	top: 80px;
+	width: 232px;
+	height: 320px;
+	z-index: 1;
+}
+
+#footer {
+	position: absolute;
+	left: 8px;
+	right: 8px;
+	bottom: 0px;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	width: auto;
+	height: 32px;
+	background-color: var(--color-background);
+	z-index: 2;
+}
+
+#quick-body, #settings-body, #appearance-body, #about-body, #storage-body, #controllers-body, #controller-values-body {
+	display: block;
+	width: 100%;
+}
+
+.hint {
+	flex-shrink: 0;
+	margin: 0px 4px;
+	font-size: 16px;
+	white-space: nowrap;
+}
+
+.key {
+	color: var(--color-hint);
+	font-weight: bold;
+}
+
+/* A session error uses the same modal panel as Details. */
+#session-error {
+	position: absolute;
+	left: 0px;
+	top: 0px;
+	width: 100%;
+	height: 100%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	z-index: 6;
+}
+
+#session-error-shade {
+	position: absolute;
+	left: 0px;
+	top: 0px;
+	width: 100%;
+	height: 100%;
+	background-color: #000000;
+	opacity: 0.68;
+	z-index: 0;
+}
+
+#session-error-panel {
+	position: relative;
+	z-index: 1;
+	box-sizing: border-box;
+	width: 480px;
+	padding: 19px;
+	background-color: var(--color-surface-raised);
+	border: 1px solid var(--color-border);
+	border-radius: var(--radius-dialog);
+}
+
+/* Details is a modal over the existing list, not a second diagnostics page. */
+#details {
+	position: absolute;
+	left: 0px;
+	top: 0px;
+	width: 100%;
+	height: 100%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	z-index: 5;
+}
+
+#detail-shade {
+	position: absolute;
+	left: 0px;
+	top: 0px;
+	width: 100%;
+	height: 100%;
+	background-color: #000000;
+	opacity: 0.68;
+	z-index: 0;
+}
+
+#detail-panel {
+	position: relative;
+	z-index: 1;
+	box-sizing: border-box;
+	width: 480px;
+	max-height: 440px;
+	padding: 19px;
+	background-color: var(--color-surface-raised);
+	border: 1px solid var(--color-border);
+	border-radius: var(--radius-dialog);
+}
+
+/* RmlUi does not supply browser-default block layout for these elements.
+ * Keep the action and its controller hints on independent full-width rows. */
+#detail-body {
+	display: block;
+	width: 100%;
+}
+
+.dialog-title {
+	display: block;
+	width: 100%;
+	font-size: 28px;
+	font-weight: bold;
+	margin-bottom: 6px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.detail-line {
+	display: block;
+	width: 100%;
+	font-size: 21px;
+	line-height: 1.4;
+	color: var(--color-muted);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.detail-action {
+	display: block;
+	box-sizing: border-box;
+	width: 100%;
+	height: 46px;
+	line-height: 46px;
+	margin-top: 12px;
+	padding: 0px 8px;
+	background-color: var(--color-selected);
+	color: var(--color-selected-text);
+	font-size: 25px;
+	font-weight: bold;
+	border-radius: var(--radius-row);
+}
+
+.detail-hints {
+	display: block;
+	width: 100%;
+	font-size: 18px;
+	color: var(--color-muted);
+	margin-top: 12px;
+}
+
+#hud {
+	position: absolute;
+	left: 160px;
+	bottom: 40px;
+	box-sizing: border-box;
+	width: 320px;
+	padding: 12px 16px;
+	border: 1px solid var(--color-track);
+	border-radius: 8px;
+	background-color: var(--color-surface-raised);
+	z-index: 8;
+}
+
+#hud-icon {
+	width: 24px;
+	height: 24px;
+	margin-right: 8px;
+	image-color: var(--color-selected);
+}
+
+#hud-title, #hud-value {
+	display: inline-block;
+	font-size: 25px;
+	font-weight: bold;
+}
+
+#hud-value {
+	float: right;
+}
+
+#hud-track {
+	display: block;
+	width: 100%;
+	height: 10px;
+	margin-top: 9px;
+	border-radius: 3px;
+	background-color: var(--color-track);
+}
+
+#hud-fill {
+	display: block;
+	height: 10px;
+	background-color: var(--color-selected);
+}
+
+#home.hidden, #library.hidden, #games.hidden, #collections.hidden, #collection.hidden,
+#session-error.hidden, #details.hidden, #quick.hidden, #settings.hidden, #appearance.hidden, #about.hidden, #storage.hidden, #controllers.hidden, #controller-values.hidden, #hud.hidden,
+#status.hidden, #heading-row.hidden, #system-art.hidden, #game-art.hidden, .hidden {
+	display: none;
+}

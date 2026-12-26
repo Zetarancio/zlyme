@@ -2,7 +2,7 @@
 # Host checks for the pak session helper. No device and no /storage writes.
 set -eu
 ROOT=$(cd -- "$(dirname "$0")/../.." && pwd)
-LAUNCH=$ROOT/package/system/nextui/zlyme/pak-launch.sh
+LAUNCH=$ROOT/package/system/zlyme-session/pak-launch.sh
 cc=${CC:-gcc}
 
 fail() {
@@ -29,14 +29,14 @@ note() {
 }
 
 "$cc" -std=gnu99 -Wall -Wextra -Werror -o "$work/zlyme-pak-spawn" \
-	"$ROOT/package/system/nextui/zlyme/zlyme-pak-spawn.c"
+	"$ROOT/package/system/zlyme-session/zlyme-pak-spawn.c"
 "$cc" -std=gnu99 -Wall -Wextra -Werror -DZLYME_TESTING \
 	-o "$work/zlyme-pak-spawn-testing" \
-	"$ROOT/package/system/nextui/zlyme/zlyme-pak-spawn.c"
+	"$ROOT/package/system/zlyme-session/zlyme-pak-spawn.c"
 "$cc" -std=gnu99 -Wall -Wextra -Werror -DZLYME_TESTING \
 	-I"$ROOT/package/system/zlyme-input" \
 	-o "$work/zlyme-pak-hotkey-testing" \
-	"$ROOT/package/system/nextui/zlyme/zlyme-pak-hotkey.c"
+	"$ROOT/package/system/zlyme-session/zlyme-pak-hotkey.c"
 "$cc" -std=gnu99 -Wall -Wextra -Werror -o "$work/survivor" -x c - << 'EOF'
 #include <signal.h>
 #include <stdio.h>
@@ -444,10 +444,10 @@ done < "$OUT/pids"
 # cleanup failure after PortMaster cleanup has had its chance.
 # shellcheck disable=SC2016
 grep -q 'if pak_cleanup_failed "$st"; then' \
-	"$ROOT/package/system/nextui/nextui-session" ||
+	"$ROOT/package/system/zlyme-session/zlyme-session" ||
 	fail "nextui-session does not stop on cleanup failure"
 grep -q 'pak cleanup unresolved; frontend stopped' \
-	"$ROOT/package/system/nextui/nextui-session" ||
+	"$ROOT/package/system/zlyme-session/zlyme-session" ||
 	fail "nextui-session cleanup failure is not diagnosable"
 
 # Hotkey stop while the leader has already become a zombie must still

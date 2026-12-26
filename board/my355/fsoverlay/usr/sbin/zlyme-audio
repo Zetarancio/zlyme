@@ -32,66 +32,154 @@ usage: $(basename "$0") <command>
   policy
   migrate-volume
   hold {0-100}
+  apply-jack
 EOF
 }
 
+# 0 prints the value. 1 means the key is absent. 2 means the file
+# could not be read. A read failure is not a missing key.
 saved() {
-	[ -r "$STATE" ] || return 1
-	sed -n "s/^$1=//p" "$STATE" | tail -n 1
+	if [ ! -e "$STATE" ]; then
+		return 1
+	fi
+	if [ ! -r "$STATE" ]; then
+		return 2
+	fi
+	out=$(sed -n "s/^$1=//p" "$STATE") || return 2
+	[ -n "$out" ] || return 1
+	printf '%s\n' "$out" | tail -n 1
+}
+
+# Prints the stored value, or nothing when the key is absent.
+# Returns 1 when the file cannot be read.
+read_level() {
+	_rl_rc=0
+	_rl_v=$(saved "$1") || _rl_rc=$?
+	if [ "$_rl_rc" -eq 2 ]; then
+		return 1
+	fi
+	if [ "$_rl_rc" -ne 0 ]; then
+		_rl_v=
+	fi
+	printf '%s\n' "$_rl_v"
 }
 
 save() {
-	key=$1
-	val=$2
+	save_many "$1" "$2"
+}
+
+# One replacement for every related key. Nested callers share the
+# flock so a later failure does not publish a prefix of the change.
+_audio_lock_depth=0
+state_lock() {
 	dir=$(dirname "$STATE")
 	if [ ! -d "$dir" ]; then
 		echo "$(basename "$0"): ${dir} is not there -- is the card mounted?" >&2
 		return 1
 	fi
-	lock="$dir/audio.conf.lock"
-	n=0
-	while ! mkdir "$lock" 2>/dev/null; do
-		n=$((n + 1))
-		[ "$n" -gt 50 ] && return 1
-		sleep 0.02
-	done
+	if [ "${_audio_lock_depth:-0}" -gt 0 ]; then
+		_audio_lock_depth=$((_audio_lock_depth + 1))
+		return 0
+	fi
+	command -v flock >/dev/null 2>&1 || return 1
+	exec 6>>"$dir/audio.conf.flock" || return 1
+	if ! flock 6; then
+		exec 6>&-
+		return 1
+	fi
+	_audio_lock_depth=1
+}
+
+state_unlock() {
+	if [ "${_audio_lock_depth:-0}" -gt 1 ]; then
+		_audio_lock_depth=$((_audio_lock_depth - 1))
+		return 0
+	fi
+	_audio_lock_depth=0
+	flock -u 6 2>/dev/null || true
+	exec 6>&-
+}
+
+# Arguments are key value pairs. The caller may already hold state_lock.
+save_many() {
+	state_lock || return 1
+	dir=$(dirname "$STATE")
 	tmp=$(mktemp "$dir/audio.conf.XXXXXX") || {
-		rmdir "$lock" 2>/dev/null || true
+		state_unlock
 		return 1
 	}
-	if [ -r "$STATE" ]; then
-		grep -v "^${key}=" "$STATE" > "$tmp" 2>/dev/null || : > "$tmp"
+	if [ -e "$STATE" ]; then
+		# An existing file that cannot be read is not an empty configuration.
+		if [ ! -r "$STATE" ]; then
+			echo "$(basename "$0"): cannot read ${STATE}" >&2
+			rm -f "$tmp"
+			state_unlock
+			return 1
+		fi
+		cp -f "$STATE" "$tmp" || {
+			rm -f "$tmp"
+			state_unlock
+			return 1
+		}
 	else
 		: > "$tmp"
 	fi
-	printf '%s=%s\n' "$key" "$val" >> "$tmp" || {
+	while [ "$#" -ge 2 ]; do
+		key=$1
+		val=$2
+		shift 2
+		grep -v "^${key}=" "$tmp" > "$tmp.k"
+		_grc=$?
+		if [ "$_grc" -gt 1 ]; then
+			rm -f "$tmp" "$tmp.k"
+			state_unlock
+			return 1
+		fi
+		mv -f "$tmp.k" "$tmp" || {
+			rm -f "$tmp" "$tmp.k"
+			state_unlock
+			return 1
+		}
+		printf '%s=%s\n' "$key" "$val" >> "$tmp" || {
+			rm -f "$tmp"
+			state_unlock
+			return 1
+		}
+	done
+	if ! mv -f "$tmp" "$STATE"; then
 		rm -f "$tmp"
-		rmdir "$lock" 2>/dev/null || true
+		state_unlock
 		return 1
-	}
-	mv -f "$tmp" "$STATE"
-	rmdir "$lock" 2>/dev/null || true
+	fi
+	state_unlock
 }
 
 drop_key() {
 	key=$1
 	[ -r "$STATE" ] || return 0
-	grep -q "^${key}=" "$STATE" || return 0
+	state_lock || return 1
+	grep -q "^${key}=" "$STATE" || {
+		state_unlock
+		return 0
+	}
 	dir=$(dirname "$STATE")
-	lock="$dir/audio.conf.lock"
-	n=0
-	while ! mkdir "$lock" 2>/dev/null; do
-		n=$((n + 1))
-		[ "$n" -gt 50 ] && return 1
-		sleep 0.02
-	done
 	tmp=$(mktemp "$dir/audio.conf.XXXXXX") || {
-		rmdir "$lock" 2>/dev/null || true
+		state_unlock
 		return 1
 	}
-	grep -v "^${key}=" "$STATE" > "$tmp" 2>/dev/null || : > "$tmp"
-	mv -f "$tmp" "$STATE"
-	rmdir "$lock" 2>/dev/null || true
+	grep -v "^${key}=" "$STATE" > "$tmp"
+	_grc=$?
+	if [ "$_grc" -gt 1 ]; then
+		rm -f "$tmp"
+		state_unlock
+		return 1
+	fi
+	if ! mv -f "$tmp" "$STATE"; then
+		rm -f "$tmp"
+		state_unlock
+		return 1
+	fi
+	state_unlock
 }
 
 clamp_volume() {
@@ -191,7 +279,7 @@ _nodes_from_wpctl() {
 	# wpctl prints " │  *   56. name" under Audio → Sinks.
 	# The first number-dot on that line is the node id. The volume
 	# "0.09" is later on the same line. Video has its own Sinks heading.
-	ids=$("${ZLYME_WPCTL:-wpctl}" status 2>/dev/null | awk '
+	ids=$(exec 8>&-; "${ZLYME_WPCTL:-wpctl}" status 8>&- 2>/dev/null | awk '
 		/^Audio$/ { audio = 1; next }
 		/^Video$/ { audio = 0; on = 0; next }
 		audio && /Sinks:/ { on = 1; next }
@@ -202,7 +290,7 @@ _nodes_from_wpctl() {
 	') || return 1
 	[ -n "$ids" ] || return 1
 	for id in $ids; do
-		props=$("${ZLYME_WPCTL:-wpctl}" inspect "$id" 2>/dev/null) || continue
+		props=$(exec 8>&-; "${ZLYME_WPCTL:-wpctl}" inspect "$id" 8>&- 2>/dev/null) || continue
 		class=$(printf '%s\n' "$props" | sed -n 's/.*media.class = "\([^"]*\)".*/\1/p' | head -n 1)
 		[ "$class" = "Audio/Sink" ] || continue
 		name=$(printf '%s\n' "$props" | sed -n 's/.*node.name = "\([^"]*\)".*/\1/p' | head -n 1)
@@ -347,13 +435,9 @@ linear_gain() {
 }
 
 wp() {
-	# The worker's life lock is fd 8. A child must not inherit it, or
-	# killing the worker leaves the lock held by wpctl.
-	if [ -n "${ZLYME_VOLUME_WORKER:-}" ]; then
-		"${ZLYME_WPCTL:-wpctl}" "$@" 8>&-
-	else
-		"${ZLYME_WPCTL:-wpctl}" "$@"
-	fi
+	# The life lock is fd 8. A child must not inherit it, or killing
+	# wpctl leaves the lock held.
+	"${ZLYME_WPCTL:-wpctl}" "$@" 8>&-
 }
 
 # 0 applied to every listed sink, 2 no sinks, 1 a command failed.
@@ -361,7 +445,7 @@ apply_gain() {
 	v=$1
 	g=$(linear_gain "$v")
 	tab=$(printf '\t')
-	list=$(nodes 2>/dev/null) || return 1
+	list=$(exec 8>&-; nodes 2>/dev/null) || return 1
 	[ -n "$list" ] || return 2
 	mark=$(mktemp) || return 1
 	listfile=$(mktemp) || { rm -f "$mark"; return 1; }
@@ -510,6 +594,9 @@ write_active_role() {
 	cur=$(cat "$RT/active" 2>/dev/null || true)
 	[ "$cur" = "$role" ] && return 0
 	mkdir -p "$RT" 2>/dev/null || return 0
+	# The echo is published before the role file so a client that wakes
+	# on the new route still matches the stored codec level.
+	apply_route_level "$role" || true
 	tmp=$(mktemp "$RT/active.XXXXXX") || return 0
 	printf '%s\n' "$role" > "$tmp"
 	mv -f "$tmp" "$RT/active"
@@ -600,8 +687,105 @@ why_unavailable() {
 	return 0
 }
 
+jack_output() {
+	f=${ZLYME_JACK_STATE:-/run/zlyme/jack}
+	j=
+	if [ -r "$f" ] && [ ! -L "$f" ]; then
+		read -r j < "$f" || j=
+	fi
+	case "$j" in
+		headphones|speaker) printf '%s\n' "$j"; return 0 ;;
+	esac
+	return 1
+}
+
+# Codec playback uses the jack. HDMI and Bluetooth stay one route level.
+active_level_key() {
+	role=$(active_role) || return 1
+	case "$role" in
+		hdmi|bt) printf '%s\n' ZLYME_VOLUME ;;
+		codec)
+			j=$(jack_output) || return 1
+			if [ "$j" = headphones ]; then
+				printf '%s\n' ZLYME_VOLUME_HEADPHONE
+			else
+				printf '%s\n' ZLYME_VOLUME_SPEAKER
+			fi
+			;;
+		*) return 1 ;;
+	esac
+}
+
+# Fill a missing level once. An existing key is never replaced.
+# A valid 36-byte legacy settings record may supply the first value.
+# That read retires with zlyme-migrate-45. It is not a permanent search.
+# A read failure is not a missing key, so it cannot replace a newer value.
+seed_levels() {
+	sp=$(read_level ZLYME_VOLUME_SPEAKER) || return 1
+	hp=$(read_level ZLYME_VOLUME_HEADPHONE) || return 1
+	if [ -n "$sp" ] && [ -n "$hp" ]; then
+		return 0
+	fi
+	path=${ZLYME_MSETTINGS:-${USERDATA_PATH:-/storage/.config/nextui/my355}/msettings.bin}
+	if [ -f "$path" ] && [ ! -L "$path" ]; then
+		legacy=$(python3 - "$path" << 'PY'
+import struct, sys
+data = open(sys.argv[1], "rb").read()
+if len(data) != 36:
+    sys.exit(0)
+ver, _b, hp, sp = struct.unpack_from("<4i", data, 0)
+if ver != 2 or not (0 <= sp <= 20 and 0 <= hp <= 20):
+    sys.exit(0)
+print("%d %d" % (sp, hp))
+PY
+		) || legacy=
+		set -- $legacy
+		if [ -z "$sp" ] && [ -n "${1:-}" ]; then
+			sp=$(( $1 * 5 ))
+		fi
+		if [ -z "$hp" ] && [ -n "${2:-}" ]; then
+			hp=$(( $2 * 5 ))
+		fi
+	fi
+	base=$(read_level ZLYME_VOLUME) || return 1
+	if ! base=$(clamp_volume "$base"); then
+		base=40
+	fi
+	[ -n "$sp" ] || sp=$base
+	[ -n "$hp" ] || hp=$base
+	# The missing-key decision is inside the state lock, including when
+	# the caller did not take it. A key written since the first read
+	# is not replaced.
+	state_lock || return 1
+	cur_sp=$(read_level ZLYME_VOLUME_SPEAKER) || {
+		state_unlock
+		return 1
+	}
+	cur_hp=$(read_level ZLYME_VOLUME_HEADPHONE) || {
+		state_unlock
+		return 1
+	}
+	pair=
+	if [ -z "$cur_sp" ]; then
+		pair="$pair ZLYME_VOLUME_SPEAKER $sp"
+	fi
+	if [ -z "$cur_hp" ]; then
+		pair="$pair ZLYME_VOLUME_HEADPHONE $hp"
+	fi
+	if [ -n "$pair" ]; then
+		# shellcheck disable=SC2086
+		save_many $pair || {
+			state_unlock
+			return 1
+		}
+	fi
+	state_unlock
+}
+
 volume() {
-	v=$(saved ZLYME_VOLUME || true)
+	seed_levels || return 1
+	key=$(active_level_key) || return 1
+	v=$(saved "$key" || true)
 	[ -n "$v" ] || return 1
 	printf '%s\n' "$v"
 }
@@ -644,6 +828,9 @@ apply_saved() {
 		exec 7>>"$state"
 		flock 7 || { exec 7>&-; exec 8>&-; return 0; }
 		want=$(saved ZLYME_VOLUME || true)
+		if held=$(hold_gain); then
+			want=$held
+		fi
 		flock -u 7
 		exec 7>&-
 		[ -n "$want" ] || break
@@ -653,7 +840,11 @@ apply_saved() {
 		apply_gain "$want" || true
 		exec 7>>"$state"
 		flock 7 || { exec 7>&-; exec 8>&-; return 0; }
-		now=$(saved ZLYME_VOLUME || true)
+		if held=$(hold_gain); then
+			now=$held
+		else
+			now=$(saved ZLYME_VOLUME || true)
+		fi
 		if [ "$now" = "$want" ]; then
 			exec 8>&-
 			flock -u 7
@@ -666,15 +857,111 @@ apply_saved() {
 	exec 8>&-
 }
 
+# Hold-file changes and zlyme.volume metadata share volume.state.
+# That lock is the worker handoff. It is not held across wpctl.
+gain_lock() {
+	mkdir -p "$RT" 2>/dev/null || return 1
+	exec 7>>"$RT/volume.state" || return 1
+	if ! flock 7; then
+		exec 7>&-
+		return 1
+	fi
+}
+
+gain_unlock() {
+	flock -u 7 2>/dev/null || true
+	exec 7>&-
+}
+
+# The saved route percent, read under the persistent lock. The caller
+# may already hold the publication lock.
+saved_route_volume() {
+	state_lock || return 1
+	_srv=$(read_level ZLYME_VOLUME) || {
+		state_unlock
+		return 1
+	}
+	state_unlock
+	[ -n "$_srv" ] || return 1
+	printf '%s\n' "$_srv"
+}
+
+# Publication re-reads the hold file and the saved percent. The argument
+# is the caller's sample and is not the value that is published.
+publish_effective() {
+	: "${1:-}"
+	gain_lock || return 1
+	if held=$(hold_gain); then
+		_pub=$held
+	else
+		_pub=$(saved_route_volume) || {
+			gain_unlock
+			return 1
+		}
+	fi
+	publish_meta zlyme.volume "$_pub"
+	gain_unlock
+}
+
+# Synchronous apply used by migration. The life lock keeps it from
+# landing after a hold that is already waiting, and the hold file is
+# read again after that lock is held.
+apply_effective() {
+	want=$1
+	if ! pipewire_up; then
+		return 0
+	fi
+	mkdir -p "$RT" || return 1
+	exec 8>>"$RT/volume.life" || return 1
+	if ! flock 8; then
+		exec 8>&-
+		return 1
+	fi
+	if held=$(hold_gain); then
+		want=$held
+	else
+		want=$(saved_route_volume) || {
+			flock -u 8
+			exec 8>&-
+			return 1
+		}
+	fi
+	apply_gain "$want"
+	rc=$?
+	flock -u 8
+	exec 8>&-
+	[ "$rc" -eq 2 ] && return 0
+	return "$rc"
+}
+
+hold_gain() {
+	f=${ZLYME_AUDIO_HOLD:-/run/zlyme/audio-hold}
+	[ -f "$f" ] || return 1
+	[ ! -L "$f" ] || return 1
+	g=
+	read -r g < "$f" || return 1
+	clamp_volume "$g"
+}
+
 set_volume() {
 	v=$(clamp_volume "$1") || return 1
-	cur=$(saved ZLYME_VOLUME || true)
-	if [ "$cur" != "$v" ]; then
-		save ZLYME_VOLUME "$v" || return 1
+	state_lock || return 1
+	seed_levels || {
+		state_unlock
+		return 1
+	}
+	key=$(active_level_key) || {
+		state_unlock
+		return 1
+	}
+	if ! save_many "$key" "$v" ZLYME_VOLUME "$v"; then
+		state_unlock
+		return 1
 	fi
-	# The volume hook reads this when a sink appears later. The sandbox
-	# cannot open the conf file.
-	publish_meta zlyme.volume "$v"
+	state_unlock
+	# The volume hook reads metadata. During sleep that value is the
+	# hold gain, not the saved percent. The sandbox cannot open files.
+	publish_effective "$v"
 	# PipeWire may still be down. The saved percent is the intention.
 	# The volume hook applies it when a sink appears.
 	spawn_apply
@@ -686,7 +973,7 @@ set_volume() {
 migrate_volume() {
 	src=$(saved ZLYME_VOLUME_SRC || true)
 	if [ "$src" != pipewire-cubic ]; then
-		now=$(saved ZLYME_VOLUME || true)
+		now=$(read_level ZLYME_VOLUME) || return 1
 		if [ -z "$now" ]; then
 			now=$(amixer -c "$CARD" sget "$VOLCTL" 2>/dev/null |
 				sed -n 's/.*\[\([0-9]*\)%\].*/\1/p' | head -n 1)
@@ -697,34 +984,199 @@ migrate_volume() {
 		save ZLYME_VOLUME "$now" || return 1
 		save ZLYME_VOLUME_SRC pipewire-cubic || return 1
 	fi
+	seed_levels || return 1
 	# Old ZLYME_SINK was the last automatic route, not a manual choice.
 	if [ -z "$(saved ZLYME_SINK_PREF || true)" ]; then
 		save ZLYME_SINK_PREF auto || return 1
 	fi
 	drop_key ZLYME_GAIN_STATE || true
-	vol=$(saved ZLYME_VOLUME || true)
+	vol=$(read_level ZLYME_VOLUME) || return 1
 	[ -n "$vol" ] || return 0
-	publish_meta zlyme.volume "$vol"
-	pipewire_up || return 0
-	apply_gain "$vol"
-	rc=$?
-	[ "$rc" -eq 2 ] && return 0
-	return "$rc"
+	publish_effective "$vol" || return 1
+	apply_effective "$vol"
+}
+
+# Apply the stored level for a route without treating it as a new choice.
+apply_route_level() {
+	role=$1
+	state_lock || return 1
+	seed_levels || {
+		state_unlock
+		return 1
+	}
+	case "$role" in
+		hdmi|bt)
+			v=$(read_level ZLYME_VOLUME) || {
+				state_unlock
+				return 1
+			}
+			v=$(clamp_volume "$v") || {
+				state_unlock
+				return 1
+			}
+			;;
+		codec)
+			# The role file may still name the previous route. An unreadable
+			# jack is not the speaker.
+			j=$(jack_output) || {
+				state_unlock
+				return 1
+			}
+			if [ "$j" = headphones ]; then
+				v=$(read_level ZLYME_VOLUME_HEADPHONE) || {
+					state_unlock
+					return 1
+				}
+			else
+				v=$(read_level ZLYME_VOLUME_SPEAKER) || {
+					state_unlock
+					return 1
+				}
+			fi
+			v=$(clamp_volume "$v") || {
+				state_unlock
+				return 1
+			}
+			cur=$(read_level ZLYME_VOLUME) || {
+				state_unlock
+				return 1
+			}
+			if [ "$cur" != "$v" ]; then
+				save ZLYME_VOLUME "$v" || {
+					state_unlock
+					return 1
+				}
+			fi
+			;;
+		*)
+			state_unlock
+			return 0
+			;;
+	esac
+	state_unlock
+	publish_effective "$v" || return 1
+	spawn_apply
+}
+
+# Jack change. The stored levels stay. HDMI and Bluetooth are not retargeted.
+apply_jack() {
+	seed_levels || return 1
+	role=$(active_role) || return 0
+	case "$role" in
+		hdmi|bt) return 0 ;;
+		codec) apply_route_level codec ;;
+	esac
 }
 
 active_role() {
 	role=
-	if [ -r "$RT/active" ]; then
+	if [ -r "$RT/active" ] && [ ! -L "$RT/active" ]; then
 		read -r role < "$RT/active" || role=
 	fi
 	case "$role" in
-		codec|hdmi|bt) printf '%s\n' "$role"; return ;;
+		codec|hdmi|bt) printf '%s\n' "$role"; return 0 ;;
 	esac
-	s=$(saved ZLYME_SINK || true)
-	case "$s" in
-		codec|hdmi|bt) printf '%s\n' "$s"; return ;;
+	return 1
+}
+
+# The current level is read only after state_lock. A relative step
+# cannot be computed from a value another writer has already replaced.
+change_volume() {
+	req=$1
+	state_lock || return 1
+	seed_levels || {
+		state_unlock
+		return 1
+	}
+	key=$(active_level_key) || {
+		state_unlock
+		return 1
+	}
+	now=$(saved "$key") || {
+		state_unlock
+		return 1
+	}
+	now=${now%%[$'\n\r']*}
+	if ! now=$(clamp_volume "$now"); then
+		state_unlock
+		return 1
+	fi
+	new=
+	premute=
+	case "$req" in
+		mute)
+			new=0
+			if [ "$now" -gt 0 ]; then
+				premute=$now
+			fi
+			;;
+		unmute)
+			restore=$(read_level ZLYME_PREMUTE) || {
+				state_unlock
+				return 1
+			}
+			new=${restore:-50}
+			new=$(clamp_volume "$new") || new=50
+			;;
+		mute-toggle)
+			if [ "$now" -gt 0 ]; then
+				premute=$now
+				new=0
+			else
+				restore=$(read_level ZLYME_PREMUTE) || {
+					state_unlock
+					return 1
+				}
+				new=${restore:-50}
+				new=$(clamp_volume "$new") || new=50
+			fi
+			;;
+		[+-]*)
+			sign=${req%"${req#[+-]}"}
+			delta=${req#[+-]}
+			case "$delta" in
+				''|*[!0-9]*)
+					echo "$(basename "$0"): invalid volume '${req}'" >&2
+					state_unlock
+					return 1
+					;;
+			esac
+			if [ "$delta" -gt 100 ]; then
+				echo "$(basename "$0"): invalid volume '${req}'" >&2
+				state_unlock
+				return 1
+			fi
+			if [ "$sign" = + ]; then
+				new=$((now + delta))
+			else
+				new=$((now - delta))
+			fi
+			[ "$new" -lt 0 ] && new=0
+			[ "$new" -gt 100 ] && new=100
+			;;
+		*)
+			if ! new=$(clamp_volume "$req") || [ "$req" -gt 100 ]; then
+				echo "$(basename "$0"): invalid volume '${req}'" >&2
+				state_unlock
+				return 1
+			fi
+			;;
 	esac
-	printf '%s\n' codec
+	if [ -n "$premute" ]; then
+		save_many "$key" "$new" ZLYME_VOLUME "$new" ZLYME_PREMUTE "$premute" || {
+			state_unlock
+			return 1
+		}
+	else
+		save_many "$key" "$new" ZLYME_VOLUME "$new" || {
+			state_unlock
+			return 1
+		}
+	fi
+	state_unlock
+	publish_effective "$new"
+	spawn_apply
+	printf '%s\n' "$new"
 }
 
 case "${1:-status}" in
@@ -764,15 +1216,32 @@ policy)
 	policy_role
 	;;
 hold)
-	# Apply a gain without rewriting the saved percent. Power-off uses
-	# this so the next boot is not left muted.
+	# Runtime silence. The saved percent is the user's level.
 	v=$(clamp_volume "$2") || exit 1
-	pipewire_up || {
-		echo "$(basename "$0"): PipeWire is not running" >&2
+	hf=${ZLYME_AUDIO_HOLD:-/run/zlyme/audio-hold}
+	mkdir -p "$(dirname "$hf")" || exit 1
+	gain_lock || exit 1
+	if ! printf '%s\n' "$v" > "$hf"; then
+		gain_unlock
 		exit 1
-	}
+	fi
+	publish_meta zlyme.volume "$v"
+	gain_unlock
+	if ! pipewire_up; then
+		exit 0
+	fi
+	# Wait for an in-flight worker. It re-reads this hold file before
+	# it releases the life lock, so its gain cannot land afterwards.
+	mkdir -p "$RT" || exit 1
+	exec 8>>"$RT/volume.life"
+	if ! flock 8; then
+		exec 8>&-
+		exit 1
+	fi
 	apply_gain "$v"
 	rc=$?
+	flock -u 8
+	exec 8>&-
 	[ "$rc" -eq 2 ] && exit 0
 	exit "$rc"
 	;;
@@ -783,7 +1252,7 @@ remember)
 	esac
 	;;
 status)
-	sink=$(active_role)
+	sink=$(active_role || true)
 	printf 'sink: %s\n' "$sink"
 	printf 'preference: %s\n' "$(pref)"
 	if reason=$(why_unavailable "$sink"); then
@@ -797,46 +1266,7 @@ getSystemVolume)
 	volume
 	;;
 setSystemVolume)
-	v="$2"
-	now=$(volume)
-	: "${now:=0}"
-	case "$v" in
-		mute)
-			[ "$now" -gt 0 ] && save ZLYME_PREMUTE "$now"
-			set_volume 0 || exit 1
-			;;
-		unmute)
-			restore=$(saved ZLYME_PREMUTE) || restore=""
-			set_volume "${restore:-50}" || exit 1
-			;;
-		mute-toggle)
-			if [ "$now" -gt 0 ]; then
-				save ZLYME_PREMUTE "$now"
-				set_volume 0 || exit 1
-			else
-				restore=$(saved ZLYME_PREMUTE) || restore=""
-				set_volume "${restore:-50}" || exit 1
-			fi
-			;;
-		[+-]*)
-			delta=${v#[+-]}
-			case "$v" in
-				+*) new=$((now + delta)) ;;
-				-*) new=$((now - delta)) ;;
-			esac
-			[ "$new" -lt 0 ] && new=0
-			[ "$new" -gt 100 ] && new=100
-			set_volume "$new" || exit 1
-			;;
-		*)
-			if echo "$v" | grep -qE '^[0-9]+$' && [ "$v" -le 100 ]; then
-				set_volume "$v" || exit 1
-			else
-				echo "$(basename "$0"): invalid volume '${v}'" >&2
-				exit 1
-			fi
-			;;
-	esac
+	change_volume "$2" || exit 1
 	;;
 test)
 	speaker-test -D default -c 2 -t sine -f 440 -l 1 >/dev/null 2>&1 || {
@@ -847,7 +1277,7 @@ test)
 export)
 	printf 'XDG_RUNTIME_DIR=%s; export XDG_RUNTIME_DIR\n' "$RT"
 	printf 'PIPEWIRE_RUNTIME_DIR=%s; export PIPEWIRE_RUNTIME_DIR\n' "$RT"
-	printf 'ZLYME_SINK=%s; export ZLYME_SINK\n' "$(active_role)"
+	printf 'ZLYME_SINK=%s; export ZLYME_SINK\n' "$(active_role || true)"
 	;;
 apply-saved)
 	apply_saved
@@ -867,6 +1297,28 @@ pulse-service)
 	;;
 migrate-volume)
 	migrate_volume
+	;;
+apply-jack)
+	apply_jack
+	;;
+reapply)
+	seed_levels || exit 1
+	gain_lock || exit 1
+	v=$(saved_route_volume) || {
+		gain_unlock
+		exit 1
+	}
+	rm -f "${ZLYME_AUDIO_HOLD:-/run/zlyme/audio-hold}"
+	publish_meta zlyme.volume "$v"
+	gain_unlock
+	spawn_apply
+	printf '%s\n' "$v"
+	;;
+apply-route)
+	case "$2" in
+		codec|hdmi|bt) apply_route_level "$2" ;;
+		*) echo "$(basename "$0"): unknown route '${2}'" >&2; exit 1 ;;
+	esac
 	;;
 focus)
 	case "$2" in

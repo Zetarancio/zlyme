@@ -1,0 +1,16 @@
+ppsspp-binds.sh and flycast-binds.sh
+
+These scripts were written in this repository. The first version of
+ppsspp-binds.sh is 5f7780222e3189652ef799c2a17841c9f55fb85e. The first
+version of flycast-binds.sh is 3d6d1e3bffaec0c074fa40a2648ad756a8781435.
+They are not files from LoveRetro/NextUI or from MinUI.
+
+The NextUI package license is PolyForm Noncommercial 1.0.0. That
+license covers the vendored NextUI sources named by
+package/system/nextui/LICENSE and NOTICE. It does not identify these
+scripts.
+
+They are Zlyme-authored work. The repository LICENSE grants MIT to
+original Zlyme sources unless a file or directory says otherwise.
+The session package LICENSE is that MIT text. The package license is
+not what makes the grant true.

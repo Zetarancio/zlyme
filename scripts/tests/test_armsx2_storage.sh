@@ -11,9 +11,9 @@ grep -q 'BR2_PACKAGE_LIBRETRO_ARMSX2=y' "$ROOT/configs/zlyme_my355_defconfig" \
 if grep -q '^BR2_PACKAGE_AETHERSX2=y' "$ROOT/configs/zlyme_my355_defconfig"; then
 	fail "product defconfig still selects AetherSX2"
 fi
-grep -q 'exec start_armsx2' "$ROOT/package/system/nextui/paks/Emus/PS2.pak/launch.sh" \
+grep -q 'exec start_armsx2' "$ROOT/package/system/zlyme-emu-paks/paks/Emus/PS2.pak/launch.sh" \
 	|| fail "PS2 pak does not own the session"
-if grep -q 'BIOS_PATH' "$ROOT/package/system/nextui/paks/Emus/PS2.pak/launch.sh"; then
+if grep -q 'BIOS_PATH' "$ROOT/package/system/zlyme-emu-paks/paks/Emus/PS2.pak/launch.sh"; then
 	fail "PS2 pak still creates a BIOS directory"
 fi
 grep -q 'PS2	start_armsx2	bin' "$ROOT/package/system/nextui/emu-paks.txt" \
@@ -141,7 +141,7 @@ printf '%s\n%s\n' "$card_a" "$card_b" >"$work/libraries"
 run=$work/run
 mkdir -p "$run"
 out=$(ZLYME_ARMSX2_DRY=1 \
-	ZLYME_LIBRARY_SH="$ROOT/package/system/nextui/zlyme/zlyme-library.sh" \
+	ZLYME_LIBRARY_SH="$ROOT/package/system/zlyme-session/zlyme-library.sh" \
 	ZLYME_LIBRARIES_FILE="$work/libraries" \
 	ZLYME_RUN_DIR="$run" \
 	ZLYME_BIOS_PY="$ROOT/board/my355/fsoverlay/usr/share/zlyme/bios-union.py" \
@@ -160,7 +160,8 @@ cmp -s "$bios_line/scph10000.bin" "$card_b/Bios/PS2/scph10000.bin" \
 [ -f "$card_a/Saves/PS2/Mcd001.ps2" ] || fail "existing memory card disappeared"
 
 # RetroArch's session file, not the core environment, chooses its state directory.
-RA="$ROOT/package/system/nextui/zlyme/ra-run.sh"
+RA="$ROOT/package/system/zlyme-session/ra-run.sh"
+export ZLYME_RA_POLICY=$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-ra-policy
 sys=$work/sys
 mkdir -p "$sys" "$work/ra-cfg/retroarch" "$work/ra-bios" "$work/Game Saves/PS2" \
 	"$work/Game Saves/GBA"

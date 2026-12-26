@@ -109,6 +109,7 @@ for path in ("$work/rt/pipewire-0", "$work/rt/pulse/native"):
 PY
 
 export ZLYME_CFG=$work/cfg
+export ZLYME_AUDIO_HOLD=$work/audio-hold
 printf 'ZLYME_CFG=%s\n' "$work/cfg" > "$work/z.conf"
 export ZLYME_CONF=$work/z.conf
 export ZLYME_AUDIO=$AUDIO
@@ -180,6 +181,7 @@ EOF
 if sh "$AUDIO" hold 40; then
 	fail "failed wpctl was treated as success"
 fi
+rm -f "$ZLYME_AUDIO_HOLD"
 # Three nodes, tab separated, all seen by node-id.
 [ "$(sh "$AUDIO" node-id bt)" = 9 ] || fail "bt id"
 [ "$(sh "$AUDIO" node-id hdmi)" = 8 ] || fail "hdmi id"
@@ -308,13 +310,16 @@ if grep -q 'set-default' "$WP_LOG"; then
 	fail "route set a configured default $(cat "$WP_LOG")"
 fi
 # Kernel ELD uses tabs. A space-only match treated this display as silent.
+# A host with a disconnected HDMI-A connector must not hide that ELD.
 unset ZLYME_HDMI_AUDIO
+mkdir -p "$work/drm/card0-HDMI-A-1"
+printf '%s\n' connected > "$work/drm/card0-HDMI-A-1/status"
 printf 'sad_count\t\t2\n' > "$work/eld"
-export ZLYME_HDMI_ELD=$work/eld
+export ZLYME_HDMI_ELD=$work/eld ZLYME_HDMI_SYSFS=$work/drm
 [ "$(sh "$AUDIO" policy)" = hdmi ] || fail "tab ELD did not select HDMI"
 printf 'sad_count\t\t0\n' > "$work/eld"
 [ "$(sh "$AUDIO" policy)" = codec ] || fail "sad_count 0 left HDMI"
-unset ZLYME_HDMI_ELD
+unset ZLYME_HDMI_ELD ZLYME_HDMI_SYSFS
 export ZLYME_HDMI_AUDIO=1
 [ "$(sh "$AUDIO" policy)" = hdmi ] || fail "ELD did not select HDMI"
 # Late A2DP node. Same graph, one more sink. Auto prefers it.
@@ -336,6 +341,10 @@ printf 'ZLYME_VOLUME=40\nZLYME_VOLUME_SRC=pipewire-cubic\nZLYME_SINK_PREF=codec\
 [ "$(sh "$AUDIO" policy)" = codec ] || fail "explicit codec lost to A2DP"
 printf 'ZLYME_VOLUME=0\nZLYME_VOLUME_SRC=pipewire-cubic\nZLYME_SINK_PREF=auto\n' > "$work/cfg/audio.conf"
 : > "$WP_LOG"
+printf '%s\n' speaker > "$work/jack"
+export ZLYME_JACK_STATE=$work/jack
+# auto with the A2DP node is the headset. Volume still applies to every sink.
+printf '%s\n' bt > "$work/rt/active"
 sh "$AUDIO" setSystemVolume 0 || fail "mute"
 i=0
 while [ "$i" -lt 40 ]; do
@@ -357,6 +366,7 @@ rm -f "$work/rt/active"
 sh "$AUDIO" hold 40 || fail "hold"
 grep -q '^ZLYME_VOLUME=0$' "$work/cfg/audio.conf" || fail "hold rewrote the saved volume"
 grep -q 'set-volume 33 0.064000' "$WP_LOG" || fail "hold did not apply $(cat "$WP_LOG")"
+rm -f "$ZLYME_AUDIO_HOLD"
 # The old key, present or not, must not be what identifies the codec.
 cat > "$work/dump.json" << 'EOF'
 [
@@ -377,8 +387,8 @@ if [ -n "$wp_root" ]; then
 	[ -f "$pinned" ] || fail "selected WirePlumber source has no alsa monitor"
 	grep -q 'add api.alsa.card.\* and alsa.\* properties for rule matching' "$pinned" || fail "pinned monitor no longer copies alsa.* before rules"
 fi
-grep -q 'XDG_RUNTIME_DIR' "$ROOT/package/system/nextui/nextui-session" || fail "session env"
-if grep -q 'PULSE_RUNTIME_PATH=' "$ROOT/package/system/nextui/nextui-session"; then
+grep -q 'XDG_RUNTIME_DIR' "$ROOT/package/system/zlyme-session/zlyme-session" || fail "session env"
+if grep -q 'PULSE_RUNTIME_PATH=' "$ROOT/package/system/zlyme-session/zlyme-session"; then
 	fail "session still exports the old pulse path"
 fi
 # Live discovery uses wpctl inspect, not Python. alsa.id is present.
@@ -412,6 +422,7 @@ unset ZLYME_PW_DUMP ZLYME_PW_NODES
 saved=$ZLYME_PW_RUNTIME
 export ZLYME_PW_RUNTIME=$work/down
 mkdir -p "$ZLYME_PW_RUNTIME"
+printf '%s\n' codec > "$ZLYME_PW_RUNTIME/active"
 unset ZLYME_PW_NODES ZLYME_PW_DUMP
 : > "$WP_LOG"
 if ! sh "$AUDIO" setSystemVolume 10 >/dev/null 2>&1; then
@@ -440,6 +451,12 @@ printf 'codec\t55\nhdmi\t51\n' > "$work/nodes"
 export ZLYME_PW_NODES=$work/nodes
 export ZLYME_PW_RUNTIME=$work/rt
 unset ZLYME_HDMI_AUDIO ZLYME_HDMI_ELD
+# Pending means a connected port whose ELD has no sad_count yet.
+# The host's own disconnected connector is not that case.
+mkdir -p "$work/drm-pending/card0-HDMI-A-1"
+printf '%s\n' connected > "$work/drm-pending/card0-HDMI-A-1/status"
+: > "$work/eld-pending"
+export ZLYME_HDMI_ELD=$work/eld-pending ZLYME_HDMI_SYSFS=$work/drm-pending
 rm -f "$work/rt/active"
 printf 'ZLYME_VOLUME=30\nZLYME_VOLUME_SRC=pipewire-cubic\nZLYME_SINK_PREF=auto\n' > "$work/cfg/audio.conf"
 [ "$(sh "$AUDIO" policy)" = codec ] || fail "pending ELD entered HDMI"
@@ -473,7 +490,13 @@ case "$1" in
 		if ! mkdir "$WP_BUSY" 2>/dev/null; then
 			echo OVERLAP >> "$WP_LOG"
 		fi
-		sleep 0.25
+		: > "$WP_BEGIN"
+		held=0
+		while [ ! -f "$WP_RELEASE" ] && [ "$held" -lt 100 ]; do
+			held=$((held + 1))
+			sleep 0.05
+		done
+		: > "$WP_DONE"
 		rmdir "$WP_BUSY" 2>/dev/null || true
 		;;
 esac
@@ -481,18 +504,29 @@ exit 0
 EOF
 chmod 755 "$work/bin/wpctl"
 export WP_BUSY=$work/wp-busy
-rm -rf "$WP_BUSY" "$ZLYME_PW_RUNTIME/volume.life" "$ZLYME_PW_RUNTIME/volume.state"
+export WP_BEGIN=$work/wp-begin
+export WP_DONE=$work/wp-done
+export WP_RELEASE=$work/wp-release
+rm -rf "$WP_BUSY" "$WP_BEGIN" "$WP_DONE" "$WP_RELEASE" "$ZLYME_PW_RUNTIME/volume.life" "$ZLYME_PW_RUNTIME/volume.state"
 printf 'codec\t55\n' > "$work/nodes"
+printf 'codec\n' > "$work/rt/active"
 printf 'ZLYME_VOLUME=0\nZLYME_VOLUME_SRC=pipewire-cubic\nZLYME_SINK_PREF=auto\n' > "$work/cfg/audio.conf"
 : > "$WP_LOG"
-start=$(date +%s%N)
 sh "$AUDIO" setSystemVolume 10 || fail "fast volume"
 sh "$AUDIO" setSystemVolume 50 || fail "reversed volume"
-end=$(date +%s%N)
-elapsed=$((end - start))
-if [ "$elapsed" -gt 200000000 ]; then
-	fail "volume calls blocked on wpctl (${elapsed}ns)"
+# The fixture holds set-volume until this test releases it. A caller that
+# waited for wpctl cannot return while that hold is still in place.
+i=0
+while [ "$i" -lt 40 ] && [ ! -f "$WP_BEGIN" ]; do
+	i=$((i + 1))
+	sleep 0.05
+done
+[ -f "$WP_BEGIN" ] || fail "volume worker never called wpctl"
+if [ -f "$WP_DONE" ]; then
+	: > "$WP_RELEASE"
+	fail "volume calls blocked on wpctl"
 fi
+: > "$WP_RELEASE"
 i=0
 while [ "$i" -lt 40 ]; do
 	flock -n "$ZLYME_PW_RUNTIME/volume.life" -c true && break
@@ -761,6 +795,12 @@ if [ -n "$wp_root" ]; then
 	grep -q 'bluez-session-item-removed' "$wp" || fail "bluetooth removal pause missing"
 fi
 grep -q 'pulseaudio-system.conf' "$ROOT/external.mk" || fail "pulse system bus policy is kept"
+# The hosted source job cannot create a private user/mount namespace.
+# Full local validation is the default; do not turn an actual udev test
+# failure into a skip. The source checks above and target checks below
+# remain active in either mode.
+case "${ZLYME_UDEV_NAMESPACE:-1}" in
+1)
 # udevadm test reports the RUN line and does not execute it. HOTPLUG is
 # an event variable, not a stored sysfs property, so the positive cases
 # use a private sysfs whose uevent file carries the same key the kernel
@@ -871,6 +911,14 @@ expect_hotplug card1 1
 expect_hotplug renderD128 0
 expect_hotplug card0-HDMI-A-1 0
 expect_hotplug card0-lease 0
+	;;
+0)
+	printf '%s\n' 'pipewire-service: synthetic udev event test NOT RUN (private namespace disabled)'
+	;;
+*)
+	fail "invalid ZLYME_UDEV_NAMESPACE"
+	;;
+esac
 target=$ROOT/output/target
 if [ "${ZLYME_CHECK_TARGET:-}" = 1 ] || { [ -f "$target/etc/udev/rules.d/90-zlyme-audio.rules" ] && grep -q 'ENV{HOTPLUG}' "$target/etc/udev/rules.d/90-zlyme-audio.rules"; }; then
 	cmp -s "$rules" "$target/etc/udev/rules.d/90-zlyme-audio.rules" || fail "target udev rule is not the source rule"
@@ -882,4 +930,8 @@ if [ "${ZLYME_CHECK_TARGET:-}" = 1 ] || { [ -f "$target/etc/udev/rules.d/90-zlym
 	[ ! -e "$target/usr/bin/pulseaudio" ] || fail "pulse daemon binary is still in the target"
 	[ -f "$target/usr/share/dbus-1/system.d/bluetooth.conf" ] || fail "bluetooth dbus policy was removed"
 fi
-echo "pipewire service ok"
+if [ "${ZLYME_UDEV_NAMESPACE:-1}" = 1 ]; then
+	echo "pipewire service ok"
+else
+	echo "pipewire service source checks ok (synthetic udev events not run)"
+fi

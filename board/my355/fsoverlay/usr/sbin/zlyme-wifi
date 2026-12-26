@@ -12,6 +12,7 @@
 #   zlyme-wifi enable
 #   zlyme-wifi disable
 #   zlyme-wifi connect <ssid> [psk]
+#   zlyme-wifi connect-psk <ssid>   # passphrase on stdin, never argv
 #   zlyme-wifi disconnect
 #   zlyme-wifi forget <ssid>
 #   zlyme-wifi status
@@ -25,12 +26,21 @@ SOCK="${WPA_CLI_SOCK:-/var/run/wpa_supplicant}"
 WPA_CLI="wpa_cli -p ${SOCK} -i ${IFACE}"
 
 usage() {
-	echo "usage: $0 scanlist|list|enable|disable|connect|disconnect|forget|status|country [XX|00]" >&2
+	echo "usage: $0 scanlist|scan-details|list|profiles|enable|disable|connect|connect-psk SSID|reconnect ID SSID|disconnect|forget|status|link|country [XX|00]" >&2
 	exit 1
 }
 
 cli() {
 	$WPA_CLI "$@" 2>/dev/null
+}
+
+bounded_cli() {
+	timeout 1 wpa_cli -p "$SOCK" -i "$IFACE" "$@" 2>/dev/null
+}
+
+cli_ok() {
+	_reply=$(bounded_cli "$@") || return 1
+	[ "$_reply" = OK ]
 }
 
 escape_wpa() {
@@ -82,6 +92,50 @@ do_scanlist() {
 	cli scan >/dev/null
 	sleep 2
 	cli scan_results | awk -F '\t' 'NR > 1 && $5 != "" { print $5 }' | sort -u
+}
+
+# SCAN acknowledges a request, not completion. Classify the radio before
+# asking, then poll a short window for a parseable snapshot. A header with
+# no station rows is a completed scan, not a missing snapshot.
+do_scan_details() {
+	_reason=
+	_link=$(do_link || true)
+	case "$_link" in
+		wifi=off) _reason=radio-off ;;
+		wifi=unavailable) _reason=adapter-missing ;;
+		wifi=connected|wifi=disconnected) ;;
+		*) _reason=service-unavailable ;;
+	esac
+	if [ -z "$_reason" ]; then
+		_reply=$(bounded_cli scan) || _reason=request-timed-out
+		if [ -z "$_reason" ] && [ "$_reply" != OK ]; then
+			_reason=request-refused
+		fi
+	fi
+	if [ -z "$_reason" ]; then
+		# SCAN only accepts the request. The first scan_results line can be
+		# the previous cache, including an empty one. Wait out the same
+		# collection window as scanlist, then read once.
+		_wait=${ZLYME_WIFI_SCAN_WAIT:-2}
+		case "$_wait" in
+			''|*[!0-9]*) _wait=2 ;;
+		esac
+		if [ "$_wait" -gt 5 ]; then
+			_wait=5
+		fi
+		sleep "$_wait"
+		_out=$(bounded_cli scan_results) || _reason=request-timed-out
+		if [ -z "$_reason" ]; then
+			_header=$(printf '%s\n' "$_out" | head -n 1)
+			if [ "$_header" = "bssid / frequency / signal level / flags / ssid" ]; then
+				printf '%s\n' "$_out"
+				return 0
+			fi
+			_reason=malformed
+		fi
+	fi
+	printf 'wifi-scan=%s\n' "$_reason"
+	return 1
 }
 
 net_services() {
@@ -152,7 +206,57 @@ do_forget() {
 }
 
 do_disconnect() {
-	cli disconnect >/dev/null
+	cli_ok disconnect
+}
+
+do_reconnect() {
+	_reconnect_id=$1
+	case "$_reconnect_id" in
+		''|*[!0-9]*|0[0-9]*) return 1 ;;
+	esac
+	[ "${#_reconnect_id}" -le 10 ] && [ "$_reconnect_id" -le 2147483647 ] || return 1
+	[ -n "$2" ] && [ "${#2}" -le 128 ] || return 1
+
+	# IDs belong to the live supplicant. Refuse an entry that changed
+	# since the list was read, and never query or rewrite credentials.
+	_profiles=$(bounded_cli list_networks) || return 1
+	printf '%s\n' "$_profiles" | ZLYME_RECONNECT_SSID="$2" awk -F '\t' -v id="$_reconnect_id" '
+		NR == 1 { header = ($0 == "network id / ssid / bssid / flags"); next }
+		NF == 4 && ("n" $1) == ("n" id) {
+			seen++
+			match_ssid = (("s" $2) == ("s" ENVIRON["ZLYME_RECONNECT_SSID"]) && $4 !~ /P2P-PERSISTENT/)
+		}
+		END { exit !(header && seen == 1 && match_ssid) }
+	' || return 1
+	cli_ok select_network "$_reconnect_id" || return 1
+
+	_try=0
+	while [ "$_try" -lt 30 ]; do
+		_status=$(bounded_cli status) || return 1
+		if printf '%s\n' "$_status" | ZLYME_RECONNECT_SSID="$2" awk -F '=' -v id="$_reconnect_id" '
+			$1 == "wpa_state" { states++; complete = ($0 == "wpa_state=COMPLETED") }
+			$1 == "id" { ids++; same_id = ($0 == "id=" id) }
+			$1 == "ssid" { names++; same_name = ($0 == "ssid=" ENVIRON["ZLYME_RECONNECT_SSID"]) }
+			END { exit !(states == 1 && ids == 1 && names == 1 && complete && same_id && same_name) }
+		'; then
+			restart_dhcp
+			return 0
+		fi
+		_try=$((_try + 1))
+		sleep 0.5
+	done
+	return 1
+}
+
+restart_dhcp() {
+	# DHCP before association gets 169.254 (same as S30wifi). Only stop
+	# the old udhcpc instance; its pidfile can outlive that process.
+	pidfile="/var/run/udhcpc.$IFACE.pid"
+	if [ -f "$pidfile" ]; then
+		start-stop-daemon -K -q -p "$pidfile" -n udhcpc 2>/dev/null || true
+		rm -f "$pidfile"
+	fi
+	udhcpc -b -i "$IFACE" -t 8 -T 2 -p "$pidfile" >/dev/null 2>&1 || true
 }
 
 do_connect() {
@@ -180,9 +284,13 @@ do_connect() {
 		fi
 		essid=$(escape_wpa "$ssid")
 		epsk=$(escape_wpa "$psk")
-		cli set_network "$id" ssid "\"$essid\"" >/dev/null
-		cli set_network "$id" psk "\"$epsk\"" >/dev/null
-		cli set_network "$id" key_mgmt WPA-PSK >/dev/null
+		cli_ok set_network "$id" ssid "\"$essid\"" || return 1
+		# Keep the passphrase off wpa_cli argv. Interactive stdin is the
+		# protected channel for this assignment.
+		_psk_reply=$(printf 'set_network %s psk "%s"\nquit\n' "$id" "$epsk" | $WPA_CLI 2>/dev/null) || return 1
+		printf '%s\n' "$_psk_reply" | grep -qx OK || return 1
+		_psk_reply=
+		cli_ok set_network "$id" key_mgmt WPA-PSK || return 1
 	elif [ -n "$id" ] && psk_ready "$id"; then
 		# Known WPA profile.
 		:
@@ -195,23 +303,89 @@ do_connect() {
 			esac
 		fi
 		essid=$(escape_wpa "$ssid")
-		cli set_network "$id" ssid "\"$essid\"" >/dev/null
-		cli set_network "$id" key_mgmt NONE >/dev/null
+		cli_ok set_network "$id" ssid "\"$essid\"" || return 1
+		cli_ok set_network "$id" key_mgmt NONE || return 1
 	fi
 
-	cli select_network "$id" >/dev/null
-	cli save_config >/dev/null
+	cli_ok select_network "$id" || return 1
+	cli_ok save_config || return 1
 	wait_connected || return 1
-	# DHCP before association gets 169.254 (same as S30wifi).
-	if [ -f /var/run/udhcpc.$IFACE.pid ]; then
-		kill "$(cat /var/run/udhcpc.$IFACE.pid 2>/dev/null)" 2>/dev/null || true
-		rm -f /var/run/udhcpc.$IFACE.pid
+	# Association is the intended SSID, not merely a completed handshake.
+	got=$(cli status | sed -n 's/^ssid=//p')
+	[ "$got" = "$ssid" ] || return 1
+	restart_dhcp
+}
+
+do_connect_psk() {
+	ssid=$1
+	[ -n "$ssid" ] && [ "${#ssid}" -le 128 ] || return 1
+	# One line from stdin. The secret never appears in argv or a log.
+	psk=
+	IFS= read -r psk || true
+	[ "${#psk}" -ge 8 ] && [ "${#psk}" -le 63 ] || {
+		echo "zlyme-wifi: passphrase must be 8-63 characters" >&2
+		return 1
+	}
+	if ! do_connect "$ssid" "$psk"; then
+		psk=
+		return 1
 	fi
-	udhcpc -b -i "$IFACE" -t 8 -T 2 -p /var/run/udhcpc.$IFACE.pid >/dev/null 2>&1 || true
+	psk=
 }
 
 do_status() {
 	cli status
+}
+
+# Known wpa_supplicant states. Anything else is not a disconnection.
+wifi_kind() {
+	case "$1" in
+		COMPLETED) printf 'connected\n' ;;
+		DISCONNECTED|INACTIVE|SCANNING|AUTHENTICATING|ASSOCIATING|ASSOCIATED|4WAY_HANDSHAKE|GROUP_HANDSHAKE)
+			printf 'disconnected\n'
+			;;
+		INTERFACE_DISABLED) printf 'off\n' ;;
+		*) printf 'unknown\n' ;;
+	esac
+}
+
+# One line for a reader. This does not enable the radio and does not
+# consult the saved wifi flag. A failed or timed-out status read is
+# unknown while the supplicant is alive, not a confirmed disconnection.
+do_link() {
+	root=${ZLYME_WIFI_SYS:-/sys/class/net}
+	present=0
+	out=
+	rc=0
+	[ -d "$root/$IFACE" ] && present=1
+	if command -v timeout >/dev/null 2>&1; then
+		# shellcheck disable=SC2086
+		out=$(timeout 1 $WPA_CLI status 2>/dev/null)
+		rc=$?
+	else
+		out=$(cli status)
+		rc=$?
+	fi
+	st=$(printf '%s\n' "$out" | sed -n 's/^wpa_state=//p')
+	n=$(printf '%s\n' "$st" | grep -c .)
+	if [ "$rc" -eq 0 ] && [ "$n" -gt 1 ]; then
+		printf 'wifi=unknown\n'
+		return 0
+	fi
+	if [ "$rc" -eq 0 ] && [ "$n" -eq 1 ]; then
+		kind=$(wifi_kind "$st")
+		printf 'wifi=%s\n' "$kind"
+		return 0
+	fi
+	if wifi_active; then
+		printf 'wifi=unknown\n'
+		return 0
+	fi
+	if [ "$present" -eq 1 ]; then
+		printf 'wifi=off\n'
+		return 0
+	fi
+	printf 'wifi=unavailable\n'
 }
 
 # Persistent country is the global country= line in wpa_supplicant.conf.
@@ -349,9 +523,8 @@ wifi_active() {
 
 apply_country_runtime() {
 	code=$1
-	iw reg set "$code" || return 1
-	out=$(cli reconfigure 2>&1) || return 1
-	printf '%s\n' "$out" | grep -qx 'OK'
+	timeout 1 iw reg set "$code" || return 1
+	cli_ok reconfigure
 }
 
 do_country() {
@@ -385,12 +558,22 @@ shift
 
 case "$ACTION" in
 	scanlist) do_scanlist ;;
+	scan-details) do_scan_details ;;
 	list) do_list ;;
+	profiles) bounded_cli list_networks ;;
 	enable) do_enable ;;
 	disable) do_disable ;;
 	connect)
 		[ $# -ge 1 ] || usage
 		do_connect "$1" "${2:-}"
+		;;
+	connect-psk)
+		[ $# -eq 1 ] || usage
+		do_connect_psk "$1"
+		;;
+	reconnect)
+		[ $# -eq 2 ] || usage
+		do_reconnect "$1" "$2"
 		;;
 	disconnect) do_disconnect ;;
 	forget)
@@ -398,6 +581,7 @@ case "$ACTION" in
 		do_forget "$1"
 		;;
 	status) do_status ;;
+	link) do_link ;;
 	country) do_country "$@" ;;
 	*) usage ;;
 esac

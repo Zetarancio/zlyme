@@ -2,8 +2,33 @@
 # MTP on the lower USB-C port for this visit only. MENU+START and a
 # normal exit both stop the session. Comment out the next line to skip
 # this pak's log (About → System logs).
+# The native development image and coexistence native sessions use the same
+# PAK/session boundary. Prefer ZLYME_SESSION_FRONTEND so coexistence images
+# route native sessions to usb-transfer-launch and NextUI sessions to
+# minui-presenter regardless of the static image marker.
+_usb_native=${ZLYME_USB_NATIVE_LAUNCH:-/usr/lib/zlyme/usb-transfer-launch}
+_usb_is_native=0
+if [ -n "${ZLYME_SESSION_FRONTEND:-}" ]; then
+	[ "$ZLYME_SESSION_FRONTEND" = zlyme-ui ] && _usb_is_native=1
+elif [ "$(cat "${ZLYME_FRONTEND_MARKER:-/usr/share/zlyme/frontend}" 2>/dev/null)" = name=zlyme-ui ]; then
+	_usb_is_native=1
+fi
+if [ "$_usb_is_native" = 1 ] && [ -x "$_usb_native" ]; then
+	exec "$_usb_native"
+fi
+unset _usb_native _usb_is_native
 # shellcheck disable=SC1091
-[ -r /usr/share/nextui/bin/pak-log.sh ] && . /usr/share/nextui/bin/pak-log.sh
+# Library preparation is not logging. A missing log script must not skip it.
+if [ -n "${ROM:-}" ]; then
+	_prep=${ZLYME_LAUNCH_PREP_SH:-/usr/share/zlyme/launch-prep.sh}
+	# shellcheck disable=SC1090
+	. "$_prep" || exit 1
+fi
+if [ -r /usr/share/zlyme/pak-log.sh ]; then
+	. /usr/share/zlyme/pak-log.sh
+elif [ -r /usr/share/nextui/bin/pak-log.sh ]; then
+	. /usr/share/nextui/bin/pak-log.sh
+fi
 
 TRANSFER=${ZLYME_USB_TRANSFER:-/usr/sbin/zlyme-usb-transfer}
 PRESENTER=${ZLYME_USB_PRESENTER:-minui-presenter}

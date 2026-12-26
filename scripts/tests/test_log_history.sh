@@ -3,7 +3,7 @@
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 LOGS="$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-logs"
-PAK="$ROOT/package/system/nextui/zlyme/pak-log.sh"
+PAK="$ROOT/package/system/zlyme-session/pak-log.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -310,10 +310,12 @@ dd if=/dev/zero bs=1024 count=1100 of="$ob/logs/paks/OPENBOR/OpenBOR.log" 2>/dev
 printf '%s\n' 'OB-TAIL' >> "$ob/logs/paks/OPENBOR/OpenBOR.log"
 printf '%s\n' 'SAVE' > "$ob/saves/slot"
 printf '%s\n' 'SHOT' > "$ob/state/ScreenShots/a.png"
+printf '%s\n' 'return 0 2>/dev/null || exit 0' > "$work/prep-ok.sh"
 PATH="$ob/bin:$PATH" \
 	USERDATA_PATH="$ob/state" SAVES_PATH="$ob/saves" BIOS_PATH="$ob/bios" \
 	LOGS_PATH="$ob/logs/paks" ZLYME_PAK_LOG="$ob/logs/paks/OPENBOR.log" \
-	"$ROOT/package/system/nextui/paks/Emus/OPENBOR.pak/launch.sh" "$ob/game.pak"
+	ZLYME_LAUNCH_PREP_SH=$work/prep-ok.sh \
+	"$ROOT/package/system/zlyme-emu-paks/paks/Emus/OPENBOR.pak/launch.sh" "$ob/game.pak"
 grep -q 'OB-TAIL' "$ob/logs/paks/OPENBOR/OpenBOR.log"
 _obsz=$(wc -c < "$ob/logs/paks/OPENBOR/OpenBOR.log" | tr -d ' ')
 [ "$_obsz" -le 1048576 ]
@@ -331,9 +333,9 @@ grep -q 'zlyme-boot-write' "$LOGS" && exit 1
 grep -q '/tmp/nextui-session.log' "$s28"
 grep -q 'session.txt' "$s28" && exit 1
 grep -q 'SESSION_LOG=/tmp/nextui-session.txt' \
-	"$ROOT/package/system/nextui/nextui-session"
+	"$ROOT/package/system/zlyme-session/zlyme-session"
 grep -F -q 'SESSION_LOG=$_cur/next.txt' \
-	"$ROOT/package/system/nextui/nextui-session" && exit 1
+	"$ROOT/package/system/zlyme-session/zlyme-session" && exit 1
 
 # Turning logs off copies a Weston tail that still exists, then later
 # bytes are not part of that copy.

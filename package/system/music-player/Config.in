@@ -1,6 +1,9 @@
 config BR2_PACKAGE_MUSIC_PLAYER
 	bool "music-player"
 	depends on BR2_aarch64
+	select BR2_PACKAGE_SDL2
+	select BR2_PACKAGE_SDL2_IMAGE
+	select BR2_PACKAGE_SDL2_TTF
 	select BR2_PACKAGE_FDK_AAC
 	select BR2_PACKAGE_LIBZIP
 	select BR2_PACKAGE_LIBSAMPLERATE
@@ -8,5 +11,7 @@ config BR2_PACKAGE_MUSIC_PLAYER
 	help
 	  Music Player v1.17.0. Local files under /storage/Music.
 	  The in-app updater and cpufreq writes are not used.
+	  Built with Zlyme's independent SDL2 runtime adapter (no NextUI SDK
+	  or libmsettings dependency).
 
 	  https://github.com/nborodikhin/nextui-music-player

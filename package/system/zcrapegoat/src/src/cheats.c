@@ -1,4 +1,5 @@
 #include "cheats.h"
+#include "daemon.h"
 #include "systems.h"
 
 #include <ctype.h>
@@ -1171,8 +1172,12 @@ const char *match_cheat(const char *rom_display, cheat_list *list,
 
 /* ── File copy helper ─────────────────────────────────────── */
 
-int copy_cheat_file(const char *src, const char *dst) {
+int copy_cheat_file_for_rom(const char *src, const char *dst, const char *rom_path) {
+    if (rom_path && !daemon_path_volume_ok(rom_path))
+        return -1;
     ensure_parent_dir(dst);
+    if (rom_path && !daemon_path_volume_ok(rom_path))
+        return -1;
 
     char tmp_path[PATH_MAX];
     snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", dst);
@@ -1205,16 +1210,24 @@ int copy_cheat_file(const char *src, const char *dst) {
         ok = 0;
 
     if (!ok) {
-        unlink(tmp_path);
+        if (!rom_path || daemon_path_volume_ok(rom_path))
+            unlink(tmp_path);
         return -1;
     }
 
+    if (rom_path && !daemon_path_volume_ok(rom_path))
+        return -1;
     if (rename(tmp_path, dst) != 0) {
-        unlink(tmp_path);
+        if (!rom_path || daemon_path_volume_ok(rom_path))
+            unlink(tmp_path);
         return -1;
     }
 
     return 0;
+}
+
+int copy_cheat_file(const char *src, const char *dst) {
+    return copy_cheat_file_for_rom(src, dst, NULL);
 }
 
 /* ── Cheat existence check ───────────────────────────────── */

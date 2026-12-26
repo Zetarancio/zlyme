@@ -24,7 +24,8 @@ if [ -r /etc/zlyme.conf ]; then
 fi
 
 # ZLYME_STORAGE_MOUNTS, ZLYME_LIBRARIES_FILE, ZLYME_STORAGE_MEDIA,
-# ZLYME_STORAGE_SD2, and ZLYME_STORAGE_DEV_ROOT are test seams.
+# ZLYME_STORAGE_SD2, ZLYME_STORAGE_DEV_ROOT, and ZLYME_STORAGE_RUN are
+# test seams. ZLYME_STORAGE_PUBLISH_ONLY=1 publishes one generation and exits.
 # ZLYME_MOUNTS_LIB selects the mount-table helper.
 SD2=${ZLYME_STORAGE_SD2:-/mnt/sd2}
 MEDIA=${ZLYME_STORAGE_MEDIA:-/mnt/media}
@@ -219,21 +220,104 @@ is_usb_disk() {
 	[ "${ID_BUS:-}" = usb ]
 }
 
-rescan_nextui() {
-	# Libraries are already current. Sync the Splore row before NextUI
-	# is told to reread the ROM folders.
-	# Bump the BIOS generation. Do not delete a cache or staging tree
-	# a launch may be publishing. The same path can be a different card.
+# One generation identity. bios-generation is the file readers already
+# use. library-generation is a symlink to that name. The whole value
+# must be a decimal integer. Digits pulled out of other text are not a
+# generation. A failed publish leaves the previous value and does not
+# signal NextUI.
+zlyme_generation_value() {
+	_gf=$1
+	_line=
+	[ -f "$_gf" ] && [ ! -L "$_gf" ] || return 1
+	IFS= read -r _line < "$_gf" || return 1
+	case "$_line" in
+		''|*[!0-9]*) return 1 ;;
+	esac
+	case "$_line" in
+		0*) [ "$_line" = 0 ] || return 1 ;;
+	esac
+	[ "${#_line}" -le 10 ] || return 1
+	[ "$_line" -le 2147483647 ] || return 1
+	# A second line, or a missing newline, is not the stored integer.
+	_rest=$(tail -n +2 "$_gf" 2>/dev/null || true)
+	[ -z "$_rest" ] || return 1
+	printf '%s\n' "$_line"
+}
+
+generation_unlock() {
+	if [ "${ZLYME_GENERATION_LOCK_HELD:-}" != 1 ]; then
+		flock -u 8
+	fi
+}
+
+publish_library_generation() {
 	rundir=${ZLYME_STORAGE_RUN:-/run/zlyme}
-	mkdir -p "$rundir"
+	mkdir -p "$rundir" || return 1
 	gen=$rundir/bios-generation
+	alias=$rundir/library-generation
+	[ -d "$gen" ] && return 1
+	if ! command -v flock >/dev/null 2>&1; then
+		return 1
+	fi
+	if [ "${ZLYME_GENERATION_LOCK_HELD:-}" != 1 ]; then
+		exec 8>>"$rundir/generation.lock" || return 1
+		flock 8 || return 1
+	fi
 	n=0
-	if [ -r "$gen" ]; then
-		n=$(tr -cd '0-9' < "$gen")
-		[ -n "$n" ] || n=0
+	if [ -f "$gen" ] && zlyme_generation_value "$gen" >/dev/null 2>&1; then
+		n=$(zlyme_generation_value "$gen")
+	fi
+	# 2147483647 is the last value the reader accepts. The next publish
+	# starts again at 1 instead of storing a number the reader rejects.
+	if [ "$n" -ge 2147483647 ]; then
+		n=0
 	fi
 	n=$((n + 1))
-	printf '%s\n' "$n" > "$gen"
+	# A directory, or a symlink to one, must not receive the new file
+	# inside it. BusyBox mv does that when the destination is a directory.
+	if [ -d "$alias" ]; then
+		generation_unlock
+		return 1
+	fi
+	if [ -L "$alias" ] && [ "$(readlink "$alias")" = bios-generation ]; then
+		:
+	else
+		if [ -e "$alias" ] || [ -L "$alias" ]; then
+			rm -f "$alias" || {
+				generation_unlock
+				return 1
+			}
+		fi
+		# The name may dangle until the counter below is published.
+		if ! ln -s bios-generation "$alias"; then
+			generation_unlock
+			return 1
+		fi
+	fi
+	if [ ! -L "$alias" ] || [ "$(readlink "$alias")" != bios-generation ]; then
+		generation_unlock
+		return 1
+	fi
+	tmp=$(mktemp "$rundir/bios-generation.XXXXXX") || {
+		generation_unlock
+		return 1
+	}
+	if ! printf '%s\n' "$n" > "$tmp"; then
+		rm -f "$tmp"
+		generation_unlock
+		return 1
+	fi
+	if ! mv -f "$tmp" "$gen"; then
+		rm -f "$tmp"
+		generation_unlock
+		return 1
+	fi
+	generation_unlock
+	return 0
+}
+
+notify_library_change() {
+	rundir=${ZLYME_STORAGE_RUN:-/run/zlyme}
 	rm -f "$rundir/bios"
 	if [ -x /usr/sbin/zlyme-pico-splore ]; then
 		/usr/sbin/zlyme-pico-splore || true
@@ -247,10 +331,155 @@ rescan_nextui() {
 	kill -USR1 $pid 2>/dev/null || true
 }
 
+rescan_nextui() {
+	# Libraries are already current. Sync the Splore row before NextUI
+	# is told to reread the ROM folders.
+	# Bump the BIOS generation. Do not delete a cache or staging tree
+	# a launch may be publishing. The same path can be a different card.
+	if ! publish_library_generation; then
+		return 1
+	fi
+	notify_library_change
+}
+
+# A publication name must be the file itself. A directory, or a symlink
+# to one, makes mv place the new file inside it and leave the old name.
+publication_dest_ok() {
+	_dest=$1
+	if [ -L "$_dest" ] || [ -d "$_dest" ]; then
+		return 1
+	fi
+	if [ -e "$_dest" ] && [ ! -f "$_dest" ]; then
+		return 1
+	fi
+	return 0
+}
+
+# Copy a regular publication file. Status 2 means it was absent.
+# A symlink or a directory is not a restorable snapshot.
+snapshot_regular() {
+	_src=$1
+	_dest=$2
+	if [ ! -e "$_src" ] && [ ! -L "$_src" ]; then
+		return 2
+	fi
+	if [ -L "$_src" ] || [ ! -f "$_src" ]; then
+		return 1
+	fi
+	cp -a "$_src" "$_dest"
+}
+
+restore_one() {
+	_had=$1
+	_snap=$2
+	_dest=$3
+	if [ "$_had" -eq 1 ]; then
+		mv -f "$_snap" "$_dest"
+		return $?
+	fi
+	rm -f "$_dest"
+}
+
+# $1 had_lib $2 lib snap $3 had_vol $4 vol snap $5 libraries $6 volumes.
+# Both restores run. A failure of the first does not skip the second.
+restore_pair() {
+	_lib_rc=0
+	_vol_rc=0
+	restore_one "$1" "$2" "$5" || _lib_rc=1
+	restore_one "$3" "$4" "$6" || _vol_rc=1
+	[ "$_lib_rc" -eq 0 ] && [ "$_vol_rc" -eq 0 ]
+}
+
+# A failed mktemp must not leave the old counter describing new files.
+invalidate_generation() {
+	_gen=$1
+	_tmp=$(mktemp "$(dirname "$_gen")/bios-generation.XXXXXX") || {
+		rm -f "$_gen"
+		echo "zlyme-storage: publication could not be invalidated" >&2
+		return 1
+	}
+	if ! printf '%s\n' invalid > "$_tmp"; then
+		rm -f "$_tmp" "$_gen"
+		echo "zlyme-storage: publication could not be invalidated" >&2
+		return 1
+	fi
+	if ! mv -f "$_tmp" "$_gen"; then
+		rm -f "$_tmp" "$_gen"
+		echo "zlyme-storage: publication could not be invalidated" >&2
+		return 1
+	fi
+	return 0
+}
+
+release_publication_lock() {
+	ZLYME_GENERATION_LOCK_HELD=
+	flock -u 8
+}
+
+# One exclusive lock covers the path list, the volume sidecar, and the
+# generation bump. The two renames are still separate. Readers take the
+# same lock for the copy, so they do not observe one new file beside the
+# other old file. A failed bump restores the previous pair. If that
+# restore fails, the generation is no longer a valid counter.
+publish_libraries() {
+	rundir=${ZLYME_STORAGE_RUN:-/run/zlyme}
+	vol=${ZLYME_LIBRARY_VOLUMES:-$(dirname "$LIBRARIES")/library-volumes}
+	mkdir -p "$rundir" || return 1
+	if ! command -v flock >/dev/null 2>&1; then
+		return 1
+	fi
+	exec 8>>"$rundir/generation.lock" || return 1
+	flock 8 || return 1
+	ZLYME_GENERATION_LOCK_HELD=1
+	lib_snap=$(mktemp "$rundir/libraries.snap.XXXXXX") || {
+		release_publication_lock
+		return 1
+	}
+	vol_snap=$(mktemp "$rundir/volumes.snap.XXXXXX") || {
+		rm -f "$lib_snap"
+		release_publication_lock
+		return 1
+	}
+	had_lib=0
+	had_vol=0
+	snapshot_regular "$LIBRARIES" "$lib_snap"
+	_snap_rc=$?
+	if [ "$_snap_rc" -eq 1 ]; then
+		rm -f "$lib_snap" "$vol_snap"
+		release_publication_lock
+		return 1
+	fi
+	[ "$_snap_rc" -eq 2 ] || had_lib=1
+	snapshot_regular "$vol" "$vol_snap"
+	_snap_rc=$?
+	if [ "$_snap_rc" -eq 1 ]; then
+		rm -f "$lib_snap" "$vol_snap"
+		release_publication_lock
+		return 1
+	fi
+	[ "$_snap_rc" -eq 2 ] || had_vol=1
+	if ! write_libraries || ! publish_library_generation; then
+		if ! restore_pair "$had_lib" "$lib_snap" "$had_vol" "$vol_snap" "$LIBRARIES" "$vol"; then
+			if ! invalidate_generation "$rundir/bios-generation"; then
+				echo "zlyme-storage: publication rollback failed" >&2
+			fi
+		fi
+		rm -f "$lib_snap" "$vol_snap"
+		release_publication_lock
+		return 1
+	fi
+	rm -f "$lib_snap" "$vol_snap"
+	release_publication_lock
+	notify_library_change
+}
+
 write_libraries() {
-	need_mounts || return 0
-	mkdir -p "$(dirname "$LIBRARIES")"
-	tmp=$(mktemp "$(dirname "$LIBRARIES")/libraries.XXXXXX") || return 0
+	need_mounts || return 1
+	vol=${ZLYME_LIBRARY_VOLUMES:-$(dirname "$LIBRARIES")/library-volumes}
+	mkdir -p "$(dirname "$LIBRARIES")" "$(dirname "$vol")" || return 1
+	publication_dest_ok "$LIBRARIES" || return 1
+	publication_dest_ok "$vol" || return 1
+	tmp=$(mktemp "$(dirname "$LIBRARIES")/libraries.XXXXXX") || return 1
 	{
 		echo /storage
 		if mounts_has "$(mounts_file)" "$SD2"; then
@@ -262,8 +491,36 @@ write_libraries() {
 			mounts_has "$(mounts_file)" "$d" || continue
 			echo "$d"
 		done
-	} > "$tmp"
-	mv -f "$tmp" "$LIBRARIES"
+	} > "$tmp" || {
+		rm -f "$tmp"
+		return 1
+	}
+	vtmp=$(mktemp "$(dirname "$vol")/library-volumes.XXXXXX") || {
+		rm -f "$tmp"
+		return 1
+	}
+	while IFS= read -r root || [ -n "$root" ]; do
+		[ -n "$root" ] || continue
+		src=$(mounts_source "$(mounts_file)" "$root" 2>/dev/null || true)
+		id=-
+		if [ -n "$src" ] && command -v blkid >/dev/null 2>&1; then
+			raw=$(blkid "$src" 2>/dev/null || true)
+			parsed=$(printf '%s' "$raw" | sed -n 's/.*[[:space:]]UUID="\([^"]*\)".*/\1/p')
+			[ -n "$parsed" ] && id=$parsed
+		fi
+		printf '%s\t%s\n' "$root" "$id"
+	done < "$tmp" > "$vtmp" || {
+		rm -f "$tmp" "$vtmp"
+		return 1
+	}
+	if ! mv -f "$tmp" "$LIBRARIES"; then
+		rm -f "$tmp" "$vtmp"
+		return 1
+	fi
+	if ! mv -f "$vtmp" "$vol"; then
+		rm -f "$vtmp"
+		return 1
+	fi
 }
 
 extra_mounted() {
@@ -390,8 +647,7 @@ add_dev() {
 	# Already mounted: refresh the library list. The source compare is
 	# decoded so a space in another field cannot hide this device.
 	if mounts_has_source "$(mounts_file)" "$dev"; then
-		write_libraries
-		rescan_nextui
+		publish_libraries
 		return 0
 	fi
 	tmp=$(mktemp -d /tmp/zlyme-probe.XXXXXX) || return 0
@@ -401,8 +657,7 @@ add_dev() {
 	fi
 	ensure_media
 	place_volume "$dev" "$tmp" "$label" "$name"
-	write_libraries
-	rescan_nextui
+	publish_libraries
 }
 
 remove_dev() {
@@ -419,8 +674,7 @@ remove_dev() {
 			umount "$mp" 2>/dev/null || umount -l "$mp" 2>/dev/null || true
 			;;
 	esac
-	write_libraries
-	rescan_nextui
+	publish_libraries
 }
 
 scan_add() {
@@ -431,17 +685,26 @@ scan_add() {
 }
 
 eject_extras() {
-	need_mounts || return 0
+	need_mounts || return 1
+	_eject_rc=0
 	if mounts_has "$(mounts_file)" "$SD2"; then
-		umount "$SD2" 2>/dev/null || umount -l "$SD2" 2>/dev/null || true
+		if ! umount "$SD2"; then
+			echo "zlyme-storage: SD2 unmount failed" >&2
+			_eject_rc=1
+		fi
 	fi
 	ensure_media
 	for d in "$MEDIA"/*; do
 		[ -d "$d" ] || continue
-		umount "$d" 2>/dev/null || umount -l "$d" 2>/dev/null || true
+		if mounts_has "$(mounts_file)" "$d"; then
+			if ! umount "$d"; then
+				echo "zlyme-storage: extra unmount failed: $d" >&2
+				_eject_rc=1
+			fi
+		fi
 	done
-	write_libraries
-	rescan_nextui
+	publish_libraries
+	return "$_eject_rc"
 }
 
 status() {
@@ -463,11 +726,15 @@ status() {
 	fi
 }
 
+if [ "${ZLYME_STORAGE_PUBLISH_ONLY:-}" = 1 ]; then
+	publish_library_generation
+	exit $?
+fi
+
 case "${1:-}" in
 	start|scan)
 		scan_add
-		write_libraries
-		rescan_nextui
+		publish_libraries
 		;;
 	add)
 		[ -n "${2:-}" ] || exit 0
@@ -492,13 +759,14 @@ case "${1:-}" in
 		fi
 		;;
 	libraries)
-		write_libraries
-		[ -f "$LIBRARIES" ] && cat "$LIBRARIES"
+		publish_libraries || exit 1
+		if [ -f "$LIBRARIES" ] && [ ! -L "$LIBRARIES" ]; then
+			cat "$LIBRARIES"
+		fi
 		;;
 	bind|merge)
 		# leftover from mergerfs; just refresh the list
-		write_libraries
-		rescan_nextui
+		publish_libraries
 		;;
 	*)
 		echo "usage: $0 {start|add <dev>|remove <dev>|eject|status|classify <dev>|libraries}" >&2

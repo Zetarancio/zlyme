@@ -1,0 +1,5 @@
+config BR2_PACKAGE_ZLYME_SYSTEMS
+	bool "zlyme-systems"
+	help
+	  Curated system names, ROM extensions, and emulator mappings.
+	  NextUI still reads its compatibility copies.

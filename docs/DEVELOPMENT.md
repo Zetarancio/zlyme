@@ -32,7 +32,7 @@ The source column is authoritative. Update this table when a pin changes.
 | --- | --- | --- |
 | Buildroot | `2026.08.2` | `tag` and `commit` in `board/my355/buildroot-pins/selection` |
 | Mesa | `26.1.8` | Mesa package in the pinned Buildroot release. The product defconfig selects `BR2_PACKAGE_MESA3D_VULKAN_DRIVER_PANFROST`. The minimal defconfig keeps Panfrost GLES and does not select PanVK |
-| SDL3 | `3.4.22` | `board/my355/buildroot-pins/phase-20d6-platforms.patch`. Its Vulkan backend is built when the Vulkan loader and headers are selected. SDL2 stays `2.32.10` with its three KMSDRM patches |
+| SDL3 | `d106d0adf6cec2849368d9cf1c786c23802a4e25` | `board/my355/buildroot-pins/phase-20d6-platforms.patch`. GitHub archive of `release-3.4.x`. The sources declare `3.4.23`. This is not an SDL `3.4.23` release tarball. Vulkan is built when the loader and headers are selected. SDL2 stays `2.32.10` with its three KMSDRM patches |
 | PipeWire | `1.6.12` | Same pin patch |
 | WirePlumber | `0.5.19` | Same pin patch. `zlyme-policy.lua` still chooses the sink after the stock default-node finder |
 | BlueZ | `5.88` | Same pin patch, plus `board/my355/product-patches/bluez5_utils/0001-keep-runtime-state-link.patch`. That directory is on the product and minimal patch paths. ARMHF stays on `board/my355/patches`, which holds the SDL2 patches. |
@@ -58,6 +58,8 @@ The Miyoo Flip configurations are device-qualified:
 ```text
 configs/zlyme_my355_minimal_defconfig
 configs/zlyme_my355_defconfig
+configs/zlyme_my355_native_defconfig
+configs/zlyme_my355_coexist_defconfig
 ```
 
 `./build.sh` with no `--config` builds the minimal image unless `ZLYME_DEFCONFIG` is set. That is the bring-up/debug base: the kernel, Wi-Fi, SSH, audio, and Mesa Panfrost, without the frontend, the gamepad module, `zlyme-keylidmon`, or the Mali stack. `post-build.sh` checks a package only when the active config selects it. `storage.sh.example` sets `ZLYME_DEFCONFIG=zlyme_my355_defconfig`.
@@ -70,7 +72,25 @@ To change configuration, edit `configs/*_defconfig` directly, then run `build.sh
 
 `./build.sh --config zlyme_my355_defconfig` is the product image: frontend, emulators, PortMaster, Wine/Box64, and the other services.
 
+`./build.sh --config zlyme_my355_native_defconfig` is the native-only development image. It is not the product image and not a GitHub Build default. A configure-only check is `./build.sh --config zlyme_my355_native_defconfig zlyme_my355_native_defconfig` with a separate `ZLYME_OUTPUT`. A clean native-only candidate uses a dedicated output tree:
+
+```bash
+ZLYME_OUTPUT=/home/ale/zlyme-native-clean-output \
+./build.sh --config zlyme_my355_native_defconfig
+```
+
+That image stamps `ZLYME_DEV_VERSION` (`zlyme21-dev`) in `/usr/share/zlyme/version`. `ZLYME_VERSION` stays the product name. The archived OTA packs `post-update-dev.sh`, which does not arm the zlyme44.6 bootloader write and does not repeat the product persistent-state cleanup. Release tooling rejects `zlyme21-dev`. A disagreeing configured tree and defconfig name fails the pack. Do not treat a retained incremental target as that candidate. The existing GitHub Build workflow is manual, but it hardcodes `zlyme_my355_defconfig` and does not inspect this native squashfs. Flip acceptance remains a separate authorization.
+
+`./build.sh --config zlyme_my355_coexist_defconfig` is the dev-only coexistence candidate for Phase 21 Flip testing. It enables `BR2_ZLYME_DEV_COEXIST_ZLYME_UI=y`, keeps both `zlyme-ui` and `nextui.elf` installed, stamps `ZLYME_DEV_VERSION` (`zlyme21-dev`), packs `post-update-dev.sh`, omits `zlyme-migrate-45` from boot/OTA, writes `/usr/share/zlyme/coexist-dev` alongside `/usr/share/zlyme/frontend`, and defaults boot to `zlyme-ui` while honoring a verified offline `/storage/.config/zlyme/dev-frontend` override (`nextui.elf` or `zlyme-ui`). Build it only in an isolated output tree:
+
+```bash
+ZLYME_OUTPUT=$PWD/output-coexist \
+./build.sh --config zlyme_my355_coexist_defconfig
+```
+
 Keep shared configuration decisions synchronized deliberately. Do not blindly copy the entire full defconfig over the minimal one.
+
+A later authorized coexistence candidate is inspected from the packed root, not from an incremental `output/target`. The checklist is: `/usr/bin/zlyme-ui`, `/usr/sbin/zlyme-config-check`, `/usr/sbin/zlyme-tar-inspect`, `/usr/sbin/zlyme-config-backup`, no automatic `zlyme-migrate-45` boot or OTA hook, native Music/Moonlight/scraper engines, and `/usr/bin/nextui.elf` for recovery. The isolated archive fixture is `scripts/tests/test_target_archive_fixture.sh`. Flip acceptance, when authorized, is: boot and image identity; native rendering and input; representative emulator launch and return; Quick Menu power, audio and brightness; idle blank, wake and held-input suppression; Wi-Fi and Bluetooth; native Tools; isolated target archive validation; recovery frontend availability.
 
 ## Build commands
 
@@ -102,6 +122,14 @@ Paths come from the environment: `ZLYME_BUILDROOT`, `ZLYME_OUTPUT`, `ZLYME_DL`, 
 `scripts/build-armhf-sysroot.sh` builds `configs/zlyme_my355_armhf_defconfig` into `output-armhf` and writes `zlyme-armhf-runtime.manifest` and `zlyme-box86.manifest`. That tree is not the Flip image. After an option change, dirclean only the affected ARMHF package and run the script again. A library that installs again replaces its private copy. Staging rejects a private ELF with a non-empty RPATH or RUNPATH. A product build that selects `zlyme-armhf-runtime` and `zlyme-box86` reads it at `/zlyme/armhf` and fails if either selected manifest is missing or does not match the tree. It does not start the ARMHF build. Each package version is its manifest hash, so changed bytes install again without coupling the Box86 artifact list to the library list. A recipe or install-script edit is the local-package fingerprint below, and that dirclean does not rebuild the ARMHF glibc. `ZLYME_FINGERPRINT_CHECK=1` records that dirclean and exits before Docker and before defconfig. A product build leaves it unset. The GitHub `Build` workflow builds that sysroot in an `armhf` job, checks the manifests, and passes the runtime tree to the image stages. A cache hit still has to pass both checks. The image job downloads one tar, extracts it, and checks it. The tar keeps the loader mode, relative symlinks, nested Mesa driver directories, and the hidden `.config` and `.zlyme-defconfig`. A loose artifact upload does not. The directory cache can still skip a glibc rebuild. The image job does not skip the check. `--clean` still refuses a directory whose name is not `output`, so it does not delete `output-armhf`; the Buildroot `clean` target can reset that derived tree when a toolchain-language option changed.
 
 Do not run two builds against the same output tree simultaneously.
+
+## Incremental package file lists
+
+Buildroot 2026.08.2, commit `cd8011d7c9965e1bcfc9c18d4272943f9c333b68`, records a package's installed paths from the generic package makefile in the pinned checkout. `pkg_size_before` runs in the configure step and writes `.files-list.before`, `.files-list-staging.before`, `.files-list-images.before`, and `.files-list-host.before`. `pkg_size_after` runs when the install stamp is written. It diffs those snapshots, writes `.files-list.txt` and the three suffixed lists, then deletes the snapshots. `check-bin-arch` reads the target list.
+
+A later `<pkg>-rebuild` does not configure again when `.stamp_configured` already exists, so the snapshots are not taken. `comm` then fails because the `.before` file is missing, and the shell redirect leaves a zero-byte list. On 2026-12-15 the lists under `output/build/zlyme-ui-local` and `output/build/zlyme-session-local` were empty after successful installs. `output/build/packages-file-list.txt` still named `zlyme-ui,./usr/bin/zlyme-ui` from an earlier accounting pass. The package target did not rebuild that aggregate. An empty list makes `check-bin-arch` inspect no ELF from that package. `scripts/reconcile-rootfs-paths.py` compares a target `packages-file-list.txt` with a squashfs path list. It does not repair a list a rebuild emptied, and this tree has no new packed rootfs from these rebuilds.
+
+Keeping the previous `.files-list.txt` when the snapshot is missing would omit a path the package added and would keep a path it removed. That is not a valid install record. The report from November 2020 (`https://lists.buildroot.org/pipermail/buildroot/2020-November/283841.html`) and the patch proposal of 2026-11-13 (`https://lists.busybox.net/pipermail/buildroot/2026-November/816674.html`) are not applied to this pin. A correction that takes the snapshot at the start of each install belongs in a later pin change, with a regression test. It is not part of this tree. Do not hide the `comm` error, and do not write an empty snapshot by hand. Confirm an installed ELF with `readelf` or `file` on `output/target`. A package rebuild does not refresh a rootfs overlay such as `zlyme-storage` or `zlyme-audio`.
 
 ## Configured graph export
 
@@ -160,7 +188,7 @@ Buildroot copies a local package's source once and does not notice a later edit.
 
 | Package | Fingerprinted paths |
 | --- | --- |
-| `nextui` | `package/system/nextui`, `package/system/zlyme-input/virtpad.h` |
+| `nextui` | `package/system/nextui`, `package/system/zlyme-input/virtpad.h`, `package/system/zlyme-input/ff_gain.c`, `package/system/zlyme-input/ff_gain.h`, `package/system/zlyme-systems/rom-dirs.txt`, `package/system/zlyme-systems/rom-exts.txt`, `package/system/zlyme-systems/emu-alts.txt`, `package/system/zlyme-systems/emu-defaults.txt`, `package/system/zlyme-hdmi` |
 | `minui-list` | `package/system/minui-list`, `package/system/nextui/nextui.mk` |
 | `minui-presenter` | `package/system/minui-presenter`, `package/system/minui-list`, `package/system/nextui/nextui.mk` |
 | `zcrapegoat` | `package/system/zcrapegoat` |
@@ -168,6 +196,8 @@ Buildroot copies a local package's source once and does not notice a later edit.
 | `openbor` | `package/emulators/openbor` |
 | `ppsspp` | `package/emulators/ppsspp` |
 | `zlyme-input` | `package/system/zlyme-input` |
+| `zlyme-systems` | `package/system/zlyme-systems` |
+| `zlyme-emu-paks` | `package/system/zlyme-emu-paks` |
 | `zlyme-jackd` | `package/system/zlyme-jackd` |
 | `miyoo-flip-gamepad` | `package/drivers/miyoo-flip-gamepad` |
 | `rk3568-dmc` | `package/drivers/rk3568-dmc` |
@@ -182,12 +212,17 @@ Buildroot copies a local package's source once and does not notice a later edit.
 | `zlyme-armhf-runtime` | `package/system/zlyme-armhf-runtime` |
 | `zlyme-armhf-probe` | `package/system/zlyme-armhf-probe` |
 | `zlyme-box86` | `package/system/zlyme-box86` |
+| `zlyme-hdmi` | `package/system/zlyme-hdmi` |
+| `zlyme-session` | `package/system/zlyme-session` |
+| `zlyme-ui` | `package/system/zlyme-ui`, `package/system/rmlui/rmlui.mk`, `package/system/rmlui/rmlui.hash`, `package/system/rmlui/Config.in` |
+| `zlyme-config` | `package/system/zlyme-config` |
+| `zlyme-migrate-45` | `package/system/zlyme-migrate-45` |
 
 When the hash of a package's listed paths changes, `build.sh` runs that package's `-dirclean` before the image build. The downloaded NextUI tree is not fingerprinted. Package-only targets do not run this refresh. A missing fingerprint file also dircleans that package once, so the first image build after the entry is added installs the current files.
 
 Every package with `SITE_METHOD = local` is in this table. A local package that must stay out of it is named in `scripts/tests/fingerprint-exceptions.txt` with a rationale. There are no such exceptions. `<pkg>-reinstall` copies the source again but can keep a previously compiled binary.
 
-Other files that a downloaded package installs from its own package directory are not fingerprinted, such as the InputPlumber YAML and init script or the PortMaster wrappers. `<pkg>-reinstall` copies them again. `zlyme-initramfs` is fingerprinted because `splash.rgb565`, `progress.rgb565`, `splash.anim`, and `progress.anim` live in that package directory and the install copies them into the initramfs directory, `/usr/share/zlyme`, and `output/images`. `board/my355/board.mk` makes `$(LINUX_DIR)/.stamp_built` depend on the initramfs install stamp. After the dirclean, the image build recreates that stamp, rebuilds the kernel so `Image` embeds the new stills, and packs `Image.gz`, the rootfs copies, and the update archive from those outputs. It does not dirclean the toolchain or the kernel sources. Linux rebuilds `initramfs_data.cpio` when an included file is newer than the cpio. `vtree` is fingerprinted at the recipe directory so an install-command change, including `lang/`, is picked up. The downloaded VTree tree is not hashed.
+Other files that a downloaded package installs from its own package directory are not fingerprinted, such as the InputPlumber YAML and init script or the PortMaster wrappers. `<pkg>-reinstall` copies them again. `zlyme-initramfs` is fingerprinted because `splash.rgb565`, `progress.rgb565`, `splash.anim`, and `progress.anim` live in that package directory and the install copies them into the initramfs directory, `/usr/share/zlyme`, and `output/images`. `board/my355/board.mk` makes `$(LINUX_DIR)/.stamp_built` depend on the initramfs install stamp. After the dirclean, the image build recreates that stamp, rebuilds the kernel so `Image` embeds the new stills, and packs `Image.gz`, the rootfs copies, and the update archive from those outputs. It does not dirclean the toolchain or the kernel sources. Linux rebuilds `initramfs_data.cpio` when an included file is newer than the cpio. `vtree` is fingerprinted at the recipe directory so an install-command change, including `lang/`, is picked up. The downloaded VTree tree is not hashed. `zlyme-ui` fingerprints its package directory and the RmlUi recipe files that choose the downloaded commit. It does not hash that extracted tree or `output/build`.
 
 PortMaster's Buildroot package installs `PortMaster.zip` and the Zlyme integration files. It does not unpack a live tree into the rootfs. The pin is `PORTMASTER_VERSION` in `package/system/portmaster/portmaster.mk`, with the zip hash in `portmaster.hash`. The current pin is the upstream stable release `2026.06.23-0015`. Do not point the package at GitHub `latest`. A newer tag whose release text says beta or alpha is not the stable channel. Review a newer stable release when one is published. A compatibility fix from a beta or alpha tag needs a named benefit and a named regression risk, and it does not move the pin by itself. `zlyme-portmaster-prepare` unpacks the seed on the selected library at first use. `portmaster-theora-compat` is libtheora 1.1.1's decoder, installed under `/usr/lib/compat` for PortMaster. It does not replace the system libtheora. `portmaster-rocknix-compat` installs the pinned allowlist in that directory and does not install the archive's SDL2 objects.
 
@@ -234,7 +269,7 @@ Hardware facts do not come from KNULLI merely because it has a similar SoC. For 
 
 ## Image date
 
-`build.sh` sets `ZLYME_IMAGE_DATE` once, at the start of a real build, to UTC `YYYY-MM-DD` when the variable is unset. The displayed OS string and the OTA stamp both come from that value. The NextUI package date in `/usr/share/nextui/build-date.txt` is package metadata and is not the OS date. An explicit override must round-trip through `board/my355/image-date.sh` as a real calendar date. `ZLYME_VERSION` stays the product name, such as `zlyme44`, with no date attached.
+`build.sh` sets `ZLYME_IMAGE_DATE` once, at the start of a real build, to UTC `YYYY-MM-DD` when the variable is unset. The displayed OS string and the OTA stamp both come from that value. The NextUI package date in `/usr/share/nextui/build-date.txt` is package metadata and is not the OS date. An explicit override must round-trip through `board/my355/image-date.sh` as a real calendar date. `ZLYME_VERSION` stays the product name, such as `zlyme44`, with no date attached. A native-only development image stamps `ZLYME_DEV_VERSION` instead.
 
 ## Release artifacts
 
@@ -420,6 +455,14 @@ Classify work as:
 - on demand.
 
 Do not add optional work to `rcS` without a demonstrated dependency.
+
+## Host UI rendering
+
+The interactive workstation preview is retired. Automated host rendering stays. `scripts/dev/build-zlyme-ui-host.sh` builds the native shell from the same pinned RmlUi source and C++ sources as `scripts/tests/test_zlyme_ui_host.sh`. The host-test binary defines `ZLYME_UI_HOST_TEST`. The product recipe does not.
+
+Prerequisites are host SDL 3, SDL3_image, FreeType, GLib, cmake, a C++17 compiler, Python 3, and the pinned RmlUi tree under `output/build`. The persistent RmlUi build lives in `.cache/zlyme-ui-host`, which Git ignores. `scripts/dev/zlyme-ui-host-libs.sh` finds the `sdl3-image` pkg-config module, including a private `$HOME/.local/zlyme-sdl3-image-*` prefix, and checks that `libSDL3_image.so.0` is an x86-64 library. The host binary records that directory as RUNPATH. A missing SONAME, module, or directory is reported before the host binary starts.
+
+`scripts/tests/test_zlyme_ui_host.sh` drives the compiled frontend with `ZLYME_UI_SCRIPT` and writes PNG screenshots. `scripts/dev/capture-zlyme-ui-review.sh` writes a review archive from that same host-test binary. `scripts/dev/capture-zlyme-ui-review-supplement.sh` adds later missing workflow frames without overwriting an earlier archive. `scripts/dev/capture-zlyme-ui-review-corrective.sh` writes a focused corrective archive with semantic waits. The isolated archive fixture does not set `ZLYME_RESTORE_ALLOW_LIVE`. `zlyme-config-check` compiles from the Appearance persistence sources and does not need RmlUi, SDL3, or `.cache/zlyme-ui-host`. `ZLYME_UI_RENDER_DRIVER=opengl` selects the accelerated renderer. `software` selects the software renderer. Production rendering policy is unchanged. Dummy commands refuse device writes and are not Miyoo Flip acceptance. Contact sheets need Python Pillow.
 
 ## Validation
 

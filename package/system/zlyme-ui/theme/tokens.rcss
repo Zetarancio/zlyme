@@ -1,0 +1,20 @@
+body {
+	--color-selected: #fa7c08;
+	--color-secondary: #1f2022;
+	--color-glyph: #f2f3f5;
+	--color-text: #f2f3f5;
+	--color-selected-text: #050608;
+	--color-hint: #ec2a01;
+	--color-background: #000000;
+	--color-muted: #a3a4aa;
+	--color-focus-idle: #301802;
+	--color-inactive: #65666a;
+	--color-track: #3a3a3b;
+	--color-blocked-surface: #35261a;
+	--color-blocked-text: #ffb369;
+	--color-surface-raised: #191b20;
+	--color-border: #36383e;
+	--radius-row: 5px;
+	--radius-card: 12px;
+	--radius-dialog: 9px;
+}

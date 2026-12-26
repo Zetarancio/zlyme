@@ -5,7 +5,17 @@
 # stays off; Zlyme OTA owns this binary.
 PAK_DIR="$(dirname "$0")"
 # Comment out to skip this pak's log (About → System logs).
-[ -r /usr/share/nextui/bin/pak-log.sh ] && . /usr/share/nextui/bin/pak-log.sh
+# Library preparation is not logging. A missing log script must not skip it.
+if [ -n "${ROM:-}" ]; then
+	_prep=${ZLYME_LAUNCH_PREP_SH:-/usr/share/zlyme/launch-prep.sh}
+	# shellcheck disable=SC1090
+	. "$_prep" || exit 1
+fi
+if [ -r /usr/share/zlyme/pak-log.sh ]; then
+	. /usr/share/zlyme/pak-log.sh
+elif [ -r /usr/share/nextui/bin/pak-log.sh ]; then
+	. /usr/share/nextui/bin/pak-log.sh
+fi
 
 APP=/usr/lib/zlyme/music-player/musicplayer.elf
 root=${ZLYME_STATE_ROOT:-${SDCARD_PATH:-/storage}}
@@ -14,7 +24,16 @@ state=$root/.config/music-player
 
 if [ "${ZLYME_MUSIC_DRY:-}" != 1 ] && [ ! -x "$APP" ]; then
 	echo "music-player: missing" >&2
-	command -v show.elf >/dev/null 2>&1 && show.elf "Music Player is not installed" 3
+	_native=0
+	if [ -n "${ZLYME_SESSION_FRONTEND:-}" ]; then
+		[ "$ZLYME_SESSION_FRONTEND" = zlyme-ui ] && _native=1
+	else
+		_marker=${ZLYME_FRONTEND_MARKER:-/usr/share/zlyme/frontend}
+		[ -r "$_marker" ] && grep -qx 'name=zlyme-ui' "$_marker" && _native=1
+	fi
+	if [ "$_native" != 1 ]; then
+		command -v show.elf >/dev/null 2>&1 && show.elf "Music Player is not installed" 3
+	fi
 	exit 1
 fi
 

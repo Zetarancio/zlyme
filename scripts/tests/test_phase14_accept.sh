@@ -41,7 +41,7 @@ need "$ROOT/board/my355/fsoverlay/usr/share/wireplumber/wireplumber.conf.d/51-zl
 	"codec match uses alsa.id"
 need "$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-pipewire-launch" 'pipewire-pulse' \
 	"pipewire-pulse is started as its own argv"
-need "$ROOT/package/system/nextui/nextui.mk" '3aff9c42777bf69ff476601b7011b05f753ba8cd' \
+need "$ROOT/package/system/nextui/nextui.mk" 'f0aef33555d64f9ddd3be0e00c1f64a55978d219' \
 	"NextUI pin separates a radio link from the playing sink"
 need "$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-audio" '@DEFAULT_AUDIO_SINK@' \
 	"route reads the PipeWire default"
@@ -130,7 +130,7 @@ sh "$ROOT/scripts/tests/test_pulse_buffer.sh"
 sh "$ROOT/scripts/tests/test_pulse_card.sh"
 sh "$ROOT/scripts/tests/test_pak_launch.sh"
 sh "$ROOT/scripts/tests/test_pak_spawn.sh"
-sh "$ROOT/package/system/nextui/zlyme/hotkey_logic_test.sh"
+sh "$ROOT/package/system/zlyme-session/hotkey_logic_test.sh"
 sh "$ROOT/package/system/nextui/zlyme/app_pad_abi_test.sh"
 sh "$ROOT/scripts/tests/test_box86_package.sh"
 sh "$ROOT/scripts/tests/test_graphics_compat.sh"
