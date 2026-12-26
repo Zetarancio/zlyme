@@ -291,6 +291,10 @@ No card was read, so nothing here says what a card contains. The trees that emul
 
 The maintainer installed the local coexistence OTA built from `f3a56dad7cdd31770e557356e57883d5027aad54`. The device root was not read back, so this records the observation, not a byte identity. ZlymeUI booted. RetroArch, PortMaster, Files/VTree, USB Transfer and representative emulators worked. USB Transfer's native screen did not follow the Games list. Music Player loaded; playback was not tested. ZcrapeGoat and Moonlight menus appeared; scraping, pairing and streaming were not tested. HDMI was not tested. Quick Menu Shutdown did nothing. Overlays stopped accepting movement and needed a reboot. Wi-Fi scan said the snapshot was unavailable. Bluetooth said unavailable. No known access point was in range, and the radios were not diagnosed on the device. These notes do not accept or reject the untested paths. 21F, 21G, 21I and 21J stay open. NextUI remains the offline fallback.
 
+## Local coexistence candidate, 2026-12-26
+
+Source `ff6617a491584e3f5b0eb4cf18823e3d2f335397` packed a coexistence image in `output-coexist`. Version `zlyme21-dev (2026-12-26)`. Root SHA-256 `5f2a45bdb801c38a410275be100fe3ea11d7506042e8c9b7f1b2b39b2f4a4426`. The image is not installed. Host and packed-root inspection are not Flip acceptance. Calibration Save and interactive Release stay unavailable.
+
 ## Shared native presentation, 2026-12-22
 
 That two-list layout was rejected. A setting is now one row: label on the left, only the current value on the right. Left and Right change the value. Confirm saves it. Calibration capture remains unavailable until pad release and reclaim fail closed. Music Player, ZcrapeGoat and Moonlight still draw their own SDL2 screens and are not part of this presentation. No Flip frame of the new layout has been accepted.
