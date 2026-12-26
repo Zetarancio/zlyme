@@ -1,6 +1,6 @@
 #!/bin/sh
 # Discriminating host check that Controller helpers do not block the shell.
-# A delayed deadzone helper must not stop navigation or rendering.
+# A delayed rumble helper must not stop navigation or rendering.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 fail() { echo "controller-ui-async: $*" >&2; exit 1; }
@@ -50,9 +50,27 @@ cat >"$work/tools/zlyme-input" <<'EOF'
 #!/bin/sh
 printf '%s\n' 'manage=1 builtin=virtual devices=preview'
 EOF
-cat >"$work/tools/zlyme-gamepad-ff" <<'EOF'
+cat >"$work/tools/zlyme-gamepad-ff" <<EOF
 #!/bin/sh
-printf '%s\n' 'gain=40'
+hold=$work/hold
+started=$work/started
+donef=$work/done
+case "\${1:-}" in
+show)
+	printf '%s\n' 'gain=40'
+	;;
+save|test)
+	: > "\$started"
+	while [ ! -f "\$hold" ]; do
+		sleep 0.05
+	done
+	printf '%s\n' 'gain=40'
+	: > "\$donef"
+	;;
+*)
+	exit 1
+	;;
+esac
 EOF
 cat >"$work/tools/zlyme-audio" <<'EOF'
 #!/bin/sh
@@ -74,17 +92,25 @@ wait screen=settings focus=content
 key down
 key down
 key down
-wait screen=settings row=3
+key confirm
+wait screen=settings-page settings=System
+key down
+key down
+key down
+key down
+key down
+key down
 key confirm
 wait screen=controllers
 key down
 key down
 key down
-wait screen=controllers row=3
+key down
+wait screen=controllers row=4
 key confirm
 wait job=pending
 key down
-wait screen=controllers row=4
+wait screen=controllers row=5
 wait err=1
 quit
 EOF
@@ -112,14 +138,14 @@ pid=$!
 
 waited=0
 while [ "$waited" -lt 80 ]; do
-	if [ -f "$work/started" ] && [ -f "$work/probe" ] && grep -q 'row=4' "$work/probe"; then
+	if [ -f "$work/started" ] && [ -f "$work/probe" ] && grep -q 'row=5' "$work/probe"; then
 		break
 	fi
 	waited=$((waited + 1))
 	sleep 0.05
 done
-[ -f "$work/started" ] || fail "delayed deadzone helper did not start"
-[ -f "$work/probe" ] && grep -q 'row=4' "$work/probe" ||
+[ -f "$work/started" ] || fail "delayed rumble helper did not start"
+[ -f "$work/probe" ] && grep -q 'row=5' "$work/probe" ||
 	fail "navigation did not continue while the helper was blocked"
 [ ! -f "$work/done" ] || fail "helper finished before navigation continued"
 [ ! -f "$work/hold" ] || fail "hold file appeared before the test released it"

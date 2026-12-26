@@ -19,7 +19,7 @@ enum class ControllerTool { None, Sticks, Calibrate, Deadzone };
 class ControllerPanel {
 public:
     ~ControllerPanel();
-    void enter(ControllerTool tool);
+    void enter(ControllerTool tool, bool right = false);
     void leave();
     void stop();
     void set_output(bool present, int lx, int ly, int rx, int ry, bool malformed);

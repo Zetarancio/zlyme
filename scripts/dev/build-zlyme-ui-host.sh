@@ -55,7 +55,7 @@ host_define=
 [ "$host_test" = 1 ] && host_define=-DZLYME_UI_HOST_TEST
 mkdir -p "$(dirname "$out")"
 # shellcheck disable=SC2046
-c++ -std=c++17 -Wall -Wextra -Werror $host_define -DRMLUI_SDL_VERSION_MAJOR=3 \
+c++ -std=c++17 -Wall -Wextra -Werror $host_define -DZLYME_UI_HAS_SDL_IMAGE -DRMLUI_SDL_VERSION_MAJOR=3 \
 	-I"$src" -I"$rmlui/Include" -I"$rmlui/Backends" \
 	$(pkg-config --cflags sdl3 "$image_pc" freetype2 glib-2.0) \
 	-o "$out" \

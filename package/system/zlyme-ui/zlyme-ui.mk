@@ -70,6 +70,7 @@ define ZLYME_UI_BUILD_CMDS
 		-c -o $(@D)/shell-view.o $(@D)/src/shell_view.cpp
 	set -e; for module in $(ZLYME_UI_MODULES); do \
 		$(TARGET_CXX) $(TARGET_CXXFLAGS) -Wall -Wextra -Werror -std=c++17 \
+			-DZLYME_UI_HAS_SDL_IMAGE \
 			-I$(@D)/src $$($(PKG_CONFIG_HOST_BINARY) --cflags glib-2.0) \
 			-c -o $(@D)/$$module.o $(@D)/src/$$module.cpp; \
 	done

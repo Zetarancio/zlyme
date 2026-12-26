@@ -81,6 +81,31 @@ printf '%s\n' '8'
 EOF
 chmod +x "$work/zlyme-audio" "$work/zlyme-brightness" "$work/zlyme-input" "$work/zlyme-gamepad-cal"
 printf '%s\n' 'LX=0 LY=0 RX=0 RY=0' > "$work/stick-out"
+: > "$work/about-helpers.log"
+for tool in zlyme-wifi zlyme-ssh-auth zlyme-samba-auth zlyme-syncthing-gui busybox; do
+	cat > "$work/$tool" <<EOF
+#!/bin/sh
+printf '%s %s\n' "$tool" "\$*" >> "$work/about-helpers.log"
+case "\$1" in
+	link) printf 'wifi=disconnected\n' ;;
+	status)
+		if [ "$tool" = zlyme-wifi ]; then
+			printf 'wifi=disconnected\nip_address=192.0.2.8\n'
+		else
+			printf 'empty\n'
+		fi
+		;;
+	about) printf 'gui-user\n(set)\n' ;;
+	*)
+		if [ "$tool" = busybox ]; then
+			printf 'BusyBox v0.0.0\n'
+		fi
+		;;
+esac
+exit 0
+EOF
+	chmod 0755 "$work/$tool"
+done
 # The first fake still prints a show record for any verb. Later controller
 # graphics tests install a dispatcher that answers sticks and deadzone.
 PATH="$work:$PATH" \
@@ -100,6 +125,11 @@ grep -q 'screen status volume=40 brightness=5' "$work/pad.err" || fail "pad inpu
 grep -q 'screen library' "$work/err" || fail "the system list was not shown"
 grep -q 'screen status volume=40 brightness=5' "$work/err" || fail "status was not shown ($(cat "$work/err"))"
 [ -s "$work/frame.png" ] || fail "screenshot was not written"
+if grep -E '^(zlyme-wifi status|busybox |zlyme-ssh-auth |zlyme-samba-auth |zlyme-syncthing-gui )' \
+	"$work/about-helpers.log" >/dev/null
+then
+	fail "About helpers ran before the About page opened ($(cat "$work/about-helpers.log"))"
+fi
 mkdir -p "$work/card/Roms/A}}{{ (GB)" "$work/other/Roms/A}}{{ (GB)"
 printf 'fixture\n' > "$work/card/Roms/A}}{{ (GB)/a}}{{b.gb"
 printf 'other\n' > "$work/other/Roms/A}}{{ (GB)/a}}{{b.gb"
@@ -234,6 +264,32 @@ run_script() {
 	fi
 }
 
+printf '%s\t%s\n' "$work/card" uuid-about > "$work/about-vol"
+cat > "$work/about-open.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key down
+key right
+wait screen=settings focus=content
+key down
+key down
+key down
+key down
+key down
+key confirm
+wait screen=about about=ready
+quit
+EOF
+: > "$work/about-helpers.log"
+run_script about-open "$work/card" "$work/libraries" "$work/generation" "$work/about-vol" \
+	"$work/about-open.txt" key
+grep -q '^zlyme-wifi status' "$work/about-helpers.log" || fail "About did not read Wi-Fi status"
+grep -q '^busybox' "$work/about-helpers.log" || fail "About did not read BusyBox"
+grep -q '^zlyme-ssh-auth status' "$work/about-helpers.log" || fail "About did not read SSH password presence"
+grep -q '^zlyme-samba-auth status' "$work/about-helpers.log" || fail "About did not read Samba password presence"
+grep -q '^zlyme-syncthing-gui about' "$work/about-helpers.log" || fail "About did not read Syncthing account presence"
+
 assert_no_launch() {
 	label=$1
 	if [ -e "$work/next" ] || [ -e "$work/next.meta" ]; then
@@ -306,6 +362,8 @@ pad down
 pad down
 wait screen=settings focus=rail
 pad right
+pad down
+pad down
 pad confirm
 wait screen=appearance
 pad right
@@ -318,7 +376,7 @@ pad confirm
 wait theme=tide
 shot $visual_dir/feature-tide.png
 pad back
-wait screen=settings row=0
+wait screen=settings row=2
 quit
 EOF
 	# Keep this visual baseline independent of Art Book fixtures created earlier
@@ -407,11 +465,7 @@ key left
 key down
 key down
 key right
-key down
-key down
-key down
-key down
-wait screen=settings row=4
+wait screen=settings row=0
 key confirm
 wait settings=Network
 key confirm
@@ -424,7 +478,16 @@ wait settings-result=verified
 key back
 wait settings=Network
 key back
-wait screen=settings row=4
+wait screen=settings row=0
+key down
+key down
+key down
+key confirm
+wait settings=System
+key down
+key down
+key down
+key down
 key down
 key confirm
 wait settings=Audio
@@ -749,11 +812,7 @@ key left
 key down
 key down
 key right
-key down
-key down
-key down
-key down
-wait screen=settings row=4
+wait screen=settings row=0
 key confirm
 wait settings=Network
 key confirm
@@ -1471,7 +1530,7 @@ exit 1
 EOF
 cat > "$work/zlyme-bluetooth" << 'EOF'
 #!/bin/sh
-if [ "$1" = adapter-on ] || [ "$1" = adapter-off ]; then
+if [ "$1" = enable ] || [ "$1" = adapter-on ] || [ "$1" = adapter-off ]; then
 	: > "$0.toggled"
 	exit 0
 fi
@@ -2458,10 +2517,14 @@ key down
 key down
 key right
 wait screen=settings focus=content
+key down
+key down
 key confirm
 wait screen=appearance
 shot $tour/appearance.png
 key back
+key down
+key down
 key down
 key confirm
 wait screen=about
@@ -3658,16 +3721,16 @@ printf 'library=%s\nrelative=%s\nvolume=%s\ntag=%s\ngeneration=%s\n' \
 	"$work/err-card" 'Roms/Game Boy (GB)/alpha.gb' uuid-err GB 1 > "$work/ui-return"
 cat > "$work/session-error-return.txt" << 'EOF'
 wait err=1 errmsg=Game could not start
-wait screen=details held=0 err=1
+wait screen=games held=0 err=1
 key confirm
-wait screen=details held=0 err=0
+wait screen=games held=0 err=0
 quit
 EOF
 ZLYME_UI_SESSION=1 ZLYME_UI_ERROR="$work/ui-error" ZLYME_UI_RETURN="$work/ui-return" \
 	run_script session-error-return "$work/err-card" "$work/err-libs" "$work/err-gen" "$work/err-vol" \
 	"$work/session-error-return.txt" key
 [ ! -e "$work/ui-error" ] || fail "the pak-failed record was left in place"
-assert_no_launch "session error dismiss on Details"
+assert_no_launch "session error dismiss on Games"
 
 # An m3u stays one row. Details lists only validated discs. Launch keeps
 # the playlist path unless a disc is selected. A cue does not list its tracks as discs.
@@ -3937,7 +4000,16 @@ key right
 wait screen=settings focus=content
 key down
 key down
-wait screen=settings row=2
+key down
+key confirm
+wait screen=settings-page settings=System
+key down
+key down
+key down
+key down
+key down
+key down
+key down
 key confirm
 wait screen=storage ready=1 storage=$work/store-card:ok:uuid-store
 shot $visual_dir/storage-present.png
@@ -3947,7 +4019,7 @@ wait screen=quick
 key back
 wait screen=storage
 key back
-wait screen=settings row=2
+wait screen=settings-page settings=System
 quit
 EOF
 run_script storage-present "$work/store-card" "$work/store-libs" "$work/store-gen" "$work/store-vol" "$work/store.txt" key
@@ -3964,11 +4036,21 @@ key down
 key right
 key down
 key down
+key down
+key confirm
+wait screen=settings-page settings=System
+key down
+key down
+key down
+key down
+key down
+key down
+key down
 key confirm
 wait screen=storage ready=1 storage=$work/store-card:ok:uuid-store|$work/store-gone:missing:uuid-gone
 shot $visual_dir/storage-missing.png
 key back
-wait screen=settings row=2
+wait screen=settings-page settings=System
 quit
 EOF
 run_script storage-missing "$work/store-card" "$work/store-miss-libs" "$work/store-miss-gen" "$work/store-miss-vol" "$work/store-miss.txt" key
@@ -3985,11 +4067,21 @@ key down
 key right
 key down
 key down
+key down
+key confirm
+wait screen=settings-page settings=System
+key down
+key down
+key down
+key down
+key down
+key down
+key down
 key confirm
 wait screen=storage ready=1 storage=$work/store-card:ok:ambiguous|$work/store-other:ok:ambiguous
 shot $visual_dir/storage-ambiguous.png
 key back
-wait screen=settings row=2
+wait screen=settings-page settings=System
 quit
 EOF
 run_script storage-ambiguous "$work/store-card" "$work/store-amb-libs" "$work/store-amb-gen" "$work/store-amb-vol" "$work/store-amb.txt" key
@@ -4006,13 +4098,23 @@ key down
 key right
 key down
 key down
+key down
+key confirm
+wait screen=settings-page settings=System
+key down
+key down
+key down
+key down
+key down
+key down
+key down
 key confirm
 wait screen=storage ready=1 storage=$work/store-card:ok:uuid-store
 shell printf '%s\n' "\$CARD" "$work/store-other" > "\$LIBS" && printf '%s\t%s\n%s\t%s\n' "\$CARD" uuid-store "$work/store-other" uuid-other > "\$VOL" && printf '%s\n' 2 > "\$GEN"
 wait screen=storage ready=1 storage=$work/store-card:ok:uuid-store|$work/store-other:ok:uuid-other
 shot $visual_dir/storage-changed.png
 key back
-wait screen=settings row=2
+wait screen=settings-page settings=System
 quit
 EOF
 run_script storage-changed "$work/store-card" "$work/store-chg-libs" "$work/store-chg-gen" "$work/store-chg-vol" "$work/store-chg.txt" key
@@ -4027,11 +4129,21 @@ key down
 key right
 key down
 key down
+key down
+key confirm
+wait screen=settings-page settings=System
+key down
+key down
+key down
+key down
+key down
+key down
+key down
 key confirm
 wait screen=storage ready=1 storage=-
 shot $visual_dir/storage-catalog.png
 key back
-wait screen=settings row=2
+wait screen=settings-page settings=System
 quit
 EOF
 ZLYME_UI_SYSTEMS="$work/store-empty-sys" \
@@ -4055,10 +4167,25 @@ wait screen=settings focus=content
 key down
 key down
 key down
-wait screen=settings row=3
+key confirm
+wait screen=settings-page settings=System
+key down
+key down
+key down
+key down
+key down
+key down
 key confirm
 wait screen=controllers
 shot $visual_dir/controllers-list.png
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
 key confirm
 wait screen=values controllers=on:virtual:composite0:cal cal=left-valid
 shot $visual_dir/controllers-present.png
@@ -4070,7 +4197,7 @@ wait screen=values
 key back
 wait screen=controllers
 key back
-wait screen=settings row=3
+wait screen=settings-page settings=System
 quit
 EOF
 run_script controllers-present "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/ctrl.txt" key
@@ -4090,14 +4217,30 @@ key down
 key down
 key down
 key confirm
+wait screen=settings-page settings=System
+key down
+key down
+key down
+key down
+key down
+key down
+key confirm
 wait screen=controllers
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
 key confirm
 wait screen=values controllers=unavailable:cal
 shot $visual_dir/controllers-unavailable.png
 key back
 wait screen=controllers
 key back
-wait screen=settings row=3
+wait screen=settings-page settings=System
 quit
 EOF
 run_script controllers-unavailable "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/ctrl-unavail.txt" key
@@ -4117,14 +4260,30 @@ key down
 key down
 key down
 key confirm
+wait screen=settings-page settings=System
+key down
+key down
+key down
+key down
+key down
+key down
+key confirm
 wait screen=controllers
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
 key confirm
 wait screen=values controllers=off:released:-:cal
 shot $visual_dir/controllers-released.png
 key back
 wait screen=controllers
 key back
-wait screen=settings row=3
+wait screen=settings-page settings=System
 quit
 EOF
 run_script controllers-released "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/ctrl-released.txt" key
@@ -4145,14 +4304,30 @@ key down
 key down
 key down
 key confirm
+wait screen=settings-page settings=System
+key down
+key down
+key down
+key down
+key down
+key down
+key confirm
 wait screen=controllers
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
 key confirm
 wait screen=values controllers=unreadable:cal
 shot $visual_dir/controllers-multiline.png
 key back
 wait screen=controllers
 key back
-wait screen=settings row=3
+wait screen=settings-page settings=System
 quit
 EOF
 run_script controllers-multiline "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/ctrl-multi.txt" key
@@ -4172,14 +4347,30 @@ key down
 key down
 key down
 key confirm
+wait screen=settings-page settings=System
+key down
+key down
+key down
+key down
+key down
+key down
+key confirm
 wait screen=controllers
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
 key confirm
 wait screen=values controllers=unreadable:cal
 shot $visual_dir/controllers-malformed.png
 key back
 wait screen=controllers
 key back
-wait screen=settings row=3
+wait screen=settings-page settings=System
 quit
 EOF
 run_script controllers-malformed "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/ctrl-bad.txt" key
@@ -4199,14 +4390,30 @@ key down
 key down
 key down
 key confirm
+wait screen=settings-page settings=System
+key down
+key down
+key down
+key down
+key down
+key down
+key confirm
 wait screen=controllers
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
 key confirm
 wait screen=values controllers=unreadable:cal
 shot $visual_dir/controllers-failed.png
 key back
 wait screen=controllers
 key back
-wait screen=settings row=3
+wait screen=settings-page settings=System
 quit
 EOF
 run_script controllers-failed "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/ctrl-fail.txt" key
@@ -4226,13 +4433,29 @@ key down
 key down
 key down
 key confirm
+wait screen=settings-page settings=System
+key down
+key down
+key down
+key down
+key down
+key down
+key confirm
 wait screen=controllers
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
 key confirm
 wait screen=values controllers=unreadable:cal
 key back
 wait screen=controllers
 key back
-wait screen=settings row=3
+wait screen=settings-page settings=System
 quit
 EOF
 run_script controllers-control "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/ctrl-ctrl.txt" key
@@ -4317,14 +4540,30 @@ key down
 key down
 key down
 key confirm
+wait screen=settings-page settings=System
+key down
+key down
+key down
+key down
+key down
+key down
+key confirm
 wait screen=controllers
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
 key confirm
 wait screen=values controllers=on:virtual:composite0:cal cal=left-invalid
 shot $visual_dir/controllers-badcal.png
 key back
 wait screen=controllers
 key back
-wait screen=settings row=3
+wait screen=settings-page settings=System
 quit
 EOF
 run_script controllers-badcal "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/ctrl-badcal.txt" key
@@ -4375,13 +4614,29 @@ key down
 key down
 key down
 key confirm
+wait screen=settings-page settings=System
+key down
+key down
+key down
+key down
+key down
+key down
+key confirm
 wait screen=controllers
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
 key confirm
 wait screen=values controllers=on:virtual:composite0:cal cal=left-invalid
 key back
 wait screen=controllers
 key back
-wait screen=settings row=3
+wait screen=settings-page settings=System
 quit
 EOF
 run_script controllers-emptycal "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/ctrl-emptycal.txt" key
@@ -4441,14 +4696,30 @@ key down
 key down
 key down
 key confirm
+wait screen=settings-page settings=System
+key down
+key down
+key down
+key down
+key down
+key down
+key confirm
 wait screen=controllers
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
 key confirm
 wait screen=values controllers=on:virtual:composite0:cal cal=left-invalid
 shot $visual_dir/controllers-crlf.png
 key back
 wait screen=controllers
 key back
-wait screen=settings row=3
+wait screen=settings-page settings=System
 quit
 EOF
 run_script controllers-crlf "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/ctrl-crlf.txt" key
@@ -4613,16 +4884,12 @@ key down
 wait screen=settings focus=rail
 key right
 wait screen=settings focus=content
-key down
-key down
-key down
-key down
-wait screen=settings row=4
+wait screen=settings row=0
 key confirm
 wait screen=settings-page
 shell sh -c 'i=0; while [ ! -f "\$1.started" ] && [ "\$i" -lt 8 ]; do sleep 0.05; i=\$((i+1)); done; test -f "\$1.started" && test ! -f "\$1.done"' sh "$work/zlyme-wifi"
 key back
-wait screen=settings row=4
+wait screen=settings row=0
 quit
 EOF
 run_script settings-page "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/settings-page.txt" key
@@ -4637,17 +4904,29 @@ key down
 key down
 key down
 key confirm
+wait screen=settings-page settings=System
+key down
+key down
+key down
+key down
+key down
+key down
+key confirm
 wait screen=controllers
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
 key confirm
 wait screen=values
 key back
 key back
-key down
-key down
-key down
-wait screen=settings row=6
-key confirm
-wait screen=settings-page settings=System
+key back
+wait screen=settings row=3
 quit
 EOF
 run_script settings-after-controllers "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/settings-after-controllers.txt" key
@@ -4861,13 +5140,16 @@ key right
 key down
 key down
 key down
-key down
-key down
-key down
-wait screen=settings row=6
+wait screen=settings row=3
 key confirm
 wait settings=System
 shot $visual_dir/settings-hdmi-saved.png
+key down
+key down
+key down
+key down
+key down
+key down
 key down
 key down
 key down
@@ -4885,12 +5167,13 @@ key back
 wait settings-draft=0
 shot $visual_dir/settings-hdmi-cancelled.png
 key back
-wait screen=settings row=6
+wait screen=settings row=3
 key down
 key confirm
 wait settings=Update
 key back
-wait screen=settings row=7
+wait screen=settings row=4
+key up
 key up
 key up
 key up
@@ -4914,23 +5197,30 @@ wait settings=Wi-Fi networks
 key back
 wait settings=Network
 key back
-wait screen=settings row=4
+wait screen=settings row=0
+key down
 key down
 key down
 key confirm
 wait settings=System
 key back
-wait screen=settings row=6
+wait screen=settings row=3
 shell touch "$work/zlyme-ctl.fail-hdmi"
 key confirm
 wait settings=System
 shot $visual_dir/settings-hdmi-unavailable.png
 key back
-wait screen=settings row=6
+wait screen=settings row=3
 shell rm -f "$work/zlyme-ctl.fail-hdmi"
 key confirm
 wait settings=System
 shell touch "$work/zlyme-ctl.fail-apply-led"
+key down
+key down
+key down
+key down
+key down
+key down
 key down
 key down
 key down
@@ -5038,10 +5328,25 @@ wait screen=settings focus=content
 key down
 key down
 key down
-wait screen=settings row=3
+key confirm
+wait screen=settings-page settings=System
+key down
+key down
+key down
+key down
+key down
+key down
 key confirm
 wait screen=controllers
 shot $visual_dir/controllers-graphics-list.png
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
 key confirm
 wait screen=values
 shot $visual_dir/controllers-graphics-values.png
@@ -5055,7 +5360,14 @@ key down
 shot $visual_dir/controllers-graphics-values-scroll.png
 key back
 wait screen=controllers
-key down
+key up
+key up
+key up
+key up
+key up
+key up
+key up
+key up
 key confirm
 wait screen=controller-tool sticks=live
 shot $visual_dir/controllers-sticks.png
@@ -5076,6 +5388,7 @@ key confirm
 key back
 wait screen=controllers
 key down
+key down
 key confirm
 wait screen=controller-tool sticks=live
 shot $visual_dir/controllers-deadzone.png
@@ -5084,6 +5397,7 @@ key confirm
 key back
 wait screen=controllers
 shell printf '%s\n' 'not-a-stick-sample' > "$work/stick-out"
+key up
 key up
 key up
 key confirm

@@ -57,8 +57,10 @@
 #include <cstring>
 #include <ctime>
 #include <fstream>
+#include <initializer_list>
 #include <iostream>
 #include <map>
+#include <sstream>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -680,12 +682,12 @@ void apply_nav_action(Action action, StatusWorker* worker) {
         dirty = true;
         return;
     }
-    if (content && model.screen == Screen::Controllers && action == Action::Confirm && model.row > 0) {
+    if (content && model.screen == Screen::Controllers && action == Action::Confirm && model.row != 8) {
         if (open_controller_tool(model.row)) {
             dirty = true;
             return;
         }
-        if (model.row == 5) {
+        if (model.row == 6) {
             session_error_text = "Release is unavailable";
         } else if (controller_action_state != nullptr) {
             session_error_text = "Controller action pending";
@@ -1014,6 +1016,23 @@ struct ControllersState {
 };
 std::thread controllers_thread;
 std::shared_ptr<ControllersState> controllers_state;
+struct AboutHelpers {
+    std::string ip = "Unavailable";
+    std::string busybox = "Unavailable";
+    std::string ssh_password = "Unavailable";
+    std::string samba_password = "Unavailable";
+    std::string sync_user = "Unavailable";
+    std::string sync_password = "Unavailable";
+};
+struct AboutState {
+    std::mutex mu;
+    std::atomic<bool> done{false};
+    AboutHelpers helpers;
+};
+std::thread about_thread;
+std::shared_ptr<AboutState> about_state;
+AboutHelpers about_helpers;
+bool about_helpers_ready = false;
 ControllersView controllers_cache;
 std::string controllers_final;
 int controllers_lx = 0;
@@ -1208,14 +1227,19 @@ void apply_return_record() {
     if (system < 0 || row < 0) {
         selection_held = true;
         selected_disc = -1;
-        model.screen = Screen::Details;
-        model.back_screen = Screen::Games;
+        model.screen = Screen::Games;
+        model.back_screen = Screen::Library;
         return;
     }
     model.system_index = system;
     model.row = row;
-    model.screen = Screen::Details;
-    model.back_screen = Screen::Games;
+    model.games_row = row;
+    model.games_place = Screen::Games;
+    model.screen = Screen::Games;
+    model.back_screen = Screen::Library;
+    model.focus = Focus::Content;
+    model.list_count = games_for(tag);
+    model.games_count = model.list_count;
     selection_held = false;
 }
 
@@ -1388,6 +1412,10 @@ void stop_library() {
         controllers_thread.join();
     controllers_state.reset();
     controllers_ready = false;
+    if (about_thread.joinable())
+        about_thread.join();
+    about_state.reset();
+    about_helpers_ready = false;
     if (controller_action_state != nullptr && !controller_action_state->writing)
         controller_action_cancel.store(true);
     if (controller_action_thread.joinable())
@@ -1689,6 +1717,116 @@ void take_controllers() {
     dirty = true;
 }
 
+AboutHelpers read_about_helpers() {
+    AboutHelpers helpers;
+    auto tool_line = [](const char* tool, std::initializer_list<const char*> tokens) {
+        const std::string bin = status_tool(tool);
+        std::vector<const char*> args{bin.c_str()};
+        for (const char* token : tokens)
+            args.push_back(token);
+        args.push_back(nullptr);
+        const CommandResult result = run_bounded(args.data(), 1500, 512);
+        if (!result.started || !result.finished || result.status != 0)
+            return std::string();
+        std::string text = result.output;
+        while (!text.empty() && (text.back() == '\n' || text.back() == '\r'))
+            text.pop_back();
+        return text;
+    };
+    const std::string wifi = tool_line("zlyme-wifi", {"status"});
+    if (!wifi.empty()) {
+        helpers.ip = "not connected";
+        const auto ip_at = wifi.find("ip_address=");
+        if (ip_at != std::string::npos) {
+            const auto end = wifi.find('\n', ip_at);
+            helpers.ip = wifi.substr(ip_at + 11, end == std::string::npos ? std::string::npos : end - (ip_at + 11));
+            if (helpers.ip.empty())
+                helpers.ip = "not connected";
+        }
+    }
+    const char* bb_args[] = {"busybox", nullptr};
+    const CommandResult bb = run_bounded(bb_args, 1500, 256);
+    if (bb.started && bb.finished && !bb.output.empty()) {
+        const auto nl = bb.output.find('\n');
+        helpers.busybox = bb.output.substr(0, nl);
+    }
+    const std::string ssh = tool_line("zlyme-ssh-auth", {"status"});
+    if (ssh.find("set") == 0)
+        helpers.ssh_password = "Set";
+    else if (ssh.find("empty") == 0)
+        helpers.ssh_password = "Empty";
+    const std::string samba = tool_line("zlyme-samba-auth", {"status"});
+    if (samba.find("set") == 0)
+        helpers.samba_password = "Set";
+    else if (samba.find("default") == 0)
+        helpers.samba_password = "Default";
+    const char* sync_env = std::getenv("ZLYME_SYNCTHING_CONFIG");
+    const std::string sync_path = (sync_env != nullptr && sync_env[0] != '\0') ? sync_env
+                                                                              : "/storage/.config/syncthing/config.xml";
+    const std::string sync_bin = status_tool("zlyme-syncthing-gui");
+    const char* sync_args[] = {sync_bin.c_str(), "about", sync_path.c_str(), nullptr};
+    const CommandResult about = run_bounded(sync_args, 1500, 256);
+    if (about.started && about.finished && about.status == 0) {
+        const auto nl = about.output.find('\n');
+        if (nl != std::string::npos) {
+            helpers.sync_user = about.output.substr(0, nl);
+            helpers.sync_password = about.output.substr(nl + 1);
+            while (!helpers.sync_password.empty() &&
+                   (helpers.sync_password.back() == '\n' || helpers.sync_password.back() == '\r'))
+                helpers.sync_password.pop_back();
+        }
+    }
+    return helpers;
+}
+
+void leave_about() {
+    about_helpers_ready = false;
+    if (about_state != nullptr && about_state->done.load()) {
+        if (about_thread.joinable())
+            about_thread.join();
+        about_state.reset();
+    }
+}
+
+void take_about() {
+    if (about_state == nullptr || !about_state->done.load())
+        return;
+    if (model.screen != Screen::About) {
+        leave_about();
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lock(about_state->mu);
+        about_helpers = about_state->helpers;
+        about_helpers_ready = true;
+    }
+    if (about_thread.joinable())
+        about_thread.join();
+    about_state.reset();
+    dirty = true;
+}
+
+void request_about(StatusWorker* worker) {
+    if (about_helpers_ready)
+        return;
+    if (about_state != nullptr)
+        return;
+    if (about_thread.joinable())
+        about_thread.join();
+    auto state = std::make_shared<AboutState>();
+    about_state = state;
+    const Uint32 event_type = worker != nullptr ? worker->event_type() : 0;
+    about_thread = std::thread([state, event_type] {
+        AboutHelpers helpers = read_about_helpers();
+        {
+            std::lock_guard<std::mutex> lock(state->mu);
+            state->helpers = std::move(helpers);
+        }
+        state->done.store(true);
+        wake_shell(event_type);
+    });
+}
+
 void request_controllers(StatusWorker* worker) {
     if (controllers_ready)
         return;
@@ -1712,114 +1850,16 @@ void request_controllers(StatusWorker* worker) {
     });
 }
 
-bool parse_deadzone_pair(const std::string& text, int* left, int* right) {
-    std::string trimmed = text;
-    while (!trimmed.empty() && (trimmed.back() == '\n' || trimmed.back() == '\r'))
-        trimmed.pop_back();
-    int parsed_left = -1;
-    int parsed_right = -1;
-    char extra = 0;
-    if (std::sscanf(trimmed.c_str(), "%d %d%c", &parsed_left, &parsed_right, &extra) != 2)
-        return false;
-    if (parsed_left < 0 || parsed_left > 30 || parsed_right < 0 || parsed_right > 30)
-        return false;
-    *left = parsed_left;
-    *right = parsed_right;
-    return true;
-}
-
-bool saved_deadzone_from_show(const std::string& output, int* left, int* right) {
-    std::string line;
-    bool in_file = false;
-    bool have_left = false;
-    bool have_right = false;
-    int parsed_left = -1;
-    int parsed_right = -1;
-    auto take = [&](const std::string& row) {
-        if (row.compare(0, 19, "persistent-deadzone") == 0) {
-            in_file = true;
-            return;
-        }
-        if (!in_file)
-            return;
-        if (row == "active-deadzone-left" || row.compare(0, 7, "driver ") == 0) {
-            in_file = false;
-            return;
-        }
-        if (row.compare(0, 5, "left=") == 0 && !have_left) {
-            parsed_left = std::atoi(row.c_str() + 5);
-            have_left = row.size() > 5;
-        } else if (row.compare(0, 6, "right=") == 0 && !have_right) {
-            parsed_right = std::atoi(row.c_str() + 6);
-            have_right = row.size() > 6;
-        } else if (row != "(none)") {
-            have_left = false;
-            have_right = false;
-            in_file = false;
-        }
-    };
-    for (char ch : output) {
-        if (ch == '\n') {
-            take(line);
-            line.clear();
-        } else if (line.size() < 160) {
-            line.push_back(ch);
-        } else {
-            return false;
-        }
-    }
-    if (!line.empty())
-        take(line);
-    if (!have_left || !have_right || parsed_left < 0 || parsed_left > 30 || parsed_right < 0 ||
-        parsed_right > 30)
-        return false;
-    *left = parsed_left;
-    *right = parsed_right;
-    return true;
-}
-
 std::string run_controller_action(int row, std::atomic<bool>* cancel) {
     const std::string helper = status_tool("zlyme-gamepad-cal");
     const std::string input = status_tool("zlyme-input");
     const std::string rumble = status_tool("zlyme-gamepad-ff");
-    if (row == 1) {
+    if (row == 0) {
         const char* args[] = {helper.c_str(), "sticks", nullptr};
         const CommandResult result = run_bounded(args, 1500, 256, cancel);
         if (command_complete(result) && result.status == 0 && !result.output.empty())
             return rml_text(result.output);
         return "Stick test unavailable";
-    }
-    if (row == 3) {
-        const char* read[] = {helper.c_str(), "deadzone", nullptr};
-        const CommandResult current = run_bounded(read, 1500, 64, cancel);
-        int left = 0;
-        int right = 0;
-        if (!command_complete(current) || current.status != 0 ||
-            !parse_deadzone_pair(current.output, &left, &right))
-            return "Deadzone is unreadable";
-        left = left + 5 > 30 ? 0 : left + 5;
-        right = right + 5 > 30 ? 0 : right + 5;
-        const std::string left_text = std::to_string(left);
-        const std::string right_text = std::to_string(right);
-        const char* set[] = {helper.c_str(), "set-deadzone", left_text.c_str(), right_text.c_str(), nullptr};
-        const CommandResult written = run_bounded(set, 1500, 256, cancel);
-        const char* again[] = {helper.c_str(), "show", nullptr};
-        const CommandResult after = run_bounded(again, 1500, 1024, cancel);
-        int saved_left = -1;
-        int saved_right = -1;
-        const bool saved = command_complete(after) && after.status == 0 &&
-                           saved_deadzone_from_show(after.output, &saved_left, &saved_right) &&
-                           saved_left == left && saved_right == right;
-        const std::string want_left = "active-deadzone-left\n" + left_text;
-        const std::string want_right = "active-deadzone-right\n" + right_text;
-        const bool active = command_complete(after) && after.status == 0 &&
-                            after.output.find(want_left) != std::string::npos &&
-                            after.output.find(want_right) != std::string::npos;
-        if (saved && command_complete(written) && written.status == 0 && active)
-            return "Deadzone saved and applied";
-        if (saved)
-            return "Deadzone saved; active apply was not verified";
-        return "Deadzone was not verified";
     }
     if (row == 4) {
         const char* read[] = {rumble.c_str(), "show", nullptr};
@@ -1845,7 +1885,14 @@ std::string run_controller_action(int row, std::atomic<bool>* cancel) {
             return "Rumble saved; hardware apply was not confirmed";
         return "Rumble was not verified";
     }
-    if (row == 6) {
+    if (row == 5) {
+        const char* args[] = {rumble.c_str(), "test", nullptr};
+        const CommandResult pulsed = run_bounded(args, 1500, 128, cancel);
+        if (command_complete(pulsed) && pulsed.status == 0)
+            return "Rumble test finished";
+        return "Rumble test was not confirmed";
+    }
+    if (row == 7) {
         const char* args[] = {input.c_str(), "reclaim", nullptr};
         const CommandResult result = run_bounded(args, 3500, 128, cancel);
         const char* status[] = {input.c_str(), "status", nullptr};
@@ -1889,7 +1936,7 @@ void request_controller_action(int row, StatusWorker* worker) {
     controller_action_cancel.store(false);
     auto state = std::make_shared<ControllerActionState>();
     state->visit = controller_action_visit;
-    state->writing = row == 3 || row == 4 || row == 6;
+    state->writing = row == 4 || row == 5 || row == 7;
     controller_action_state = state;
     const Uint32 event_type = worker != nullptr ? worker->event_type() : 0;
     controller_action_thread = std::thread([state, row, event_type] {
@@ -4211,17 +4258,18 @@ void start_quick(int row, int direction) {
             }
             const bool turn_on = !enabled;
             const std::string apply = status_tool(wifi ? "zlyme-wifi" : "zlyme-bluetooth");
-            const std::string verb = wifi ? (turn_on ? "enable" : "disable") : (turn_on ? "adapter-on" : "adapter-off");
+            const std::string verb = wifi ? (turn_on ? "enable" : "disable") : (turn_on ? "enable" : "adapter-off");
             bool command_failed = false;
             if (!wifi) {
                 const char* set_args[] = {ctl.c_str(), "set", name.c_str(), turn_on ? "on" : "off", nullptr};
                 const CommandResult set = run_bounded(set_args, 1500, 32, &quick_cancel);
                 command_failed = !command_ok(set);
             }
-            // zlyme-wifi enable waits up to 5s for the interface. adapter-on
-            // waits up to 5s for hci0 and then up to 4s for BlueZ. A 1.5s
-            // kill stops those loops and can leave the saved flag ahead of
-            // the adapter. The init script itself has no fixed bound.
+            // zlyme-wifi enable waits up to 5s for the interface. Bluetooth
+            // enable starts S35btusb, then S40bluetoothd. S35btusb waits up
+            // to 5s for hci0. adapter-on then waits up to 4s for BlueZ.
+            // A 1.5s kill stops those loops and can leave the saved flag
+            // ahead of the adapter.
             const int radio_ms = wifi ? 20000 : 12000;
             if (!command_failed) {
                 const CommandResult ran =
@@ -4989,21 +5037,14 @@ bool confirm_options() {
 }
 
 std::string settings_rml() {
-    const char* names[] = {"Appearance", "About", "Storage", "Controllers",
-                           "Network", "Audio", "System", "Update",
-                           "Games", "RetroAchievements", "Recovery"};
+    const char* names[] = {"Network", "Games", "Appearance", "System", "Update", "About"};
     const char* help[] = {
-        "Theme, font and palette.",
-        "Device and installed version.",
-        "Published libraries. Format and eject stay unavailable.",
-        "Built-in pad, deadzone and rumble. Capture is not available.",
         "Saved networks, Bluetooth devices and service details. Radios stay in Quick Menu.",
-        "Output route. Volume stays in Quick Menu.",
-        "Time zone, HDMI, LED and ZRAM.",
+        "Empty systems, save notifications and RetroAchievements.",
+        "Theme, font and palette.",
+        "Display, sleep, audio, controllers, storage and advanced.",
         "Queued update. Cancel refuses a staged pending root.",
-        "Clock, haptics, timeouts and empty systems.",
-        "Account file. A token is not authentication.",
-        "Preloader status. Arm and restore stay unavailable."
+        "Installed identity. No credentials are shown."
     };
     std::vector<PresentItem> rows;
     const int last = model.window + visible_rows(Screen::Settings);
@@ -5024,14 +5065,28 @@ bool settings_action(Action action, StatusWorker* worker) {
     if (model.screen != Screen::SettingsPage)
         return false;
     const auto event_type = worker ? worker->event_type() : 0;
-    return settings_panel.input(action, [event_type] { wake_shell(event_type); });
+    if (!settings_panel.input(action, [event_type] { wake_shell(event_type); }))
+        return false;
+    const auto jump = settings_panel.take_jump();
+    if (jump == SettingsActionKind::OpenControllers) {
+        model.screen = Screen::Controllers;
+        model.row = 0;
+        model.list_count = kControllerCount;
+    } else if (jump == SettingsActionKind::OpenStorage) {
+        model.screen = Screen::Storage;
+        model.row = 0;
+        model.list_count = 0;
+    }
+    return true;
 }
 
 bool open_controller_tool(int row) {
-    if (row == 1)
+    if (row == 0)
         controller_panel.enter(ControllerTool::Sticks);
+    else if (row == 1)
+        controller_panel.enter(ControllerTool::Calibrate, false);
     else if (row == 2)
-        controller_panel.enter(ControllerTool::Calibrate);
+        controller_panel.enter(ControllerTool::Calibrate, true);
     else if (row == 3)
         controller_panel.enter(ControllerTool::Deadzone);
     else
@@ -5049,7 +5104,7 @@ bool controller_tool_action(Action action, StatusWorker* worker) {
         return false;
     if (controller_panel.done()) {
         model.screen = Screen::Controllers;
-        model.list_count = 7;
+        model.list_count = kControllerCount;
     }
     return true;
 }
@@ -5816,8 +5871,10 @@ void show_screen(Rml::ElementDocument* document) {
         if (Rml::Element* body = document->GetElementById("appearance-body"))
             body->SetInnerRML(appearance_panel->markup());
     }
-    if (Rml::Element* body = document->GetElementById("about-body"))
-        body->SetInnerRML(about_rml());
+    if (Rml::Element* body = document->GetElementById("about-body")) {
+        if (model.screen == Screen::About)
+            body->SetInnerRML(about_rml());
+    }
     if (Rml::Element* body = document->GetElementById("storage-body"))
         body->SetInnerRML(storage_rml());
     if (Rml::Element* body = document->GetElementById("controllers-body"))
@@ -5868,8 +5925,11 @@ void show_screen(Rml::ElementDocument* document) {
                                  (model.screen == Screen::Library || model.screen == Screen::Games || games_backdrop);
         const bool game_show = rom && (model.screen == Screen::Games || games_backdrop);
         if (Rml::Element* art = document->GetElementById("system-art")) {
-            art->SetAttribute("src", !background.empty() ? background : system_show ? system_path : "");
-            art->SetClass("hidden", !system_show && background.empty());
+            const std::string shown = !background.empty() ? background : system_show ? system_path : "";
+            art->SetAttribute("src", shown);
+            art->SetClass("hidden", shown.empty());
+            if (!shown.empty())
+                fit_game_art(art, shown);
         }
         if (Rml::Element* art = document->GetElementById("game-art")) {
             art->SetAttribute("src", game_show ? game_path : "");
@@ -5893,6 +5953,7 @@ void show_screen(Rml::ElementDocument* document) {
             if (Rml::Element* art = document->GetElementById("system-art")) {
                 art->SetAttribute("src", overlays_panel->preview_path());
                 art->SetClass("hidden", false);
+                fit_game_art(art, overlays_panel->preview_path());
             }
         }
     }
@@ -6021,29 +6082,31 @@ const char* screen_name() {
 }
 
 std::string controller_menu_rml() {
-    const char* names[] = {"Values", "Test sticks", "Calibrate", "Deadzone", "Rumble", "Release",
-                           "Reclaim built-in"};
+    const char* names[] = {"Test sticks", "Calibrate left", "Calibrate right", "Deadzone",
+                           "Rumble strength", "Test rumble", "Release", "Reclaim built-in", "Values"};
     const char* help[] = {
-        "Saved file and active calibration.",
         "Live left and right stick plots from the driver.",
-        "Range and center preview. Save stays unavailable.",
+        "Range, then center. Save stays unavailable.",
+        "Range, then center. Save stays unavailable.",
         "Deadzone preview. Confirm saves. Back restores.",
-        "Saved strength and a hardware test.",
+        "Saved strength. Confirm steps the saved gain.",
+        "Short motor pulse.",
         "Unavailable until reclaim can recover the shell pad.",
-        "Return the built-in pad to the shell."
+        "Return the built-in pad to the shell.",
+        "Saved file and active calibration."
     };
     std::vector<PresentItem> rows;
-    for (int i = 0; i < 7; ++i) {
+    for (int i = 0; i < kControllerCount; ++i) {
         PresentItem item;
         item.title = names[i];
-        item.detail = i == 5 ? "Unavailable" : ">";
-        item.role = i == 5 ? PresentRole::Status : PresentRole::Option;
+        item.detail = i == 6 ? "Unavailable" : ">";
+        item.role = i == 6 ? PresentRole::Status : PresentRole::Option;
         item.selected = model.row == i;
-        item.unavailable = i == 5;
-        item.action = i == 2 ? "calibration-preview" : i == 5 ? "release-blocked" : "controller";
+        item.unavailable = i == 6;
+        item.action = (i == 1 || i == 2) ? "calibration-preview" : i == 6 ? "release-blocked" : "controller";
         rows.push_back(item);
     }
-    const std::string hint = model.row >= 0 && model.row < 7 ? help[model.row] : "";
+    const std::string hint = model.row >= 0 && model.row < kControllerCount ? help[model.row] : "";
     return present_value_list(rows, hint);
 }
 
@@ -6232,13 +6295,43 @@ std::string about_rml() {
         item.role = PresentRole::Status;
         rows.push_back(item);
     };
-    status("Name", name);
-    status("Device", device);
     status("Version", version);
+    status("Hardware", name.empty() ? device : name);
+    std::string os = "Zlyme";
+    std::ifstream osrel("/etc/os-release");
+    std::string os_line;
+    while (std::getline(osrel, os_line)) {
+        if (os_line.compare(0, 12, "PRETTY_NAME=") == 0) {
+            os = os_line.substr(12);
+            if (os.size() >= 2 && os.front() == '"' && os.back() == '"')
+                os = os.substr(1, os.size() - 2);
+            break;
+        }
+    }
+    status("OS", os);
     std::ifstream kernel("/proc/sys/kernel/osrelease");
     std::string kernel_line;
     if (std::getline(kernel, kernel_line) && !kernel_line.empty())
         status("Kernel", kernel_line);
+    if (!about_helpers_ready) {
+        status("IP address", "Loading");
+        status("BusyBox", "Loading");
+        status("SSH account", "root");
+        status("SSH password", "Loading");
+        status("Samba account", "zlyme");
+        status("Samba password", "Loading");
+        status("Syncthing account", "Loading");
+        status("Syncthing password", "Loading");
+    } else {
+        status("IP address", about_helpers.ip);
+        status("BusyBox", about_helpers.busybox);
+        status("SSH account", "root");
+        status("SSH password", about_helpers.ssh_password);
+        status("Samba account", "zlyme");
+        status("Samba password", about_helpers.samba_password);
+        status("Syncthing account", about_helpers.sync_user);
+        status("Syncthing password", about_helpers.sync_password);
+    }
     return present_value_list(rows, "Installed identity. No credentials are shown.");
 }
 
@@ -6392,6 +6485,8 @@ bool script_matches(const std::string& cond) {
         const bool ready = library_ready && !library_scanning.load();
         return (ready ? "1" : "0") == value;
     }
+    if (key == "about")
+        return (about_helpers_ready ? "ready" : "loading") == value;
     if (key == "hud") {
         if (hud_kind.empty() || hud_until == 0)
             return value == "none";
@@ -7257,6 +7352,7 @@ int shell_main(int argc, char** argv) {
             take_library();
             take_playlist();
             take_controllers();
+            take_about();
             take_controller_action();
             if (appearance.pump()) {
                 const std::string next_root = appearance.theme().root().empty() ? theme_dir() : appearance.theme().root();
@@ -7279,6 +7375,8 @@ int shell_main(int argc, char** argv) {
                 }
                 dirty = true;
             }
+            if (model.screen == Screen::About)
+                request_about(&worker);
             if (model.screen == Screen::ControllerValues) {
                 if (!controllers_visit)
                     controllers_ready = false;
@@ -7459,9 +7557,19 @@ int shell_main(int argc, char** argv) {
             idle_event_type = worker.event_type();
             apply_idle_unblank();
             apply_idle_blank();
+            if (model.screen != Screen::About)
+                leave_about();
+            const bool keep_settings =
+                model.screen == Screen::SettingsPage || model.screen == Screen::Controllers ||
+                model.screen == Screen::Storage || model.screen == Screen::ControllerValues ||
+                model.screen == Screen::ControllerTool ||
+                (model.screen == Screen::Quick &&
+                 (model.quick_from == Screen::SettingsPage || model.quick_from == Screen::Controllers ||
+                  model.quick_from == Screen::Storage || model.quick_from == Screen::ControllerValues ||
+                  model.quick_from == Screen::ControllerTool));
             if (model.screen == Screen::SettingsPage)
                 settings_panel.enter(model.settings_page);
-            else if (model.screen != Screen::Quick || model.quick_from != Screen::SettingsPage)
+            else if (!keep_settings)
                 settings_panel.leave();
             if (overlays_panel != nullptr && overlays_panel->done() && model.screen != Screen::Overlays) {
                 overlays_panel = nullptr;
@@ -7624,26 +7732,31 @@ int shell_main(int argc, char** argv) {
             if (demo && (settled || library_finished || (pad_input && !browse_input && shot)) &&
                 (screenshot.empty() || shot))
                 model.quit = true;
-            std::cerr << "zlyme-ui: screen " << screen_name();
+            std::ostringstream screen_log;
+            screen_log << "zlyme-ui: screen " << screen_name();
             if (model.screen == Screen::Library || model.screen == Screen::Games) {
-                std::cerr << " rows=" << model.list_count << " row=" << model.row << " window=" << model.window;
+                screen_log << " rows=" << model.list_count << " row=" << model.row << " window=" << model.window;
                 if (frame_painted)
-                    std::cerr << " painted=" << frame_nodes;
+                    screen_log << " painted=" << frame_nodes;
                 else
-                    std::cerr << " painted=stale";
+                    screen_log << " painted=stale";
             }
             if (model.screen == Screen::Status) {
-                std::cerr << " volume=" << (model.status.volume_state == Reading::Ready
+                screen_log << " volume=" << (model.status.volume_state == Reading::Ready
                                                  ? std::to_string(model.status.volume)
                                                  : (model.status.volume_state == Reading::Missing ? "unavailable" : "pending"));
-                std::cerr << " brightness=" << (model.status.brightness_state == Reading::Ready
+                screen_log << " brightness=" << (model.status.brightness_state == Reading::Ready
                                                      ? std::to_string(model.status.brightness)
                                                      : (model.status.brightness_state == Reading::Missing ? "unavailable" : "pending"));
             }
 #ifdef ZLYME_UI_HOST_TEST
-            std::cerr << script_trace() << '\n';
+            std::cerr << screen_log.str() << script_trace() << '\n';
 #else
-            std::cerr << '\n';
+            static std::string last_screen_log;
+            if (screen_log.str() != last_screen_log) {
+                last_screen_log = screen_log.str();
+                std::cerr << last_screen_log << '\n';
+            }
 #endif
             if (!presented) {
                 presented = true;
@@ -7715,7 +7828,7 @@ int shell_main(int argc, char** argv) {
             // hide that poll, or a scan that finished without an event.
             const bool playlist_ready_wait = playlist_state != nullptr || playlist_obsolete_state != nullptr;
             const bool controllers_wait = controllers_state != nullptr || controller_action_state != nullptr ||
-                                          model.screen == Screen::ControllerTool;
+                                          about_state != nullptr || model.screen == Screen::ControllerTool;
             const bool poll = worker.event_type() == 0 || worker.busy() || library_scanning.load() ||
                               library_refresh.load() || scan_ready || playlist_ready_wait || controllers_wait ||
                               quick_expect.load() || pico_expect.load() ||

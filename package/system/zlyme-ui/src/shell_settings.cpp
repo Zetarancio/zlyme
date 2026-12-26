@@ -402,6 +402,8 @@ const char* wifi_scan_failure(const CommandResult& response) {
             return "Wi-Fi scan was refused";
         if (line[0] == "wifi-scan=request-timed-out")
             return "Wi-Fi scan timed out";
+        if (line[0] == "wifi-scan=helper-missing")
+            return "Wi-Fi scan helper is missing";
         if (line[0] == "wifi-scan=malformed")
             return "Wi-Fi scan snapshot was not usable";
     }
@@ -824,16 +826,56 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         audio_rows(result, cancel);
         break;
     case SettingsSection::System: {
+        const ShellPrefsFile loaded = load_shell_prefs_file(shell_prefs_path());
+        if (loaded.status == ShellPrefsStatus::Invalid || loaded.status == ShellPrefsStatus::Newer ||
+            loaded.status == ShellPrefsStatus::Unreadable) {
+            row(result, "Display", "Saved file could not be read");
+        } else {
+            const ShellPrefs prefs = loaded.value;
+            value_row(result, "Show clock", "Left and Right choose. A saves.", {"Off", "On"},
+                      {"clock=0", "clock=1"}, prefs.show_clock ? 1 : 0, SettingsActionKind::GamesSetFlag);
+            value_row(result, "24-hour clock", "Left and Right choose. A saves.", {"12-hour", "24-hour"},
+                      {"clock_24h=0", "clock_24h=1"}, prefs.clock_24h ? 1 : 0, SettingsActionKind::GamesSetFlag);
+            value_row(result, "Haptic feedback", "Left and Right choose. A saves.", {"Off", "On"},
+                      {"haptics=0", "haptics=1"}, prefs.haptics ? 1 : 0, SettingsActionKind::GamesSetFlag);
+            std::vector<std::string> screen_choices{"0", "30", "60", "120", "300"};
+            std::vector<std::string> screen_ids{"screen_timeout=0", "screen_timeout=30", "screen_timeout=60",
+                                                "screen_timeout=120", "screen_timeout=300"};
+            int screen_sel = prefs.screen_timeout == 30 ? 1 : prefs.screen_timeout == 60 ? 2
+                                                           : prefs.screen_timeout == 120 ? 3
+                                                           : prefs.screen_timeout == 300 ? 4
+                                                           : prefs.screen_timeout == 0   ? 0
+                                                                                         : -1;
+            if (screen_sel < 0) {
+                screen_choices.insert(screen_choices.begin(), std::to_string(prefs.screen_timeout));
+                screen_ids.insert(screen_ids.begin(), "screen_timeout=" + std::to_string(prefs.screen_timeout));
+                screen_sel = 0;
+            }
+            value_row(result, "Screen timeout", "Left and Right choose. A saves.", std::move(screen_choices),
+                      std::move(screen_ids), screen_sel, SettingsActionKind::GamesSetFlag);
+            std::vector<std::string> suspend_choices{"0", "60", "120", "300", "600"};
+            std::vector<std::string> suspend_ids{"suspend_timeout=0", "suspend_timeout=60", "suspend_timeout=120",
+                                                 "suspend_timeout=300", "suspend_timeout=600"};
+            int suspend_sel = prefs.suspend_timeout == 60 ? 1 : prefs.suspend_timeout == 120 ? 2
+                                                            : prefs.suspend_timeout == 300 ? 3
+                                                            : prefs.suspend_timeout == 600 ? 4
+                                                            : prefs.suspend_timeout == 0   ? 0
+                                                                                           : -1;
+            if (suspend_sel < 0) {
+                suspend_choices.insert(suspend_choices.begin(), std::to_string(prefs.suspend_timeout));
+                suspend_ids.insert(suspend_ids.begin(), "suspend_timeout=" + std::to_string(prefs.suspend_timeout));
+                suspend_sel = 0;
+            }
+            value_row(result, "Suspend timeout", "Stored. Lid and power still own sleep.", std::move(suspend_choices),
+                      std::move(suspend_ids), suspend_sel, SettingsActionKind::GamesSetFlag);
+        }
+        link_row(result, "Audio", "Output route. Volume stays in Quick Menu.", SettingsSection::Audio);
+        row(result, "Controllers", "Built-in pad, deadzone and rumble.", SettingsActionKind::OpenControllers);
+        row(result, "Storage", "Published libraries. Format and eject stay unavailable.",
+            SettingsActionKind::OpenStorage);
         const auto zone = timezone();
         link_row(result, "Time zone", zone.empty() ? "Current zone name unavailable" : zone,
                  SettingsSection::Timezone);
-        const auto saved = saved_logs(cancel);
-        if (saved)
-            value_row(result, "Requested boot logs", "Left and Right choose. A saves.", {"Off", "On"},
-                      {"logs=off", "logs=on"}, *saved ? 1 : 0, SettingsActionKind::SystemSetFlag);
-        else
-            row(result, "Requested boot logs", "Unavailable");
-        row(result, "Logs this boot", log_label(effective_logs(cancel)));
         const auto hdmi = one_line(command(kCtl, {"get", "hdmi"}, cancel));
         if (hdmi == "on" || hdmi == "off")
             value_row(result, "HDMI", "Left and Right choose. A saves.", {"Off", "On"},
@@ -855,6 +897,19 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
                       {"zram=off", "zram=on"}, zram == "on" ? 1 : 0, SettingsActionKind::SystemSetFlag);
         else
             row(result, "ZRAM", "Unavailable");
+        link_row(result, "Advanced", "Boot logs and recovery.", SettingsSection::Advanced);
+        break;
+    }
+    case SettingsSection::Advanced: {
+        const auto saved = saved_logs(cancel);
+        if (saved)
+            value_row(result, "Requested boot logs", "Left and Right choose. A saves.", {"Off", "On"},
+                      {"logs=off", "logs=on"}, *saved ? 1 : 0, SettingsActionKind::SystemSetFlag);
+        else
+            row(result, "Requested boot logs", "Unavailable");
+        row(result, "Logs this boot", log_label(effective_logs(cancel)));
+        link_row(result, "Recovery", "Preloader status. Arm and restore stay unavailable.",
+                 SettingsSection::Recovery);
         break;
     }
     case SettingsSection::Timezone:
@@ -887,48 +942,8 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
             break;
         }
         const ShellPrefs prefs = loaded.value;
-        value_row(result, "Show clock", "Left and Right choose. A saves.", {"Off", "On"},
-                  {"clock=0", "clock=1"}, prefs.show_clock ? 1 : 0, SettingsActionKind::GamesSetFlag);
-        value_row(result, "24-hour clock", "Left and Right choose. A saves.", {"12-hour", "24-hour"},
-                  {"clock_24h=0", "clock_24h=1"}, prefs.clock_24h ? 1 : 0, SettingsActionKind::GamesSetFlag);
-        value_row(result, "Haptic feedback", "Left and Right choose. A saves.", {"Off", "On"},
-                  {"haptics=0", "haptics=1"}, prefs.haptics ? 1 : 0, SettingsActionKind::GamesSetFlag);
         value_row(result, "Show empty systems", "Left and Right choose. A saves.", {"Hide", "Show"},
                   {"show_empty=0", "show_empty=1"}, prefs.show_empty ? 1 : 0, SettingsActionKind::GamesSetFlag);
-        {
-            std::vector<std::string> screen_choices{"0", "30", "60", "120", "300"};
-            std::vector<std::string> screen_ids{"screen_timeout=0", "screen_timeout=30", "screen_timeout=60",
-                                                "screen_timeout=120", "screen_timeout=300"};
-            int screen_sel = prefs.screen_timeout == 30 ? 1 : prefs.screen_timeout == 60 ? 2
-                                                           : prefs.screen_timeout == 120 ? 3
-                                                           : prefs.screen_timeout == 300 ? 4
-                                                           : prefs.screen_timeout == 0   ? 0
-                                                                                         : -1;
-            if (screen_sel < 0) {
-                screen_choices.insert(screen_choices.begin(), std::to_string(prefs.screen_timeout));
-                screen_ids.insert(screen_ids.begin(), "screen_timeout=" + std::to_string(prefs.screen_timeout));
-                screen_sel = 0;
-            }
-            value_row(result, "Screen timeout", "Left and Right choose. A saves.", std::move(screen_choices),
-                      std::move(screen_ids), screen_sel, SettingsActionKind::GamesSetFlag);
-        }
-        {
-            std::vector<std::string> suspend_choices{"0", "60", "120", "300", "600"};
-            std::vector<std::string> suspend_ids{"suspend_timeout=0", "suspend_timeout=60", "suspend_timeout=120",
-                                                 "suspend_timeout=300", "suspend_timeout=600"};
-            int suspend_sel = prefs.suspend_timeout == 60 ? 1 : prefs.suspend_timeout == 120 ? 2
-                                                            : prefs.suspend_timeout == 300 ? 3
-                                                            : prefs.suspend_timeout == 600 ? 4
-                                                            : prefs.suspend_timeout == 0   ? 0
-                                                                                           : -1;
-            if (suspend_sel < 0) {
-                suspend_choices.insert(suspend_choices.begin(), std::to_string(prefs.suspend_timeout));
-                suspend_ids.insert(suspend_ids.begin(), "suspend_timeout=" + std::to_string(prefs.suspend_timeout));
-                suspend_sel = 0;
-            }
-            value_row(result, "Suspend timeout", "Stored. Lid and power still own sleep.", std::move(suspend_choices),
-                      std::move(suspend_ids), suspend_sel, SettingsActionKind::GamesSetFlag);
-        }
         {
             const RaPolicy policy = read_ra_policy();
             value_row(result, "Save notification", "Left and Right choose. A saves.", {"Off", "On"},
@@ -938,7 +953,8 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
             value_row(result, "Screenshot notification", "Left and Right choose. A saves.", {"Off", "On"},
                       {"notify_shot=0", "notify_shot=1"}, policy.notify_shot ? 1 : 0, SettingsActionKind::GamesSetFlag);
         }
-        row(result, "Keep awake over USB", "Not available on this device");
+        link_row(result, "RetroAchievements", "Account file. A token is not authentication.",
+                 SettingsSection::RetroAchievements);
         break;
     }
     case SettingsSection::RetroAchievements: {
@@ -995,6 +1011,8 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
     switch (action.kind) {
     case SettingsActionKind::None:
     case SettingsActionKind::Open:
+    case SettingsActionKind::OpenControllers:
+    case SettingsActionKind::OpenStorage:
         return read_settings(section, cancel);
     case SettingsActionKind::WifiScan:
         if (section == SettingsSection::WifiNetworks) {
@@ -1231,12 +1249,14 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
         }
         break;
     case SettingsActionKind::SystemSetFlag:
-        if (section == SettingsSection::System) {
+        if (section == SettingsSection::System || section == SettingsSection::Advanced) {
             const auto eq = value.find('=');
             if (eq == std::string::npos)
                 return finish(SettingsOutcome::Failed, "System setting was not accepted");
             const auto name = value.substr(0, eq);
             const auto next = value.substr(eq + 1);
+            if (section == SettingsSection::Advanced && name != "logs")
+                return finish(SettingsOutcome::Failed, "System setting was not accepted");
             if (name != "hdmi" && name != "led" && name != "zram" && name != "logs")
                 return finish(SettingsOutcome::Failed, "System setting was not accepted");
             const auto current = one_line(command(kCtl, {"get", name}, cancel));
@@ -1282,7 +1302,7 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
         }
         break;
     case SettingsActionKind::GamesSetFlag:
-        if (section == SettingsSection::Games) {
+        if (section == SettingsSection::Games || section == SettingsSection::System) {
             const auto eq = value.find('=');
             if (eq == std::string::npos)
                 return finish(SettingsOutcome::Failed, "Game setting was not saved");

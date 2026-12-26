@@ -3,6 +3,10 @@
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/Property.h>
 
+#ifdef ZLYME_UI_HAS_SDL_IMAGE
+#include <SDL3_image/SDL_image.h>
+#endif
+
 #include <cstdint>
 #include <climits>
 #include <fcntl.h>
@@ -30,6 +34,68 @@ bool png_size(const std::string& path, int& w, int& h) {
     w = static_cast<int>(width);
     h = static_cast<int>(height);
     return true;
+}
+
+bool jpeg_size(const std::string& path, int& w, int& h) {
+    const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0)
+        return false;
+    unsigned char mag[2];
+    if (read(fd, mag, sizeof mag) != sizeof mag || mag[0] != 0xff || mag[1] != 0xd8) {
+        close(fd);
+        return false;
+    }
+    for (;;) {
+        unsigned char marker[2];
+        if (read(fd, marker, sizeof marker) != sizeof marker || marker[0] != 0xff) {
+            close(fd);
+            return false;
+        }
+        while (marker[1] == 0xff) {
+            if (read(fd, marker + 1, 1) != 1) {
+                close(fd);
+                return false;
+            }
+        }
+        const unsigned char kind = marker[1];
+        if (kind == 0xd9 || kind == 0xda) {
+            close(fd);
+            return false;
+        }
+        if (kind == 0x01 || (kind >= 0xd0 && kind <= 0xd8))
+            continue;
+        unsigned char lenb[2];
+        if (read(fd, lenb, sizeof lenb) != sizeof lenb) {
+            close(fd);
+            return false;
+        }
+        const int seglen = (lenb[0] << 8) | lenb[1];
+        if (seglen < 2) {
+            close(fd);
+            return false;
+        }
+        const bool sof = (kind >= 0xc0 && kind <= 0xc3) || (kind >= 0xc5 && kind <= 0xc7) ||
+                         (kind >= 0xc9 && kind <= 0xcb) || (kind >= 0xcd && kind <= 0xcf);
+        if (sof) {
+            unsigned char frame[5];
+            if (seglen < 7 || read(fd, frame, sizeof frame) != sizeof frame) {
+                close(fd);
+                return false;
+            }
+            const int height = (frame[1] << 8) | frame[2];
+            const int width = (frame[3] << 8) | frame[4];
+            close(fd);
+            if (width <= 0 || height <= 0 || width > 4096 || height > 4096)
+                return false;
+            w = width;
+            h = height;
+            return true;
+        }
+        if (lseek(fd, seglen - 2, SEEK_CUR) < 0) {
+            close(fd);
+            return false;
+        }
+    }
 }
 
 bool bmp_size(const std::string& path, int& w, int& h) {
@@ -62,7 +128,7 @@ bool bmp_size(const std::string& path, int& w, int& h) {
 } // namespace
 
 bool image_size(const std::string& path, int& w, int& h) {
-    return png_size(path, w, h) || bmp_size(path, w, h);
+    return png_size(path, w, h) || bmp_size(path, w, h) || jpeg_size(path, w, h);
 }
 
 namespace {
@@ -91,11 +157,27 @@ void fit_game_art(Rml::Element* art, const std::string& path) {
         return;
     for (const char* property : {"left", "top", "width", "height"})
         art->RemoveProperty(property);
-    int pane_w, pane_h, pane_x, pane_y, width, height;
+    int pane_w, pane_h, pane_x, pane_y, width = 0, height = 0;
     if (!style_px(*art, "width", pane_w) || !style_px(*art, "height", pane_h) ||
         !style_px(*art, "left", pane_x) || !style_px(*art, "top", pane_y) ||
-        !pane_w || !pane_h || !image_size(path, width, height))
+        !pane_w || !pane_h)
         return;
+    if (!image_size(path, width, height)) {
+#ifdef ZLYME_UI_HAS_SDL_IMAGE
+        SDL_Surface* surface = IMG_Load(path.c_str());
+        if (surface == nullptr || surface->w <= 0 || surface->h <= 0 ||
+            surface->w > 4096 || surface->h > 4096) {
+            if (surface != nullptr)
+                SDL_DestroySurface(surface);
+            return;
+        }
+        width = surface->w;
+        height = surface->h;
+        SDL_DestroySurface(surface);
+#else
+        return;
+#endif
+    }
     int draw_w = pane_w;
     int draw_h = height * pane_w / width;
     if (draw_h > pane_h) {

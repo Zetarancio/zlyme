@@ -8,13 +8,11 @@ namespace zlyme {
 namespace {
 SettingsSection category(int index) {
     switch (index) {
-    case 4: return SettingsSection::Network;
-    case 5: return SettingsSection::Audio;
-    case 6: return SettingsSection::System;
-    case 7: return SettingsSection::Update;
-    case 8: return SettingsSection::Games;
-    case 9: return SettingsSection::RetroAchievements;
-    default: return SettingsSection::Recovery;
+    case 0: return SettingsSection::Network;
+    case 1: return SettingsSection::Games;
+    case 3: return SettingsSection::System;
+    case 4: return SettingsSection::Update;
+    default: return SettingsSection::Network;
     }
 }
 } // namespace
@@ -40,6 +38,7 @@ void SettingsPanel::leave() {
     if (job_ && !job_->writing)
         cancel_.store(true);
     category_ = -1;
+    jump_ = SettingsActionKind::None;
     drafts_.clear();
     parents_.clear();
     ready_ = false;
@@ -92,6 +91,12 @@ bool SettingsPanel::pump(const std::function<void()>& wake) {
 void SettingsPanel::reveal() {
     row_ = std::clamp(row_, 0, std::max(0, static_cast<int>(view_.rows.size()) - 1));
     window_ = std::clamp(window_, std::max(0, row_ - 4), row_);
+}
+
+SettingsActionKind SettingsPanel::take_jump() {
+    const auto jump = jump_;
+    jump_ = SettingsActionKind::None;
+    return jump;
 }
 
 bool SettingsPanel::has_draft() const {
@@ -205,6 +210,11 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
     }
     if (view_.rows[static_cast<std::size_t>(row_)].form == SettingsForm::Status)
         return true;
+    if (selected.kind == SettingsActionKind::OpenControllers ||
+        selected.kind == SettingsActionKind::OpenStorage) {
+        jump_ = selected.kind;
+        return true;
+    }
     if (selected.kind == SettingsActionKind::Open) {
         restore_drafts(&view_, &drafts_);
         parents_.emplace_back(section_, row_);
@@ -251,6 +261,7 @@ std::string SettingsPanel::title() const {
     case SettingsSection::Syncthing: return "Syncthing";
     case SettingsSection::Audio: return "Audio";
     case SettingsSection::System: return "System";
+    case SettingsSection::Advanced: return "Advanced";
     case SettingsSection::Timezone: return "Timezone";
     case SettingsSection::Update: return "Update";
     case SettingsSection::Games: return "Games";
@@ -264,6 +275,8 @@ const char* action_id(SettingsActionKind kind) {
     switch (kind) {
     case SettingsActionKind::None: return "";
     case SettingsActionKind::Open: return "open";
+    case SettingsActionKind::OpenControllers: return "open-controllers";
+    case SettingsActionKind::OpenStorage: return "open-storage";
     case SettingsActionKind::WifiScan: return "wifi-scan";
     case SettingsActionKind::WifiReconnect: return "wifi-reconnect";
     case SettingsActionKind::WifiDisconnect: return "wifi-disconnect";

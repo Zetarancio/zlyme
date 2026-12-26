@@ -110,13 +110,13 @@ bool parse_stick_sample(const std::string& text, int* yl, int* xl, int* yr, int*
 
 ControllerPanel::~ControllerPanel() { stop(); }
 
-void ControllerPanel::enter(ControllerTool tool) {
+void ControllerPanel::enter(ControllerTool tool, bool right) {
     leave();
     if (thread_.joinable() && job_ && job_->done.load())
         reap();
     tool_ = tool;
     ++visit_;
-    right_ = false;
+    right_ = right;
     cal_step_ = 0;
     x_min_ = 255;
     x_max_ = 0;

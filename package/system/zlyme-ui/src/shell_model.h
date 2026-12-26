@@ -35,7 +35,8 @@ enum class Screen {
 };
 
 constexpr int kHomeCount = 4;
-constexpr int kSettingsCount = 11;
+constexpr int kSettingsCount = 6;
+constexpr int kControllerCount = 9;
 
 enum class Action { Up, Down, Left, Right, Confirm, Back, Menu, Search, Aux, Quit, Tick };
 
@@ -75,6 +76,9 @@ struct Model {
     Screen games_place = Screen::Library;
     int games_row = 0;
     int games_count = 0;
+    // Last Games list row, kept after Back so re-entering the same system restores it.
+    int games_list_row = 0;
+    int games_list_system = -1;
     int settings_row = 0;
     int settings_page = 0;
     int tools_row = 0;
