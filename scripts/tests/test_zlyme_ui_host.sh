@@ -2865,10 +2865,12 @@ key search
 wait screen=details options=library libraries=pref-card|pref-sd2
 key confirm
 wait screen=details options=system library=pref-card
+shell touch "$work/pref-library-pick.done"
 quit
 EOF
 ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
 	run_script pref-library-pick "$work/pref-card" "$work/pref-both-libs" "$work/pref-gen" "$work/pref-both-vol" "$work/pref-library-pick.txt" key
+[ -f "$work/pref-library-pick.done" ] || fail "library Confirm left Options before the chosen library opened"
 mkdir -p "$work/pref-card/Collections"
 cat > "$work/pref-collection.txt" << EOF
 wait screen=library ready=1

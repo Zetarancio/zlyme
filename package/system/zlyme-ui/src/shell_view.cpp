@@ -4896,8 +4896,12 @@ bool confirm_library_pick() {
 bool confirm_options() {
     if (games_nav.confirm)
         return false;
-    if (games_nav.picking_library)
-        return confirm_library_pick();
+    if (games_nav.picking_library) {
+        // confirm_options() returning true asks the shell to quit, which is the
+        // launch path. A library pick stays on Options for the chosen card.
+        confirm_library_pick();
+        return false;
+    }
     if (!scoped_pref_page() && games_nav.options_row == 2) {
         games_action(Action::Aux);
         return false;
