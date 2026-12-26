@@ -145,7 +145,7 @@ wait screen=games ready=1
 shot $stage/accelerated/games/rom-list.png
 key down
 shot $stage/accelerated/games/rom-list-scrolled.png
-key confirm
+key search
 wait screen=details
 shot $stage/accelerated/games/details.png
 key back

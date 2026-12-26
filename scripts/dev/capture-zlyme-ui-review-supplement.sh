@@ -219,7 +219,7 @@ key down
 key confirm
 wait screen=games ready=1
 key down
-key confirm
+key search
 wait screen=details
 shot $stage/accelerated/games/disc-selection.png
 quit
@@ -231,7 +231,7 @@ wait screen=library ready=1
 key down
 key confirm
 wait screen=games ready=1
-pad search
+pad aux
 wait picker=keyboard
 shot $stage/accelerated/games/search-keyboard.png
 quit

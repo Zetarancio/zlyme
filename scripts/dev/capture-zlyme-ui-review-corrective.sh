@@ -289,7 +289,7 @@ key down
 key confirm
 wait screen=games ready=1
 key down
-key confirm
+key search
 wait screen=details discs=Disc1.img|Disc2.img
 shot $stage/accelerated/disc-selection.png
 key down
@@ -304,7 +304,7 @@ wait screen=library ready=1
 key down
 key confirm
 wait screen=games ready=1
-pad search
+pad aux
 wait picker=keyboard
 key confirm
 key confirm
