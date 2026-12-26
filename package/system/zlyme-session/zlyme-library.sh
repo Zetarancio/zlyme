@@ -131,9 +131,14 @@ zlyme_bios_view() {
 	mkdir -p "$(dirname "$lock")"
 	# flock serializes publish. A rescan only bumps the generation, so
 	# it cannot remove this staging directory or the cache parent.
+	# Keep this lock on descriptor 9 and close it after the publish.
+	# The launch acknowledgement pipe is allocated above descriptor 9.
 	if command -v flock >/dev/null 2>&1; then
-		exec 9>>"$lock"
-		flock 9
+		exec 9>>"$lock" || return 1
+		if ! flock 9; then
+			exec 9>&-
+			return 1
+		fi
 	fi
 	key=$(zlyme_bios_key "$romlib")
 	id=$(zlyme_bios_id "$key")
@@ -145,12 +150,14 @@ zlyme_bios_view() {
 		export BIOS_PATH
 		if command -v flock >/dev/null 2>&1; then
 			flock -u 9
+			exec 9>&-
 		fi
 		return 0
 	fi
 	if [ ! -f "$py" ] || ! command -v python3 >/dev/null 2>&1; then
 		if command -v flock >/dev/null 2>&1; then
 			flock -u 9
+			exec 9>&-
 		fi
 		return 1
 	fi
@@ -159,6 +166,7 @@ zlyme_bios_view() {
 	stage=$(mktemp -d "$run/bios.XXXXXX") || {
 		if command -v flock >/dev/null 2>&1; then
 			flock -u 9
+			exec 9>&-
 		fi
 		return 1
 	}
@@ -173,6 +181,7 @@ zlyme_bios_view() {
 		rm -rf "$stage"
 		if command -v flock >/dev/null 2>&1; then
 			flock -u 9
+			exec 9>&-
 		fi
 		return 1
 	}
@@ -180,6 +189,7 @@ zlyme_bios_view() {
 		rm -rf "$stage"
 		if command -v flock >/dev/null 2>&1; then
 			flock -u 9
+			exec 9>&-
 		fi
 		return 1
 	}
@@ -188,6 +198,7 @@ zlyme_bios_view() {
 		rm -rf "$stage"
 		if command -v flock >/dev/null 2>&1; then
 			flock -u 9
+			exec 9>&-
 		fi
 		return 1
 	}
@@ -197,6 +208,7 @@ zlyme_bios_view() {
 	export BIOS_PATH
 	if command -v flock >/dev/null 2>&1; then
 		flock -u 9
+		exec 9>&-
 	fi
 }
 

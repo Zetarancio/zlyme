@@ -16,6 +16,8 @@
 zlyme_exec_ack_drop() {
 	[ -n "${ZLYME_EXEC_ACK_FD:-}" ] || return 0
 	# The shell is still this script. Reaching EXIT means retroarch was not exec'd.
+	# Write only to the inherited acknowledgement pipe.
+	[ -p "/proc/self/fd/$ZLYME_EXEC_ACK_FD" ] || return 0
 	printf W >&"$ZLYME_EXEC_ACK_FD" 2>/dev/null || true
 }
 trap zlyme_exec_ack_drop EXIT

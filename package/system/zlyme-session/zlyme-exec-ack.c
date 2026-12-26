@@ -15,6 +15,7 @@
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 static int write_all(int fd, const char *buf, size_t len)
@@ -103,10 +104,16 @@ int main(int argc, char **argv)
 	}
 	if (fd >= 0) {
 		int flags = fcntl(fd, F_GETFD);
+		int mode = fcntl(fd, F_GETFL);
+		struct stat st;
 		char line[PATH_MAX + 2];
 		int accounted = 0;
 
-		if (flags >= 0 && resolve_target(argv[1], path, sizeof path) == 0) {
+		if (flags < 0 || mode < 0 || fstat(fd, &st) != 0 || !S_ISFIFO(st.st_mode) ||
+		    (mode & O_ACCMODE) == O_RDONLY) {
+			close(fd);
+			fd = -1;
+		} else if (resolve_target(argv[1], path, sizeof path) == 0) {
 			memcpy(line, path, strlen(path));
 			line[strlen(path)] = '\n';
 			if (write_all(fd, line, strlen(path) + 1) == 0 &&

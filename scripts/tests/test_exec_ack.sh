@@ -111,6 +111,66 @@ run_spawn started "$work/bin/zlyme-exec-ack" "$work/bin/emu-ok"
 grep -F 'attempt=dddddddddddddddddddddddddddddddd' "$work/confirmed" >/dev/null || fail "the confirmed receipt is not the attempt"
 [ ! -e "$work/pending" ] || fail "the pending file survived confirmation"
 
+cat > "$work/show-ackfd.sh" << EOF
+#!/bin/sh
+printf '%s\n' "\$ZLYME_EXEC_ACK_FD" > "$work/ackfd"
+exec 9>>"$work/bios.lock"
+exec "$work/bin/zlyme-exec-ack" "$work/bin/emu-ok"
+EOF
+chmod 0755 "$work/show-ackfd.sh"
+rm -f "$work/confirmed" "$work/ackfd" "$work/bios.lock"
+pending 33333333333333333333333333333333 uuid-a "Roms/GB/Alpha.gb"
+run_spawn lowfd "$work/show-ackfd.sh"
+[ "$spawn_rc" -eq 0 ] || fail "a BIOS-lock redirect blocked the emulator ($spawn_rc)"
+[ -f "$work/confirmed" ] || fail "opening fd 9 for the BIOS lock lost the acknowledgement"
+ackfd=$(cat "$work/ackfd")
+[ "$ackfd" -ge 10 ] || fail "the acknowledgement pipe stayed on a launch-script descriptor ($ackfd)"
+[ ! -s "$work/bios.lock" ] || fail "the acknowledgement path was written into the BIOS lock"
+
+printf 'keep-regular\n' > "$work/regular"
+rm -f "$work/confirmed" "$work/mark"
+pending 44444444444444444444444444444444 uuid-a "Roms/GB/Alpha.gb"
+ZLYME_EXEC_ACK_FD=9
+export ZLYME_EXEC_ACK_FD
+exec 9>>"$work/regular"
+EMU_MARK="$work/mark" "$work/bin/zlyme-exec-ack" "$work/bin/emu-ok" || true
+exec 9>&-
+unset ZLYME_EXEC_ACK_FD
+[ -f "$work/mark" ] || fail "a regular acknowledgement descriptor blocked the emulator"
+grep -F keep-regular "$work/regular" >/dev/null || fail "the regular file lost its original bytes"
+if grep -F "$work/bin/emu-ok" "$work/regular" >/dev/null; then
+	fail "the acknowledgement helper wrote its path into a regular file"
+fi
+
+# Occupied descriptors above 9 must stay intact. The acknowledgement pipe
+# takes another free descriptor.
+exec 10>>"$work/fd10"
+exec 11>>"$work/fd11"
+rm -f "$work/confirmed" "$work/ackfd"
+pending 55555555555555555555555555555555 uuid-a "Roms/GB/Alpha.gb"
+run_spawn occupied "$work/show-ackfd.sh"
+exec 10>&-
+exec 11>&-
+[ "$spawn_rc" -eq 0 ] || fail "occupied descriptors blocked the emulator ($spawn_rc)"
+[ -f "$work/confirmed" ] || fail "occupied descriptors lost the acknowledgement"
+ackfd=$(cat "$work/ackfd")
+[ "$ackfd" -ge 12 ] || fail "the acknowledgement pipe reused an occupied descriptor ($ackfd)"
+
+# If no descriptor above 9 is available, accounting is disabled and the
+# emulator still starts.
+rm -f "$work/confirmed" "$work/mark"
+pending 66666666666666666666666666666666 uuid-a "Roms/GB/Alpha.gb"
+limit_rc=0
+(
+	ulimit -n 10
+	EMU_MARK="$work/mark" ZLYME_EXEC_ACK=1 ZLYME_EXEC_PENDING="$work/pending" \
+		ZLYME_EXEC_CONFIRMED="$work/confirmed" \
+		"$work/zlyme-pak-spawn" "$work/leader" "$work/bin/zlyme-exec-ack" "$work/bin/emu-ok"
+) || limit_rc=$?
+[ "$limit_rc" -eq 0 ] || fail "descriptor exhaustion blocked the emulator ($limit_rc)"
+[ -f "$work/mark" ] || fail "the emulator did not run after acknowledgement allocation failed"
+[ ! -e "$work/confirmed" ] || fail "a launch without an acknowledgement descriptor was confirmed"
+
 rm -f "$work/confirmed"
 pending eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee uuid-a "Roms/GB/Alpha.gb"
 run_spawn crashed "$work/bin/zlyme-exec-ack" "$work/bin/emu-abort"

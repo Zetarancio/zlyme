@@ -786,10 +786,32 @@ int main(int argc, char **argv)
 			close(exec_pipe[0]);
 		if (exec_pipe[1] >= 0) {
 			char spec[16];
+			int ack_fd = -1;
+			int flags;
 
-			fcntl(exec_pipe[1], F_SETFD, 0);
-			snprintf(spec, sizeof spec, "%d", exec_pipe[1]);
-			setenv("ZLYME_EXEC_ACK_FD", spec, 1);
+			/* Descriptors 0-9 are the ordinary shell redirection range.
+			 * BIOS publish locks descriptor 9. Allocate a free descriptor
+			 * above that range. Accounting failure must not block exec. */
+			ack_fd = fcntl(exec_pipe[1], F_DUPFD, 10);
+			close(exec_pipe[1]);
+			exec_pipe[1] = -1;
+			if (ack_fd >= 0) {
+				flags = fcntl(ack_fd, F_GETFD);
+				if (flags < 0 ||
+				    fcntl(ack_fd, F_SETFD, flags & ~FD_CLOEXEC) != 0) {
+					close(ack_fd);
+					ack_fd = -1;
+				}
+			}
+			if (ack_fd >= 0) {
+				snprintf(spec, sizeof spec, "%d", ack_fd);
+				if (setenv("ZLYME_EXEC_ACK_FD", spec, 1) != 0) {
+					close(ack_fd);
+					unsetenv("ZLYME_EXEC_ACK_FD");
+				}
+			} else {
+				unsetenv("ZLYME_EXEC_ACK_FD");
+			}
 		}
 		execvp(argv[2], &argv[2]);
 		_exit(127);

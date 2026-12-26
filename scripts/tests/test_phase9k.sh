@@ -28,7 +28,13 @@ sum_before=$(find "$main/Bios" "$sd2/Bios" "$usb/Bios" -type f -exec sha256sum {
 export ZLYME_LIBRARIES_FILE=$td/libs
 export ZLYME_RUN_DIR=$td/run
 export ZLYME_BIOS_PY=$ROOT/board/my355/fsoverlay/usr/share/zlyme/bios-union.py
+printf 'keep-fd10\n' > "$td/fd10-marker"
+exec 10>>"$td/fd10-marker"
 zlyme_library_for "$sd2/Roms/Game Boy (GB)/game.gb"
+test "$(readlink /proc/self/fd/10)" = "$td/fd10-marker"
+test ! -e /proc/self/fd/9
+grep -F keep-fd10 "$td/fd10-marker" >/dev/null
+exec 10>&-
 test "${ZLYME_BIOS_SCANS:-0}" = 1
 zlyme_library_for "$sd2/Roms/Game Boy (GB)/game.gb"
 test "${ZLYME_RESOLVE_COUNT:-0}" = 1
