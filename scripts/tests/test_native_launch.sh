@@ -123,6 +123,9 @@ printf 'token=%s\nexe=%s\nrom=%s\nvolume=uuid-a\ngeneration=3\nlibrary=%s\nrelat
 	"$token" "$exe" "$rom" "$work/card" > "$work/meta"
 native_launch_ok "$token" "$work/meta" "$exe" "$rom" || fail "a supported governor was rejected"
 [ "${ZLYME_GOVERNOR:-}" = play ] || fail "the selected governor was not exported"
+write_meta uuid-a 3 -
+native_launch_ok "$token" "$work/meta" "$exe" "$rom" || fail "a launch without a governor was rejected"
+[ -z "${ZLYME_GOVERNOR:-}" ] || fail "a previous governor survived a launch that did not select one (${ZLYME_GOVERNOR:-})"
 printf 'token=%s\nexe=%s\nrom=%s\nvolume=uuid-a\ngeneration=3\nlibrary=%s\nrelative=Roms/GB/game.gb\nemulator=-\ngovernor=turbo\n' \
 	"$token" "$exe" "$rom" "$work/card" > "$work/meta"
 if native_launch_ok "$token" "$work/meta" "$exe" "$rom"; then
