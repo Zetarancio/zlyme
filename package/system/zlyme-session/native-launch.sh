@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # Companion check for a native ZLYME1 launch. NextUI does not write
 # the companion file and is not passed through these functions.
 # A failed check does not start a pak, create a save, or choose another

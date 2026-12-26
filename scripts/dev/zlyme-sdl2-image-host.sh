@@ -2,6 +2,9 @@
 # persistent cache built from the local Buildroot extract. Do not use an
 # accidental /tmp prefix.
 # shellcheck shell=sh
+# The caller reads ZLYME_SDL2_IMAGE_INC, ZLYME_SDL2_IMAGE_LIBS and
+# ZLYME_SDL2_IMAGE_LIBDIR after this function returns.
+# shellcheck disable=SC2034
 
 zlyme_sdl2_image_host_prepare() {
 	_root=$1
