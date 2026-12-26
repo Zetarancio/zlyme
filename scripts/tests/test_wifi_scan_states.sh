@@ -97,6 +97,18 @@ printf '%s\n' "$out" | grep -qx 'wifi-scan=request-refused' || fail "refused sca
 out=$(run "$work/sys" scan-timeout 0) && fail "a timed-out scan was reported as a snapshot"
 printf '%s\n' "$out" | grep -qx 'wifi-scan=request-timed-out' || fail "timed-out scan was not classified ($out)"
 
+mkdir -p "$work/no-timeout"
+for cmd in sh sed awk grep sleep cat mkdir rm mv chmod tr wc head tail cut sort uniq \
+	basename dirname mktemp od expr test [ printf kill; do
+	src=$(command -v "$cmd") || continue
+	ln -sf "$src" "$work/no-timeout/$cmd"
+done
+ln -sf "$work/bin/wpa_cli" "$work/no-timeout/wpa_cli"
+out=$(PATH="$work/no-timeout" IFACE=wlan0 ZLYME_WIFI_SCAN_WAIT=0 \
+	ZLYME_WIFI_SYS="$work/sys" ZLYME_WPA_MODE=ok ZLYME_WIFI_ACTIVE=0 \
+	/bin/sh "$WIFI" scan-details) && fail "a missing timeout applet was reported as a snapshot"
+printf '%s\n' "$out" | grep -qx 'wifi-scan=helper-missing' || fail "missing timeout was not classified ($out)"
+
 out=$(run "$work/sys" malformed 0) && fail "a malformed snapshot was accepted"
 printf '%s\n' "$out" | grep -qx 'wifi-scan=malformed' || fail "malformed snapshot was not classified ($out)"
 

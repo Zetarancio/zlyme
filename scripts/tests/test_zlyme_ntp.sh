@@ -379,6 +379,9 @@ grep -q '/etc/init.d/S49ntp kick' "$ROOT/board/my355/fsoverlay/etc/init.d/S30wif
 grep -q '/etc/init.d/S49ntp reopen' "$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-radios" \
 	|| fail "resume does not reopen ntp"
 grep -q 'CONFIG_NTPD=y' "$ROOT/board/my355/busybox.fragment" || fail "ntpd fragment"
+grep -q 'CONFIG_TIMEOUT=y' "$ROOT/board/my355/busybox.fragment" || fail "timeout fragment"
+grep -q 'CONFIG_STAT=y' "$ROOT/board/my355/busybox.fragment" || fail "stat fragment"
+grep -q 'CONFIG_FEATURE_STAT_FORMAT=y' "$ROOT/board/my355/busybox.fragment" || fail "stat format fragment"
 grep -q 'CONFIG_FEATURE_NTPD_SERVER is not set' "$ROOT/board/my355/busybox.fragment" \
 	|| fail "ntpd server mode"
 grep -q 'busybox.fragment' "$ROOT/configs/zlyme_my355_defconfig" || fail "product defconfig"

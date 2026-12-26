@@ -35,6 +35,9 @@ cli() {
 }
 
 bounded_cli() {
+	if ! command -v timeout >/dev/null 2>&1; then
+		return 127
+	fi
 	timeout 1 wpa_cli -p "$SOCK" -i "$IFACE" "$@" 2>/dev/null
 }
 
@@ -107,9 +110,13 @@ do_scan_details() {
 		*) _reason=service-unavailable ;;
 	esac
 	if [ -z "$_reason" ]; then
-		_reply=$(bounded_cli scan) || _reason=request-timed-out
-		if [ -z "$_reason" ] && [ "$_reply" != OK ]; then
-			_reason=request-refused
+		if ! command -v timeout >/dev/null 2>&1; then
+			_reason=helper-missing
+		else
+			_reply=$(bounded_cli scan) || _reason=request-timed-out
+			if [ -z "$_reason" ] && [ "$_reply" != OK ]; then
+				_reason=request-refused
+			fi
 		fi
 	fi
 	if [ -z "$_reason" ]; then
@@ -523,6 +530,7 @@ wifi_active() {
 
 apply_country_runtime() {
 	code=$1
+	command -v timeout >/dev/null 2>&1 || return 1
 	timeout 1 iw reg set "$code" || return 1
 	cli_ok reconfigure
 }

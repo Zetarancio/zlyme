@@ -317,4 +317,16 @@ then
 fi
 check_artbook "$tmp/artbook"
 
+# Host PATH applets must not hide a packed image that omitted timeout or
+# stat. The packed BusyBox is AArch64, so this check reads the archive
+# listing rather than executing the target binary.
+"$host/bin/unsquashfs" -lc "$image" > "$tmp/busybox-listing.txt"
+# BusyBox installs stat in /bin, and timeout and flock in /usr/bin.
+for applet in bin/busybox bin/stat usr/bin/timeout usr/bin/flock; do
+	if ! grep -qx "squashfs-root/$applet" "$tmp/busybox-listing.txt"; then
+		echo "input-rootfs: packed image is missing $applet" >&2
+		exit 1
+	fi
+done
+
 echo "input-rootfs: packed application input path verified"

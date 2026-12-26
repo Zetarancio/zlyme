@@ -61,8 +61,12 @@ install_shared() {
 	printf '%s\n' 'session-lock' > "$tree/usr/sbin/zlyme-session"
 	ln -s zlyme-session "$tree/usr/sbin/nextui-session"
 	printf '%s\n' 'ppsspp-kms' > "$tree/usr/bin/PPSSPPSDL"
-	mkdir -p "$tree/usr/share/nextui"
+	mkdir -p "$tree/usr/share/nextui" "$tree/bin" "$tree/usr/bin"
 	cp -a "$art" "$tree/usr/share/nextui/artbook"
+	printf '%s\n' 'busybox' > "$tree/bin/busybox"
+	ln -s ../../bin/busybox "$tree/usr/bin/timeout"
+	ln -s busybox "$tree/bin/stat"
+	ln -s ../../bin/busybox "$tree/usr/bin/flock"
 }
 
 pack() {
@@ -93,6 +97,36 @@ run_check "$work/product-tree" "$work/product.squashfs" \
 	|| fail "the product fixture was rejected"
 run_check "$work/native-tree" "$work/native.squashfs" \
 	|| fail "the native fixture was rejected"
+
+rm -f "$work/product-tree/usr/bin/timeout"
+pack "$work/product-tree" "$work/product-noapplets.squashfs"
+if TARGET_DIR=$work/product-tree HOST_DIR=$host "$check" "$work/product-noapplets.squashfs" \
+	>"$work/noapplets.out" 2>"$work/noapplets.err"
+then
+	fail "a packed image without timeout was accepted"
+fi
+grep -q 'usr/bin/timeout' "$work/noapplets.err" || fail "the missing timeout applet was not named"
+rm -f "$work/product-tree/bin/stat" "$work/product-tree/usr/bin/flock"
+ln -s ../../bin/busybox "$work/product-tree/usr/bin/timeout"
+pack "$work/product-tree" "$work/product-nostat.squashfs"
+if TARGET_DIR=$work/product-tree HOST_DIR=$host "$check" "$work/product-nostat.squashfs" \
+	>"$work/nostat.out" 2>"$work/nostat.err"
+then
+	fail "a packed image without stat was accepted"
+fi
+grep -q 'bin/stat' "$work/nostat.err" || fail "the missing stat applet was not named"
+ln -s busybox "$work/product-tree/bin/stat"
+pack "$work/product-tree" "$work/product-noflock.squashfs"
+if TARGET_DIR=$work/product-tree HOST_DIR=$host "$check" "$work/product-noflock.squashfs" \
+	>"$work/noflock.out" 2>"$work/noflock.err"
+then
+	fail "a packed image without flock was accepted"
+fi
+grep -q 'usr/bin/flock' "$work/noflock.err" || fail "the missing flock applet was not named"
+ln -s ../../bin/busybox "$work/product-tree/usr/bin/flock"
+pack "$work/product-tree" "$work/product.squashfs"
+run_check "$work/product-tree" "$work/product.squashfs" \
+	|| fail "the restored product applets were rejected"
 
 printf '%s\n' 'name=zlyme-ui' '' > "$work/native-tree/usr/share/zlyme/frontend"
 pack "$work/native-tree" "$work/native-blank.squashfs"
