@@ -31,12 +31,16 @@ do
 	[ -f "$cand/player.c" ] && src=$cand && break
 done
 [ -n "$src" ] || fail "music-player sources are not in a local build tree"
+# shellcheck disable=SC1091
+. "$ROOT/scripts/dev/zlyme-sdl2-image-host.sh"
+zlyme_sdl2_image_host_prepare "$ROOT" || fail "host SDL2_image is unavailable"
+# shellcheck disable=SC2086
 cc -O2 -std=gnu99 -Wall -Wno-unused-parameter \
 	-I"$src" -I"$src/audio" -I"$src/include" \
 	-I"$src/include/libogg/include" -I"$src/include/libopus/include" \
 	-I"$src/include/opusfile/include" \
 	-I"$ROOT/package/system/music-player/zlyme_shim" \
-	-I"$ROOT/scripts/tests/sdl2_image_stub" \
+	-I"$ZLYME_SDL2_IMAGE_INC" \
 	-I"$ROOT/scripts/tests/sdl2_ttf_stub" \
 	$(pkg-config --cflags sdl2 samplerate) \
 	-o "$work/zlyme-music" \
@@ -46,7 +50,9 @@ cc -O2 -std=gnu99 -Wall -Wno-unused-parameter \
 	"$src/include/libogg/src/bitwise.c" "$src/include/libogg/src/framing.c" \
 	"$src/include/opusfile/src/info.c" "$src/include/opusfile/src/internal.c" \
 	"$src/include/opusfile/src/opusfile.c" "$src/include/opusfile/src/stream.c" \
-	$(pkg-config --libs sdl2 samplerate opus) -lfdk-aac -lm -lpthread
+	$(pkg-config --libs sdl2 samplerate opus) $ZLYME_SDL2_IMAGE_LIBS -lfdk-aac -lm -lpthread
+LD_LIBRARY_PATH="$ZLYME_SDL2_IMAGE_LIBDIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export LD_LIBRARY_PATH
 
 mkdir -p "$work/bin" "$work/card/Roms/Game Boy (GB)" "$work/card/Roms/Sony PlayStation (PS)" \
 	"$work/card/Collections" "$work/music/Album" "$work/podcasts/Show"
