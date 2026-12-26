@@ -35,19 +35,16 @@ adapter_set() {
 		>/dev/null 2>&1
 }
 
-wait_hci() {
-	i=0
-	while [ ! -d /sys/class/bluetooth/hci0 ] && [ "$i" -lt 50 ]; do
-		sleep 0.1
-		i=$((i + 1))
-	done
-	[ -d /sys/class/bluetooth/hci0 ]
-}
-
 do_adapter_on() {
-	wait_hci || return 0
+	hci=${ZLYME_BT_HCI:-/sys/class/bluetooth/hci0}
+	# Hardware bring-up and BlueZ startup belong to enable. This verb
+	# only configures an adapter that is already present. S35btusb
+	# already waited for hci0.
+	[ -d "$hci" ] || return 1
+	command -v dbus-send >/dev/null 2>&1 || return 1
 	# bluetoothd may not have exported Adapter1 yet.
 	i=0
+	pairable=0
 	while [ "$i" -lt 20 ]; do
 		adapter_set Powered true
 		adapter_set Pairable true
@@ -56,14 +53,64 @@ do_adapter_on() {
 		powered=$(dbus-send --system --print-reply --dest=org.bluez "$HCI" \
 			org.freedesktop.DBus.Properties.Get \
 			string:org.bluez.Adapter1 string:Pairable 2>/dev/null) || true
-		echo "$powered" | grep -q 'boolean true' && break
+		if echo "$powered" | grep -q 'boolean true'; then
+			pairable=1
+			break
+		fi
 		sleep 0.2
 	done
-	command -v dbus-send >/dev/null 2>&1 || return 0
+	[ "$pairable" = 1 ] || return 1
 	dbus-send --system --print-reply --dest=org.bluez "$HCI" \
 		org.freedesktop.DBus.Properties.Set \
 		string:org.bluez.Adapter1 string:Alias \
 		variant:string:"Miyoo Flip" >/dev/null 2>&1 || true
+}
+
+do_enable() {
+	hci=${ZLYME_BT_HCI:-/sys/class/bluetooth/hci0}
+	s35=${ZLYME_BT_S35:-/etc/init.d/S35btusb}
+	s40=${ZLYME_BT_S40:-/etc/init.d/S40bluetoothd}
+	lock=${ZLYME_BT_LOCK:-/run/zlyme/bluetooth-enable.lock}
+	mkdir -p "$(dirname "$lock")" 2>/dev/null || true
+	if command -v flock >/dev/null 2>&1; then
+		exec 7>>"$lock" || return 1
+		flock 7 || {
+			exec 7>&-
+			return 1
+		}
+	fi
+	# One transaction: hardware, BlueZ, then adapter configuration.
+	# adapter-on must not restart these scripts.
+	# BusyBox start-stop-daemon does not close every inherited descriptor.
+	# Keep the enable lock in this process only.
+	if [ -x "$s35" ]; then
+		"$s35" start 7>&- || {
+			command -v flock >/dev/null 2>&1 && flock -u 7
+			command -v flock >/dev/null 2>&1 && exec 7>&-
+			return 1
+		}
+	fi
+	if [ ! -d "$hci" ]; then
+		command -v flock >/dev/null 2>&1 && flock -u 7
+		command -v flock >/dev/null 2>&1 && exec 7>&-
+		return 1
+	fi
+	if [ -x "$s40" ]; then
+		"$s40" start 7>&- || {
+			command -v flock >/dev/null 2>&1 && flock -u 7
+			command -v flock >/dev/null 2>&1 && exec 7>&-
+			return 1
+		}
+	else
+		do_adapter_on || {
+			command -v flock >/dev/null 2>&1 && flock -u 7
+			command -v flock >/dev/null 2>&1 && exec 7>&-
+			return 1
+		}
+	fi
+	command -v flock >/dev/null 2>&1 && flock -u 7
+	command -v flock >/dev/null 2>&1 && exec 7>&-
+	return 0
 }
 
 do_adapter_off() {
@@ -410,6 +457,7 @@ case "${1:-}" in
 	restore) do_restore ;;
 	adapter-on) do_adapter_on ;;
 	adapter-off) do_adapter_off ;;
+	enable) do_enable ;;
 	agent) do_agent ;;
 	agent-stop) do_agent_stop ;;
 	status) do_status ;;
@@ -430,7 +478,7 @@ case "${1:-}" in
 		do_disconnect_device "$2"
 		;;
 	*)
-		echo "usage: $0 {save|restore|adapter-on|adapter-off|agent|agent-stop|status|paired|scan|devices|pair|connect|disconnect}" >&2
+		echo "usage: $0 {save|restore|enable|adapter-on|adapter-off|agent|agent-stop|status|paired|scan|devices|pair|connect|disconnect}" >&2
 		exit 1
 		;;
 esac

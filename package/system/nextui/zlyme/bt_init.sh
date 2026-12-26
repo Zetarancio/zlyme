@@ -6,9 +6,7 @@
 
 start_bt() {
 	zlyme-ctl set bluetooth on >/dev/null 2>&1 || true
-	[ -x /etc/init.d/S35btusb ] && /etc/init.d/S35btusb start
-	[ -x /etc/init.d/S40bluetoothd ] && /etc/init.d/S40bluetoothd start
-	[ -x /usr/sbin/zlyme-bluetooth ] && /usr/sbin/zlyme-bluetooth adapter-on
+	[ -x /usr/sbin/zlyme-bluetooth ] && /usr/sbin/zlyme-bluetooth enable
 	[ -x /usr/sbin/zlyme-bluetooth ] && /usr/sbin/zlyme-bluetooth agent
 }
 
