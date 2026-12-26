@@ -228,7 +228,9 @@ void request_controller_action(int row, StatusWorker* worker);
 void take_controller_action();
 void wake_shell(std::uint32_t event_type);
 bool games_action(Action action);
+#ifdef ZLYME_UI_HOST_TEST
 std::string script_trace();
+#endif
 void paint_game_picker(Rml::ElementDocument* document);
 void restore_search_context();
 int saved_number(const std::string& text);
@@ -3280,6 +3282,7 @@ std::string library_choice_label(const std::vector<std::string>& choices, size_t
     return same > 1 ? path : base;
 }
 
+#ifdef ZLYME_UI_HOST_TEST
 std::string library_choice_list() {
     std::string joined;
     for (size_t i = 0; i < games_nav.library_choices.size(); ++i) {
@@ -3289,6 +3292,7 @@ std::string library_choice_list() {
     }
     return joined;
 }
+#endif
 
 std::string detail_rml() {
     std::lock_guard<std::mutex> lock(library_mu);
