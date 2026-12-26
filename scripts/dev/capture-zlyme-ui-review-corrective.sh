@@ -23,14 +23,10 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 sh "$ROOT/scripts/dev/build-zlyme-ui-host.sh" --host-test "$work/zlyme-ui"
 
-src=""
-for cand in \
-	"$ROOT/output-coexist/build/music-player-1.17.0/src" \
-	"$ROOT/output/build/music-player-1.17.0/src"
-do
-	[ -f "$cand/player.c" ] && src=$cand && break
-done
-[ -n "$src" ] || fail "music-player sources are not in a local build tree"
+# shellcheck disable=SC1091
+. "$ROOT/scripts/dev/zlyme-music-host-src.sh"
+src=$work/music-src
+zlyme_music_host_src "$ROOT" "$src" || fail "music-player sources are not in a local build tree"
 # shellcheck disable=SC1091
 . "$ROOT/scripts/dev/zlyme-sdl2-image-host.sh"
 zlyme_sdl2_image_host_prepare "$ROOT" || fail "host SDL2_image is unavailable"
@@ -63,16 +59,33 @@ printf 'Disc1.img\nDisc2.img\n' > "$work/card/Roms/Sony PlayStation (PS)/List.m3
 printf '%s\n' "$work/card" > "$work/libs"
 printf '1\n' > "$work/gen"
 printf '%s\tuuid-review\n' "$work/card" > "$work/vol"
-python3 - "$work/music/Album/Track.wav" "$work/podcasts/Show/Episode.wav" << 'PY'
-import struct, sys
+python3 - "$work/cover-a.png" "$work/cover-b.png" "$work/music/Album/03-plain.wav" "$work/podcasts/Show/Episode.wav" << 'PY'
+import struct, sys, zlib
+from pathlib import Path
+def chunk(kind, data):
+    return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data) & 0xffffffff)
+def png(path, rgb):
+    raw = b''.join(b'\x00' + bytes(rgb) * 32 for _ in range(32))
+    data = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 32, 32, 8, 2, 0, 0, 0))
+    data += chunk(b'IDAT', zlib.compress(raw, 9)) + chunk(b'IEND', b'')
+    Path(path).write_bytes(data)
 def wav(path):
     rate = 8000
     data = b"\x00\x00" * (rate * 8)
     hdr = struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 36 + len(data), b"WAVE", b"fmt ", 16, 1, 1, rate, rate * 2, 2, 16, b"data", len(data))
     open(path, "wb").write(hdr + data)
-for path in sys.argv[1:]:
-    wav(path)
+png(sys.argv[1], (250, 124, 8))
+png(sys.argv[2], (32, 96, 200))
+wav(sys.argv[3])
+wav(sys.argv[4])
 PY
+command -v ffmpeg >/dev/null 2>&1 || fail "ffmpeg is required for Music artwork captures"
+ffmpeg -nostdin -hide_banner -loglevel error -f lavfi -i sine=f=440:d=4 -i "$work/cover-a.png" \
+	-map 0:a -map 1:v -c:a libmp3lame -c:v png -id3v2_version 3 -disposition:v attached_pic \
+	"$work/music/Album/01-cover-a.mp3" || fail "could not write the first covered track"
+ffmpeg -nostdin -hide_banner -loglevel error -f lavfi -i sine=f=550:d=4 -i "$work/cover-b.png" \
+	-map 0:a -map 1:v -c:a libmp3lame -c:v png -id3v2_version 3 -disposition:v attached_pic \
+	"$work/music/Album/02-cover-b.mp3" || fail "could not write the second covered track"
 
 cat > "$work/bin/zlyme-audio" << 'EOF'
 #!/bin/sh
@@ -296,10 +309,16 @@ key confirm
 wait screen=games ready=1
 key down
 key search
-wait screen=details discs=Disc1.img|Disc2.img
+wait screen=details discs=Disc1.img|Disc2.img options=rom
 shot $stage/accelerated/disc-selection.png
 key down
-wait screen=details discs=Disc1.img|Disc2.img
+key down
+key down
+key down
+key down
+key down
+key right
+wait screen=details disc=Disc1.img
 shot $stage/accelerated/disc-selected.png
 quit
 EOF
@@ -464,13 +483,22 @@ key down
 key down
 key down
 key confirm
-wait screen=music music=library
+wait screen=music music=library musicplace=Music
 shot $stage/accelerated/music-root.png
+key confirm
+wait screen=music music=folder musicfolder=Album musicplace=Music / Album
 shot $stage/accelerated/music-folder-selected.png
+key confirm
+wait music=playing musicart=art-1.png musictimeok=1
+shot $stage/accelerated/music-playing.png
 key down
 key confirm
-wait music=playing
-shot $stage/accelerated/music-playing.png
+wait music=playing musicart=art-2.png
+shot $stage/accelerated/music-cover-b.png
+key down
+key confirm
+wait music=playing musicart=absent
+shot $stage/accelerated/music-coverless.png
 key down
 key confirm
 wait music=paused
@@ -513,7 +541,11 @@ require_png "$stage/accelerated/zcrapegoat-running.png"
 require_png "$stage/accelerated/moonlight-settings.png"
 require_png "$stage/accelerated/music-folder-selected.png"
 require_png "$stage/accelerated/music-playing.png"
+require_png "$stage/accelerated/music-cover-b.png"
+require_png "$stage/accelerated/music-coverless.png"
 require_png "$stage/accelerated/music-paused.png"
+cmp -s "$stage/accelerated/music-root.png" "$stage/accelerated/music-folder-selected.png" &&
+	printf '%s\n' "music folder capture is identical to the root capture" >> "$missing"
 require_png "$stage/accelerated/music-podcasts.png"
 
 python3 - "$stage" << 'PY'
