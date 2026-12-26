@@ -39,8 +39,12 @@ printf '%s\tuuid-review\n' "$work/card" > "$work/vol"
 printf '%s\n' "$work/empty" > "$work/empty-libs"
 printf '%s\tuuid-empty\n' "$work/empty" > "$work/empty-vol"
 
-for tool in zlyme-audio zlyme-brightness zlyme-wifi zlyme-bluetooth zlyme-led zlyme-input zlyme-gamepad-cal zlyme-timezone zlyme-ctl zlyme-audio; do
-	:
+for tool in zlyme-timezone zlyme-ctl zlyme-update zlyme-preloader zlyme-proxy zlyme-ssh-auth zlyme-samba-auth zlyme-syncthing-gui; do
+	cat > "$work/bin/$tool" << 'EOF'
+#!/bin/sh
+printf '%s\n' off
+EOF
+	chmod 0755 "$work/bin/$tool"
 done
 cat > "$work/bin/zlyme-audio" << 'EOF'
 #!/bin/sh
