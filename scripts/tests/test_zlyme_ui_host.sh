@@ -4624,6 +4624,31 @@ wait screen=settings row=4
 quit
 EOF
 run_script settings-page "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/settings-page.txt" key
+cat > "$work/settings-after-controllers.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key down
+key right
+wait screen=settings focus=content
+key down
+key down
+key down
+key confirm
+wait screen=controllers
+key confirm
+wait screen=values
+key back
+key back
+key down
+key down
+key down
+wait screen=settings row=6
+key confirm
+wait screen=settings-page settings=System
+quit
+EOF
+run_script settings-after-controllers "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/settings-after-controllers.txt" key
 
 mkdir -p "$work/host-tools/RetroArch.pak" "$work/host-tools/Files.pak"
 printf '#!/bin/sh\nexit 0\n' > "$work/host-tools/RetroArch.pak/launch.sh"

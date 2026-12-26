@@ -5791,7 +5791,7 @@ void show_screen(Rml::ElementDocument* document) {
     if (Rml::Element* body = document->GetElementById("controller-values-body")) {
         if (model.screen == Screen::ControllerTool)
             body->SetInnerRML(controller_panel.markup());
-        else
+        else if (model.screen == Screen::ControllerValues)
             body->SetInnerRML(controllers_rml());
     }
     // Quick Menu shows its own level feedback. Do not retain a hardware HUD
