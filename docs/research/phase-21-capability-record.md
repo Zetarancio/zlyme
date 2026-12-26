@@ -295,6 +295,10 @@ The maintainer installed the local coexistence OTA built from `f3a56dad7cdd31770
 
 Source `ff6617a491584e3f5b0eb4cf18823e3d2f335397` packed a coexistence image in `output-coexist`. Version `zlyme21-dev (2026-12-26)`. Root SHA-256 `5f2a45bdb801c38a410275be100fe3ea11d7506042e8c9b7f1b2b39b2f4a4426`. The image is not installed. Host and packed-root inspection are not Flip acceptance. Calibration Save and interactive Release stay unavailable.
 
+## Installed coexistence hardware pass, 2026-12-26
+
+The maintainer installed that candidate. The live root hash matched. This note does not rewrite the 2026-12-21 observation and does not accept 21I. Native Overlays, USB Transfer page open and Back, GBA launch and return, Music folder play/pause/next and helper reaping, and ZcrapeGoat and Moonlight page open and Back ran on the production shell. Wi-Fi scan, Bluetooth adapter presence, archive backup, launch-receipt confirmation, native recents publication, and FLAC embedded artwork failed or stayed unavailable on that image. Visual, audible, cable, suspend, HDMI, and actual Quick Menu shutdown remain open. Calibration Save and interactive Release stay unavailable.
+
 ## Shared native presentation, 2026-12-22
 
 That two-list layout was rejected. A setting is now one row: label on the left, only the current value on the right. Left and Right change the value. Confirm saves it. Calibration capture remains unavailable until pad release and reclaim fail closed. Music Player, ZcrapeGoat and Moonlight still draw their own SDL2 screens and are not part of this presentation. No Flip frame of the new layout has been accepted.
@@ -364,3 +368,37 @@ These are recommendations. None is shipped, and none is implemented.
 | dec.import | Per-file license manifest before any private source or asset is copied. | 21A5 |
 | dec.tools | Native screens. Apostrophe, presenter, list, and `nextval.elf` retire with the NextUI frontend. `show.elf` stays with the NextUI package until its remaining callers have a replacement. A native `zlyme-session` no longer calls it: a rejected launch or failed pak uses `/run/zlyme/ui-error`. FLASH and those Tools skip it when the session frontend is `zlyme-ui`. NextUI still calls it while that frontend is active. Files, PortMaster, Music Player, Moonlight, and ZcrapeGoat stay on 21G. Settings, USB Transfer, Overlays, and RetroArch Tools paks do not call it. It is not a permanent neutral package. | 21G, 21J1 |
 | dec.adapters | Fixed paths and argument vectors over the commands that exist. No shell-string adapter. | 21C1, 21F |
+
+## Parity audit, 2026-12-26
+
+This section records the source-first comparison against pinned NextUI `f0aef33555d64f9ddd3be0e00c1f64a55978d219` and the installed coexistence image. It does not rewrite the tables above. A menu opening is not functional parity. Host tests are not Flip acceptance. Approved removals stay removed: the nine Appearance controls, MinArch resume, FN switch and Assignments on the Flip, duplicate Quick Menu volume, and unsafe restore, format, eject, recovery writes, calibration Save and interactive Release.
+
+### Original Settings
+
+| original | native equivalent | owner | disposition |
+| --- | --- | --- | --- |
+| Root Network, Game, Appearance, System, Update, About | Root Network, Games, Appearance, System, Update, About | native Settings | redesign of the root labels; source only, not on the installed image |
+| Network WiFi, Bluetooth, proxy, SSH, Samba, Syncthing | Same Network children | `zlyme-wifi`, `zlyme-bluetooth`, `zlyme-proxy`, auth helpers | keep; installed Bluetooth adapter is absent |
+| Game RetroAchievements | Games → RetroAchievements | `ra-policy` | keep; source moved under Games |
+| Game cleanup, Clear Recents, RetroArch resets, Reset PortMaster | absent | `zlyme-game-cleanup` | backend requires a focused correction; do not restore as placeholders |
+| Appearance retained controls | Appearance panel | native Appearance | redesign; nine approved removals stay removed |
+| System Display, clock, 24h, haptics, timeouts, joysticks, storage, timezone, LED, backup, Advanced | System clock, timeouts, haptics, Audio, Controllers, Storage, timezone, HDMI, LED, ZRAM, Advanced | shell prefs, `zlyme-ctl`, controllers | clock, haptics, timeouts and controllers are existing safe backends under System; backup, GPU, undervolt, OTG and second SD stay missing; format, eject and restore stay blocked |
+| Joysticks Test/Calibrate/Deadzone/Rumble/Values | Controllers rows | built-in pad driver | redesign; Save and Release stay unavailable |
+| Update | Update status and cancel | `zlyme-update` | keep |
+| About Version, Hardware, OS, Kernel, accounts, IP, BusyBox | Same About fields, password presence only | OS owners | keep; source reads helpers on a bounded worker; installed About still omits them |
+| Reset to defaults | absent | none | open; do not add a destructive reset row |
+
+### Games and Tools
+
+| original | native equivalent | disposition |
+| --- | --- | --- |
+| Recently Played at the top of the library | Recents row when `recents.tsv` has rows | keep; installed launches never confirmed, so the row stayed absent |
+| A launch, Y Options, X Search | same | keep |
+| Artwork beside the selection | `fit_game_art` | redesign; JPEG size is source-only |
+| Tools RetroArch, PortMaster, Files | same external launches | app |
+| USB Transfer, Overlays | native pages | redesign; USB data-role and Overlays wake remain open |
+| Moonlight standalone UI and native panel | both present | keep the standalone SDL2/KMSDRM UI as the candidate owner; native panel stays until a supervised stream test; discovery, pairing and streaming stay blocked without a host |
+| Music Player standalone and native page | both present | keep the standalone player as the fallback; original FLAC playback parses Vorbis comments only, and embedded covers are MP3 APIC and M4A; FLAC cover support is not an original-player feature |
+| ZcrapeGoat standalone and native queue | both present | keep the standalone SDL2 scraper until native queue execution and data safety are accepted |
+
+Native Settings entries that were not original root categories are the nested Network, Games, System and Advanced pages. Values and Reclaim on Controllers are diagnostic extras; they are not original NextUI rows.
