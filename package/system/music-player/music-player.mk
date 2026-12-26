@@ -17,7 +17,7 @@ MUSIC_PLAYER_SOURCE = v$(MUSIC_PLAYER_VERSION).tar.gz
 MUSIC_PLAYER_LICENSE = MIT
 MUSIC_PLAYER_LICENSE_FILES = LICENSE
 MUSIC_PLAYER_DEPENDENCIES = sdl2 sdl2_image sdl2_ttf fdk-aac libzip \
-	libsamplerate alsa-lib
+	libsamplerate opus alsa-lib
 
 define MUSIC_PLAYER_BUILD_CMDS
 	$(TARGET_MAKE_ENV) \
@@ -30,6 +30,12 @@ define MUSIC_PLAYER_BUILD_CMDS
 		CC="$(TARGET_CC)" \
 		AR="$(TARGET_AR)" \
 		PREFIX="$(STAGING_DIR)/usr"
+	# The staging module is SDL2_image.pc. A failed pkg-config query must
+	# stop the helper link instead of dropping SDL, samplerate and Opus.
+	$(TARGET_MAKE_ENV) \
+	PKG_CONFIG_SYSROOT_DIR="$(STAGING_DIR)" \
+	PKG_CONFIG_LIBDIR="$(STAGING_DIR)/usr/lib/pkgconfig" \
+	$(PKG_CONFIG_HOST_BINARY) --exists sdl2 SDL2_image samplerate opus
 	$(TARGET_MAKE_ENV) \
 	PKG_CONFIG_SYSROOT_DIR="$(STAGING_DIR)" \
 	PKG_CONFIG_LIBDIR="$(STAGING_DIR)/usr/lib/pkgconfig" \
@@ -46,7 +52,7 @@ define MUSIC_PLAYER_BUILD_CMDS
 		$(@D)/src/include/opusfile/src/info.c $(@D)/src/include/opusfile/src/internal.c \
 		$(@D)/src/include/opusfile/src/opusfile.c $(@D)/src/include/opusfile/src/stream.c \
 		$(TARGET_LDFLAGS) \
-		$$($(PKG_CONFIG_HOST_BINARY) --libs sdl2 sdl2_image samplerate opus) \
+		$$($(PKG_CONFIG_HOST_BINARY) --libs sdl2 SDL2_image samplerate opus) \
 		-lfdk-aac -lm -lpthread
 endef
 

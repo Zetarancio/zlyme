@@ -18,6 +18,18 @@ if sed 's/#.*//' "$ROOT/package/system/music-player/music-player.mk" \
 	grep -Eq '(NEXTUI_ROOT|NEXTUI_DIR|libmsettings|-lmsettings|\bnextui\b)'; then
 	fail "music-player build files still reference NextUI or libmsettings"
 fi
+recipe="$ROOT/package/system/music-player/music-player.mk"
+grep -q -- '--exists sdl2 SDL2_image samplerate opus' "$recipe" || \
+	fail "helper pkg-config check is missing"
+grep -q -- '--libs sdl2 SDL2_image samplerate opus' "$recipe" || \
+	fail "helper link does not use the SDL2_image module"
+if grep -Eq -- '--(libs|exists).*sdl2_image' "$recipe"; then
+	fail "helper pkg-config query uses sdl2_image"
+fi
+grep -q 'select BR2_PACKAGE_OPUS' "$ROOT/package/system/music-player/Config.in" || \
+	fail "music-player does not select opus"
+grep -q 'libsamplerate opus alsa-lib' "$recipe" || \
+	fail "music-player does not depend on opus"
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
