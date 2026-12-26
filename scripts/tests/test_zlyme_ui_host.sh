@@ -2840,7 +2840,7 @@ key down
 key down
 key down
 key confirm
-wait screen=details
+wait screen=details options=folder folder=Roms/Game Boy (GB)/Folder
 key right
 key down
 key down
@@ -2862,9 +2862,9 @@ cat > "$work/pref-library-pick.txt" << EOF
 wait screen=library ready=1
 key down
 key search
-wait screen=details
+wait screen=details options=library libraries=pref-card|pref-sd2
 key confirm
-wait screen=details
+wait screen=details options=system library=pref-card
 quit
 EOF
 ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \

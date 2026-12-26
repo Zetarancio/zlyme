@@ -3263,16 +3263,40 @@ std::string folder_pref_relative(const GameRow& game) {
     return parent;
 }
 
+std::string library_choice_label(const std::vector<std::string>& choices, size_t index) {
+    const std::string& path = choices[index];
+    const auto slash = path.find_last_of('/');
+    const std::string base = slash == std::string::npos ? path : path.substr(slash + 1);
+    if (base.empty())
+        return path;
+    int same = 0;
+    for (const std::string& other : choices) {
+        const auto other_slash = other.find_last_of('/');
+        const std::string other_base =
+            other_slash == std::string::npos ? other : other.substr(other_slash + 1);
+        if (other_base == base)
+            ++same;
+    }
+    return same > 1 ? path : base;
+}
+
+std::string library_choice_list() {
+    std::string joined;
+    for (size_t i = 0; i < games_nav.library_choices.size(); ++i) {
+        if (i != 0)
+            joined += '|';
+        joined += library_choice_label(games_nav.library_choices, i);
+    }
+    return joined;
+}
+
 std::string detail_rml() {
     std::lock_guard<std::mutex> lock(library_mu);
     if (games_nav.picking_library) {
         std::vector<PresentItem> rows;
         for (int i = 0; i < static_cast<int>(games_nav.library_choices.size()); ++i) {
             PresentItem item;
-            item.title = "Library";
-            const std::string& path = games_nav.library_choices[static_cast<size_t>(i)];
-            const auto slash = path.find_last_of('/');
-            item.detail = slash == std::string::npos ? path : path.substr(slash + 1);
+            item.title = library_choice_label(games_nav.library_choices, static_cast<size_t>(i));
             item.role = PresentRole::Option;
             item.selected = i == games_nav.options_row;
             rows.push_back(item);
@@ -6308,6 +6332,18 @@ bool script_matches(const std::string& cond) {
         if (games_nav.system_scope)
             return value == "system";
         return value == "rom";
+    }
+    if (key == "libraries")
+        return games_nav.picking_library && library_choice_list() == value;
+    if (key == "folder")
+        return games_nav.folder_scope && games_nav.folder_game.relative == value;
+    if (key == "library") {
+        if (selected_library.empty())
+            return false;
+        const auto slash = selected_library.find_last_of('/');
+        const std::string base =
+            slash == std::string::npos ? selected_library : selected_library.substr(slash + 1);
+        return (base.empty() ? selected_library : base) == value || selected_library == value;
     }
     if (key == "usb" && usb_panel) {
         const auto& usb = usb_panel->status();

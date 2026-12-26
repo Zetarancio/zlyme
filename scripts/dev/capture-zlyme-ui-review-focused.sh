@@ -137,7 +137,9 @@ run_tour() {
 	then
 		grep -F 'Using SDL renderer: opengl' "$work/$name.err" >/dev/null ||
 			printf '%s\n' "$name: OpenGL renderer was not used" >> "$missing"
-		printf '%s\n' "$name: $(grep -E 'zlyme-ui: screen ' "$work/$name.err" | tail -n 1)" >> "$evidence"
+		grep -E 'zlyme-ui: screen ' "$work/$name.err" | while IFS= read -r line; do
+			printf '%s\n' "$name: $line" >> "$evidence"
+		done
 	else
 		printf '%s\n' "$name: $(tail -n 4 "$work/$name.err" | tr '\n' ' ')" >> "$missing"
 	fi
@@ -177,7 +179,7 @@ key confirm
 wait screen=music music=folder musicfolder=Album musicplace=Music / Album
 shot $stage/accelerated/music-folder.png
 key confirm
-wait screen=music music=playing musicart=art-1.png musictimeok=1
+wait screen=music music=playing musicart=art-1.png musictime=0:01 / 0:04
 shot $stage/accelerated/music-cover-a.png
 key down
 key confirm
@@ -225,7 +227,7 @@ key down
 key down
 key down
 key confirm
-wait screen=details options=folder
+wait screen=details options=folder folder=Roms/Game Boy (GB)/Folder
 shot $stage/accelerated/folder-options.png
 quit
 EOF
@@ -238,10 +240,10 @@ wait screen=games ready=1
 key back
 wait screen=library ready=1
 key search
-wait screen=details options=library
+wait screen=details options=library libraries=gb|gb2
 shot $stage/accelerated/merged-library.png
 key confirm
-wait screen=details options=system
+wait screen=details options=system library=gb
 shot $stage/accelerated/merged-system.png
 quit
 EOF
@@ -299,6 +301,7 @@ require_png "$stage/accelerated/music-coverless.png"
 require_png "$stage/accelerated/disc-selected.png"
 require_png "$stage/accelerated/folder-options.png"
 require_png "$stage/accelerated/merged-library.png"
+require_png "$stage/accelerated/merged-system.png"
 require_png "$stage/accelerated/about.png"
 require_png "$stage/accelerated/storage.png"
 require_png "$stage/accelerated/retroachievements.png"
