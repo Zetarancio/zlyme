@@ -5,6 +5,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -75,6 +76,7 @@ void MusicPanel::enter() {
     folders_.clear();
     title_.clear();
     artist_.clear();
+    artwork_.clear();
     state_ = "stopped";
     position_ = 0;
     duration_ = 0;
@@ -95,6 +97,7 @@ void MusicPanel::enter() {
 
 void MusicPanel::leave() {
     active_ = false;
+    artwork_.clear();
     stop_helper();
 }
 
@@ -126,6 +129,9 @@ void MusicPanel::start_helper() {
     }
     const pid_t pid = fork();
     if (pid == 0) {
+        prctl(PR_SET_PDEATHSIG, SIGTERM);
+        if (getppid() == 1)
+            _exit(127);
         execl(bin.c_str(), bin.c_str(), "--serve", dir.c_str(), current_.c_str(), session_.c_str(),
               static_cast<char*>(nullptr));
         _exit(127);
@@ -140,7 +146,16 @@ void MusicPanel::start_helper() {
 void MusicPanel::stop_helper() {
     if (helper_pid_ > 0) {
         kill(helper_pid_, SIGTERM);
-        if (waitpid(helper_pid_, nullptr, WNOHANG) == 0) {
+        bool reaped = false;
+        for (int i = 0; i < 20; ++i) {
+            const pid_t got = waitpid(helper_pid_, nullptr, WNOHANG);
+            if (got == helper_pid_ || (got < 0 && errno == ECHILD)) {
+                reaped = true;
+                break;
+            }
+            usleep(25000);
+        }
+        if (!reaped) {
             kill(helper_pid_, SIGKILL);
             waitpid(helper_pid_, nullptr, 0);
         }
@@ -194,6 +209,7 @@ bool MusicPanel::pump(const std::function<void()>& wake) {
                 message_ = "Playback command was rejected";
             else
                 message_ = "Playback command failed";
+            artwork_.clear();
             changed = true;
         }
         if (active_ && job_->visit == visit_ && job_->ok) {
@@ -207,6 +223,7 @@ bool MusicPanel::pump(const std::function<void()>& wake) {
             state_ = job_->state;
             title_ = job_->title;
             artist_ = job_->artist;
+            artwork_ = job_->artwork;
             position_ = job_->position;
             duration_ = job_->duration;
             tracks_ = job_->tracks;
@@ -217,6 +234,7 @@ bool MusicPanel::pump(const std::function<void()>& wake) {
                 message_.clear();
         }
         job_.reset();
+        job_has_command_ = false;
     }
     const auto now = std::chrono::steady_clock::now();
     if (active_ && helper_ok_ && !thread_.joinable() &&
@@ -234,6 +252,7 @@ bool MusicPanel::pump(const std::function<void()>& wake) {
                 pending_cmds_.erase(pending_cmds_.begin());
             }
         }
+        job_has_command_ = !command.empty();
         const std::string current = current_;
         const std::string dir = session_dir();
         const std::string session = session_;
@@ -314,6 +333,8 @@ bool MusicPanel::pump(const std::function<void()>& wake) {
                 job->duration = std::atoi(read_key(text, "duration").c_str());
                 job->index = std::atoi(read_key(text, "index").c_str());
                 job->count = std::atoi(read_key(text, "count").c_str());
+                if (read_key(text, "art") == "present")
+                    job->artwork = dir + "/art.bmp";
                 std::istringstream in(listed);
                 std::string line;
                 while (std::getline(in, line)) {
@@ -360,6 +381,7 @@ bool MusicPanel::input(Action action, const std::function<void()>& wake) {
             if (current_.size() < root_.size())
                 current_ = root_;
             row_ = 0;
+            artwork_.clear();
             scan_current();
             return true;
         }
@@ -375,7 +397,12 @@ bool MusicPanel::input(Action action, const std::function<void()>& wake) {
         return true;
     }
     if (action == Action::Confirm) {
-        if (helper_starting_)
+        bool pending = helper_starting_ || job_has_command_;
+        {
+            std::lock_guard<std::mutex> lock(cmd_mu_);
+            pending = pending || !pending_cmds_.empty();
+        }
+        if (pending)
             return true;
         if (!helper_ok_) {
             wants_player_ = true;
@@ -386,10 +413,12 @@ bool MusicPanel::input(Action action, const std::function<void()>& wake) {
         if (row_ >= 0 && row_ < folder_count) {
             current_ += "/" + folders_[static_cast<std::size_t>(row_)];
             row_ = 0;
+            artwork_.clear();
             scan_current();
             return true;
         }
         if (row_ >= folder_count && row_ < folder_count + track_count) {
+            artwork_.clear();
             send("play " + tracks_[static_cast<std::size_t>(row_ - folder_count)].path);
             return true;
         }
@@ -398,10 +427,13 @@ bool MusicPanel::input(Action action, const std::function<void()>& wake) {
             send(state_ == "playing" ? "pause" : "resume");
         else if (row_ == base + 1)
             send("stop");
-        else if (row_ == base + 2)
+        else if (row_ == base + 2) {
+            artwork_.clear();
             send("prev");
-        else if (row_ == base + 3)
+        } else if (row_ == base + 3) {
+            artwork_.clear();
             send("next");
+        }
         else if (row_ == base + 4) {
             podcasts_ = !podcasts_;
             root_ = podcasts_ ? podcast_root() : music_root();
@@ -471,9 +503,18 @@ std::string MusicPanel::markup() const {
                                         : message_);
 }
 
+std::string MusicPanel::artwork_path() const {
+    return artwork_;
+}
+
 #ifdef ZLYME_UI_HOST_TEST
 std::string MusicPanel::host_state() const {
-    if (helper_starting_ || job_)
+    bool pending = helper_starting_ || job_;
+    {
+        std::lock_guard<std::mutex> lock(cmd_mu_);
+        pending = pending || !pending_cmds_.empty();
+    }
+    if (pending)
         return "pending";
     if (tracks_.empty() && folders_.empty())
         return "empty";

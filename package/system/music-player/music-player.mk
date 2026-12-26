@@ -46,7 +46,7 @@ define MUSIC_PLAYER_BUILD_CMDS
 		$(@D)/src/include/opusfile/src/info.c $(@D)/src/include/opusfile/src/internal.c \
 		$(@D)/src/include/opusfile/src/opusfile.c $(@D)/src/include/opusfile/src/stream.c \
 		$(TARGET_LDFLAGS) \
-		$$($(PKG_CONFIG_HOST_BINARY) --libs sdl2 samplerate opus) \
+		$$($(PKG_CONFIG_HOST_BINARY) --libs sdl2 sdl2_image samplerate opus) \
 		-lfdk-aac -lm -lpthread
 endef
 

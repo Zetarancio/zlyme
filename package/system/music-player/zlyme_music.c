@@ -13,9 +13,12 @@
 #include "album_art.h"
 #include "settings.h"
 
+#include <SDL2/SDL_image.h>
+
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -35,6 +38,13 @@ static char session_id[64];
 static int generation;
 static PlayerState last_state = PLAYER_STATE_STOPPED;
 static int want_advance;
+static volatile sig_atomic_t stop_requested;
+
+static void request_stop(int sig)
+{
+	(void)sig;
+	stop_requested = 1;
+}
 
 static int write_all(int fd, const char *text, size_t len)
 {
@@ -74,6 +84,31 @@ static int publish_file(const char *tmp, const char *dest, const char *body)
 	return 0;
 }
 
+static char art_path[512];
+static char art_tmp[512];
+static char art_file[512];
+
+static void write_art(void)
+{
+	SDL_Surface *art = Player_getAlbumArt();
+	art_file[0] = '\0';
+	if (!art || art->w <= 0 || art->h <= 0 || art->w > 1024 || art->h > 1024) {
+		unlink(art_path);
+		return;
+	}
+	if (SDL_SaveBMP(art, art_tmp) != 0) {
+		unlink(art_tmp);
+		unlink(art_path);
+		return;
+	}
+	if (rename(art_tmp, art_path) != 0) {
+		unlink(art_tmp);
+		unlink(art_path);
+		return;
+	}
+	snprintf(art_file, sizeof(art_file), "%s", art_path);
+}
+
 static void write_status(void)
 {
 	char body[2048];
@@ -82,11 +117,12 @@ static void write_status(void)
 	PlayerState state;
 	int n;
 
+	write_art();
 	state = Player_getState();
 	info = Player_getTrackInfo();
 	file = Player_getCurrentFile();
 	n = snprintf(body, sizeof(body),
-		     "session=%s\ngen=%d\nstate=%s\nposition=%d\nduration=%d\ntitle=%s\nartist=%s\nfile=%s\nindex=%d\ncount=%d\nroot=%s\nend\n",
+		     "session=%s\ngen=%d\nstate=%s\nposition=%d\nduration=%d\ntitle=%s\nartist=%s\nfile=%s\nindex=%d\ncount=%d\nroot=%s\nart=%s\nend\n",
 		     session_id, generation,
 		     state == PLAYER_STATE_PLAYING ? "playing" :
 		     state == PLAYER_STATE_PAUSED ? "paused" : "stopped",
@@ -95,7 +131,7 @@ static void write_status(void)
 		     info && info->artist[0] ? info->artist : "",
 		     file ? file : "",
 		     playlist.current_index, playlist.track_count,
-		     scan_root);
+		     scan_root, art_file[0] ? "present" : "absent");
 	if (n < 0 || (size_t)n >= sizeof(body))
 		return;
 	publish_file(status_tmp, status_path, body);
@@ -264,9 +300,14 @@ int main(int argc, char **argv)
 	snprintf(list_tmp, sizeof(list_tmp), "%s/list.tmp", dir);
 	snprintf(ack_path, sizeof(ack_path), "%s/ack", dir);
 	snprintf(ack_tmp, sizeof(ack_tmp), "%s/ack.tmp", dir);
+	snprintf(art_path, sizeof(art_path), "%s/art.bmp", dir);
+	snprintf(art_tmp, sizeof(art_tmp), "%s/art.tmp.bmp", dir);
 	mkdir(dir, 0700);
+	signal(SIGTERM, request_stop);
+	signal(SIGINT, request_stop);
 	if (SDL_Init(SDL_INIT_AUDIO) < 0)
 		return 1;
+	IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
 	Settings_init();
 	album_art_init();
 	if (Player_init() != 0)
@@ -278,7 +319,7 @@ int main(int argc, char **argv)
 	else
 		write_list();
 	write_status();
-	for (;;) {
+	while (!stop_requested) {
 		FILE *f = fopen(cmd_path, "r");
 		if (f) {
 			char line[1024];
@@ -300,4 +341,10 @@ int main(int argc, char **argv)
 		write_status();
 		usleep(100000);
 	}
+	Player_stop();
+	Player_quit();
+	album_art_cleanup();
+	IMG_Quit();
+	SDL_Quit();
+	return 0;
 }

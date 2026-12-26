@@ -27,6 +27,7 @@ public:
     bool wants_player() const { return wants_player_; }
     void clear_player() { wants_player_ = false; }
     std::string markup() const;
+    std::string artwork_path() const;
 #ifdef ZLYME_UI_HOST_TEST
     std::string host_state() const;
 #endif
@@ -49,6 +50,7 @@ private:
         int count = 0;
         bool ok = false;
         std::string command_result;
+        std::string artwork;
         std::vector<Track> tracks;
         std::vector<std::string> folders;
     };
@@ -67,7 +69,7 @@ private:
     int row_ = 0;
     int helper_pid_ = -1;
     std::string session_;
-    std::mutex cmd_mu_;
+    mutable std::mutex cmd_mu_;
     std::vector<std::string> pending_cmds_;
     std::vector<Track> tracks_;
     std::vector<std::string> folders_;
@@ -77,10 +79,12 @@ private:
     std::string state_ = "stopped";
     std::string title_;
     std::string artist_;
+    std::string artwork_;
     int position_ = 0;
     int duration_ = 0;
     std::chrono::steady_clock::time_point status_at_{};
     std::shared_ptr<Job> job_;
+    bool job_has_command_ = false;
     std::thread thread_;
 };
 

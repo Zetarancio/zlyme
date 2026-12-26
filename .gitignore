@@ -23,6 +23,7 @@ storage.sh
 /.ccache/
 /.ccache-armhf/
 /.cache/zlyme-ui-host/
+/.cache/zlyme-sdl2-image-host/
 
 *.log
 *.code-workspace

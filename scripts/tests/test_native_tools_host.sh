@@ -10,9 +10,14 @@ sh "$ROOT/scripts/dev/build-zlyme-ui-host.sh" --host-test "$work/zlyme-ui"
 # shellcheck disable=SC1091
 . "$ROOT/scripts/dev/zlyme-ui-host-libs.sh"
 zlyme_ui_host_apply_runtime_path || fail "host SDL3_image runtime path is unavailable"
+# shellcheck disable=SC1091
+. "$ROOT/scripts/dev/zlyme-sdl2-image-host.sh"
+zlyme_sdl2_image_host_prepare "$ROOT" || fail "host SDL2_image is unavailable"
+LD_LIBRARY_PATH="$ZLYME_SDL2_IMAGE_LIBDIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export LD_LIBRARY_PATH
 
-mkdir -p "$work/music" "$work/ctl"
-python3 - "$work/music/tone.wav" << 'PY'
+mkdir -p "$work/music/Album" "$work/ctl"
+python3 - "$work/music/Album/tone.wav" << 'PY'
 import struct, sys
 path = sys.argv[1]
 rate = 8000
@@ -28,12 +33,15 @@ for cand in "$ROOT/output-coexist/build/music-player-1.17.0/src" "$ROOT/output/b
 	[ -f "$cand/player.c" ] && src=$cand && break
 done
 [ -n "$src" ] || fail "music-player sources missing"
+image_inc=$ZLYME_SDL2_IMAGE_INC
+image_libs=$ZLYME_SDL2_IMAGE_LIBS
+# shellcheck disable=SC2086
 cc -O2 -std=gnu99 -Wno-unused-parameter \
 	-I"$src" -I"$src/audio" -I"$src/include" \
 	-I"$src/include/libogg/include" -I"$src/include/libopus/include" \
 	-I"$src/include/opusfile/include" \
 	-I"$ROOT/package/system/music-player/zlyme_shim" \
-	-I"$ROOT/scripts/tests/sdl2_image_stub" \
+	-I"$image_inc" \
 	-I"$ROOT/scripts/tests/sdl2_ttf_stub" \
 	$(pkg-config --cflags sdl2 samplerate) \
 	-o "$work/zlyme-music" \
@@ -43,7 +51,7 @@ cc -O2 -std=gnu99 -Wno-unused-parameter \
 	"$src/include/libogg/src/bitwise.c" "$src/include/libogg/src/framing.c" \
 	"$src/include/opusfile/src/info.c" "$src/include/opusfile/src/internal.c" \
 	"$src/include/opusfile/src/opusfile.c" "$src/include/opusfile/src/stream.c" \
-	$(pkg-config --libs sdl2 samplerate opus) -lfdk-aac -lm -lpthread
+	$(pkg-config --libs sdl2 samplerate opus) $image_libs -lfdk-aac -lm -lpthread
 
 cat > "$work/zlyme-moonlight-ui" << 'EOF'
 #!/bin/sh
@@ -115,12 +123,17 @@ key confirm
 wait screen=music music=library
 shot $work/music-library.png
 key confirm
+wait screen=music music=folder
+shot $work/music-folder.png
+key confirm
 wait screen=music music=playing
 shot $work/music-playing.png
 key down
 key confirm
 wait screen=music music=paused
 shot $work/music-paused.png
+key back
+wait screen=music music=paused
 key back
 wait screen=tools
 quit
@@ -131,6 +144,16 @@ printf 'rom\n' > "$work/card/Roms/Game Boy (GB)/game.gb"
 printf '%s\n' "$work/card" > "$work/libraries"
 printf '%s\n' 1 > "$work/generation"
 printf '%s\tuuid-a\n' "$work/card" > "$work/volumes"
+
+cat > "$work/zlyme-audio" << 'EOF'
+#!/bin/sh
+printf '%s\n' 40
+EOF
+cat > "$work/zlyme-brightness" << 'EOF'
+#!/bin/sh
+printf '%s\n' 5
+EOF
+chmod +x "$work/zlyme-audio" "$work/zlyme-brightness"
 
 run_ui() {
 	script=$1
@@ -159,6 +182,7 @@ run_ui "$work/moonlight.txt"
 
 run_ui "$work/music.txt"
 [ -s "$work/music-library.png" ] || fail "music library screenshot missing"
+[ -s "$work/music-folder.png" ] || fail "music folder screenshot missing"
 [ -s "$work/music-playing.png" ] || fail "music playing screenshot missing"
 [ -s "$work/music-paused.png" ] || fail "music paused screenshot missing"
 

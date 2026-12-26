@@ -31,6 +31,34 @@ bool png_size(const std::string& path, int& w, int& h) {
     return true;
 }
 
+bool bmp_size(const std::string& path, int& w, int& h) {
+    unsigned char hdr[26];
+    const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0)
+        return false;
+    const auto n = read(fd, hdr, sizeof hdr);
+    close(fd);
+    if (n != sizeof hdr || hdr[0] != 'B' || hdr[1] != 'M')
+        return false;
+    const auto i32 = [](const unsigned char* b) {
+        return static_cast<std::int32_t>(std::uint32_t(b[0]) | (std::uint32_t(b[1]) << 8) |
+                                         (std::uint32_t(b[2]) << 16) | (std::uint32_t(b[3]) << 24));
+    };
+    const int width = i32(hdr + 18);
+    int height = i32(hdr + 22);
+    if (height < 0)
+        height = -height;
+    if (width <= 0 || height <= 0 || width > 4096 || height > 4096)
+        return false;
+    w = width;
+    h = height;
+    return true;
+}
+
+bool image_size(const std::string& path, int& w, int& h) {
+    return png_size(path, w, h) || bmp_size(path, w, h);
+}
+
 bool style_px(Rml::Element& element, const char* name, int& out) {
     const auto* property = element.GetProperty(name);
     if (!property)
@@ -52,7 +80,7 @@ void fit_game_art(Rml::Element* art, const std::string& path) {
     int pane_w, pane_h, pane_x, pane_y, width, height;
     if (!style_px(*art, "width", pane_w) || !style_px(*art, "height", pane_h) ||
         !style_px(*art, "left", pane_x) || !style_px(*art, "top", pane_y) ||
-        !pane_w || !pane_h || !png_size(path, width, height))
+        !pane_w || !pane_h || !image_size(path, width, height))
         return;
     int draw_w = pane_w;
     int draw_h = height * pane_w / width;
