@@ -92,9 +92,9 @@ int main() {
     expect(wide.row >= wide.window && wide.row < wide.window + zlyme::visible_rows(wide.screen),
            "the selection left the visible window");
     zlyme::apply_action(&wide, zlyme::Action::Confirm, fake_status, &reads);
-    expect(wide.screen == zlyme::Screen::Details && wide.row == 20, "confirm did not keep the game");
+    expect(wide.screen == zlyme::Screen::Games && wide.row == 20, "confirm left the selected game");
     zlyme::apply_action(&wide, zlyme::Action::Back, fake_status, &reads);
-    expect(wide.screen == zlyme::Screen::Games && wide.row == 20, "back did not return to the same game");
+    expect(wide.screen == zlyme::Screen::Library, "back did not return to the system list");
     zlyme::Model menu;
     menu.screen = zlyme::Screen::Settings;
     menu.focus = zlyme::Focus::Content;
@@ -159,7 +159,7 @@ int main() {
            "confirm after moving to the rail opened a game");
     zlyme::apply_action(&same, zlyme::Action::Down, fake_status, &reads);
     zlyme::apply_action(&same, zlyme::Action::Confirm, fake_status, &reads);
-    expect(same.screen == zlyme::Screen::Details && same.row == 1, "confirm did not open the row chosen in the batch");
+    expect(same.screen == zlyme::Screen::Games && same.row == 1, "confirm did not keep the row chosen in the batch");
     expect(zlyme::keeps_unavailable_selection(zlyme::Screen::Details, zlyme::Action::Down),
            "down on details was allowed to replace an unavailable game");
     expect(zlyme::keeps_unavailable_selection(zlyme::Screen::Details, zlyme::Action::Up),

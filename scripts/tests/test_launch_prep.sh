@@ -83,6 +83,16 @@ ROM=/storage/Roms/GB/game.gb \
 [ "$rc" -ne 0 ] || fail "a missing library list selected a card"
 grep -q 'library list is not available' "$work/noreg.err" || fail "missing list was reported as a matched card ($(cat "$work/noreg.err"))"
 
+# A native launch governor survives the later NextUI-table lookup.
+printf 'play\n' >/dev/null
+gov=$(
+	ZLYME_GOVERNOR=play \
+		ZLYME_LIBRARIES_FILE=$work/libs \
+		sh -c '. "$1"; zlyme_library_for "$2"; printf "%s\n" "${ZLYME_GOVERNOR:-}"' \
+		sh "$LIB" "$work/lib/Roms/GB/game.gb"
+)
+[ "$gov" = play ] || fail "library preparation replaced the native governor ($gov)"
+
 # The stock launcher calls preparation even when pak-log.sh is absent.
 grep -q 'ZLYME_LAUNCH_PREP_SH' "$GB" || fail "GB does not call launch preparation"
 rc=0

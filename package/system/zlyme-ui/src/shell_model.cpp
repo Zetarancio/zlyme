@@ -204,8 +204,6 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
         } else if (action == Action::Confirm && model->screen == Screen::Games &&
                    count > 0 && model->row >= 0 && model->row < count) {
             remember_games(model);
-            model->back_screen = Screen::Games;
-            model->screen = Screen::Details;
         } else if (action == Action::Confirm && model->screen == Screen::Collections &&
                    count > 0 && model->row >= 0 && model->row < count) {
             model->collection_index = model->row;

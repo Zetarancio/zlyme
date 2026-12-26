@@ -264,7 +264,7 @@ feature_batch() {
 wait screen=library ready=1
 wait theme=default
 shot $visual_dir/feature-default.png
-pad search
+pad aux
 wait picker=keyboard
 pad right
 pad right
@@ -276,7 +276,7 @@ wait screen=search searchcount=2
 boxes $visual_dir/feature-search.boxes
 pad down
 wait row=1
-pad confirm
+pad search
 wait screen=details held=0
 pad back
 wait screen=search row=1
@@ -285,13 +285,20 @@ wait screen=library row=0
 pad confirm
 wait screen=games ready=1 row=0
 pad aux
+wait picker=keyboard
+pad confirm
+pad aux
+wait screen=search
+pad aux
 wait picker=alphabet
 pad right
 pad right
 pad right
 pad right
 pad confirm
-wait screen=games row=1 picker=none
+wait screen=search picker=none
+pad back
+wait screen=games
 pad back
 wait screen=library
 pad left
@@ -554,7 +561,7 @@ PY
 wait screen=library ready=1
 key confirm
 wait screen=games
-key confirm
+key search
 wait screen=details
 key aux
 wait screen=details
@@ -572,7 +579,7 @@ EOF
 wait screen=library ready=1
 key confirm
 wait screen=games
-key confirm
+key search
 wait screen=details
 shell printf '%s\t%s\n' "\$CARD" uuid-replaced > "\$VOL"
 key aux
@@ -592,7 +599,7 @@ key confirm
 wait screen=collections
 key confirm
 wait screen=collection
-key confirm
+key search
 wait screen=details
 key aux
 wait picker=confirm
@@ -611,7 +618,7 @@ key confirm
 wait screen=collections
 key confirm
 wait screen=collection
-key confirm
+key search
 wait screen=details
 key aux
 wait picker=confirm
@@ -630,7 +637,7 @@ key confirm
 wait screen=collections
 key confirm
 wait screen=collection
-key confirm
+key search
 wait screen=details
 key aux
 wait picker=confirm
@@ -652,7 +659,7 @@ key confirm
 wait screen=collections
 key confirm
 wait screen=collection
-key confirm
+key search
 wait screen=details
 key aux
 wait picker=confirm
@@ -676,7 +683,7 @@ key confirm
 wait screen=collections
 key confirm
 wait screen=collection
-key confirm
+key search
 wait screen=details
 key aux
 wait picker=confirm
@@ -697,7 +704,7 @@ key confirm
 wait screen=collections
 key confirm
 wait screen=collection
-key confirm
+key search
 wait screen=details
 key aux
 wait picker=confirm
@@ -1047,7 +1054,7 @@ cat > "$work/a-key.txt" << 'EOF'
 wait screen=library ready=1
 key confirm
 wait screen=games ready=1 row=0
-key confirm
+key search
 wait screen=details held=0
 key menu
 wait screen=quick
@@ -1063,8 +1070,13 @@ key back
 wait screen=games held=1
 key down
 wait screen=games held=0 row=0
-key confirm
+key search
 wait screen=details held=0
+key down
+key down
+key down
+key down
+key down
 key confirm
 EOF
 # check-absent uses the launch path substituted below.
@@ -1106,8 +1118,13 @@ wait screen=collection ready=1 row=0
 key down
 key down
 wait screen=collection row=2
-key confirm
+key search
 wait screen=details held=0
+key down
+key down
+key down
+key down
+key down
 key confirm
 EOF
 run_script c-repeat "$work/c-card" "$work/c-libs" "$work/c-gen" "$work/c-vol" "$work/c-repeat.txt" key
@@ -1120,7 +1137,7 @@ key confirm
 wait screen=collections ready=1
 key confirm
 wait screen=collection ready=1
-key confirm
+key search
 wait screen=details held=0
 shell printf '%s\n' 'Roms/Game Boy (GB)/beta.gb' > "\$CARD/Collections/Mine.txt" && printf '%s\t%s\n' "\$CARD" uuid-new > "\$VOL" && printf '%s\n' 2 > "\$GEN"
 wait serial>=2 ready=1
@@ -1129,8 +1146,13 @@ wait screen=collection
 key confirm
 check-absent $work/next
 key down
-key confirm
+key search
 wait screen=details held=0
+key down
+key down
+key down
+key down
+key down
 key confirm
 EOF
 run_script c-replace "$work/c-card" "$work/c-libs" "$work/c-gen" "$work/c-vol" "$work/c-replace.txt" key
@@ -1150,8 +1172,13 @@ cat > "$work/pico-fail.txt" << EOF
 wait screen=library ready=1
 key confirm
 wait screen=games ready=1
-key confirm
+key search
 wait screen=details held=0
+key down
+key down
+key down
+key down
+key down
 key confirm
 check-absent $work/next
 wait probe=ready
@@ -1176,14 +1203,24 @@ cat > "$work/pico-drop.txt" << EOF
 wait screen=library ready=1
 key confirm
 wait screen=games ready=1
-key confirm
+key search
 wait screen=details held=0
+key down
+key down
+key down
+key down
+key down
 key confirm
 key back
 wait screen=games
 shell rm -f "\$CARD/Bios/PICO/pico8_64" "\$CARD/Bios/PICO/pico8.dat"
-key confirm
+key search
 wait screen=details
+key down
+key down
+key down
+key down
+key down
 key confirm
 check-absent $work/next
 wait probe=ready
@@ -1212,16 +1249,26 @@ cat > "$work/pico-other.txt" << EOF
 wait screen=library ready=1
 key confirm
 wait screen=games ready=1 row=0
-key confirm
+key search
 wait screen=details held=0
+key down
+key down
+key down
+key down
+key down
 key confirm
 check-absent $work/next
 wait probe=ready
 key back
 wait screen=games
 key down
-key confirm
+key search
 wait screen=details held=0
+key down
+key down
+key down
+key down
+key down
 key confirm
 check-absent $work/next
 wait probe=ready
@@ -1245,13 +1292,29 @@ cat > "$work/pico-backend.txt" << EOF
 wait screen=library ready=1
 key confirm
 wait screen=games ready=1 row=0
-key confirm
+key search
 wait screen=details held=0
+key down
+key down
+key down
+key down
+key down
 key confirm
 check-absent $work/next
 wait probe=ready
 shell printf '%s\n' core > "$work/user-cores/fake08_libretro.so"
+key up
+key up
+key up
+key up
+key up
 key right
+key down
+key down
+key down
+key down
+key confirm
+key down
 key confirm
 check-absent $work/next
 wait probe=ready
@@ -1311,8 +1374,6 @@ batch
 key back
 key confirm
 end
-wait screen=details row=2
-key confirm
 EOF
 run_script stale "$work/stale-card" "$work/stale-libs" "$work/stale-gen" "$work/stale-vol" "$work/stale.txt" key
 assert_launch "stale row" "beta.gb"
@@ -1354,8 +1415,6 @@ batch
 key right
 key confirm
 end
-wait screen=details
-key confirm
 EOF
 run_script stale-settings "$work/stale-settings-card" "$work/stale-settings-libs" "$work/stale-settings-gen" "$work/stale-settings-vol" "$work/stale-settings.txt" key
 assert_launch "stale settings" "beta.gb"
@@ -1480,14 +1539,24 @@ cat > "$work/pico-overlap.txt" << EOF
 wait screen=library ready=1
 key confirm
 wait screen=games ready=1 row=0
-key confirm
+key search
 wait screen=details held=0
+key down
+key down
+key down
+key down
+key down
 key confirm
 wait probe=running
 key back
 wait screen=games probe=running
-key confirm
+key search
 wait screen=details held=0 probe=running
+key down
+key down
+key down
+key down
+key down
 key confirm
 wait overlap>=1 probe=running
 check-absent $work/next
@@ -1707,7 +1776,7 @@ key up
 key up
 key right
 wait screen=games focus=content row=0
-key confirm
+key search
 wait screen=details held=0
 boxes $visual_dir/details.boxes
 shot $visual_dir/details.png
@@ -1751,14 +1820,12 @@ int main(int argc, char** argv) {
             for (int x = 15; x < 49; ++x)
                 if (near_pixel(games, x, y, 250, 124, 8))
                     ++glyph;
-        // A text-sized orange inline action used to pass the modal surface
-        // assertion. Require an almost full-height button at both right-side
-        // samples, well beyond the Launch label, inside the 440 px content box.
+        // Options is a single-column list. The selected row is the orange bar.
         int action_run = 0;
         int longest_action = 0;
-        for (int y = 160; y < 380; ++y) {
-            if (near_pixel(details, 400, y, 250, 124, 8) &&
-                near_pixel(details, 520, y, 250, 124, 8)) {
+        for (int y = 40; y < 420; ++y) {
+            if (near_pixel(details, 200, y, 250, 124, 8) &&
+                near_pixel(details, 400, y, 250, 124, 8)) {
                 ++action_run;
                 if (action_run > longest_action)
                     longest_action = action_run;
@@ -1769,11 +1836,9 @@ int main(int argc, char** argv) {
         ok = ok && near_pixel(systems, 380, 24, 250, 124, 8) &&
              near_pixel(games, 380, 60, 250, 124, 8) &&
              glyph >= 24 && near_pixel(games, 470, 90, 79, 81, 49) &&
-             near_pixel(details, 85, 240, 25, 27, 32) &&
-             near_pixel(details, 380, 60, 80, 39, 2) &&
              longest_action >= 40;
         if (longest_action < 40)
-            std::fprintf(stderr, "launch action did not fill its dialog row (%d px)\n", longest_action);
+            std::fprintf(stderr, "options selection did not fill a list row (%d px)\n", longest_action);
     }
     if (systems) SDL_DestroySurface(systems);
     if (games) SDL_DestroySurface(games);
@@ -1845,10 +1910,7 @@ travel = track[2] - 18
 expect = track[0] + int(round(0.40 * travel))
 if abs(thumb[0] - expect) > 1 or thumb[0] < track[0] or thumb[0] + thumb[2] > track[0] + track[2] + 1:
     raise SystemExit("40%% thumb %s track %s" % (thumb, track))
-near("shade", details["detail-shade"], (0, 0, 640, 480))
-panel = details["detail-panel"]
-if abs(panel[0] - 80) > 2 or abs(panel[2] - 480) > 2:
-    raise SystemExit("dialog panel %s" % (panel,))
+near("options-row", details["value-row-0"], (72, 50, 560, 54))
 print("layout boxes ok", "thumb", thumb, "track", track)
 PY
 
@@ -2447,7 +2509,7 @@ wait screen=library ready=1
 key down
 key confirm
 wait screen=games ready=1 row=0
-key confirm
+key search
 wait screen=details pstate=default pemu=gambatte
 quit
 EOF
@@ -2460,17 +2522,23 @@ wait screen=library ready=1
 key down
 key confirm
 wait screen=games ready=1 row=0
-key confirm
+key search
 wait screen=details pstate=default pemu=gambatte
 key right
+wait pstate=notsaved pemu=mgba
+key down
+key down
+key down
+key down
+key confirm
 wait pstate=saved pemu=mgba
 key back
 key down
-key confirm
+key search
 wait screen=details row=1 pstate=default pemu=gambatte
 key back
 key up
-key confirm
+key search
 wait screen=details row=0 pstate=saved pemu=mgba
 key back
 key back
@@ -2479,7 +2547,7 @@ key confirm
 wait screen=collections ready=1
 key confirm
 wait screen=collection ready=1
-key confirm
+key search
 wait screen=details pstate=saved pemu=mgba
 quit
 EOF
@@ -2494,7 +2562,7 @@ wait screen=library ready=1
 key down
 key confirm
 wait screen=games ready=1
-key confirm
+key search
 wait screen=details pstate=saved pemu=mgba
 quit
 EOF
@@ -2509,7 +2577,7 @@ cat > "$work/pref-remount.txt" << EOF
 wait screen=library ready=1
 key confirm
 wait screen=games ready=1
-key confirm
+key search
 wait screen=details pstate=saved pemu=mgba
 quit
 EOF
@@ -2522,7 +2590,7 @@ wait screen=library ready=1
 key down
 key confirm
 wait screen=games ready=1
-key confirm
+key search
 wait screen=details pstate=default pemu=gambatte
 quit
 EOF
@@ -2536,8 +2604,13 @@ wait screen=library ready=1
 key down
 key confirm
 wait screen=games ready=1
-key confirm
+key search
 wait screen=details pstate=saved pemu=mgba
+key down
+key down
+key down
+key down
+key down
 key confirm
 quit
 EOF
@@ -2551,8 +2624,13 @@ key down
 key confirm
 wait screen=games ready=1
 key down
-key confirm
+key search
 wait screen=details row=1 pstate=default pemu=gambatte
+key down
+key down
+key down
+key down
+key down
 key confirm
 quit
 EOF
@@ -2560,6 +2638,262 @@ ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
 	run_script pref-default-launch "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-default-launch.txt" key
 grep -F 'emulator=-' "$work/next.meta" >/dev/null || fail "a game without a preference did not keep emulator=-"
 grep -F 'Beta.gb' "$work/prefdir/prefs.tsv" >/dev/null && fail "launching the default wrote a preference"
+rm -f "$work/next" "$work/next.meta"
+cat > "$work/pref-direct.txt" << EOF
+wait screen=library ready=1
+key down
+key confirm
+wait screen=games ready=1
+key confirm
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-direct "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-direct.txt" key
+assert_launch "direct Games launch" "Alpha.gb"
+grep -F 'emulator=mgba' "$work/next.meta" >/dev/null || fail "direct launch ignored the saved emulator"
+rm -f "$work/next" "$work/next.meta"
+cat > "$work/pref-search-launch.txt" << EOF
+wait screen=library ready=1
+key aux
+wait picker=keyboard
+key confirm
+key aux
+wait screen=search
+key confirm
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-search-launch "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-search-launch.txt" key
+assert_launch "direct Search launch" "Alpha.gb"
+mkdir -p "$work/pref-card/Collections"
+printf '%s\n' 'Roms/Game Boy (GB)/Alpha.gb' > "$work/pref-card/Collections/Favorites.txt"
+rm -f "$work/next" "$work/next.meta"
+cat > "$work/pref-fav-launch.txt" << EOF
+wait screen=library ready=1
+key confirm
+wait screen=collections ready=1
+key confirm
+wait screen=collection ready=1
+key confirm
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-fav-launch "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-fav-launch.txt" key
+assert_launch "direct Favorites launch" "Alpha.gb"
+rm -f "$work/pref-card/Collections/Favorites.txt" "$work/next" "$work/next.meta"
+cat > "$work/pref-collection-launch.txt" << EOF
+wait screen=library ready=1
+key confirm
+wait screen=collections ready=1
+key confirm
+wait screen=collection ready=1
+key confirm
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-collection-launch "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-collection-launch.txt" key
+assert_launch "direct Collection launch" "Alpha.gb"
+cat > "$work/pref-gov.txt" << EOF
+wait screen=library ready=1
+key down
+key confirm
+wait screen=games ready=1
+key search
+wait screen=details
+key down
+key right
+key down
+key down
+key down
+key confirm
+wait pstate=saved
+key back
+key confirm
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-gov "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-gov.txt" key
+grep -F 'governor=auto' "$work/prefdir/prefs.tsv" >/dev/null || fail "the saved governor was not written ($(cat "$work/prefdir/prefs.tsv"))"
+grep -F 'governor=auto' "$work/next.meta" >/dev/null || fail "direct launch omitted the saved governor ($(cat "$work/next.meta"))"
+cat > "$work/pref-system.txt" << EOF
+wait screen=library ready=1
+key down
+key search
+wait screen=details
+key right
+key down
+key down
+key down
+key confirm
+wait pstate=saved
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-system "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-system.txt" key
+grep -F 'Roms/Game Boy (GB)' "$work/prefdir/prefs.tsv" >/dev/null || fail "the system preference was not written"
+printf 'zlyme-prefs 1\n%s\t%s\t%s\t%s\nend\n' \
+	uuid-pref 'Roms/Game Boy (GB)' gambatte 'governor=play' > "$work/prefdir/prefs.tsv"
+printf 'zlyme-prefs 1\n%s\t%s\t%s\n%s\t%s\t%s\t%s\nend\n' \
+	uuid-pref 'Roms/Game Boy (GB)/Alpha.gb' mgba \
+	uuid-pref 'Roms/Game Boy (GB)' gambatte 'governor=play' > "$work/prefdir/prefs.tsv"
+cat > "$work/pref-inherit.txt" << EOF
+wait screen=library ready=1
+key down
+key confirm
+wait screen=games ready=1
+key search
+wait screen=details pstate=saved pemu=mgba
+key down
+key down
+key down
+key confirm
+wait screen=details pstate=inherited pemu=gambatte
+key back
+wait screen=games
+key confirm
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-inherit "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-inherit.txt" key
+assert_launch "inherit launch" "Alpha.gb"
+grep -F 'governor=play' "$work/next.meta" >/dev/null || fail "Inherit dropped the system governor ($(cat "$work/next.meta"))"
+grep -F 'emulator=mgba' "$work/next.meta" >/dev/null && fail "Inherit kept the ROM emulator override ($(cat "$work/next.meta"))"
+printf 'zlyme-prefs 1\n%s\t%s\t%s\t%s\nend\n' \
+	uuid-pref 'Roms/Game Boy (GB)' mgba 'governor=play' > "$work/prefdir/prefs.tsv"
+rm -f "$work/next" "$work/next.meta"
+cat > "$work/pref-inherit-launch.txt" << EOF
+wait screen=library ready=1
+key down
+key confirm
+wait screen=games ready=1
+key confirm
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-inherit-launch "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-inherit-launch.txt" key
+assert_launch "inherited emulator launch" "Alpha.gb"
+grep -F 'emulator=mgba' "$work/next.meta" >/dev/null || fail "inherited emulator was not launched ($(cat "$work/next.meta"))"
+grep -F 'governor=play' "$work/next.meta" >/dev/null || fail "inherited governor was not launched ($(cat "$work/next.meta"))"
+printf 'zlyme-prefs 1\n%s\t%s\t%s\t%s\nend\n' \
+	uuid-pref 'Roms/Game Boy (GB)' gambatte 'governor=play' > "$work/prefdir/prefs.tsv"
+rm -f "$work/next" "$work/next.meta"
+cat > "$work/pref-save-inherit-gov.txt" << EOF
+wait screen=library ready=1
+key down
+key confirm
+wait screen=games ready=1
+key down
+key search
+wait screen=details
+key right
+key down
+key down
+key down
+key down
+key confirm
+wait pstate=saved
+key back
+key confirm
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-save-inherit-gov "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-save-inherit-gov.txt" key
+assert_launch "emulator-only save launch" "Beta.gb"
+grep -F 'governor=play' "$work/next.meta" >/dev/null || fail "saving an emulator dropped the inherited governor ($(cat "$work/next.meta"))"
+printf 'zlyme-prefs 1\n%s\t%s\t%s\t%s\nend\n' \
+	uuid-pref 'Roms/Game Boy (GB)' gambatte 'governor=play' > "$work/prefdir/prefs.tsv"
+cat > "$work/pref-save-clean.txt" << EOF
+wait screen=library ready=1
+key down
+key confirm
+wait screen=games ready=1
+key search
+wait screen=details
+key down
+key down
+key down
+key down
+key confirm
+wait screen=details
+key back
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-save-clean "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-save-clean.txt" key
+grep -F 'Alpha.gb' "$work/prefdir/prefs.tsv" >/dev/null && fail "Save without a draft wrote a ROM override ($(cat "$work/prefdir/prefs.tsv"))"
+mkdir -p "$work/pref-card/Roms/Game Boy (GB)/Folder"
+printf 'x\n' > "$work/pref-card/Roms/Game Boy (GB)/Folder/Nested.gb"
+cat > "$work/pref-folder.txt" << EOF
+wait screen=library ready=1
+key down
+key confirm
+wait screen=games ready=1
+key down
+key down
+key search
+wait screen=details
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key confirm
+wait screen=details
+key right
+key down
+key down
+key down
+key confirm
+wait pstate=saved
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-folder "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-folder.txt" key
+grep -F 'Roms/Game Boy (GB)/Folder' "$work/prefdir/prefs.tsv" >/dev/null ||
+	fail "the folder preference was not written ($(cat "$work/prefdir/prefs.tsv"))"
+rm -f "$work/pref-card/Roms/Game Boy (GB)/Folder/Nested.gb"
+mkdir -p "$work/pref-sd2/Roms/Game Boy (GB)"
+printf 'x\n' > "$work/pref-sd2/Roms/Game Boy (GB)/Other.gb"
+printf '%s\n%s\n' "$work/pref-card" "$work/pref-sd2" > "$work/pref-both-libs"
+printf '%s\t%s\n%s\t%s\n' "$work/pref-card" uuid-pref "$work/pref-sd2" uuid-sd2 > "$work/pref-both-vol"
+cat > "$work/pref-library-pick.txt" << EOF
+wait screen=library ready=1
+key down
+key search
+wait screen=details
+key confirm
+wait screen=details
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-library-pick "$work/pref-card" "$work/pref-both-libs" "$work/pref-gen" "$work/pref-both-vol" "$work/pref-library-pick.txt" key
+mkdir -p "$work/pref-card/Collections"
+cat > "$work/pref-collection.txt" << EOF
+wait screen=library ready=1
+key down
+key confirm
+wait screen=games ready=1
+key search
+wait screen=details
+key down
+key down
+key down
+key down
+key down
+key down
+key confirm
+wait picker=keyboard
+key confirm
+key aux
+wait picker=none
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-collection "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-collection.txt" key
+grep -F 'Alpha.gb' "$work/pref-card/Collections/a.txt" >/dev/null ||
+	fail "the named collection did not receive the game ($(ls "$work/pref-card/Collections"))"
 python3 - "$work/prefdir/prefs.tsv" << 'PY'
 import pathlib, sys
 path = pathlib.Path(sys.argv[1])
@@ -2572,11 +2906,26 @@ wait screen=library ready=1
 key down
 key confirm
 wait screen=games ready=1
-key confirm
+key search
 wait screen=details pstate=unavailable pemu=gone
+key down
+key down
+key down
+key down
+key down
 key confirm
 check-absent $work/next
+key up
+key up
+key up
+key up
+key up
 key right
+key down
+key down
+key down
+key down
+key confirm
 wait pstate=saved pemu=gambatte
 quit
 EOF
@@ -2590,9 +2939,14 @@ wait screen=library ready=1
 key down
 key confirm
 wait screen=games ready=1
-key confirm
+key search
 wait screen=details pstate=saved
 key right
+key down
+key down
+key down
+key down
+key confirm
 wait pstate=notsaved
 quit
 EOF
@@ -2609,15 +2963,23 @@ wait screen=library ready=1
 key down
 key confirm
 wait screen=games ready=1
-key confirm
+key search
 wait screen=details pstate=saved
-shell printf '%s\n' 10 > "$work/pref-gen"
+shell printf '%s\t%s\n' "\$CARD" uuid-replaced > "\$VOL" && printf '%s\n' 10 > "\$GEN"
+wait serial>=2 held=1
 key right
-wait pstate=notsaved
+key down
+key down
+key down
+key down
+key confirm
+wait held=1
 quit
 EOF
 ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
 	run_script pref-stale "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-stale.txt" key
+printf '%s\n' 4 > "$work/pref-gen"
+printf '%s\t%s\n' "$work/pref-card" uuid-pref > "$work/pref-vol"
 [ "$saved" = "$(cat "$work/prefdir/prefs.tsv")" ] || fail "a stale publication wrote a preference"
 [ ! -e "$work/zlyme-prefs.txt" ] || fail "a native preference wrote the legacy file"
 mkfifo "$work/pref-gate"
@@ -2626,17 +2988,44 @@ wait screen=library ready=1
 key down
 key confirm
 wait screen=games ready=1
-key confirm
+key search
 wait screen=details pstate=saved pemu=gambatte
 key right
+key down
+key down
+key down
+key down
+key confirm
+key up
+key up
+key up
+key up
 key left
+key down
+key down
+key down
+key down
+key confirm
+key up
+key up
+key up
+key up
 shell printf x > "$work/pref-gate"
 wait pstate=saved pemu=gambatte
 key back
 key down
-key confirm
+key search
 wait screen=details row=1
 key right
+key down
+key down
+key down
+key down
+key confirm
+key up
+key up
+key up
+key up
 wait pstate=saved pemu=mgba
 quit
 EOF
@@ -2651,7 +3040,7 @@ wait screen=library ready=1
 key down
 key confirm
 wait screen=games ready=1
-key confirm
+key search
 wait screen=details pstate=saved pemu=gambatte
 quit
 EOF
@@ -2664,9 +3053,14 @@ key down
 key confirm
 wait screen=games ready=1
 key down
-key confirm
+key search
 wait screen=details row=1 pstate=saved pemu=mgba
 key right
+key down
+key down
+key down
+key down
+key confirm
 quit
 EOF
 ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_PREFS_GATE="$work/pref-exit-gate" ZLYME_UI_SYSTEMS="$work/pref-systems" \
@@ -2680,26 +3074,45 @@ wait screen=library ready=1
 key down
 key confirm
 wait screen=games ready=1 row=0
-key confirm
+key search
 wait screen=details pstate=saved pemu=gambatte
 key right
+key down
+key down
+key down
+key down
+key confirm
+key up
+key up
+key up
+key up
 shell i=0; while [ ! -f "$work/pref-held" ]; do i=\$((i+1)); [ "\$i" -lt 400 ] || exit 1; done
 key back
 key down
-key confirm
+key search
 wait screen=details row=1 pstate=saved pemu=gambatte
 key right
+key down
+key down
+key down
+key down
+key confirm
 key back
 key up
-key confirm
+key search
 wait screen=details row=0 pstate=saving pemu=mgba
 key right
+key down
+key down
+key down
+key down
+key confirm
 wait screen=details row=0 pstate=saving pemu=gambatte
 shell printf x > "$work/pref-both-gate"
 wait pstate=saved pemu=gambatte
 key back
 key down
-key confirm
+key search
 wait screen=details row=1 pstate=saved pemu=mgba
 quit
 EOF
@@ -2715,11 +3128,11 @@ wait screen=library ready=1
 key down
 key confirm
 wait screen=games ready=1 row=0
-key confirm
+key search
 wait screen=details pstate=saved pemu=gambatte
 key back
 key down
-key confirm
+key search
 wait screen=details row=1 pstate=saved pemu=mgba
 quit
 EOF
@@ -2732,9 +3145,18 @@ wait screen=library ready=1
 key down
 key confirm
 wait screen=games ready=1 row=0
-key confirm
+key search
 wait screen=details pstate=saved pemu=gambatte
 key right
+key down
+key down
+key down
+key down
+key confirm
+key up
+key up
+key up
+key up
 shell i=0; while [ ! -f "$work/pref-held" ]; do i=\$((i+1)); [ "\$i" -lt 400 ] || exit 1; done
 shell printf '%s\n' 77 > "$work/pref-gen"
 shell printf x > "$work/pref-stale-gate"
@@ -2754,24 +3176,42 @@ wait screen=library ready=1
 key down
 key confirm
 wait screen=games ready=1 row=0
-key confirm
+key search
 wait screen=details pstate=saved pemu=gambatte
 key right
+key down
+key down
+key down
+key down
+key confirm
+key up
+key up
+key up
+key up
 shell i=0; while [ ! -f "$work/pref-held" ]; do i=\$((i+1)); [ "\$i" -lt 400 ] || exit 1; done
 key back
 key down
-key confirm
+key search
 wait screen=details row=1 pstate=saved pemu=mgba
 key left
+key down
+key down
+key down
+key down
+key confirm
+key up
+key up
+key up
+key up
 shell rm -f "$work/pref-card/Roms/Game Boy (GB)/Alpha.gb"
 shell printf x > "$work/pref-fail-gate"
 key back
 key up
-key confirm
+key search
 wait screen=details row=0 pstate=notsaved pemu=mgba
 key back
 key down
-key confirm
+key search
 wait screen=details row=1 pstate=saved pemu=gambatte
 quit
 EOF
@@ -2794,16 +3234,43 @@ wait screen=library ready=1
 key down
 key confirm
 wait screen=games ready=1 row=0
-key confirm
+key search
 wait screen=details pstate=saved pemu=gambatte
 key right
+key down
+key down
+key down
+key down
+key confirm
+key up
+key up
+key up
+key up
 shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != captured ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
 key back
 key down
-key confirm
+key search
 wait screen=details row=1 pstate=saved pemu=gambatte
 key right
+key down
+key down
+key down
+key down
+key confirm
+key up
+key up
+key up
+key up
 key right
+key down
+key down
+key down
+key down
+key confirm
+key up
+key up
+key up
+key up
 wait pstate=saving pemu=gambatte
 shell : > "$work/pref-sync/go-captured"
 shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != prepared ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
@@ -2819,7 +3286,7 @@ shell : > "$work/pref-sync/go-published"
 wait pstate=saved pemu=gambatte
 key back
 key up
-key confirm
+key search
 wait screen=details row=0 pstate=saved pemu=mgba
 quit
 EOF
@@ -2838,11 +3305,29 @@ wait screen=library ready=1
 key down
 key confirm
 wait screen=games ready=1 row=0
-key confirm
+key search
 wait screen=details pstate=saved pemu=gambatte
 key right
+key down
+key down
+key down
+key down
+key confirm
+key up
+key up
+key up
+key up
 shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != captured ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
 key right
+key down
+key down
+key down
+key down
+key confirm
+key up
+key up
+key up
+key up
 wait pstate=saving pemu=gambatte
 shell : > "$work/pref-sync/go-captured"
 shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != prepared ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
@@ -2867,7 +3352,7 @@ wait screen=library ready=1
 key down
 key confirm
 wait screen=games ready=1
-key confirm
+key search
 wait screen=details pstate=saved pemu=gambatte
 quit
 EOF
@@ -2881,13 +3366,31 @@ wait screen=library ready=1
 key down
 key confirm
 wait screen=games ready=1 row=0
-key confirm
+key search
 wait screen=details pstate=saved pemu=gambatte
 key right
+key down
+key down
+key down
+key down
+key confirm
+key up
+key up
+key up
+key up
 shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != captured ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
 shell : > "$work/pref-sync/go-captured"
 shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != prepared ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
 key right
+key down
+key down
+key down
+key down
+key confirm
+key up
+key up
+key up
+key up
 wait pstate=saving pemu=gambatte
 shell : > "$work/pref-sync/go-prepared"
 shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != published ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
@@ -2913,15 +3416,33 @@ wait screen=library ready=1
 key down
 key confirm
 wait screen=games ready=1 row=0
-key confirm
+key search
 wait screen=details pstate=saved pemu=gambatte
 key right
+key down
+key down
+key down
+key down
+key confirm
+key up
+key up
+key up
+key up
 shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != captured ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
 shell : > "$work/pref-sync/go-captured"
 shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != prepared ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
 shell : > "$work/pref-sync/go-prepared"
 shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != published ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
 key right
+key down
+key down
+key down
+key down
+key confirm
+key up
+key up
+key up
+key up
 wait pstate=saving pemu=gambatte
 shell : > "$work/pref-sync/go-published"
 shell i=0; while [ "\$(cat $work/pref-sync/at 2>/dev/null)" != captured ]; do i=\$((i+1)); [ "\$i" -lt 800 ] || exit 1; done
@@ -2954,13 +3475,18 @@ cat > "$work/pref-dash.txt" << EOF
 wait screen=library ready=1
 key confirm
 wait screen=games ready=1 row=0
-key confirm
+key search
 wait screen=details pstate=default pemu=gambatte
 key right
 wait pstate=notsaved pemu=mgba
 key back
-key confirm
-wait screen=details pstate=notsaved pemu=mgba
+key search
+wait screen=details pstate=default pemu=gambatte
+key down
+key down
+key down
+key down
+key down
 key confirm
 check-absent $work/next
 quit
@@ -2973,7 +3499,7 @@ cat > "$work/pref-dash-restart.txt" << EOF
 wait screen=library ready=1
 key confirm
 wait screen=games ready=1
-key confirm
+key search
 wait screen=details pstate=default pemu=gambatte
 quit
 EOF
@@ -2985,7 +3511,7 @@ cat > "$work/pref-empty.txt" << EOF
 wait screen=library ready=1
 key confirm
 wait screen=games ready=1
-key confirm
+key search
 wait screen=details pstate=default pemu=gambatte
 key right
 wait pstate=notsaved pemu=mgba
@@ -3000,18 +3526,18 @@ cat > "$work/pref-ambiguous.txt" << EOF
 wait screen=library ready=1
 key confirm
 wait screen=games ready=1 row=0
-key confirm
+key search
 wait screen=details pstate=default pemu=gambatte
 key right
 wait pstate=notsaved pemu=mgba
 key back
 key down
-key confirm
+key search
 wait screen=details row=1 pstate=default pemu=gambatte
 key back
 key up
-key confirm
-wait screen=details row=0 pstate=notsaved pemu=mgba
+key search
+wait screen=details row=0 pstate=default pemu=gambatte
 quit
 EOF
 ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_SYSTEMS="$work/pref-systems" \
@@ -3026,18 +3552,29 @@ cat > "$work/pref-recents.txt" << EOF
 wait screen=library ready=1 recents=1
 key confirm
 wait screen=recents row=0
-key confirm
+key search
 wait screen=details pemu=gambatte
 key back
 wait screen=recents row=0
 key down
-key confirm
 wait screen=recents row=1
 quit
 EOF
 ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_RECENTS="$work/prefdir/recents.tsv" \
 	ZLYME_UI_SYSTEMS="$work/pref-systems" \
 	run_script pref-recents "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-recents.txt" key
+rm -f "$work/next" "$work/next.meta"
+cat > "$work/pref-recents-launch.txt" << EOF
+wait screen=library ready=1 recents=1
+key confirm
+wait screen=recents row=0
+key confirm
+quit
+EOF
+ZLYME_UI_PREFS="$work/prefdir/prefs.tsv" ZLYME_UI_RECENTS="$work/prefdir/recents.tsv" \
+	ZLYME_UI_SYSTEMS="$work/pref-systems" \
+	run_script pref-recents-launch "$work/pref-card" "$work/pref-libs" "$work/pref-gen" "$work/pref-vol" "$work/pref-recents-launch.txt" key
+assert_launch "direct Recents launch" "Alpha.gb"
 
 mkdir -p "$work/shift-card/Roms/Game Boy (GB)"
 printf 'x\n' > "$work/shift-card/Roms/Game Boy (GB)/Alpha.gb"
@@ -3085,7 +3622,7 @@ key confirm
 wait screen=library err=0
 key confirm
 wait screen=games ready=1 row=0
-key confirm
+key search
 wait screen=details held=0
 key menu
 wait screen=quick
@@ -3149,16 +3686,21 @@ cat > "$work/m3u.txt" << EOF
 wait screen=library ready=1
 key confirm
 wait screen=games ready=1
-key confirm
+key search
 wait screen=details held=0 discs=-
 key back
 wait screen=games
 key down
-key confirm
+key search
 wait screen=details held=0 discs=Disc1.img|Disc2.img
 shot $visual_dir/m3u-details.png
 boxes $visual_dir/m3u-details.boxes
 wait pstate=default pemu=pcsx_rearmed
+key down
+key down
+key down
+key down
+key down
 key confirm
 EOF
 run_script m3u "$work/m3u-card" "$work/m3u-libs" "$work/m3u-gen" "$work/m3u-vol" "$work/m3u.txt" key
@@ -3172,15 +3714,44 @@ wait screen=library ready=1
 key confirm
 wait screen=games ready=1
 key down
-key confirm
+key search
 wait screen=details held=0 discs=Disc1.img|Disc2.img
 key down
+key down
+key down
+key down
+key down
+key down
+key right
+key up
 key confirm
 EOF
 run_script m3u-disc "$work/m3u-card" "$work/m3u-libs" "$work/m3u-gen" "$work/m3u-vol" "$work/m3u-disc.txt" key
 assert_launch "m3u selected disc" "$work/m3u-card/Roms/Sony PlayStation (PS)/Disc1.img"
 grep -F 'relative=Roms/Sony PlayStation (PS)/Disc1.img' "$work/next.meta" >/dev/null \
 	|| fail "the selected disc launch did not keep the disc identity ($(cat "$work/next.meta"))"
+rm -f "$work/next" "$work/next.meta"
+cat > "$work/m3u-back.txt" << EOF
+wait screen=library ready=1
+key confirm
+wait screen=games ready=1
+key down
+key search
+wait screen=details held=0 discs=Disc1.img|Disc2.img
+key down
+key down
+key down
+key down
+key down
+key down
+key right
+key back
+wait screen=games
+key confirm
+EOF
+run_script m3u-back "$work/m3u-card" "$work/m3u-libs" "$work/m3u-gen" "$work/m3u-vol" "$work/m3u-back.txt" key
+assert_launch "m3u after leaving Options" "$work/m3u-card/Roms/Sony PlayStation (PS)/List.m3u"
+grep -F 'Disc1.img' "$work/next" >/dev/null && fail "a leftover disc selection launched a member after Back"
 
 # A long playlist keeps Launch and Back inside the 640×480 panel.
 mkdir -p "$work/long-card/Roms/Sony PlayStation (PS)"
@@ -3198,7 +3769,7 @@ cat > "$work/long.txt" << EOF
 wait screen=library ready=1
 key confirm
 wait screen=games ready=1
-key confirm
+key search
 wait screen=details held=0 discs=D1.img|D2.img|D3.img|D4.img|D5.img|D6.img|D7.img|D8.img
 boxes $visual_dir/m3u-long.boxes
 shot $visual_dir/m3u-long.png
@@ -3215,12 +3786,15 @@ for line in open(sys.argv[1]):
     parts = line.split()
     if len(parts) == 5:
         boxes[parts[0]] = tuple(int(part) for part in parts[1:])
-for name in ("detail-action-0", "detail-hints-0", "detail-panel"):
-    if name not in boxes:
-        raise SystemExit(name + " missing")
-    x, y, w, h = boxes[name]
-    if y < 0 or y + h > 480 or x < 0 or x + w > 640:
-        raise SystemExit(name + " left the display")
+found = False
+for name, box in boxes.items():
+    if name.startswith("value-row") or name.startswith("row"):
+        found = True
+        x, y, w, h = box
+        if y < 0 or y + h > 480 or x < 0 or x + w > 640:
+            raise SystemExit(name + " left the display")
+if not found:
+    raise SystemExit("options rows missing")
 PY
 [ -s "$visual_dir/m3u-long.png" ] || fail "the long m3u details screenshot was not written"
 echo "zlyme-ui m3u long details: $visual_dir/m3u-long.png"
@@ -3237,7 +3811,7 @@ cat > "$work/fresh.txt" << EOF
 wait screen=library ready=1
 key confirm
 wait screen=games ready=1
-key confirm
+key search
 wait screen=details held=0 discs=Disc1.img|Disc2.img
 shot $visual_dir/m3u-fresh-before.png
 shell printf 'Disc2.img\nDisc1.img\n' > "\$CARD/Roms/Sony PlayStation (PS)/List.m3u" && printf '%s\n' 2 > "\$GEN"
@@ -3266,12 +3840,12 @@ cat > "$work/swap.txt" << EOF
 wait screen=library ready=1
 key confirm
 wait screen=games ready=1
-key confirm
+key search
 wait screen=details held=0
 key back
 wait screen=games
 key down
-key confirm
+key search
 wait screen=details held=0 discs=B1.img
 shot $visual_dir/m3u-swap.png
 key back
@@ -3295,7 +3869,7 @@ cat > "$work/remount.txt" << EOF
 wait screen=library ready=1
 key confirm
 wait screen=games ready=1
-key confirm
+key search
 wait screen=details held=0 discs=Old.img
 shell printf 'New.img\n' > "\$CARD/Roms/Sony PlayStation (PS)/List.m3u" && printf '%s\t%s\n' "\$CARD" uuid-new > "\$VOL" && printf '%s\n' 2 > "\$GEN"
 wait screen=details held=1 discs=-
@@ -3323,12 +3897,12 @@ cat > "$work/hold.txt" << EOF
 wait screen=library ready=1
 key confirm
 wait screen=games ready=1
-key confirm
+key search
 wait screen=details held=0 discs=pending
 key back
 wait screen=games
 key down
-key confirm
+key search
 wait screen=details held=0 discs=B1.img
 shot $visual_dir/m3u-overlap.png
 shell rm -f "\$HOLD"

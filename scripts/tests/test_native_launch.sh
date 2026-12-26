@@ -119,6 +119,15 @@ write_meta uuid-a 3 sameboy
 : > "$work/cores/sameboy_libretro.so"
 native_launch_ok "$token" "$work/meta" "$exe" "$rom" || fail "an installed alternative was rejected"
 [ "${ZLYME_LAUNCH_EMU:-}" = sameboy ] || fail "the selected emulator was not exported"
+printf 'token=%s\nexe=%s\nrom=%s\nvolume=uuid-a\ngeneration=3\nlibrary=%s\nrelative=Roms/GB/game.gb\nemulator=-\ngovernor=play\n' \
+	"$token" "$exe" "$rom" "$work/card" > "$work/meta"
+native_launch_ok "$token" "$work/meta" "$exe" "$rom" || fail "a supported governor was rejected"
+[ "${ZLYME_GOVERNOR:-}" = play ] || fail "the selected governor was not exported"
+printf 'token=%s\nexe=%s\nrom=%s\nvolume=uuid-a\ngeneration=3\nlibrary=%s\nrelative=Roms/GB/game.gb\nemulator=-\ngovernor=turbo\n' \
+	"$token" "$exe" "$rom" "$work/card" > "$work/meta"
+if native_launch_ok "$token" "$work/meta" "$exe" "$rom"; then
+	fail "an unsupported governor was accepted"
+fi
 rm -f "$work/cores/sameboy_libretro.so"
 if native_launch_ok "$token" "$work/meta" "$exe" "$rom"; then
 	fail "a missing emulator core was accepted"

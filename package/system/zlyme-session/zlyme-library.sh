@@ -403,9 +403,15 @@ zlyme_library_for() {
 				;;
 		esac
 		_explicit_emu=${ZLYME_LAUNCH_EMU:-}
+		_explicit_gov=${ZLYME_GOVERNOR:-}
 		zlyme_pref_lookup "$tag" "$rel" "$rom_key"
 		if [ -n "$_explicit_emu" ]; then
 			ZLYME_EMU_CORE=$_explicit_emu
+		fi
+		# Native launch already resolved the frontend preference. A later
+		# NextUI-table lookup must not replace that governor.
+		if [ -n "$_explicit_gov" ]; then
+			ZLYME_GOVERNOR=$_explicit_gov
 		fi
 		[ -n "${EMU_TAG:-}" ] || EMU_TAG=$tag
 		export EMU_TAG

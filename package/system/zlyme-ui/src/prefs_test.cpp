@@ -58,6 +58,32 @@ int main() {
     expect(found != nullptr && found->emulator == "mgba" && found->extra.size() == 1 && found->extra[0] == "kept",
            "a second card with the same relative path did not stay distinct");
     expect(zlyme::find_pref(round, "uuid-a", "Roms/GB/A\tB.gb") != nullptr, "an escaped relative path did not load");
+    zlyme::PrefsRow folder{"uuid-a", "Roms/GB/Folder", "inherit", {"governor=play"}};
+    zlyme::PrefsRow nested{"uuid-a", "Roms/GB/Folder/Game.gb", "mgba", {}};
+    zlyme::PrefsRow system{"uuid-a", "Roms/GB", "gambatte", {"governor=heavy"}};
+    expect(zlyme::publish_prefs(path, {folder, nested, system}, &error) == zlyme::PublishResult::Published,
+           "inherited preference rows were not published");
+    const zlyme::PrefsFile inherited = zlyme::load_prefs(path);
+    const zlyme::PrefsRow* rom = zlyme::resolve_pref(inherited, "uuid-a", "Roms/GB/Folder/Game.gb", "Roms/GB");
+    expect(rom != nullptr && rom->emulator == "mgba", "a ROM override did not win inheritance");
+    const zlyme::PrefsRow* parent =
+        zlyme::resolve_pref(inherited, "uuid-a", "Roms/GB/Folder/Other.gb", "Roms/GB");
+    expect(parent != nullptr && zlyme::pref_governor(*parent) == "play",
+           "the nearest folder governor was not inherited");
+    const zlyme::PrefsRow* tag = zlyme::resolve_pref(inherited, "uuid-a", "Roms/GB/Direct.gb", "Roms/GB");
+    expect(tag != nullptr && tag->emulator == "gambatte" && zlyme::pref_governor(*tag) == "heavy",
+           "the system override was not inherited");
+    zlyme::PrefsRow cleared{"uuid-a", "Roms/GB/Folder/Game.gb", "inherit", {}};
+    expect(zlyme::publish_prefs(path, {folder, cleared, system}, &error) == zlyme::PublishResult::Published,
+           "an inherit ROM row was not published");
+    const zlyme::PrefsFile skipped = zlyme::load_prefs(path);
+    expect(zlyme::resolve_emulator(skipped, "uuid-a", "Roms/GB/Folder/Game.gb", "Roms/GB") == "gambatte",
+           "an inherit ROM row hid the system emulator");
+    expect(zlyme::resolve_governor(skipped, "uuid-a", "Roms/GB/Folder/Game.gb", "Roms/GB") == "play",
+           "an inherit ROM row hid the folder governor");
+    expect(!zlyme::governor_ok("turbo"), "an unsupported governor was accepted");
+    expect(zlyme::governor_ok("smart"), "a supported governor was rejected");
+    write_raw(path, live);
 
     write_raw(path + ".tmp", "zlyme-prefs 1\nuuid-a\tRoms/GB/Other.gb\tmgba\nend\n");
     expect(zlyme::find_pref(zlyme::load_prefs(path), "uuid-a", "Roms/GB/Other.gb") == nullptr,

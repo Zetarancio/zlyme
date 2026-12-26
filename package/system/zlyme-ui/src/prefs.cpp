@@ -37,6 +37,8 @@ bool relative_ok(const std::string& path) {
 }
 
 bool emulator_ok(const std::string& id) {
+    if (id == "inherit")
+        return true;
     if (id.empty() || id == "-" || id.size() > 128)
         return false;
     for (unsigned char ch : id) {
@@ -140,6 +142,83 @@ const PrefsRow* find_pref(const PrefsFile& file, const std::string& volume, cons
             return &row;
     }
     return nullptr;
+}
+
+bool governor_ok(const std::string& id) {
+    return id == "auto" || id == "play" || id == "heavy" || id == "smart" || id == "idle";
+}
+
+std::string pref_governor(const PrefsRow& row) {
+    for (const std::string& field : row.extra) {
+        if (field.compare(0, 9, "governor=") == 0) {
+            const std::string id = field.substr(9);
+            if (governor_ok(id))
+                return id;
+        }
+    }
+    return {};
+}
+
+const PrefsRow* resolve_pref(const PrefsFile& file, const std::string& volume, const std::string& relative,
+                             const std::string& system_relative) {
+    if (const PrefsRow* row = find_pref(file, volume, relative))
+        return row;
+    std::string walk = relative;
+    while (true) {
+        const auto slash = walk.find_last_of('/');
+        if (slash == std::string::npos)
+            break;
+        walk.resize(slash);
+        if (const PrefsRow* row = find_pref(file, volume, walk))
+            return row;
+    }
+    if (!system_relative.empty())
+        return find_pref(file, volume, system_relative);
+    return nullptr;
+}
+
+namespace {
+
+template <typename Pick>
+std::string resolve_field(const PrefsFile& file, const std::string& volume, const std::string& relative,
+                          const std::string& system_relative, Pick pick) {
+    if (const PrefsRow* row = find_pref(file, volume, relative)) {
+        const std::string value = pick(*row);
+        if (!value.empty())
+            return value;
+    }
+    std::string walk = relative;
+    while (true) {
+        const auto slash = walk.find_last_of('/');
+        if (slash == std::string::npos)
+            break;
+        walk.resize(slash);
+        if (const PrefsRow* row = find_pref(file, volume, walk)) {
+            const std::string value = pick(*row);
+            if (!value.empty())
+                return value;
+        }
+    }
+    if (!system_relative.empty()) {
+        if (const PrefsRow* row = find_pref(file, volume, system_relative))
+            return pick(*row);
+    }
+    return {};
+}
+
+}  // namespace
+
+std::string resolve_emulator(const PrefsFile& file, const std::string& volume, const std::string& relative,
+                             const std::string& system_relative) {
+    return resolve_field(file, volume, relative, system_relative, [](const PrefsRow& row) {
+        return row.emulator == "inherit" ? std::string() : row.emulator;
+    });
+}
+
+std::string resolve_governor(const PrefsFile& file, const std::string& volume, const std::string& relative,
+                             const std::string& system_relative) {
+    return resolve_field(file, volume, relative, system_relative,
+                         [](const PrefsRow& row) { return pref_governor(row); });
 }
 
 PrefsFile load_prefs(const std::string& path) {

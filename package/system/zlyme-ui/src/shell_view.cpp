@@ -197,7 +197,16 @@ void start_quick(int row, int direction);
 void start_quick_read();
 void stop_quick();
 void stop_prefs();
-void note_prefs_choice(const GameRow& game, const Publication& seen, const std::string& emulator, bool available);
+void note_prefs_choice(const GameRow& game, const Publication& seen, const std::string& emulator, bool available,
+                       const std::string& governor = {}, bool touch_governor = false);
+void open_options_draft();
+void cycle_governor(int direction);
+void cycle_disc(int direction);
+bool confirm_options();
+int options_row_count();
+void options_adjust(int direction);
+void clear_options_draft();
+int options_selected_row();
 void stop_pico();
 void abandon_launch();
 std::string about_rml();
@@ -219,11 +228,15 @@ void request_controller_action(int row, StatusWorker* worker);
 void take_controller_action();
 void wake_shell(std::uint32_t event_type);
 bool games_action(Action action);
+std::string script_trace();
 void paint_game_picker(Rml::ElementDocument* document);
 void restore_search_context();
 int saved_number(const std::string& text);
 int osd_percent(const std::string& text);
 const GameRow* selected_game();
+bool open_system_options();
+bool pref_target_ok(const GameRow& game);
+std::string parent_relative(const std::string& relative);
 std::uint64_t osd_seq_seen = 0;
 zlyme::StickNav stick_nav;
 bool dpad_held = false;
@@ -633,8 +646,35 @@ void apply_nav_action(Action action, StatusWorker* worker) {
         }
     }
     if (content && model.screen == Screen::Details && action == Action::Confirm) {
-        if (!selection_held && try_launch())
+        if (!selection_held && confirm_options())
             model.quit = true;
+        dirty = true;
+        return;
+    }
+    if (content && action == Action::Confirm && !selection_held &&
+        (model.screen == Screen::Games || model.screen == Screen::Search || model.screen == Screen::Collection ||
+         model.screen == Screen::Recents)) {
+        const Screen from = model.screen;
+        const int keep = from == Screen::Search ? model.search_row : model.row;
+        if (from == Screen::Collection) {
+            if (!open_collection_entry()) {
+                dirty = true;
+                return;
+            }
+            model.screen = Screen::Collection;
+        } else if (from == Screen::Recents) {
+            if (!open_recent_entry()) {
+                dirty = true;
+                return;
+            }
+            model.screen = Screen::Recents;
+        }
+        if (try_launch())
+            model.quit = true;
+        else if (from == Screen::Search || from == Screen::Collection || from == Screen::Recents) {
+            model.screen = from;
+            model.row = keep;
+        }
         dirty = true;
         return;
     }
@@ -803,7 +843,7 @@ void apply_nav_action(Action action, StatusWorker* worker) {
         }
     }
     if (content && model.screen == Screen::Details && (action == Action::Left || action == Action::Right)) {
-        cycle_emulator(action == Action::Right ? 1 : -1);
+        options_adjust(action == Action::Right ? 1 : -1);
         dirty = true;
         return;
     }
@@ -829,8 +869,10 @@ void apply_nav_action(Action action, StatusWorker* worker) {
         if (controller_action_state != nullptr && !controller_action_state->writing)
             controller_action_cancel.store(true);
     }
-    if (was == Screen::Details && model.screen != Screen::Details && model.screen != Screen::Quick)
+    if (was == Screen::Details && model.screen != Screen::Details && model.screen != Screen::Quick) {
+        clear_options_draft();
         abandon_launch();
+    }
     if (was != Screen::Quick && model.screen == Screen::Quick)
         start_quick_read();
     dirty = true;
@@ -2298,6 +2340,14 @@ struct GamesNavigation {
     TextKeyboard keyboard;
     AlphabetJump alphabet;
     GameSearch search;
+    int options_row = 0;
+    int options_window = 0;
+    bool draft_active = false;
+    bool draft_dirty = false;
+    bool draft_emulator_dirty = false;
+    bool draft_governor_dirty = false;
+    std::string draft_emulator;
+    std::string draft_governor;
     bool confirm = false;
     std::string confirm_text;
     std::string confirm_owner;
@@ -2314,6 +2364,15 @@ struct GamesNavigation {
     std::string tag, library, relative, volume;
     GenerationKind generation_kind = GenerationKind::Absent;
     int generation = 0;
+    bool system_scope = false;
+    bool folder_scope = false;
+    bool picking_library = false;
+    bool naming_collection = false;
+    GameRow system_game;
+    GameRow folder_game;
+    GameRow folder_rom;
+    std::vector<std::string> library_choices;
+    std::vector<std::string> library_volumes;
 };
 GamesNavigation games_nav;
 
@@ -2439,19 +2498,37 @@ void restore_search_context() {
 
 bool games_action(Action action) {
     auto& nav = games_nav;
-    if (model.screen == Screen::Details && (action == Action::Up || action == Action::Down)) {
-        std::lock_guard<std::mutex> lock(library_mu);
-        const GameRow* game = selected_game();
-        if (game != nullptr) {
-            const PlaylistView listed = current_playlist(*game);
-            const int count = static_cast<int>(listed.discs.size());
-            if (count > 0) {
-                if (action == Action::Down && selected_disc + 1 < count)
-                    ++selected_disc;
-                if (action == Action::Up && selected_disc >= 0)
-                    --selected_disc;
-            }
+    if (model.screen == Screen::Details && action == Action::Back) {
+        if (nav.picking_library) {
+            nav.picking_library = false;
+            nav.library_choices.clear();
+            nav.library_volumes.clear();
+            model.screen = Screen::Library;
+            model.focus = Focus::Content;
+            return true;
         }
+        if (nav.folder_scope) {
+            nav.folder_scope = false;
+            nav.folder_game = GameRow{};
+            selected_relative = nav.folder_rom.relative;
+            selected_library = nav.folder_rom.library;
+            selected_volume = nav.folder_rom.volume_id;
+            nav.options_row = 0;
+            nav.options_window = 0;
+            open_options_draft();
+            return true;
+        }
+    }
+    if (model.screen == Screen::Details && (action == Action::Up || action == Action::Down)) {
+        const int count = options_row_count();
+        if (action == Action::Up && nav.options_row > 0)
+            nav.options_row -= 1;
+        else if (action == Action::Down && nav.options_row + 1 < count)
+            nav.options_row += 1;
+        if (nav.options_row < nav.options_window)
+            nav.options_window = nav.options_row;
+        if (nav.options_row >= nav.options_window + 7)
+            nav.options_window = nav.options_row - 6;
         return true;
     }
     if (nav.confirm) {
@@ -2519,6 +2596,37 @@ bool games_action(Action action) {
         const auto query = nav.keyboard.finish();
         if (query.find_first_not_of(' ') == std::string::npos)
             return true;
+        if (nav.naming_collection) {
+            nav.naming_collection = false;
+            GameRow game;
+            bool have = false;
+            {
+                std::lock_guard<std::mutex> lock(library_mu);
+                if (const GameRow* selected = selected_game()) {
+                    game = *selected;
+                    have = true;
+                }
+            }
+            if (!have || games_nav.system_scope || !collection_name_ok(query)) {
+                nav.confirm = true;
+                nav.confirm_text = "Collection was not saved. The ROM and saves stay.";
+                return true;
+            }
+            const std::string owner_volume =
+                volume_id_of(library_volumes_path(registry_path()), game.library);
+            const auto published =
+                collection_add_checked(game.library, query, game, owner_volume, game.volume_id, nullptr,
+                                       library_volumes_path(registry_path()));
+            if (published == TextResult::Published)
+                library_retry = true;
+            else {
+                nav.confirm = true;
+                nav.confirm_text = published == TextResult::Uncertain
+                                       ? "Collection write is uncertain. The ROM and saves stay."
+                                       : "Collection was not saved. The ROM and saves stay.";
+            }
+            return true;
+        }
         std::lock_guard<std::mutex> lock(library_mu);
         if (model.screen != Screen::Search) {
             nav.origin = model;
@@ -2553,47 +2661,87 @@ bool games_action(Action action) {
         return true;
     }
     const auto screen = model.screen;
-    if (action == Action::Search && (screen == Screen::Library || screen == Screen::Games ||
-                                    screen == Screen::Collections || screen == Screen::Collection ||
-                                    screen == Screen::Recents || screen == Screen::Search)) {
-        nav.keyboard.open("Search games", screen == Screen::Search ? nav.search.query : std::string());
+    if (action == Action::Aux && (screen == Screen::Library || screen == Screen::Games ||
+                                 screen == Screen::Collections || screen == Screen::Collection ||
+                                 screen == Screen::Recents)) {
+        nav.keyboard.open("Search games", std::string());
         return true;
     }
-    if (action == Action::Aux && model.focus == Focus::Content &&
-        (screen == Screen::Games || screen == Screen::Search || screen == Screen::Collection)) {
+    if (action == Action::Aux && screen == Screen::Search && !nav.keyboard.active()) {
         std::lock_guard<std::mutex> lock(library_mu);
         nav.alphabet = AlphabetJump{};
-        if (!library_ready || library_scanning.load() || !library_view.catalog_ok ||
-            (screen != Screen::Search && library_serial != applied_serial))
+        if (!library_ready || library_scanning.load() || !library_view.catalog_ok)
             return true;
         nav.alphabet_serial = library_serial;
-        if (screen == Screen::Search && nav.search.serial == library_serial) {
+        if (nav.search.serial == library_serial) {
             for (int i = 0; i < static_cast<int>(nav.search.matches.size()); ++i) {
                 const auto* game = nav.search.at(library_view, library_serial, i);
                 if (game)
                     nav.alphabet.add(display_game_name(game->name, game->relative), i);
             }
-        } else if (screen == Screen::Games && model.system_index >= 0 &&
-                   static_cast<std::size_t>(model.system_index) < library_view.systems.size()) {
-            const auto& tag = library_view.systems[static_cast<std::size_t>(model.system_index)].tag;
-            int row = 0;
-            for (const auto& game : library_view.games)
-                if (game.tag == tag)
-                    nav.alphabet.add(display_game_name(game.name, game.relative), row++);
-        } else if (screen == Screen::Collection) {
-            std::string owner, name;
-            if (collection_identity(model.collection_index, &owner, &name)) {
-                int row = 0;
-                for (const auto& entry : library_view.collections) {
-                    if (entry.owner != owner || entry.collection != name)
-                        continue;
-                    if (!entry.missing && !entry.ambiguous)
-                        nav.alphabet.add(display_game_name(entry.name, entry.relative), row);
-                    ++row;
-                }
-            }
         }
         nav.alphabet.open();
+        return true;
+    }
+    if (action == Action::Search && model.focus == Focus::Content && screen == Screen::Library) {
+        if (open_system_options()) {
+            open_options_draft();
+            return true;
+        }
+        if (games_nav.picking_library) {
+            model.screen = Screen::Details;
+            games_nav.options_row = 0;
+            games_nav.options_window = 0;
+        }
+        return true;
+    }
+    if (action == Action::Search && model.focus == Focus::Content &&
+        (screen == Screen::Games || screen == Screen::Search || screen == Screen::Collection ||
+         screen == Screen::Recents)) {
+        games_nav.system_scope = false;
+        if (screen == Screen::Collection) {
+            if (!open_collection_entry())
+                return true;
+            games_nav.options_row = 0;
+            games_nav.options_window = 0;
+            open_options_draft();
+            return true;
+        }
+        if (screen == Screen::Recents) {
+            if (!open_recent_entry())
+                return true;
+            games_nav.options_row = 0;
+            games_nav.options_window = 0;
+            open_options_draft();
+            return true;
+        }
+        {
+            std::lock_guard<std::mutex> lock(library_mu);
+            const GameRow* game = selected_game();
+            if (screen == Screen::Search)
+                game = nav.search.at(library_view, library_serial, model.row);
+            if (!game)
+                return true;
+            if (screen == Screen::Search) {
+                const int system = find_system(library_view, game->tag);
+                const int row = find_game_row(library_view, game->tag, game->library, game->relative, game->volume_id, false);
+                if (system < 0 || row < 0)
+                    return true;
+                model.search_row = model.row;
+                model.system_index = system;
+                model.row = row;
+                selected_tag = game->tag;
+                selected_library = game->library;
+                selected_relative = game->relative;
+                selected_volume = game->volume_id;
+            }
+            model.back_screen = screen;
+            model.screen = Screen::Details;
+            nav.options_row = 0;
+            nav.options_window = 0;
+            selected_disc = -1;
+        }
+        open_options_draft();
         return true;
     }
     if (action == Action::Aux && model.focus == Focus::Content && screen == Screen::Details) {
@@ -2738,7 +2886,6 @@ bool games_action(Action action) {
         model.search_row = model.row;
         nav.search.row = model.row;
         selected_disc = -1;
-        model.screen = Screen::Details;
         model.back_screen = Screen::Search;
         model.system_index = system;
         model.row = row;
@@ -2749,7 +2896,7 @@ bool games_action(Action action) {
         selected_kind = library_view.generation_kind;
         selected_generation = library_view.generation;
         selection_held = false;
-        return true;
+        return false;
     }
     reveal_selection(&model);
     return true;
@@ -2961,11 +3108,89 @@ std::string system_art_path() {
     return system_art_unlocked();
 }
 
+std::string parent_relative(const std::string& relative) {
+    const auto slash = relative.find_last_of('/');
+    if (slash == std::string::npos)
+        return {};
+    return relative.substr(0, slash);
+}
+
 const GameRow* selected_game() {
+    if (games_nav.system_scope && model.screen == Screen::Details)
+        return games_nav.system_game.relative.empty() ? nullptr : &games_nav.system_game;
+    if (games_nav.folder_scope && model.screen == Screen::Details)
+        return games_nav.folder_game.relative.empty() ? nullptr : &games_nav.folder_game;
     if (model.system_index < 0 || model.system_index >= static_cast<int>(library_view.systems.size()))
         return nullptr;
     const std::string tag = library_view.systems[static_cast<size_t>(model.system_index)].tag;
     return game_at(tag, model.row);
+}
+
+std::string system_relative_of(const std::string& relative) {
+    const auto first = relative.find('/');
+    if (first == std::string::npos)
+        return relative;
+    const auto second = relative.find('/', first + 1);
+    if (second == std::string::npos)
+        return relative;
+    return relative.substr(0, second);
+}
+
+bool open_system_options() {
+    std::lock_guard<std::mutex> lock(library_mu);
+    games_nav.picking_library = false;
+    games_nav.library_choices.clear();
+    games_nav.library_volumes.clear();
+    const int index = model.row - static_cast<int>(model.collections_first) - static_cast<int>(model.recents_first);
+    if (index < 0 || index >= static_cast<int>(library_view.systems.size()))
+        return false;
+    const SystemRow& system = library_view.systems[static_cast<size_t>(index)];
+    const GameRow* first = nullptr;
+    bool merged = false;
+    for (const GameRow& game : library_view.games) {
+        if (game.tag != system.tag)
+            continue;
+        if (first == nullptr)
+            first = &game;
+        else if (game.library != first->library || game.volume_id != first->volume_id)
+            merged = true;
+        bool seen = false;
+        for (const std::string& have : games_nav.library_choices) {
+            if (have == game.library)
+                seen = true;
+        }
+        if (!seen && durable_volume(game.volume_id)) {
+            games_nav.library_choices.push_back(game.library);
+            games_nav.library_volumes.push_back(game.volume_id);
+        }
+    }
+    if (merged) {
+        games_nav.picking_library = !games_nav.library_choices.empty();
+        model.system_index = index;
+        model.back_screen = Screen::Library;
+        return false;
+    }
+    if (first == nullptr || !durable_volume(first->volume_id))
+        return false;
+    games_nav.system_scope = true;
+    games_nav.system_game = *first;
+    games_nav.system_game.relative = system_relative_of(first->relative);
+    games_nav.system_game.name = system.title;
+    games_nav.system_game.path = first->library + "/" + games_nav.system_game.relative;
+    games_nav.system_game.bytes = 0;
+    model.system_index = index;
+    selected_tag = system.tag;
+    selected_library = first->library;
+    selected_relative = games_nav.system_game.relative;
+    selected_volume = first->volume_id;
+    selected_kind = library_view.generation_kind;
+    selected_generation = library_view.generation;
+    model.back_screen = Screen::Library;
+    model.screen = Screen::Details;
+    games_nav.options_row = 0;
+    games_nav.options_window = 0;
+    selected_disc = -1;
+    return true;
 }
 
 std::string game_art_path(std::string* background) {
@@ -3024,81 +3249,112 @@ struct PrefView {
     std::string suffix;
     bool explicit_choice = false;
 };
-PrefView preference_view(const GameRow& game, const Publication& current, const std::vector<std::string>& choices);
+PrefView preference_view(const GameRow& game, const Publication& current, const std::vector<std::string>& choices,
+                         bool use_draft = true);
+
+bool scoped_pref_page() {
+    return games_nav.system_scope || games_nav.folder_scope;
+}
+
+std::string folder_pref_relative(const GameRow& game) {
+    const std::string parent = parent_relative(game.relative);
+    if (parent.empty() || parent == system_relative_of(game.relative))
+        return {};
+    return parent;
+}
 
 std::string detail_rml() {
     std::lock_guard<std::mutex> lock(library_mu);
+    if (games_nav.picking_library) {
+        std::vector<PresentItem> rows;
+        for (int i = 0; i < static_cast<int>(games_nav.library_choices.size()); ++i) {
+            PresentItem item;
+            item.title = "Library";
+            const std::string& path = games_nav.library_choices[static_cast<size_t>(i)];
+            const auto slash = path.find_last_of('/');
+            item.detail = slash == std::string::npos ? path : path.substr(slash + 1);
+            item.role = PresentRole::Option;
+            item.selected = i == games_nav.options_row;
+            rows.push_back(item);
+        }
+        return present_value_list(rows, "Choose the library whose system preferences you want to edit.");
+    }
     const GameRow* game = selected_game();
-    if (selection_held || game == nullptr)
-        return "<div class=\"dialog-title\">Game unavailable</div>"
-               "<div class=\"detail-line\">Return to the list to select a game.</div>"
-               "<div class=\"detail-hints\">B Back</div>";
-    std::string body = "<div class=\"dialog-title\">Launch · " +
-                       rml_text(display_game_name(game->name, game->relative)) + "</div>";
-    auto line = [&](const std::string& text) {
-        body += "<div class=\"detail-line\">";
-        body += rml_text(text);
-        body += "</div>";
+    std::vector<PresentItem> rows;
+    if (selection_held || game == nullptr) {
+        PresentItem item;
+        item.title = "Game";
+        item.detail = "Unavailable";
+        item.unavailable = true;
+        rows.push_back(item);
+        return present_value_list(rows, "Return to the list to select a game.");
+    }
+    auto add = [&](const char* title, const std::string& detail, PresentRole role, bool selected) {
+        PresentItem item;
+        item.title = title;
+        item.detail = detail;
+        item.role = role;
+        item.selected = selected;
+        rows.push_back(item);
     };
-    const auto slash = game->library.find_last_of('/');
-    const std::string source = slash == std::string::npos ? game->library : game->library.substr(slash + 1);
-    line(game->tag + " · " + source);
-    {
-        const std::string key = game->library + "\n" + game->relative + "\n" + game->volume_id;
-        bool blocked = false;
-        bool native_seen = false;
-        PicoAnswer native_state = PicoAnswer::Unchecked;
-        const std::vector<std::string> choices =
-            emulator_choices(game->tag, false, &blocked, key, library_serial, &native_state, &native_seen);
-        const PrefView view = preference_view(*game, library_view.seen, choices);
-        const std::string selected = view.selected;
-        const std::string suffix = view.suffix;
-        if (suffix == "unreadable")
-            line("preferences unreadable");
-        if (native_seen && native_state == PicoAnswer::Failed)
-            line("emulator check failed");
-        else if (native_seen && native_state == PicoAnswer::Unchecked)
-            line("emulator checking");
-        else if (selected.empty())
-            line("no installed emulator");
+    const std::string key = game->library + "\n" + game->relative + "\n" + game->volume_id;
+    bool blocked = false;
+    bool native_seen = false;
+    PicoAnswer native_state = PicoAnswer::Unchecked;
+    const std::vector<std::string> choices =
+        emulator_choices(game->tag, false, &blocked, key, library_serial, &native_state, &native_seen);
+    const PrefView view = preference_view(*game, library_view.seen, choices);
+    std::string emulator = view.selected.empty() ? "default" : view.selected;
+    if (!view.suffix.empty())
+        emulator += " · " + view.suffix;
+    add("Emulator", emulator, PresentRole::Choice, games_nav.options_row == 0);
+    std::string governor = "inherit";
+    if (games_nav.draft_dirty) {
+        governor = games_nav.draft_governor.empty() ? "inherit · draft" : games_nav.draft_governor + " · draft";
+    } else {
+        std::lock_guard<std::mutex> prefs(prefs_mu);
+        const std::string saved =
+            resolve_governor(prefs_cache, game->volume_id, game->relative, parent_relative(game->relative));
+        if (!saved.empty()) {
+            const PrefsRow* own = find_pref(prefs_cache, game->volume_id, game->relative);
+            governor = saved + (own && pref_governor(*own) == saved ? " · saved" : " · inherited");
+        }
+    }
+    add("Governor", governor, PresentRole::Choice, games_nav.options_row == 1);
+    if (!scoped_pref_page()) {
+        if (model.back_screen == Screen::Collection)
+            add("Remove", "Take this row out of the collection", PresentRole::Option, games_nav.options_row == 2);
         else
-            line("emulator " + selected + " · " + suffix);
+            add("Favorite", "Add or remove", PresentRole::Option, games_nav.options_row == 2);
     }
-    const PlaylistView listed = current_playlist(*game);
-    if (selected_disc >= static_cast<int>(listed.discs.size()))
-        selected_disc = -1;
-    const auto game_dot = game->path.find_last_of('.');
-    std::string game_ext = game_dot == std::string::npos ? std::string() : game->path.substr(game_dot + 1);
-    for (char& ch : game_ext)
-        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-    const bool playlist = game_ext == "m3u";
-    if (playlist && (!playlist_ready || playlist_cache_key != current_playlist_key_locked(*game)))
-        line("Discs checking");
-    else if (playlist && listed.too_large)
-        line("playlist too large");
-    else if (playlist && listed.unreadable)
-        line("playlist unreadable");
-    else if (playlist && listed.malformed)
-        line("playlist unreadable");
-    else if (playlist && (!listed.discs.empty() || listed.truncated)) {
-        line(selected_disc < 0 ? "Discs · playlist" : "Discs · selected");
-        const int shown = std::min(static_cast<int>(listed.discs.size()), kPlaylistMaxShow);
-        for (int i = 0; i < shown; ++i)
-            line((i == selected_disc ? "> " : "") + listed.discs[static_cast<size_t>(i)]);
-        if (listed.truncated || static_cast<int>(listed.discs.size()) > kPlaylistMaxShow)
-            line("more discs not shown");
+    add("Inherit", scoped_pref_page() ? "Use the default policy" : "Use folder or system values",
+        PresentRole::Option, games_nav.options_row == (scoped_pref_page() ? 2 : 3));
+    add("Save", "Keep this draft", PresentRole::Option, games_nav.options_row == (scoped_pref_page() ? 3 : 4));
+    if (!scoped_pref_page()) {
+        add("Launch", "Start this game", PresentRole::Option, games_nav.options_row == 5);
+        const PlaylistView listed = current_playlist(*game);
+        if (selected_disc >= static_cast<int>(listed.discs.size()))
+            selected_disc = -1;
+        if (!listed.discs.empty()) {
+            const std::string disc = selected_disc < 0 ? "playlist" : listed.discs[static_cast<std::size_t>(selected_disc)];
+            add("Disc", disc, PresentRole::Choice, games_nav.options_row == 6);
+        }
+        add("Collection", "Add to a named list", PresentRole::Option,
+            games_nav.options_row == (listed.discs.empty() ? 6 : 7));
+        if (!folder_pref_relative(*game).empty()) {
+            const int folder_row = listed.discs.empty() ? 7 : 8;
+            add("Folder", "Edit this folder", PresentRole::Option, games_nav.options_row == folder_row);
+        }
     }
-    const std::string pak = pak_root() + "/" + game->tag + ".pak/launch.sh";
-    struct stat st;
-    const bool installed = lstat(pak.c_str(), &st) == 0 && S_ISREG(st.st_mode) && !S_ISLNK(st.st_mode);
-    if (installed)
-        body += "<div class=\"detail-action\">Launch</div>"
-                "<div class=\"detail-hints\">A Launch · B Back · Left/Right Emulator</div>";
-    else {
-        line("Launcher not installed");
-        body += "<div class=\"detail-hints\">B Back</div>";
-    }
-    return body;
+    std::vector<PresentItem> visible;
+    const int last = games_nav.options_window + 7;
+    for (int i = games_nav.options_window; i < static_cast<int>(rows.size()) && i < last; ++i)
+        visible.push_back(rows[static_cast<size_t>(i)]);
+    if (games_nav.system_scope)
+        return present_value_list(visible, "Left and Right change a draft. Save keeps the system override. Inherit clears it. Delete stays unavailable.");
+    if (games_nav.folder_scope)
+        return present_value_list(visible, "Left and Right change a draft. Save keeps the folder override. Inherit clears it. Delete stays unavailable.");
+    return present_value_list(visible, "Left and Right change a draft. Save keeps it. Inherit clears the ROM override. Delete stays unavailable.");
 }
 
 bool directory_game(const GameRow& game) {
@@ -3135,6 +3391,14 @@ bool rom_file_ok(const GameRow& game) {
     if (S_ISDIR(st.st_mode))
         return directory_game(game);
     return S_ISREG(st.st_mode);
+}
+
+bool pref_target_ok(const GameRow& game) {
+    if (rom_file_ok(game))
+        return true;
+    struct stat st;
+    // A system or folder preference names a directory, not a launchable ROM.
+    return lstat(game.path.c_str(), &st) == 0 && S_ISDIR(st.st_mode) && !S_ISLNK(st.st_mode);
 }
 
 bool publication_live(const Publication& seen, const Publication& now) {
@@ -3175,6 +3439,8 @@ struct PrefsChoice {
     GameRow game;
     Publication seen;
     std::string emulator;
+    std::string governor;
+    bool touch_governor = false;
     std::uint64_t id = 0;
     std::string key() const { return game.volume_id + "\n" + game.relative; }
 };
@@ -3303,7 +3569,7 @@ void prefs_host_wait(const char* stage) {
 
 bool publication_matches(const GameRow& game, const Publication& seen) {
     const Publication now = read_publication(registry_path(), generation_path());
-    return publication_snapshot_ok(game, seen, now);
+    return publication_live(seen, now) && pref_target_ok(game) && durable_volume_matches(game, now);
 }
 
 void prefs_worker() {
@@ -3377,11 +3643,24 @@ void prefs_worker() {
                     for (PrefsRow& row : rows) {
                         if (row.volume == request.game.volume_id && row.relative == request.game.relative) {
                             row.emulator = request.emulator;
+                            if (request.touch_governor) {
+                                row.extra.erase(std::remove_if(row.extra.begin(), row.extra.end(),
+                                                               [](const std::string& field) {
+                                                                   return field.compare(0, 9, "governor=") == 0;
+                                                               }),
+                                                row.extra.end());
+                                if (governor_ok(request.governor))
+                                    row.extra.push_back("governor=" + request.governor);
+                            }
                             found = true;
                         }
                     }
-                    if (!found)
-                        rows.push_back(PrefsRow{request.game.volume_id, request.game.relative, request.emulator, {}});
+                    if (!found) {
+                        PrefsRow added{request.game.volume_id, request.game.relative, request.emulator, {}};
+                        if (request.touch_governor && governor_ok(request.governor))
+                            added.extra.push_back("governor=" + request.governor);
+                        rows.push_back(std::move(added));
+                    }
                     published = publish_prefs(prefs_live_path(), rows, &error);
                     if (published == PublishResult::Published || published == PublishResult::Uncertain)
                         written = load_prefs(prefs_live_path());
@@ -3445,12 +3724,13 @@ void stop_prefs() {
     prefs_started = false;
 }
 
-void note_prefs_choice(const GameRow& game, const Publication& seen, const std::string& emulator, bool available) {
+void note_prefs_choice(const GameRow& game, const Publication& seen, const std::string& emulator, bool available,
+                       const std::string& governor, bool touch_governor) {
     start_prefs();
     const Publication now = read_publication(registry_path(), generation_path());
     const bool named = preference_key_ok(game.volume_id, game.relative);
     if (!named) {
-        if (!publication_live(seen, now) || !rom_file_ok(game))
+        if (!publication_live(seen, now) || !pref_target_ok(game))
             return;
         std::lock_guard<std::mutex> lock(prefs_mu);
         prefs_session.active = true;
@@ -3467,7 +3747,7 @@ void note_prefs_choice(const GameRow& game, const Publication& seen, const std::
         prefs_generation += 1;
         remember_key(key, emulator, prefs_generation, PrefsPaint::NotSaved);
     };
-    if (!available || !publication_snapshot_ok(game, seen, now)) {
+    if (!available || !publication_live(seen, now) || !pref_target_ok(game) || !durable_volume_matches(game, now)) {
         reject();
         return;
     }
@@ -3492,7 +3772,8 @@ void note_prefs_choice(const GameRow& game, const Publication& seen, const std::
         }
         if (!pending) {
             if (const PrefsRow* row = find_pref(prefs_cache, game.volume_id, game.relative)) {
-                if (row->emulator == emulator) {
+                const bool same_governor = !touch_governor || pref_governor(*row) == governor;
+                if (row->emulator == emulator && same_governor) {
                     remember_key(key, emulator, 0, PrefsPaint::Saved);
                     return;
                 }
@@ -3502,7 +3783,13 @@ void note_prefs_choice(const GameRow& game, const Publication& seen, const std::
             std::lock_guard<std::mutex> req(prefs_req_mu);
             prefs_generation += 1;
             const std::uint64_t id = prefs_generation;
-            const PrefsChoice choice{game, seen, emulator, id};
+            PrefsChoice choice;
+            choice.game = game;
+            choice.seen = seen;
+            choice.emulator = emulator;
+            choice.governor = governor;
+            choice.touch_governor = touch_governor;
+            choice.id = id;
             for (PrefsChoice& waiting : prefs_queue) {
                 if (waiting.key() == key) {
                     waiting = choice;
@@ -3536,7 +3823,8 @@ std::string paint_suffix(const KeyState& state, PrefsStatus status) {
     return "not saved";
 }
 
-PrefView preference_view(const GameRow& game, const Publication& current, const std::vector<std::string>& choices) {
+PrefView preference_view(const GameRow& game, const Publication& current, const std::vector<std::string>& choices,
+                         bool use_draft) {
     PrefView view;
     {
         std::lock_guard<std::mutex> lock(prefs_mu);
@@ -3549,18 +3837,26 @@ PrefView preference_view(const GameRow& game, const Publication& current, const 
         const bool named = preference_key_ok(game.volume_id, game.relative);
         const bool session = prefs_session.active && prefs_session.library == game.library &&
                              prefs_session.relative == game.relative && same_publication(prefs_session.seen, current);
-        if (named) {
-            if (const PrefsRow* row = find_pref(prefs_cache, game.volume_id, game.relative))
-                view.disk = row->emulator;
+        if (use_draft && model.screen == Screen::Details && games_nav.draft_dirty &&
+            !games_nav.draft_emulator.empty()) {
+            view.selected = games_nav.draft_emulator;
+            view.explicit_choice = true;
+            view.suffix = "not saved";
+        } else if (named) {
+            view.disk = resolve_emulator(prefs_cache, game.volume_id, game.relative, parent_relative(game.relative));
             const auto found = prefs_keys.find(pref_key(game));
-            if (found != prefs_keys.end() && !found->second.emulator.empty()) {
+            if (found != prefs_keys.end() && !found->second.emulator.empty() &&
+                found->second.emulator != "inherit") {
                 view.selected = found->second.emulator;
                 view.explicit_choice = true;
                 view.suffix = paint_suffix(found->second, prefs_cache.status);
             } else if (!view.disk.empty()) {
                 view.selected = view.disk;
-                view.explicit_choice = true;
-                view.suffix = prefs_cache.status == PrefsStatus::Newer ? "read only" : "saved";
+                const PrefsRow* own = find_pref(prefs_cache, game.volume_id, game.relative);
+                view.explicit_choice = own != nullptr && own->emulator != "inherit" && !own->emulator.empty();
+                view.suffix = view.explicit_choice
+                                  ? (prefs_cache.status == PrefsStatus::Newer ? "read only" : "saved")
+                                  : "inherited";
             } else {
                 view.suffix = "default";
             }
@@ -4371,11 +4667,8 @@ std::vector<std::string> emulator_choices(const std::string& tag, bool fresh, bo
 }
 
 void cycle_emulator(int direction) {
-    GameRow chosen_game;
-    Publication seen;
     std::string chosen_id;
     bool accept = false;
-    bool available = false;
     {
     std::lock_guard<std::mutex> lock(library_mu);
     const GameRow* game = selected_game();
@@ -4399,13 +4692,266 @@ void cycle_emulator(int direction) {
     }
     index = (index + direction + static_cast<int>(choices.size())) % static_cast<int>(choices.size());
     chosen_id = choices[static_cast<size_t>(index)];
-    available = saved.empty() || saved_listed || chosen_id != saved;
-    chosen_game = *game;
-    seen = library_view.seen;
     accept = true;
     }
-    if (accept)
-        note_prefs_choice(chosen_game, seen, chosen_id, available);
+    if (accept) {
+        games_nav.draft_active = true;
+        games_nav.draft_dirty = true;
+        games_nav.draft_emulator_dirty = true;
+        games_nav.draft_emulator = chosen_id;
+    }
+}
+
+void open_options_draft() {
+    games_nav.draft_active = false;
+    games_nav.draft_dirty = false;
+    games_nav.draft_emulator_dirty = false;
+    games_nav.draft_governor_dirty = false;
+    games_nav.draft_emulator.clear();
+    games_nav.draft_governor.clear();
+    games_nav.options_window = 0;
+    std::lock_guard<std::mutex> lock(library_mu);
+    const GameRow* game = selected_game();
+    if (game == nullptr)
+        return;
+    const std::string key = game->library + "\n" + game->relative + "\n" + game->volume_id;
+    const std::vector<std::string> choices =
+        emulator_choices(game->tag, false, nullptr, key, library_serial, nullptr);
+    const PrefView view = preference_view(*game, library_view.seen, choices);
+    games_nav.draft_emulator = view.selected;
+    {
+        std::lock_guard<std::mutex> prefs(prefs_mu);
+        games_nav.draft_governor =
+            resolve_governor(prefs_cache, game->volume_id, game->relative, parent_relative(game->relative));
+    }
+    games_nav.draft_active = true;
+    games_nav.draft_dirty = false;
+}
+
+void cycle_governor(int direction) {
+    static const char* choices[] = {"inherit", "auto", "play", "heavy", "smart", "idle"};
+    std::string current = games_nav.draft_governor.empty() ? "inherit" : games_nav.draft_governor;
+    int index = 0;
+    for (int i = 0; i < 6; ++i) {
+        if (current == choices[i])
+            index = i;
+    }
+    index = (index + direction + 6) % 6;
+    games_nav.draft_active = true;
+    games_nav.draft_dirty = true;
+    games_nav.draft_governor_dirty = true;
+    games_nav.draft_governor = std::string(choices[index]) == "inherit" ? std::string() : choices[index];
+}
+
+void cycle_disc(int direction) {
+    std::lock_guard<std::mutex> lock(library_mu);
+    const GameRow* game = selected_game();
+    if (game == nullptr)
+        return;
+    const PlaylistView listed = current_playlist(*game);
+    if (listed.discs.empty())
+        return;
+    const int count = static_cast<int>(listed.discs.size()) + 1;
+    int index = selected_disc < 0 ? 0 : selected_disc + 1;
+    index = (index + direction + count) % count;
+    selected_disc = index == 0 ? -1 : index - 1;
+}
+
+int options_row_count() {
+    if (games_nav.picking_library)
+        return static_cast<int>(games_nav.library_choices.size());
+    if (scoped_pref_page())
+        return 4;
+    std::lock_guard<std::mutex> lock(library_mu);
+    const GameRow* game = selected_game();
+    if (game == nullptr)
+        return 7;
+    const PlaylistView listed = current_playlist(*game);
+    int count = listed.discs.empty() ? 7 : 8;
+    if (!folder_pref_relative(*game).empty())
+        count += 1;
+    return count;
+}
+
+void options_adjust(int direction) {
+    if (games_nav.options_row == 0)
+        cycle_emulator(direction);
+    else if (games_nav.options_row == 1)
+        cycle_governor(direction);
+    else if (!scoped_pref_page() && games_nav.options_row == 6)
+        cycle_disc(direction);
+}
+
+void clear_options_draft() {
+    games_nav.draft_active = false;
+    games_nav.draft_dirty = false;
+    games_nav.draft_emulator_dirty = false;
+    games_nav.draft_governor_dirty = false;
+    games_nav.draft_emulator.clear();
+    games_nav.draft_governor.clear();
+    selected_disc = -1;
+    games_nav.system_scope = false;
+    games_nav.folder_scope = false;
+    games_nav.picking_library = false;
+    games_nav.naming_collection = false;
+    games_nav.system_game = GameRow{};
+    games_nav.folder_game = GameRow{};
+    games_nav.folder_rom = GameRow{};
+    games_nav.library_choices.clear();
+    games_nav.library_volumes.clear();
+    games_nav.options_window = 0;
+}
+
+int options_selected_row() {
+    return games_nav.options_row;
+}
+
+bool open_folder_options() {
+    std::lock_guard<std::mutex> lock(library_mu);
+    const GameRow* game = selected_game();
+    if (game == nullptr)
+        return false;
+    const std::string folder = folder_pref_relative(*game);
+    if (folder.empty() || !durable_volume(game->volume_id))
+        return false;
+    games_nav.folder_scope = true;
+    games_nav.folder_rom = *game;
+    games_nav.folder_game = *game;
+    games_nav.folder_game.relative = folder;
+    games_nav.folder_game.name = folder;
+    games_nav.folder_game.path = game->library + "/" + folder;
+    games_nav.folder_game.bytes = 0;
+    selected_relative = folder;
+    games_nav.options_row = 0;
+    games_nav.options_window = 0;
+    return true;
+}
+
+bool confirm_library_pick() {
+    if (!games_nav.picking_library)
+        return false;
+    if (games_nav.options_row < 0 ||
+        games_nav.options_row >= static_cast<int>(games_nav.library_choices.size()))
+        return false;
+    const std::string library = games_nav.library_choices[static_cast<size_t>(games_nav.options_row)];
+    const std::string volume = games_nav.library_volumes[static_cast<size_t>(games_nav.options_row)];
+    const GameRow* first = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(library_mu);
+        if (model.system_index < 0 || model.system_index >= static_cast<int>(library_view.systems.size()))
+            return false;
+        const std::string tag = library_view.systems[static_cast<size_t>(model.system_index)].tag;
+        for (const GameRow& game : library_view.games) {
+            if (game.tag == tag && game.library == library && game.volume_id == volume) {
+                first = &game;
+                break;
+            }
+        }
+        if (first == nullptr)
+            return false;
+        games_nav.picking_library = false;
+        games_nav.system_scope = true;
+        games_nav.system_game = *first;
+        games_nav.system_game.relative = system_relative_of(first->relative);
+        games_nav.system_game.name = library_view.systems[static_cast<size_t>(model.system_index)].title;
+        games_nav.system_game.path = first->library + "/" + games_nav.system_game.relative;
+        games_nav.system_game.bytes = 0;
+        selected_tag = first->tag;
+        selected_library = first->library;
+        selected_relative = games_nav.system_game.relative;
+        selected_volume = first->volume_id;
+    }
+    games_nav.options_row = 0;
+    games_nav.options_window = 0;
+    open_options_draft();
+    return true;
+}
+
+bool confirm_options() {
+    if (games_nav.confirm)
+        return false;
+    if (games_nav.picking_library)
+        return confirm_library_pick();
+    if (!scoped_pref_page() && games_nav.options_row == 2) {
+        games_action(Action::Aux);
+        return false;
+    }
+    if (games_nav.options_row == (scoped_pref_page() ? 2 : 3)) {
+        GameRow game;
+        Publication seen;
+        bool have = false;
+        {
+            std::lock_guard<std::mutex> lock(library_mu);
+            if (const GameRow* selected = selected_game()) {
+                game = *selected;
+                seen = library_view.seen;
+                have = true;
+            }
+        }
+        if (have)
+            note_prefs_choice(game, seen, "inherit", preference_selection_current(), {}, true);
+        games_nav.draft_emulator.clear();
+        games_nav.draft_governor.clear();
+        games_nav.draft_dirty = false;
+        games_nav.draft_emulator_dirty = false;
+        games_nav.draft_governor_dirty = false;
+        return false;
+    }
+    if (games_nav.options_row == (scoped_pref_page() ? 3 : 4)) {
+        GameRow game;
+        Publication seen;
+        bool have = false;
+        std::string emulator = games_nav.draft_emulator;
+        const std::string governor = games_nav.draft_governor;
+        const bool emulator_dirty = games_nav.draft_emulator_dirty;
+        const bool governor_dirty = games_nav.draft_governor_dirty;
+        {
+            std::lock_guard<std::mutex> lock(library_mu);
+            if (const GameRow* selected = selected_game()) {
+                game = *selected;
+                seen = library_view.seen;
+                have = true;
+            }
+        }
+        if (have && (emulator_dirty || governor_dirty)) {
+            if (!emulator_dirty) {
+                std::lock_guard<std::mutex> prefs(prefs_mu);
+                const PrefsRow* own = find_pref(prefs_cache, game.volume_id, game.relative);
+                emulator = (own && own->emulator != "inherit" && !own->emulator.empty()) ? own->emulator
+                                                                                       : std::string("inherit");
+            } else if (emulator.empty()) {
+                emulator = "inherit";
+            }
+            note_prefs_choice(game, seen, emulator, preference_selection_current(), governor, governor_dirty);
+        }
+        games_nav.draft_dirty = false;
+        games_nav.draft_emulator_dirty = false;
+        games_nav.draft_governor_dirty = false;
+        return false;
+    }
+    if (!scoped_pref_page() && games_nav.options_row == 5)
+        return try_launch();
+    if (!scoped_pref_page()) {
+        int collection_row = 6;
+        int folder_row = -1;
+        {
+            std::lock_guard<std::mutex> lock(library_mu);
+            if (const GameRow* game = selected_game()) {
+                const PlaylistView listed = current_playlist(*game);
+                collection_row = listed.discs.empty() ? 6 : 7;
+                if (!folder_pref_relative(*game).empty())
+                    folder_row = collection_row + 1;
+            }
+        }
+        if (games_nav.options_row == collection_row) {
+            games_nav.naming_collection = true;
+            games_nav.keyboard.open("Collection name", std::string());
+        } else if (folder_row >= 0 && games_nav.options_row == folder_row) {
+            if (open_folder_options())
+                open_options_draft();
+        }
+    }
+    return false;
 }
 
 std::string settings_rml() {
@@ -4514,10 +5060,12 @@ bool try_launch() {
     const std::string dest = "/tmp/next";
 #endif
     const std::string key = game->library + "\n" + game->relative + "\n" + game->volume_id;
-    const PrefView pref = preference_view(*game, library_view.seen, {});
+    const PrefView pref = preference_view(*game, library_view.seen, {}, false);
     if (!pref.loaded)
         return false;
-    const std::string explicit_id = pref.explicit_choice ? pref.selected : std::string();
+    const std::string explicit_id =
+        (!pref.selected.empty() && (pref.explicit_choice || pref.suffix == "inherited")) ? pref.selected
+                                                                                     : std::string();
     const std::string launch_backend = explicit_id.empty() ? std::string("auto") : explicit_id;
     bool blocked = false;
     bool native_seen = false;
@@ -4574,10 +5122,18 @@ bool try_launch() {
         unlink(dest.c_str());
         return false;
     }
-    const std::string meta = std::string("token=") + token + "\nexe=" + pak + "\nrom=" + launch.path +
+    std::string meta = std::string("token=") + token + "\nexe=" + pak + "\nrom=" + launch.path +
                              "\nvolume=" + game->volume_id + "\ngeneration=" +
                              std::to_string(library_view.generation) + "\nlibrary=" + game->library +
-                             "\nrelative=" + launch.relative + "\nemulator=" + emulator + "\n";
+                             "\nrelative=" + launch.relative + "\nemulator=" + emulator;
+    {
+        std::lock_guard<std::mutex> prefs(prefs_mu);
+        const std::string governor =
+            resolve_governor(prefs_cache, game->volume_id, game->relative, parent_relative(game->relative));
+        if (!governor.empty())
+            meta += "\ngovernor=" + governor;
+    }
+    meta += "\n";
     if (write(meta_fd, meta.data(), meta.size()) != static_cast<ssize_t>(meta.size())) {
         close(meta_fd);
         unlink(meta_tmp.c_str());
@@ -4986,19 +5542,19 @@ void show_screen(Rml::ElementDocument* document) {
     };
     page("home", model.screen == Screen::Home);
     page("library", model.screen == Screen::Library);
-    const bool games_backdrop = model.screen == Screen::Details && model.back_screen == Screen::Games;
-    page("games", model.screen == Screen::Games || games_backdrop);
+    const bool games_backdrop = false;
+    page("games", model.screen == Screen::Games);
     page("collections", model.screen == Screen::Collections);
     page("collection", model.screen == Screen::Collection || model.screen == Screen::Recents ||
                        model.screen == Screen::Search);
-    page("details", model.screen == Screen::Details);
+    page("details", false);
     page("status", model.screen == Screen::Status);
     page("quick", model.screen == Screen::Quick);
     page("tools", model.screen == Screen::Tools || model.screen == Screen::Overlays ||
                        model.screen == Screen::Scrape || model.screen == Screen::Moonlight ||
                        model.screen == Screen::Music);
     page("settings", model.screen == Screen::Settings);
-    page("settings-page", model.screen == Screen::SettingsPage);
+    page("settings-page", model.screen == Screen::SettingsPage || model.screen == Screen::Details);
     page("appearance", model.screen == Screen::Appearance);
     page("about", model.screen == Screen::About);
     page("storage", model.screen == Screen::Storage);
@@ -5034,7 +5590,8 @@ void show_screen(Rml::ElementDocument* document) {
                       model.screen == Screen::ControllerValues || model.screen == Screen::ControllerTool ||
                       model.screen == Screen::Tools ||
                       model.screen == Screen::Overlays || model.screen == Screen::Scrape ||
-                      model.screen == Screen::Moonlight || model.screen == Screen::Music;
+                      model.screen == Screen::Moonlight || model.screen == Screen::Music ||
+                      model.screen == Screen::Details;
     if (Rml::Element* stage = document->GetElementById("stage")) {
         stage->SetClass("rail-focus", rail);
         stage->SetClass("wide-page", wide);
@@ -5082,14 +5639,10 @@ void show_screen(Rml::ElementDocument* document) {
         heading = "Collections";
         count = std::to_string(model.list_count) + (model.list_count == 1 ? " list" : " lists");
     } else if (model.screen == Screen::Details) {
-        if (model.back_screen == Screen::Search)
-            heading = "Search results";
-        else if (model.back_screen == Screen::Recents)
-            heading = "Recently Played";
-        else if (model.back_screen == Screen::Collection)
-            heading = "Collection";
-        else
-            heading = "Games";
+        heading = "Options";
+        std::lock_guard<std::mutex> lock(library_mu);
+        if (const GameRow* game = selected_game())
+            count = display_game_name(game->name, game->relative);
     } else if (model.screen == Screen::Quick)
         heading = "Quick";
     else if (model.screen == Screen::Tools)
@@ -5134,7 +5687,22 @@ void show_screen(Rml::ElementDocument* document) {
     const char* menu = "Quick";
     if (model.screen == Screen::Home)
         primary = "Open";
-    else if (model.screen == Screen::Details)
+    else if (model.screen == Screen::Details) {
+        const int option = options_selected_row();
+        if (games_nav.picking_library)
+            primary = "Select";
+        else if (option == 0 || option == 1 || (!scoped_pref_page() && option == 6)) {
+            primary_key = "Left/Right";
+            primary = "Change";
+        } else if (option == (scoped_pref_page() ? 3 : 4))
+            primary = "Save";
+        else if (!scoped_pref_page() && option == 5)
+            primary = "Launch";
+        else
+            primary = "Select";
+    }
+    else if (model.screen == Screen::Games || model.screen == Screen::Search || model.screen == Screen::Collection ||
+             model.screen == Screen::Recents)
         primary = "Launch";
     else if (model.screen == Screen::Quick) {
         if (model.focus == Focus::Rail) {
@@ -5179,8 +5747,11 @@ void show_screen(Rml::ElementDocument* document) {
     hint("hint-back", back_key, back);
     hint("hint-menu", menu_key, menu);
     if (model.screen == Screen::Library || model.screen == Screen::Games || model.screen == Screen::Search ||
-        model.screen == Screen::Collection)
-        hint("hint-menu", "Y", (model.screen == Screen::Library ? "Search · MENU Quick" : "Search · X A–Z"));
+        model.screen == Screen::Collection || model.screen == Screen::Recents)
+        hint("hint-menu", model.screen == Screen::Library ? "X" : "Y",
+             model.screen == Screen::Library ? "Search · Y Options"
+             : model.screen == Screen::Search ? "Options · X A–Z"
+                                             : "Options · X Search");
     if (Rml::Element* row = document->GetElementById("row-library"))
         row->SetClass("selected", model.screen == Screen::Home && model.row == 0);
     if (Rml::Element* row = document->GetElementById("row-status"))
@@ -5206,7 +5777,7 @@ void show_screen(Rml::ElementDocument* document) {
             body->SetInnerRML(music_panel.markup());
     }
     if (Rml::Element* body = document->GetElementById("settings-page-body"))
-        body->SetInnerRML(settings_panel.markup());
+        body->SetInnerRML(model.screen == Screen::Details ? detail_rml() : settings_panel.markup());
     if (model.screen == Screen::Appearance && appearance_panel) {
         if (Rml::Element* body = document->GetElementById("appearance-body"))
             body->SetInnerRML(appearance_panel->markup());
@@ -5253,7 +5824,7 @@ void show_screen(Rml::ElementDocument* document) {
                                            : Screen::Collection));
     }
     if (Rml::Element* body = document->GetElementById("detail-body"))
-        body->SetInnerRML(detail_rml());
+        body->SetInnerRML("");
     {
         const std::string system_path = system_art_path();
         std::string background;
@@ -5271,6 +5842,15 @@ void show_screen(Rml::ElementDocument* document) {
             art->SetClass("hidden", !game_show);
             if (game_show)
                 fit_game_art(art, game_path);
+        }
+        if (model.screen == Screen::Music) {
+            const std::string art = music_panel.artwork_path();
+            if (Rml::Element* image = document->GetElementById("game-art")) {
+                image->SetAttribute("src", art);
+                image->SetClass("hidden", art.empty());
+                if (!art.empty())
+                    fit_game_art(image, art);
+            }
         }
         if (model.screen == Screen::Overlays && overlays_panel && !overlays_panel->preview_path().empty()) {
             if (Rml::Element* art = document->GetElementById("system-art")) {
@@ -5341,14 +5921,16 @@ void push_key(SDL_Keycode key) {
     event.type = SDL_EVENT_KEY_DOWN;
     event.key.key = key;
     event.key.down = true;
-    SDL_PushEvent(&event);
+    if (!SDL_PushEvent(&event))
+        std::cerr << "zlyme-ui: script key was not queued\n";
 }
 
 void push_pad(SDL_GamepadButton button) {
     SDL_Event event{};
     event.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN;
     event.gbutton.button = button;
-    SDL_PushEvent(&event);
+    if (!SDL_PushEvent(&event))
+        std::cerr << "zlyme-ui: script pad was not queued\n";
 }
 
 const char* screen_name() {
@@ -6081,7 +6663,8 @@ bool drive_script() {
             if (!ok) {
                 spins += 1;
                 if (spins > 400) {
-                    std::cerr << "zlyme-ui: script timed out: " << pending << '\n';
+                    std::cerr << "zlyme-ui: script timed out: " << pending << " observed " << script_trace()
+                              << '\n';
                     return false;
                 }
                 return true;
@@ -6217,14 +6800,36 @@ std::string script_trace() {
             hint = "none";
         else
             hint = "Confirm";
-    } else if (model.screen == Screen::Details)
-        hint = "Launch";
+    } else if (model.screen == Screen::Details) {
+        if (games_nav.picking_library)
+            hint = "Select";
+        else if (!scoped_pref_page() && options_selected_row() == 5)
+            hint = "Launch";
+        else if (options_selected_row() == (scoped_pref_page() ? 3 : 4))
+            hint = "Save";
+        else
+            hint = "Select";
+    }
+    std::string pref = "none";
+    {
+        std::lock_guard<std::mutex> lock(library_mu);
+        if (const GameRow* game = selected_game()) {
+            const std::string identity = game->library + "\n" + game->relative + "\n" + game->volume_id;
+            const std::vector<std::string> choices =
+                emulator_choices(game->tag, false, nullptr, identity, library_serial, nullptr);
+            const PrefView view = preference_view(*game, library_view.seen, choices);
+            std::string suffix = view.suffix;
+            if (suffix == "not saved")
+                suffix = "notsaved";
+            pref = suffix + "/" + (view.selected.empty() ? "-" : view.selected);
+        }
+    }
     return " held=" + std::string(selection_held ? "1" : "0") + " serial=" + std::to_string(library_serial) +
            " ident=" + ident + probe + " qd=" + std::to_string(quick_deferred.load()) +
            " ov=" + std::to_string(host_overlap.load()) + " builds=" + std::to_string(list_builds) +
            " qline=" + qline + " qwifi=" + qwifi + " hint=" + hint +
            " err=" + std::string(session_error_text.empty() ? "0" : "1") +
-           " discs=" + discs;
+           " discs=" + discs + " pref=" + pref;
 }
 #endif
 

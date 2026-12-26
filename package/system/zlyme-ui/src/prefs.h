@@ -57,6 +57,17 @@ bool merge_prefs_files(const std::string& live, const std::string& recovered, co
 bool preference_key_ok(const std::string& volume, const std::string& relative);
 
 const PrefsRow* find_pref(const PrefsFile& file, const std::string& volume, const std::string& relative);
+// ROM, then nearest folder, then the system folder. Empty when none apply.
+const PrefsRow* resolve_pref(const PrefsFile& file, const std::string& volume, const std::string& relative,
+                             const std::string& system_relative);
+// Emulator and governor inherit independently. An inherit or empty field
+// does not hide a parent value for that field.
+std::string resolve_emulator(const PrefsFile& file, const std::string& volume, const std::string& relative,
+                             const std::string& system_relative);
+std::string resolve_governor(const PrefsFile& file, const std::string& volume, const std::string& relative,
+                             const std::string& system_relative);
+std::string pref_governor(const PrefsRow& row);
+bool governor_ok(const std::string& id);
 
 #ifdef ZLYME_UI_HOST_TEST
 enum class PrefsFault { None, ZeroWrite, Fsync, Rename, DirOpen, DirSync };

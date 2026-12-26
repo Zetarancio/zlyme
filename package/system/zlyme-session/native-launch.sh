@@ -55,6 +55,7 @@ native_read_meta() {
 	nt_library=
 	nt_relative=
 	nt_emulator=
+	nt_governor=
 	nt_kind=
 	_seen_token=0
 	_seen_kind=0
@@ -65,6 +66,7 @@ native_read_meta() {
 	_seen_library=0
 	_seen_relative=0
 	_seen_emulator=0
+	_seen_governor=0
 	while IFS= read -r _line || [ -n "$_line" ]; do
 		[ -n "$_line" ] || return 1
 		_key=${_line%%=*}
@@ -110,6 +112,11 @@ native_read_meta() {
 				[ "$_seen_emulator" -eq 0 ] || return 1
 				_seen_emulator=1
 				nt_emulator=$_val
+				;;
+			governor)
+				[ "$_seen_governor" -eq 0 ] || return 1
+				_seen_governor=1
+				nt_governor=$_val
 				;;
 			kind)
 				[ "$_seen_kind" -eq 0 ] || return 1
@@ -372,6 +379,14 @@ native_identity_ok() {
 	else
 		unset ZLYME_LAUNCH_EMU
 	fi
+	case "$nt_governor" in
+		"" ) unset ZLYME_GOVERNOR ;;
+		auto|play|heavy|smart|idle)
+			ZLYME_GOVERNOR=$nt_governor
+			export ZLYME_GOVERNOR
+			;;
+		*) return 1 ;;
+	esac
 	return 0
 }
 
