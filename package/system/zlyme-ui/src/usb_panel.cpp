@@ -110,7 +110,6 @@ void UsbPanel::prompts(std::string* primary_key, std::string* primary, std::stri
 }
 
 std::string UsbPanel::markup() const {
-    PresentView view;
     const char* state = "Unknown";
     switch (view_.state) {
     case UsbState::Off: state = "Off"; break;
@@ -128,64 +127,60 @@ std::string UsbPanel::markup() const {
     case UsbHost::Unknown: break;
     }
     const bool working = thread_.joinable() && action_ != UsbAction::Status;
-    PresentItem option;
-    option.title = "USB Transfer";
-    option.detail = "Lower USB-C port";
-    option.role = PresentRole::Option;
-    option.selected = true;
-    option.action = "usb-transfer";
-    view.options.push_back(option);
+    std::vector<PresentItem> rows;
     auto status = [&](const char* title, const std::string& detail) {
         PresentItem item;
         item.title = title;
         item.detail = detail;
         item.role = PresentRole::Status;
-        view.choices.push_back(item);
+        rows.push_back(item);
     };
+    status("Port", "Lower USB-C");
     status("State", state);
     status("Host", host);
     if (working) {
         PresentItem busy;
         busy.title = action_ == UsbAction::Start ? "Starting" : "Stopping";
-        busy.role = PresentRole::Notice;
-        view.choices.push_back(busy);
+        busy.role = PresentRole::Status;
+        busy.pending = true;
+        rows.push_back(busy);
     } else if (!view_.requires_stop && view_.state == UsbState::Off) {
         PresentItem action_row;
         action_row.title = "Start";
-        action_row.role = PresentRole::Choice;
+        action_row.detail = "";
+        action_row.role = PresentRole::Option;
         action_row.selected = true;
         action_row.action = "usb-start";
-        view.choices.push_back(action_row);
+        rows.push_back(action_row);
     } else if (!view_.requires_stop && view_.state == UsbState::Unknown) {
         PresentItem action_row;
         action_row.title = "Refresh";
-        action_row.role = PresentRole::Choice;
+        action_row.role = PresentRole::Option;
         action_row.selected = true;
         action_row.action = "usb-refresh";
-        view.choices.push_back(action_row);
+        rows.push_back(action_row);
     } else if (view_.requires_stop) {
         PresentItem action_row;
         action_row.title = "Stop";
-        action_row.role = PresentRole::Choice;
+        action_row.role = PresentRole::Option;
         action_row.selected = true;
         action_row.action = "usb-stop";
-        view.choices.push_back(action_row);
+        rows.push_back(action_row);
     }
     if (!view_.message.empty())
         status("Result", view_.message);
     std::size_t listed = 0;
-    for (std::size_t i = 0; i < view_.exports.size() && i < 3 && view.choices.size() < 6; ++i) {
+    for (std::size_t i = 0; i < view_.exports.size() && i < 3; ++i) {
         const auto& item = view_.exports[i];
         status(item.name.c_str(), item.access == UsbAccess::ReadOnly ? "Read only" : "Read/write");
         listed += 1;
     }
+    std::string help = "Lower USB-C port. This session stops only a transfer it started.";
     if (view_.exports_truncated || view_.volumes_skipped || view_.exports.size() > listed)
-        view.notice = "Some volumes are not listed or not exported";
-    if (!working && !view_.requires_stop && view_.state != UsbState::Off && view_.state != UsbState::Unknown &&
-        view.notice.empty())
-        view.notice = "Another session owns this transfer";
-    view.help = "Lower USB-C port. This session stops only a transfer it started.";
-    return present_markup(view);
+        help = "Some volumes are not listed or not exported";
+    else if (!working && !view_.requires_stop && view_.state != UsbState::Off && view_.state != UsbState::Unknown)
+        help = "Another session owns this transfer";
+    return present_value_list(rows, help);
 }
 
 } // namespace zlyme
