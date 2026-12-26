@@ -1,0 +1,177 @@
+diff -ruN a/src/audio/minimp4.h b/src/audio/minimp4.h
+--- a/src/audio/minimp4.h	2026-12-26 13:02:57.594451293 +0100
++++ b/src/audio/minimp4.h	2026-12-26 13:02:57.594575164 +0100
+@@ -2979,28 +2979,35 @@
+             // Structure: size(4) + 'data'(4) + type(4) + reserved(4) + image_data
+             if (payload_bytes > 16 && !mp4->tag.cover)
+             {
+-                SKIP(16);  // Skip data atom header
+-                payload_bytes -= 16;
+-                unsigned int img_size = (unsigned int)payload_bytes;
+-                mp4->tag.cover = (unsigned char*)malloc(img_size);
+-                if (mp4->tag.cover)
++                unsigned int img_size;
++                SKIP(16);  // Skip data atom header. SKIP already reduces payload_bytes.
++                img_size = (unsigned int)payload_bytes;
++                if (img_size == 0 || img_size > 2 * 1024 * 1024)
+                 {
+-                    unsigned int i;
+-                    for (i = 0; i < img_size && !eof_flag; i++)
+-                    {
+-                        mp4->tag.cover[i] = minimp4_read(mp4, 1, &eof_flag);
+-                    }
+-                    if (!eof_flag)
+-                    {
+-                        mp4->tag.cover_size = img_size;
+-                    }
+-                    else
++                    SKIP(payload_bytes);
++                }
++                else
++                {
++                    mp4->tag.cover = (unsigned char*)malloc(img_size);
++                    if (mp4->tag.cover)
+                     {
+-                        free(mp4->tag.cover);
+-                        mp4->tag.cover = NULL;
++                        unsigned int i;
++                        for (i = 0; i < img_size && !eof_flag; i++)
++                        {
++                            mp4->tag.cover[i] = minimp4_read(mp4, 1, &eof_flag);
++                        }
++                        if (!eof_flag)
++                        {
++                            mp4->tag.cover_size = img_size;
++                        }
++                        else
++                        {
++                            free(mp4->tag.cover);
++                            mp4->tag.cover = NULL;
++                        }
+                     }
++                    payload_bytes = 0;
+                 }
+-                payload_bytes = 0;
+             }
+             break;
+ 
+diff -ruN a/src/player.c b/src/player.c
+--- a/src/player.c	2026-12-26 13:02:57.593768620 +0100
++++ b/src/player.c	2026-12-26 13:02:57.594141315 +0100
+@@ -1824,6 +1824,69 @@
+ 
+ }
+ 
++
++#define ZLYME_ART_MAX_BYTES (2 * 1024 * 1024)
++#define ZLYME_ART_MAX_DIM 1024
++
++static int art_png_header_ok(const uint8_t* data, size_t size) {
++    uint32_t w, h;
++    if (size < 24 || memcmp(data, "\x89PNG\r\n\x1a\n", 8) != 0)
++        return 0;
++    w = ((uint32_t)data[16] << 24) | ((uint32_t)data[17] << 16) | ((uint32_t)data[18] << 8) | data[19];
++    h = ((uint32_t)data[20] << 24) | ((uint32_t)data[21] << 16) | ((uint32_t)data[22] << 8) | data[23];
++    return w > 0 && h > 0 && w <= ZLYME_ART_MAX_DIM && h <= ZLYME_ART_MAX_DIM;
++}
++
++static int art_jpeg_header_ok(const uint8_t* data, size_t size) {
++    size_t i = 2;
++    if (size < 4 || data[0] != 0xFF || data[1] != 0xD8)
++        return 0;
++    while (i + 9 < size) {
++        uint8_t marker;
++        uint16_t seglen, h, w;
++        if (data[i] != 0xFF)
++            return 0;
++        marker = data[i + 1];
++        if (marker == 0xD8 || marker == 0x01 || (marker >= 0xD0 && marker <= 0xD9)) {
++            i += 2;
++            continue;
++        }
++        if (i + 4 > size)
++            return 0;
++        seglen = (uint16_t)((data[i + 2] << 8) | data[i + 3]);
++        if (seglen < 2 || i + 2 + seglen > size)
++            return 0;
++        if ((marker >= 0xC0 && marker <= 0xC3) || (marker >= 0xC5 && marker <= 0xC7) ||
++            (marker >= 0xC9 && marker <= 0xCB) || (marker >= 0xCD && marker <= 0xCF)) {
++            h = (uint16_t)((data[i + 5] << 8) | data[i + 6]);
++            w = (uint16_t)((data[i + 7] << 8) | data[i + 8]);
++            return w > 0 && h > 0 && w <= ZLYME_ART_MAX_DIM && h <= ZLYME_ART_MAX_DIM;
++        }
++        i += 2 + seglen;
++    }
++    return 0;
++}
++
++static SDL_Surface* load_embedded_art(const uint8_t* data, size_t size) {
++    SDL_RWops* rw;
++    SDL_Surface* art;
++    if (!data || size < 4 || size > ZLYME_ART_MAX_BYTES)
++        return NULL;
++    if (!art_png_header_ok(data, size) && !art_jpeg_header_ok(data, size))
++        return NULL;
++    rw = SDL_RWFromConstMem(data, (int)size);
++    if (!rw)
++        return NULL;
++    art = IMG_Load_RW(rw, 1);
++    if (!art)
++        return NULL;
++    if (art->w <= 0 || art->h <= 0 || art->w > ZLYME_ART_MAX_DIM || art->h > ZLYME_ART_MAX_DIM) {
++        SDL_FreeSurface(art);
++        return NULL;
++    }
++    return art;
++}
++
+ // Parse ID3v2 tag (at beginning of file)
+ static void parse_id3v2(const char* filepath) {
+     FILE* f = fopen(filepath, "rb");
+@@ -1845,7 +1908,11 @@
+     // uint8_t version_minor = header[4];
+     // uint8_t flags = header[5];
+     uint32_t tag_size = read_syncsafe_int(&header[6]);
+-
++    // Bound the tag before allocating or decoding embedded artwork.
++    if (tag_size == 0 || tag_size > 4 * 1024 * 1024) {
++        fclose(f);
++        return;
++    }
+ 
+     // Read entire tag
+     uint8_t* tag_data = malloc(tag_size);
+@@ -1968,16 +2035,13 @@
+ 
+                     // Prefer front cover (type 3), but accept any if we have none
+                     if (pic_type == 3 || player.album_art == NULL) {
+-                        SDL_RWops* rw = SDL_RWFromConstMem(image_data, image_size);
+-                        if (rw) {
+-                            SDL_Surface* art = IMG_Load_RW(rw, 1);  // 1 = auto-close RWops
+-                            if (art) {
++                        SDL_Surface* art = load_embedded_art(image_data, image_size);
++                        if (art) {
+                                 // Free previous art if we're replacing with front cover
+                                 if (player.album_art) {
+                                     SDL_FreeSurface(player.album_art);
+                                 }
+                                 player.album_art = art;
+-                            }
+                         }
+                     }
+                 }
+@@ -2028,13 +2092,7 @@
+ 
+     // Load cover art if present
+     if (m4a->mp4.tag.cover && m4a->mp4.tag.cover_size > 0 && player.album_art == NULL) {
+-        SDL_RWops* rw = SDL_RWFromConstMem(m4a->mp4.tag.cover, m4a->mp4.tag.cover_size);
+-        if (rw) {
+-            SDL_Surface* art = IMG_Load_RW(rw, 1);  // 1 = auto-close RWops
+-            if (art) {
+-                player.album_art = art;
+-            }
+-        }
++        player.album_art = load_embedded_art(m4a->mp4.tag.cover, m4a->mp4.tag.cover_size);
+     }
+ }
+ 

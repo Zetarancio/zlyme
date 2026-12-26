@@ -6,19 +6,40 @@
 # ZLYME_SDL2_IMAGE_LIBDIR after this function returns.
 # shellcheck disable=SC2034
 
+zlyme_sdl2_image_host_lib_ok() {
+	_lib=$1
+	[ -e "$_lib" ] || return 1
+	_machine=$(uname -m)
+	if command -v readelf >/dev/null 2>&1; then
+		_elf=$(readelf -h "$_lib" 2>/dev/null | awk '/Machine:/ {sub(/^[^:]*:[[:space:]]*/, ""); print}')
+		case "$_machine" in
+		x86_64) [ "$_elf" = "Advanced Micro Devices X86-64" ] || return 1 ;;
+		aarch64) [ "$_elf" = "AArch64" ] || return 1 ;;
+		arm*) case "$_elf" in ARM|AArch64) ;; *) return 1 ;; esac ;;
+		*) return 1 ;;
+		esac
+	fi
+	return 0
+}
+
 zlyme_sdl2_image_host_prepare() {
 	_root=$1
 	ZLYME_SDL2_IMAGE_INC=
 	ZLYME_SDL2_IMAGE_LIBS=
 	ZLYME_SDL2_IMAGE_LIBDIR=
 	if pkg-config --exists SDL2_image; then
-		ZLYME_SDL2_IMAGE_INC=$(pkg-config --variable=includedir SDL2_image)
-		ZLYME_SDL2_IMAGE_LIBS=$(pkg-config --libs SDL2_image)
-		ZLYME_SDL2_IMAGE_LIBDIR=$(pkg-config --variable=libdir SDL2_image)
-		return 0
+		_libdir=$(pkg-config --variable=libdir SDL2_image)
+		if zlyme_sdl2_image_host_lib_ok "$_libdir/libSDL2_image-2.0.so.0" ||
+			zlyme_sdl2_image_host_lib_ok "$_libdir/libSDL2_image.so"; then
+			ZLYME_SDL2_IMAGE_INC=$(pkg-config --variable=includedir SDL2_image)
+			ZLYME_SDL2_IMAGE_LIBS=$(pkg-config --libs SDL2_image)
+			ZLYME_SDL2_IMAGE_LIBDIR=$_libdir
+			return 0
+		fi
 	fi
 	_cache=${ZLYME_SDL2_IMAGE_HOST:-$_root/.cache/zlyme-sdl2-image-host}
-	if [ -f "$_cache/include/SDL2/SDL_image.h" ] && [ -e "$_cache/lib/libSDL2_image-2.0.so.0" ]; then
+	if [ -f "$_cache/include/SDL2/SDL_image.h" ] &&
+		zlyme_sdl2_image_host_lib_ok "$_cache/lib/libSDL2_image-2.0.so.0"; then
 		ZLYME_SDL2_IMAGE_INC=$_cache/include
 		ZLYME_SDL2_IMAGE_LIBS="-L$_cache/lib -lSDL2_image"
 		ZLYME_SDL2_IMAGE_LIBDIR=$_cache/lib
@@ -50,6 +71,7 @@ zlyme_sdl2_image_host_prepare() {
 	}
 	rm -rf "$_build"
 	[ -f "$_cache/include/SDL2/SDL_image.h" ] || return 1
+	zlyme_sdl2_image_host_lib_ok "$_cache/lib/libSDL2_image-2.0.so.0" || return 1
 	ZLYME_SDL2_IMAGE_INC=$_cache/include
 	ZLYME_SDL2_IMAGE_LIBS="-L$_cache/lib -lSDL2_image"
 	ZLYME_SDL2_IMAGE_LIBDIR=$_cache/lib

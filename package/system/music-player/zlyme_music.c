@@ -84,29 +84,92 @@ static int publish_file(const char *tmp, const char *dest, const char *body)
 	return 0;
 }
 
-static char art_path[512];
+static char art_dir[512];
 static char art_tmp[512];
 static char art_file[512];
+static char art_track[512];
+static SDL_Surface *art_surface;
+static int art_gen;
+static int art_present;
+
+static void clear_art_files(void)
+{
+	DIR *dir = opendir(art_dir);
+	if (!dir)
+		return;
+	while (1) {
+		struct dirent *ent = readdir(dir);
+		char path[768];
+		if (!ent)
+			break;
+		if (strncmp(ent->d_name, "art-", 4) != 0 &&
+		    strcmp(ent->d_name, "art.bmp") != 0 &&
+		    strcmp(ent->d_name, "art.tmp.bmp") != 0 &&
+		    strcmp(ent->d_name, "art.tmp.png") != 0)
+			continue;
+		if (snprintf(path, sizeof(path), "%s/%s", art_dir, ent->d_name) >= (int)sizeof(path))
+			continue;
+		unlink(path);
+	}
+	closedir(dir);
+	art_file[0] = '\0';
+	art_present = 0;
+}
+
+static int art_identity_changed(void)
+{
+	const char *file = Player_getCurrentFile();
+	SDL_Surface *art = Player_getAlbumArt();
+	int present = art && art->w > 0 && art->h > 0 && art->w <= 1024 && art->h <= 1024;
+	if (!file)
+		file = "";
+	if (strcmp(file, art_track) != 0)
+		return 1;
+	if (present != art_present)
+		return 1;
+	if (present && art != art_surface)
+		return 1;
+	return 0;
+}
 
 static void write_art(void)
 {
-	SDL_Surface *art = Player_getAlbumArt();
-	art_file[0] = '\0';
+	SDL_Surface *art;
+	char next[512];
+	const char *file;
+
+	if (!art_identity_changed())
+		return;
+	file = Player_getCurrentFile();
+	snprintf(art_track, sizeof(art_track), "%s", file ? file : "");
+	art = Player_getAlbumArt();
+	art_surface = art;
 	if (!art || art->w <= 0 || art->h <= 0 || art->w > 1024 || art->h > 1024) {
-		unlink(art_path);
+		clear_art_files();
+		art_gen++;
 		return;
 	}
-	if (SDL_SaveBMP(art, art_tmp) != 0) {
+	if (IMG_SavePNG(art, art_tmp) != 0) {
 		unlink(art_tmp);
-		unlink(art_path);
+		clear_art_files();
+		art_gen++;
 		return;
 	}
-	if (rename(art_tmp, art_path) != 0) {
+	art_gen++;
+	if (snprintf(next, sizeof(next), "%s/art-%d.png", art_dir, art_gen) >= (int)sizeof(next)) {
 		unlink(art_tmp);
-		unlink(art_path);
+		clear_art_files();
 		return;
 	}
-	snprintf(art_file, sizeof(art_file), "%s", art_path);
+	if (rename(art_tmp, next) != 0) {
+		unlink(art_tmp);
+		clear_art_files();
+		return;
+	}
+	if (art_file[0] && strcmp(art_file, next) != 0)
+		unlink(art_file);
+	snprintf(art_file, sizeof(art_file), "%s", next);
+	art_present = 1;
 }
 
 static void write_status(void)
@@ -122,7 +185,7 @@ static void write_status(void)
 	info = Player_getTrackInfo();
 	file = Player_getCurrentFile();
 	n = snprintf(body, sizeof(body),
-		     "session=%s\ngen=%d\nstate=%s\nposition=%d\nduration=%d\ntitle=%s\nartist=%s\nfile=%s\nindex=%d\ncount=%d\nroot=%s\nart=%s\nend\n",
+		     "session=%s\ngen=%d\nstate=%s\nposition=%d\nduration=%d\ntitle=%s\nartist=%s\nfile=%s\nindex=%d\ncount=%d\nroot=%s\nart=%s\nartgen=%d\nend\n",
 		     session_id, generation,
 		     state == PLAYER_STATE_PLAYING ? "playing" :
 		     state == PLAYER_STATE_PAUSED ? "paused" : "stopped",
@@ -131,7 +194,7 @@ static void write_status(void)
 		     info && info->artist[0] ? info->artist : "",
 		     file ? file : "",
 		     playlist.current_index, playlist.track_count,
-		     scan_root, art_file[0] ? "present" : "absent");
+		     scan_root, art_present ? "present" : "absent", art_gen);
 	if (n < 0 || (size_t)n >= sizeof(body))
 		return;
 	publish_file(status_tmp, status_path, body);
@@ -197,6 +260,14 @@ static void write_ack(const char *seq, const char *result)
 	publish_file(ack_tmp, ack_path, body);
 }
 
+static void publish_ack(const char *seq, const char *result)
+{
+	/* The page reads status after the acknowledgement. Publish the loaded
+	 * track and artwork first so that read cannot restore the previous cover. */
+	write_status();
+	write_ack(seq, result);
+}
+
 static int find_track(const char *path)
 {
 	int i;
@@ -225,29 +296,29 @@ static void handle_cmd(char *line)
 	line = cmd;
 	if (strncmp(line, "scan ", 5) == 0) {
 		if (scan_dir(line + 5) < 0)
-			write_ack(seq, "failed");
+			publish_ack(seq, "failed");
 		else
-			write_ack(seq, "ok");
+			publish_ack(seq, "ok");
 		return;
 	} else if (strncmp(line, "play ", 5) == 0) {
 		const char *path = line + 5;
 		int idx = find_track(path);
 		if (idx >= 0) {
-			write_ack(seq, play_index(idx) == 0 ? "ok" : "failed");
+			publish_ack(seq, play_index(idx) == 0 ? "ok" : "failed");
 		} else if (Player_load(path) == 0) {
 			want_advance = 0;
-			write_ack(seq, Player_play() == 0 ? "ok" : "failed");
+			publish_ack(seq, Player_play() == 0 ? "ok" : "failed");
 		} else {
-			write_ack(seq, "failed");
+			publish_ack(seq, "failed");
 		}
 		return;
 	} else if (strncmp(line, "play-index ", 11) == 0) {
 		int idx = atoi(line + 11);
 		if (idx < 0 || idx >= playlist.track_count) {
-			write_ack(seq, "failed");
+			publish_ack(seq, "failed");
 			return;
 		}
-		write_ack(seq, play_index(idx) == 0 ? "ok" : "failed");
+		publish_ack(seq, play_index(idx) == 0 ? "ok" : "failed");
 		return;
 	} else if (strcmp(line, "pause") == 0) {
 		Player_pause();
@@ -259,29 +330,30 @@ static void handle_cmd(char *line)
 	} else if (strcmp(line, "next") == 0) {
 		int idx = Playlist_next(&playlist);
 		if (idx < 0) {
-			write_ack(seq, "failed");
+			publish_ack(seq, "failed");
 			return;
 		}
-		write_ack(seq, play_index(idx) == 0 ? "ok" : "failed");
+		publish_ack(seq, play_index(idx) == 0 ? "ok" : "failed");
 		return;
 	} else if (strcmp(line, "prev") == 0) {
 		int idx = Playlist_prev(&playlist);
 		if (idx < 0) {
-			write_ack(seq, "failed");
+			publish_ack(seq, "failed");
 			return;
 		}
-		write_ack(seq, play_index(idx) == 0 ? "ok" : "failed");
+		publish_ack(seq, play_index(idx) == 0 ? "ok" : "failed");
 		return;
 	} else if (strcmp(line, "quit") == 0) {
 		Player_stop();
 		write_status();
 		write_ack(seq, "ok");
+		clear_art_files();
 		exit(0);
 	} else {
-		write_ack(seq, "rejected");
+		publish_ack(seq, "rejected");
 		return;
 	}
-	write_ack(seq, "ok");
+	publish_ack(seq, "ok");
 }
 
 int main(int argc, char **argv)
@@ -300,8 +372,9 @@ int main(int argc, char **argv)
 	snprintf(list_tmp, sizeof(list_tmp), "%s/list.tmp", dir);
 	snprintf(ack_path, sizeof(ack_path), "%s/ack", dir);
 	snprintf(ack_tmp, sizeof(ack_tmp), "%s/ack.tmp", dir);
-	snprintf(art_path, sizeof(art_path), "%s/art.bmp", dir);
-	snprintf(art_tmp, sizeof(art_tmp), "%s/art.tmp.bmp", dir);
+	snprintf(art_dir, sizeof(art_dir), "%s", dir);
+	snprintf(art_tmp, sizeof(art_tmp), "%s/art.tmp.png", dir);
+	clear_art_files();
 	mkdir(dir, 0700);
 	signal(SIGTERM, request_stop);
 	signal(SIGINT, request_stop);
@@ -344,6 +417,7 @@ int main(int argc, char **argv)
 	Player_stop();
 	Player_quit();
 	album_art_cleanup();
+	clear_art_files();
 	IMG_Quit();
 	SDL_Quit();
 	return 0;
