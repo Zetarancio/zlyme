@@ -4,6 +4,7 @@
 #include <RmlUi/Core/Property.h>
 
 #include <cstdint>
+#include <climits>
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -45,19 +46,26 @@ bool bmp_size(const std::string& path, int& w, int& h) {
                                          (std::uint32_t(b[2]) << 16) | (std::uint32_t(b[3]) << 24));
     };
     const int width = i32(hdr + 18);
-    int height = i32(hdr + 22);
-    if (height < 0)
-        height = -height;
-    if (width <= 0 || height <= 0 || width > 4096 || height > 4096)
+    const std::int32_t signed_height = i32(hdr + 22);
+    if (width <= 0 || width > 4096)
+        return false;
+    if (signed_height == 0 || signed_height == INT32_MIN)
+        return false;
+    const int height = signed_height < 0 ? -signed_height : signed_height;
+    if (height <= 0 || height > 4096)
         return false;
     w = width;
     h = height;
     return true;
 }
 
+} // namespace
+
 bool image_size(const std::string& path, int& w, int& h) {
     return png_size(path, w, h) || bmp_size(path, w, h);
 }
+
+namespace {
 
 bool style_px(Rml::Element& element, const char* name, int& out) {
     const auto* property = element.GetProperty(name);
@@ -71,6 +79,12 @@ bool style_px(Rml::Element& element, const char* name, int& out) {
 }
 
 } // namespace
+
+#ifdef ZLYME_UI_HOST_TEST
+bool host_image_size(const std::string& path, int& w, int& h) {
+    return image_size(path, w, h);
+}
+#endif
 
 void fit_game_art(Rml::Element* art, const std::string& path) {
     if (!art)

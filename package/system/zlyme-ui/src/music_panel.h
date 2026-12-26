@@ -30,6 +30,10 @@ public:
     std::string artwork_path() const;
 #ifdef ZLYME_UI_HOST_TEST
     std::string host_state() const;
+    std::string host_folder() const;
+    std::string host_art() const;
+    std::string host_time() const;
+    std::string host_place() const;
 #endif
 
 private:
@@ -51,6 +55,8 @@ private:
         bool ok = false;
         std::string command_result;
         std::string artwork;
+        unsigned art_epoch = 0;
+        int art_gen = 0;
         std::vector<Track> tracks;
         std::vector<std::string> folders;
     };
@@ -58,7 +64,10 @@ private:
     void start_helper();
     void stop_helper();
     void scan_current();
+    void bump_art(bool hold_until_command = false);
     std::string session_dir() const;
+    std::string relative_place() const;
+    std::string time_text() const;
     bool active_ = false;
     bool wants_player_ = false;
     bool helper_ok_ = false;
@@ -80,6 +89,10 @@ private:
     std::string title_;
     std::string artist_;
     std::string artwork_;
+    std::string file_;
+    unsigned art_epoch_ = 0;
+    int art_gen_ = 0;
+    bool art_hold_ = false;
     int position_ = 0;
     int duration_ = 0;
     std::chrono::steady_clock::time_point status_at_{};

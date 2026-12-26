@@ -3305,8 +3305,10 @@ std::string detail_rml() {
         emulator_choices(game->tag, false, &blocked, key, library_serial, &native_state, &native_seen);
     const PrefView view = preference_view(*game, library_view.seen, choices);
     std::string emulator = view.selected.empty() ? "default" : view.selected;
-    if (!view.suffix.empty())
+    if (!view.suffix.empty() && view.suffix != "default")
         emulator += " · " + view.suffix;
+    else if (view.selected.empty())
+        emulator = view.suffix.empty() ? "default" : view.suffix;
     add("Emulator", emulator, PresentRole::Choice, games_nav.options_row == 0);
     std::string governor = "inherit";
     if (games_nav.draft_dirty) {
@@ -5590,7 +5592,7 @@ void show_screen(Rml::ElementDocument* document) {
                       model.screen == Screen::ControllerValues || model.screen == Screen::ControllerTool ||
                       model.screen == Screen::Tools ||
                       model.screen == Screen::Overlays || model.screen == Screen::Scrape ||
-                      model.screen == Screen::Moonlight || model.screen == Screen::Music ||
+                      model.screen == Screen::Moonlight ||
                       model.screen == Screen::Details;
     if (Rml::Element* stage = document->GetElementById("stage")) {
         stage->SetClass("rail-focus", rail);
@@ -5846,6 +5848,9 @@ void show_screen(Rml::ElementDocument* document) {
         if (model.screen == Screen::Music) {
             const std::string art = music_panel.artwork_path();
             if (Rml::Element* image = document->GetElementById("game-art")) {
+                const Rml::String previous = image->GetAttribute<Rml::String>("src", "");
+                if (!previous.empty() && previous != art)
+                    Rml::ReleaseTexture(previous);
                 image->SetAttribute("src", art);
                 image->SetClass("hidden", art.empty());
                 if (!art.empty())
@@ -6114,31 +6119,26 @@ std::string controllers_rml() {
 }
 
 std::string storage_rml() {
-    PresentView view;
-    PresentItem option;
-    option.title = "Libraries";
-    option.role = PresentRole::Option;
-    option.selected = true;
-    option.action = "storage-read";
-    view.options.push_back(option);
-    view.help = "Published libraries only. Format and eject stay unavailable.";
+    std::vector<PresentItem> rows;
+    std::string help = "Published libraries only. Format and eject stay unavailable.";
     std::lock_guard<std::mutex> lock(library_mu);
-    if (!library_ready || library_scanning.load()) {
-        view.notice = "Reading libraries";
-        return present_markup(view);
-    }
-    if (!library_view.registry_ok) {
-        view.notice = "Library list unreadable";
-        return present_markup(view);
-    }
-    if (!library_view.catalog_ok) {
-        view.notice = "Libraries unavailable";
-        return present_markup(view);
-    }
-    if (library_view.roots.empty()) {
-        view.notice = "No libraries";
-        return present_markup(view);
-    }
+    auto notice = [&](const char* text) {
+        PresentItem item;
+        item.title = "Libraries";
+        item.detail = text;
+        item.role = PresentRole::Status;
+        item.unavailable = true;
+        rows.push_back(item);
+        return present_value_list(rows, help);
+    };
+    if (!library_ready || library_scanning.load())
+        return notice("Reading libraries");
+    if (!library_view.registry_ok)
+        return notice("Library list unreadable");
+    if (!library_view.catalog_ok)
+        return notice("Libraries unavailable");
+    if (library_view.roots.empty())
+        return notice("No libraries");
     const int total = static_cast<int>(library_view.roots.size());
     const int shown = total < 5 ? total : 5;
     for (int i = 0; i < shown; ++i) {
@@ -6160,21 +6160,15 @@ std::string storage_rml() {
         item.title = root.path;
         item.detail = state + " · " + identity;
         item.role = PresentRole::Status;
-        view.choices.push_back(item);
+        rows.push_back(item);
     }
     if (total > shown)
-        view.notice = "+" + std::to_string(total - shown) + " more";
-    return present_markup(view);
+        help = "+" + std::to_string(total - shown) + " more. " + help;
+    return present_value_list(rows, help);
 }
 
 std::string about_rml() {
-    PresentView view;
-    PresentItem option;
-    option.title = "This device";
-    option.role = PresentRole::Option;
-    option.selected = true;
-    option.action = "about-read";
-    view.options.push_back(option);
+    std::vector<PresentItem> rows;
     std::string device = "device unread";
     std::string name = "name unread";
     const char* conf_env = std::getenv("ZLYME_DEVICE_CONF");
@@ -6204,7 +6198,7 @@ std::string about_rml() {
         item.title = title;
         item.detail = detail;
         item.role = PresentRole::Status;
-        view.choices.push_back(item);
+        rows.push_back(item);
     };
     status("Name", name);
     status("Device", device);
@@ -6213,8 +6207,7 @@ std::string about_rml() {
     std::string kernel_line;
     if (std::getline(kernel, kernel_line) && !kernel_line.empty())
         status("Kernel", kernel_line);
-    view.help = "Installed identity. No credentials are shown.";
-    return present_markup(view);
+    return present_value_list(rows, "Installed identity. No credentials are shown.");
 }
 
 // Host interaction driver. The product recipe does not define ZLYME_UI_HOST_TEST.
@@ -6263,6 +6256,59 @@ bool script_matches(const std::string& cond) {
         return moonlight_panel.active() && moonlight_panel.host_state() == value;
     if (key == "music")
         return music_panel.active() && music_panel.host_state() == value;
+    if (key == "musicfolder")
+        return music_panel.active() && music_panel.host_folder() == value;
+    if (key == "musicart")
+        return music_panel.active() && music_panel.host_art() == value;
+    if (key == "musictime")
+        return music_panel.active() && music_panel.host_time() == value;
+    if (key == "musictimeok") {
+        if (!music_panel.active() || value != "1")
+            return false;
+        const std::string text = music_panel.host_time();
+        const auto slash = text.find(" / ");
+        if (slash == std::string::npos)
+            return false;
+        const std::string elapsed = text.substr(0, slash);
+        const std::string total = text.substr(slash + 3);
+        auto clock_ok = [](const std::string& part) {
+            const auto colon = part.find(':');
+            if (colon == std::string::npos || colon == 0 || part.size() != colon + 3)
+                return false;
+            for (size_t i = 0; i < part.size(); ++i) {
+                if (i == colon)
+                    continue;
+                if (part[i] < '0' || part[i] > '9')
+                    return false;
+            }
+            return part[colon + 1] <= '5';
+        };
+        return clock_ok(elapsed) && clock_ok(total) && total != "0:00";
+    }
+    if (key == "musicplace")
+        return music_panel.active() && music_panel.host_place() == value;
+    if (key == "disc") {
+        if (selected_disc < 0)
+            return value == "playlist";
+        const GameRow* game = selected_game();
+        if (game == nullptr)
+            return false;
+        const PlaylistView listed = current_playlist(*game);
+        if (selected_disc >= static_cast<int>(listed.discs.size()))
+            return false;
+        return listed.discs[static_cast<std::size_t>(selected_disc)] == value;
+    }
+    if (key == "options") {
+        if (model.screen != Screen::Details)
+            return false;
+        if (games_nav.picking_library)
+            return value == "library";
+        if (games_nav.folder_scope)
+            return value == "folder";
+        if (games_nav.system_scope)
+            return value == "system";
+        return value == "rom";
+    }
     if (key == "usb" && usb_panel) {
         const auto& usb = usb_panel->status();
         return (value == "off" && usb.state == UsbState::Off) ||
@@ -6829,7 +6875,12 @@ std::string script_trace() {
            " ov=" + std::to_string(host_overlap.load()) + " builds=" + std::to_string(list_builds) +
            " qline=" + qline + " qwifi=" + qwifi + " hint=" + hint +
            " err=" + std::string(session_error_text.empty() ? "0" : "1") +
-           " discs=" + discs + " pref=" + pref;
+           " discs=" + discs + " pref=" + pref +
+           (music_panel.active() ? " music=" + music_panel.host_state() +
+                                       " folder=" + music_panel.host_folder() +
+                                       " art=" + music_panel.host_art() +
+                                       " time=" + music_panel.host_time()
+                                 : "");
 }
 #endif
 

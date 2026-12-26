@@ -11,6 +11,8 @@
 #include <unistd.h>
 #include <cerrno>
 
+#include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -59,6 +61,42 @@ bool complete_record(const std::string& text) {
     return text.find("\nend\n") != std::string::npos || (text.size() >= 4 && text.compare(text.size() - 4, 4, "end\n") == 0);
 }
 
+pid_t wait_child(pid_t pid, int options) {
+    for (;;) {
+        const pid_t got = waitpid(pid, nullptr, options);
+        if (got < 0 && errno == EINTR)
+            continue;
+        return got;
+    }
+}
+
+void clean_session_dir(const std::string& dir) {
+    DIR* handle = opendir(dir.c_str());
+    if (handle != nullptr) {
+        while (const dirent* ent = readdir(handle)) {
+            if (ent->d_name[0] == '.' &&
+                (ent->d_name[1] == '\0' || (ent->d_name[1] == '.' && ent->d_name[2] == '\0')))
+                continue;
+            const std::string path = dir + "/" + ent->d_name;
+            struct stat st;
+            if (lstat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode))
+                continue;
+            unlink(path.c_str());
+        }
+        closedir(handle);
+    }
+    rmdir(dir.c_str());
+}
+
+std::string format_ms(int ms) {
+    if (ms < 0)
+        ms = 0;
+    const int total = ms / 1000;
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "%d:%02d", total / 60, total % 60);
+    return buf;
+}
+
 }  // namespace
 
 MusicPanel::~MusicPanel() { stop(); }
@@ -77,6 +115,9 @@ void MusicPanel::enter() {
     title_.clear();
     artist_.clear();
     artwork_.clear();
+    file_.clear();
+    art_gen_ = 0;
+    art_hold_ = false;
     state_ = "stopped";
     position_ = 0;
     duration_ = 0;
@@ -98,6 +139,8 @@ void MusicPanel::enter() {
 void MusicPanel::leave() {
     active_ = false;
     artwork_.clear();
+    file_.clear();
+    art_hold_ = false;
     stop_helper();
 }
 
@@ -117,12 +160,12 @@ void MusicPanel::start_helper() {
     const std::string dir = session_dir();
     mkdir(control_dir().c_str(), 0700);
     mkdir(dir.c_str(), 0700);
-    unlink((dir + "/status").c_str());
-    unlink((dir + "/list").c_str());
-    unlink((dir + "/cmd").c_str());
-    unlink((dir + "/ack").c_str());
+    clean_session_dir(dir);
+    mkdir(dir.c_str(), 0700);
     if (access(bin.c_str(), X_OK) != 0) {
         helper_ok_ = false;
+        helper_pid_ = -1;
+        clean_session_dir(dir);
         if (message_.empty())
             message_ = "Playback helper is unavailable";
         return;
@@ -148,7 +191,7 @@ void MusicPanel::stop_helper() {
         kill(helper_pid_, SIGTERM);
         bool reaped = false;
         for (int i = 0; i < 20; ++i) {
-            const pid_t got = waitpid(helper_pid_, nullptr, WNOHANG);
+            const pid_t got = wait_child(helper_pid_, WNOHANG);
             if (got == helper_pid_ || (got < 0 && errno == ECHILD)) {
                 reaped = true;
                 break;
@@ -157,17 +200,19 @@ void MusicPanel::stop_helper() {
         }
         if (!reaped) {
             kill(helper_pid_, SIGKILL);
-            waitpid(helper_pid_, nullptr, 0);
+            wait_child(helper_pid_, 0);
         }
         helper_pid_ = -1;
     }
-    const std::string dir = session_dir();
-    unlink((dir + "/status").c_str());
-    unlink((dir + "/list").c_str());
-    unlink((dir + "/cmd").c_str());
-    unlink((dir + "/ack").c_str());
+    clean_session_dir(session_dir());
     helper_ok_ = false;
     helper_starting_ = false;
+}
+
+void MusicPanel::bump_art(bool hold_until_command) {
+    ++art_epoch_;
+    artwork_.clear();
+    art_hold_ = hold_until_command;
 }
 
 void MusicPanel::scan_current() {
@@ -193,9 +238,10 @@ bool MusicPanel::pump(const std::function<void()>& wake) {
             helper_ok_ = true;
             helper_starting_ = false;
             changed = true;
-        } else if (waitpid(helper_pid_, nullptr, WNOHANG) == helper_pid_) {
+        } else if (wait_child(helper_pid_, WNOHANG) == helper_pid_) {
             helper_pid_ = -1;
             helper_starting_ = false;
+            clean_session_dir(session_dir());
             message_ = "Playback helper is unavailable";
             changed = true;
         }
@@ -210,28 +256,38 @@ bool MusicPanel::pump(const std::function<void()>& wake) {
             else
                 message_ = "Playback command failed";
             artwork_.clear();
+            art_hold_ = false;
             changed = true;
         }
-        if (active_ && job_->visit == visit_ && job_->ok) {
-            if (state_ != job_->state || title_ != job_->title || artist_ != job_->artist ||
-                duration_ != job_->duration)
-                changed = true;
-            else if (position_ != job_->position && job_->position / 1000 != position_ / 1000)
-                changed = true;
-            if (tracks_.size() != job_->tracks.size() || folders_ != job_->folders)
-                changed = true;
-            state_ = job_->state;
-            title_ = job_->title;
-            artist_ = job_->artist;
-            artwork_ = job_->artwork;
-            position_ = job_->position;
-            duration_ = job_->duration;
-            tracks_ = job_->tracks;
-            folders_ = job_->folders;
-            if (tracks_.empty() && folders_.empty() && message_.empty())
-                message_ = podcasts_ ? "No podcast files in this library" : "No music files in this library";
-            else if (!tracks_.empty() || !folders_.empty())
-                message_.clear();
+        if (active_ && job_->visit == visit_ && job_->ok && job_->art_epoch == art_epoch_) {
+            if (art_hold_ && !job_has_command_) {
+                job_->artwork.clear();
+            } else {
+                art_hold_ = false;
+            }
+            if (!art_hold_) {
+                if (state_ != job_->state || title_ != job_->title || artist_ != job_->artist ||
+                    duration_ != job_->duration)
+                    changed = true;
+                else if (position_ != job_->position && job_->position / 1000 != position_ / 1000)
+                    changed = true;
+                if (tracks_.size() != job_->tracks.size() || folders_ != job_->folders)
+                    changed = true;
+                state_ = job_->state;
+                title_ = job_->title;
+                artist_ = job_->artist;
+                artwork_ = job_->artwork;
+                file_ = job_->file;
+                art_gen_ = job_->art_gen;
+                position_ = job_->position;
+                duration_ = job_->duration;
+                tracks_ = job_->tracks;
+                folders_ = job_->folders;
+                if (tracks_.empty() && folders_.empty() && message_.empty())
+                    message_ = podcasts_ ? "No podcast files in this library" : "No music files in this library";
+                else if (!tracks_.empty() || !folders_.empty())
+                    message_.clear();
+            }
         }
         job_.reset();
         job_has_command_ = false;
@@ -243,6 +299,7 @@ bool MusicPanel::pump(const std::function<void()>& wake) {
         status_at_ = now;
         auto job = std::make_shared<Job>();
         job->visit = visit_;
+        job->art_epoch = art_epoch_;
         job_ = job;
         std::string command;
         {
@@ -333,8 +390,12 @@ bool MusicPanel::pump(const std::function<void()>& wake) {
                 job->duration = std::atoi(read_key(text, "duration").c_str());
                 job->index = std::atoi(read_key(text, "index").c_str());
                 job->count = std::atoi(read_key(text, "count").c_str());
-                if (read_key(text, "art") == "present")
-                    job->artwork = dir + "/art.bmp";
+                const std::string artgen = read_key(text, "artgen");
+                const std::string art_file = read_key(text, "file");
+                if (!artgen.empty() && artgen.find_first_not_of("0123456789") == std::string::npos)
+                    job->art_gen = std::atoi(artgen.c_str());
+                if (read_key(text, "art") == "present" && job->art_gen > 0 && art_file == job->file)
+                    job->artwork = dir + "/art-" + artgen + ".png";
                 std::istringstream in(listed);
                 std::string line;
                 while (std::getline(in, line)) {
@@ -361,6 +422,7 @@ bool MusicPanel::pump(const std::function<void()>& wake) {
                         job->folders.push_back(ent->d_name);
                     }
                     closedir(handle);
+                    std::sort(job->folders.begin(), job->folders.end());
                 }
             }
             job->done.store(true);
@@ -381,7 +443,7 @@ bool MusicPanel::input(Action action, const std::function<void()>& wake) {
             if (current_.size() < root_.size())
                 current_ = root_;
             row_ = 0;
-            artwork_.clear();
+            bump_art();
             scan_current();
             return true;
         }
@@ -413,25 +475,26 @@ bool MusicPanel::input(Action action, const std::function<void()>& wake) {
         if (row_ >= 0 && row_ < folder_count) {
             current_ += "/" + folders_[static_cast<std::size_t>(row_)];
             row_ = 0;
-            artwork_.clear();
+            bump_art();
             scan_current();
             return true;
         }
         if (row_ >= folder_count && row_ < folder_count + track_count) {
-            artwork_.clear();
+            bump_art(true);
             send("play " + tracks_[static_cast<std::size_t>(row_ - folder_count)].path);
             return true;
         }
         const int base = folder_count + track_count;
         if (row_ == base)
             send(state_ == "playing" ? "pause" : "resume");
-        else if (row_ == base + 1)
+        else if (row_ == base + 1) {
+            bump_art(true);
             send("stop");
-        else if (row_ == base + 2) {
-            artwork_.clear();
+        } else if (row_ == base + 2) {
+            bump_art(true);
             send("prev");
         } else if (row_ == base + 3) {
-            artwork_.clear();
+            bump_art(true);
             send("next");
         }
         else if (row_ == base + 4) {
@@ -439,6 +502,7 @@ bool MusicPanel::input(Action action, const std::function<void()>& wake) {
             root_ = podcasts_ ? podcast_root() : music_root();
             current_ = root_;
             row_ = 0;
+            bump_art();
             scan_current();
         } else
             wants_player_ = true;
@@ -447,36 +511,70 @@ bool MusicPanel::input(Action action, const std::function<void()>& wake) {
     return action == Action::Left || action == Action::Right;
 }
 
+std::string MusicPanel::relative_place() const {
+    if (current_.size() <= root_.size())
+        return podcasts_ ? "Podcasts" : "Music";
+    std::string rel = current_.substr(root_.size());
+    if (!rel.empty() && rel.front() == '/')
+        rel.erase(rel.begin());
+    std::string out = podcasts_ ? "Podcasts" : "Music";
+    std::string part;
+    for (char ch : rel) {
+        if (ch == '/') {
+            if (!part.empty()) {
+                out += " / ";
+                out += part;
+                part.clear();
+            }
+        } else {
+            part.push_back(ch);
+        }
+    }
+    if (!part.empty()) {
+        out += " / ";
+        out += part;
+    }
+    return out;
+}
+
+std::string MusicPanel::time_text() const {
+    return format_ms(position_) + " / " + format_ms(duration_);
+}
+
 std::string MusicPanel::markup() const {
     std::vector<PresentItem> rows;
     PresentItem now;
-    now.title = title_.empty() ? "Now playing" : title_;
-    now.detail = artist_.empty() ? state_ : artist_ + " · " + state_;
+    now.title = title_.empty() ? (file_.empty() ? "Now playing" : file_.substr(file_.find_last_of('/') + 1)) : title_;
+    if (!artist_.empty())
+        now.detail = artist_ + " · " + state_;
+    else if (!file_.empty() && artwork_.empty())
+        now.detail = state_ + " · No artwork";
+    else
+        now.detail = state_;
     now.role = PresentRole::Status;
     rows.push_back(now);
     PresentItem pos;
-    pos.title = "Position";
-    pos.detail = std::to_string(position_) + " / " + std::to_string(duration_);
+    pos.title = "Time";
+    pos.detail = time_text();
     pos.role = PresentRole::Status;
     rows.push_back(pos);
     PresentItem place;
-    place.title = podcasts_ ? "Podcasts" : "Music";
-    place.detail = current_;
+    place.title = "Folder";
+    place.detail = relative_place();
     place.role = PresentRole::Status;
     rows.push_back(place);
     for (int i = 0; i < static_cast<int>(folders_.size()); ++i) {
         PresentItem item;
-        item.title = "Folder";
-        item.detail = folders_[static_cast<std::size_t>(i)];
+        item.title = folders_[static_cast<std::size_t>(i)];
         item.role = PresentRole::Option;
         item.selected = i == row_;
         rows.push_back(item);
     }
     for (int i = 0; i < static_cast<int>(tracks_.size()); ++i) {
         PresentItem item;
-        item.title = "Track";
-        item.detail = tracks_[static_cast<std::size_t>(i)].name;
-        item.role = PresentRole::Status;
+        item.title = tracks_[static_cast<std::size_t>(i)].name;
+        item.detail = tracks_[static_cast<std::size_t>(i)].path == file_ ? state_ : "";
+        item.role = PresentRole::Option;
         item.selected = static_cast<int>(folders_.size()) + i == row_;
         rows.push_back(item);
     }
@@ -525,6 +623,28 @@ std::string MusicPanel::host_state() const {
     if (current_ != root_)
         return "folder";
     return "library";
+}
+
+std::string MusicPanel::host_folder() const {
+    if (current_ == root_)
+        return {};
+    const auto slash = current_.find_last_of('/');
+    return slash == std::string::npos ? current_ : current_.substr(slash + 1);
+}
+
+std::string MusicPanel::host_art() const {
+    if (artwork_.empty())
+        return "absent";
+    const auto slash = artwork_.find_last_of('/');
+    return slash == std::string::npos ? artwork_ : artwork_.substr(slash + 1);
+}
+
+std::string MusicPanel::host_time() const {
+    return time_text();
+}
+
+std::string MusicPanel::host_place() const {
+    return relative_place();
 }
 #endif
 

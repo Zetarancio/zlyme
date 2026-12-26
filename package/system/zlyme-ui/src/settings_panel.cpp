@@ -318,7 +318,11 @@ std::string SettingsPanel::markup() const {
             item.detail = row.detail;
             item.role = PresentRole::Option;
         } else if (row.form == SettingsForm::Command) {
-            item.detail = "Run";
+            if (row.action.kind == SettingsActionKind::RaSetUser ||
+                row.action.kind == SettingsActionKind::RaSetPassword)
+                item.detail = row.detail;
+            else
+                item.detail = "Run";
             item.role = PresentRole::Status;
         } else {
             item.detail = row.detail;

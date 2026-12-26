@@ -5,7 +5,37 @@ ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 fail() { echo "native-tools-host: $*" >&2; exit 1; }
 
 work=$(mktemp -d)
-trap 'pkill -f "$work/zlyme-music" 2>/dev/null || true; rm -f /tmp/zlyme-moonlight-cancel /tmp/zlyme-moonlight-pin; rm -rf "$work"' EXIT
+ui_pid=
+helper_cleanup() {
+	if [ -n "${ui_pid:-}" ]; then
+		kill -TERM "$ui_pid" 2>/dev/null || true
+		i=0
+		while [ "$i" -lt 20 ] && kill -0 "$ui_pid" 2>/dev/null; do
+			i=$((i + 1))
+			sleep 0.05
+		done
+		kill -KILL "$ui_pid" 2>/dev/null || true
+		wait "$ui_pid" 2>/dev/null || true
+		ui_pid=
+	fi
+	# The UI owns the helper. Reap a leftover only after the UI has stopped.
+	for pid in $(ps -eo pid=,args= | awk -v bin="$work/zlyme-music" '$2 == bin { print $1 }'); do
+		kill -TERM "$pid" 2>/dev/null || true
+	done
+	i=0
+	while [ "$i" -lt 20 ]; do
+		left=$(ps -eo pid=,args= | awk -v bin="$work/zlyme-music" '$2 == bin { print $1 }')
+		[ -z "$left" ] && break
+		i=$((i + 1))
+		sleep 0.05
+	done
+	for pid in $(ps -eo pid=,args= | awk -v bin="$work/zlyme-music" '$2 == bin { print $1 }'); do
+		kill -KILL "$pid" 2>/dev/null || true
+	done
+	rm -f /tmp/zlyme-moonlight-cancel /tmp/zlyme-moonlight-pin
+	rm -rf "$work"
+}
+trap helper_cleanup EXIT
 sh "$ROOT/scripts/dev/build-zlyme-ui-host.sh" --host-test "$work/zlyme-ui"
 # shellcheck disable=SC1091
 . "$ROOT/scripts/dev/zlyme-ui-host-libs.sh"
@@ -15,24 +45,43 @@ zlyme_ui_host_apply_runtime_path || fail "host SDL3_image runtime path is unavai
 zlyme_sdl2_image_host_prepare "$ROOT" || fail "host SDL2_image is unavailable"
 LD_LIBRARY_PATH="$ZLYME_SDL2_IMAGE_LIBDIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export LD_LIBRARY_PATH
+command -v ffmpeg >/dev/null 2>&1 || fail "ffmpeg is required for the artwork regression"
 
 mkdir -p "$work/music/Album" "$work/ctl"
-python3 - "$work/music/Album/tone.wav" << 'PY'
-import struct, sys
-path = sys.argv[1]
+python3 - "$work/cover-a.png" "$work/cover-b.png" "$work/music/Album/03-plain.wav" << 'PY'
+import struct, sys, zlib
+from pathlib import Path
+
+def chunk(kind, data):
+    return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data) & 0xffffffff)
+
+def png(path, rgb):
+    raw = b''.join(b'\x00' + bytes(rgb) * 32 for _ in range(32))
+    data = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 32, 32, 8, 2, 0, 0, 0))
+    data += chunk(b'IDAT', zlib.compress(raw, 9)) + chunk(b'IEND', b'')
+    Path(path).write_bytes(data)
+
+png(sys.argv[1], (250, 124, 8))
+png(sys.argv[2], (32, 96, 200))
 rate = 8000
 samples = rate * 8
 data = b"\x00\x00" * samples
 hdr = struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 36 + len(data), b"WAVE", b"fmt ", 16, 1, 1, rate, rate * 2, 2, 16, b"data", len(data))
-open(path, "wb").write(hdr + data)
+open(sys.argv[3], "wb").write(hdr + data)
 PY
-sh "$ROOT/scripts/tests/test_zlyme_music_helper.sh" >/dev/null
+ffmpeg -nostdin -hide_banner -loglevel error -f lavfi -i sine=f=440:d=4 -i "$work/cover-a.png" \
+	-map 0:a -map 1:v -c:a libmp3lame -c:v png -id3v2_version 3 -disposition:v attached_pic \
+	"$work/music/Album/01-cover-a.mp3" || fail "could not write the first covered track"
+ffmpeg -nostdin -hide_banner -loglevel error -f lavfi -i sine=f=550:d=4 -i "$work/cover-b.png" \
+	-map 0:a -map 1:v -c:a libmp3lame -c:v png -id3v2_version 3 -disposition:v attached_pic \
+	"$work/music/Album/02-cover-b.mp3" || fail "could not write the second covered track"
+
+sh "$ROOT/scripts/tests/test_zlyme_music_helper.sh"
 # Rebuild helper into the tool root used by the shell.
-src=""
-for cand in "$ROOT/output-coexist/build/music-player-1.17.0/src" "$ROOT/output/build/music-player-1.17.0/src"; do
-	[ -f "$cand/player.c" ] && src=$cand && break
-done
-[ -n "$src" ] || fail "music-player sources missing"
+# shellcheck disable=SC1091
+. "$ROOT/scripts/dev/zlyme-music-host-src.sh"
+src=$work/music-src
+zlyme_music_host_src "$ROOT" "$src" || fail "music-player sources missing"
 image_inc=$ZLYME_SDL2_IMAGE_INC
 image_libs=$ZLYME_SDL2_IMAGE_LIBS
 # shellcheck disable=SC2086
@@ -120,14 +169,24 @@ key down
 key down
 key down
 key confirm
-wait screen=music music=library
+wait screen=music music=library musicplace=Music
 shot $work/music-library.png
 key confirm
-wait screen=music music=folder
+wait screen=music music=folder musicfolder=Album musicplace=Music / Album
 shot $work/music-folder.png
 key confirm
-wait screen=music music=playing
-shot $work/music-playing.png
+wait screen=music music=playing musicart=art-1.png musictimeok=1
+shot $work/music-cover-a.png
+key down
+key confirm
+wait screen=music music=playing musicart=art-2.png
+shot $work/music-cover-b.png
+key down
+key confirm
+wait screen=music music=playing musicart=absent
+shot $work/music-coverless.png
+key confirm
+wait screen=music music=playing musicart=absent musictime=0:01 / 0:08
 key down
 key confirm
 wait screen=music music=paused
@@ -171,7 +230,11 @@ run_ui() {
 		ZLYME_LIBRARY_VOLUMES="$work/volumes" \
 		SDL_AUDIODRIVER=dummy \
 		timeout 45 "$work/zlyme-ui" --shell >"$work/out" 2>"$work/err" \
-		|| fail "ui exit $? ($(tail -n 20 "$work/err"))"
+		|| {
+			mkdir -p /tmp/zlyme-phase21-focused
+			cp "$work/err" /tmp/zlyme-phase21-focused/native-tools-ui.err 2>/dev/null || true
+			fail "ui exit $? ($(tail -n 20 "$work/err"))"
+		}
 }
 
 run_ui "$work/moonlight.txt"
@@ -183,8 +246,57 @@ run_ui "$work/moonlight.txt"
 run_ui "$work/music.txt"
 [ -s "$work/music-library.png" ] || fail "music library screenshot missing"
 [ -s "$work/music-folder.png" ] || fail "music folder screenshot missing"
-[ -s "$work/music-playing.png" ] || fail "music playing screenshot missing"
+[ -s "$work/music-cover-a.png" ] || fail "first cover screenshot missing"
+[ -s "$work/music-cover-b.png" ] || fail "second cover screenshot missing"
+[ -s "$work/music-coverless.png" ] || fail "coverless screenshot missing"
 [ -s "$work/music-paused.png" ] || fail "music paused screenshot missing"
+cmp -s "$work/music-library.png" "$work/music-folder.png" &&
+	fail "entering the Album folder did not change the rendered page"
+if ! python3 - "$work/music-cover-a.png" "$work/music-cover-b.png" "$work/music-coverless.png" << 'PY'
+import sys
+from pathlib import Path
+
+def pixels(path):
+    data = Path(path).read_bytes()
+    if data[:8] != b'\x89PNG\r\n\x1a\n':
+        raise SystemExit('not a png')
+    try:
+        from PIL import Image
+    except ImportError:
+        raise SystemExit('Pillow is required to inspect rendered covers')
+    im = Image.open(path).convert('RGB')
+    if im.size != (640, 480):
+        raise SystemExit('unexpected frame size')
+    return im
+
+def pane_mean(im):
+    raw = im.crop((430, 220, 474, 260)).tobytes()
+    n = len(raw) // 3
+    r = sum(raw[i] for i in range(0, len(raw), 3)) / n
+    g = sum(raw[i] for i in range(1, len(raw), 3)) / n
+    b = sum(raw[i] for i in range(2, len(raw), 3)) / n
+    return r, g, b
+
+a = pixels(sys.argv[1])
+b = pixels(sys.argv[2])
+c = pixels(sys.argv[3])
+ar, ag, ab = pane_mean(a)
+br, bg, bb = pane_mean(b)
+cr, cg, cb = pane_mean(c)
+if not (ar > 160 and ag > 60 and ab < 80):
+    raise SystemExit(f'first cover was not the orange fixture ({ar:.1f},{ag:.1f},{ab:.1f})')
+if not (bb > 120 and br < 90 and bg < 140):
+    raise SystemExit(f'second cover was not the blue fixture ({br:.1f},{bg:.1f},{bb:.1f})')
+if abs(ar - br) < 40 or abs(ab - bb) < 40:
+    raise SystemExit('the two covers rendered as the same pane')
+if cr > 80 or cg > 80 or cb > 80:
+    raise SystemExit(f'coverless playback kept a previous cover ({cr:.1f},{cg:.1f},{cb:.1f})')
+PY
+then
+	mkdir -p /tmp/zlyme-phase21-focused/frames
+	cp "$work"/music-*.png /tmp/zlyme-phase21-focused/frames/ 2>/dev/null || true
+	fail "rendered covers did not change with the track"
+fi
 
 echo "native-tools-host ok"
 echo "frames $work"
