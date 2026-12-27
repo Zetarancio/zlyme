@@ -80,7 +80,7 @@ The nine approved Appearance removals stay removed: text size, show battery perc
 | set.about | open | 21F | `dec.about`. |
 | set.g.display, set.hdmi | keep | 21F, 21I | `zlyme-ctl`, `zlyme-hdmi`. |
 | set.g.audio | redesign | 21F | Native sink rows call `zlyme-audio set`, read back the saved preference and report the active route separately. |
-| set.g.controllers, set.sticks | keep | 21F | Native Controllers shows Values, stick test, deadzone, rumble and reclaim on a bounded worker. Interactive Release is unavailable until a fail-safe recovery exists. Calibration capture still needs the built-in pad. |
+| set.g.controllers, set.sticks | keep | 21F | Native Controllers shows Values, stick test, deadzone, rumble and reclaim on a bounded worker. Interactive Release is unavailable until a fail-safe recovery exists. Calibration capture still needs the built-in pad. Correction, 2026-12-27: P21-05 was not reproduced on the December 27 Test Sticks retest. The maintainer confirmed that the preview behaves correctly. The virtual-pad trace recorded independent left and right movement. Physical-to-virtual mapping was not observed. Calibration and rumble stay open under 21R2. This is not complete controller or in-game acceptance. |
 | set.g.cleanup | keep | 21F, 21H | `zlyme-game-cleanup`. Known issue K2. |
 | set.g.ra, set.ra | redesign | 21F, 21H | Account state leaves the mixed settings file. Q1, `dec.ra-offline`. |
 | set.g.storage | keep | 21C3, 21F | Native Storage lists published library roots and volume identity. `zlyme-library-populate` and `zlyme-portmaster-root` stay the card helpers. Format and eject stay 21H. |
@@ -346,7 +346,7 @@ This section supersedes the current-state reading of the tables above. Those tab
 | set.about | native About | Name, device, version and kernel on the single-column value list. No credentials. | IP and service accounts stay omitted. | visual |
 | set.g.recovery | `zlyme-preloader status-machine` | Recovery reads preloader status. Arm and restore stay unavailable. | Confirmed recovery writes. | required |
 | set.g.update | `zlyme-update` | Status is read. Cancel takes `update.lock` and refuses a staged pending root. A queued tar is renamed to `.tar.cancelled`. Cancel refuses to overwrite an existing cancelled archive. | Download and queue stay with the existing owner. No firmware update was run. | required |
-| set.g.controllers | native Controllers | Preview, deadzone, rumble and reclaim stay. Save and interactive Release stay unavailable. Calibration does not release the pad. | Fail-closed capture write and Flip acceptance. | required |
+| set.g.controllers | native Controllers | Preview, deadzone, rumble and reclaim stay. Save and interactive Release stay unavailable. Calibration does not release the pad. On 2026-12-27 P21-05 was not reproduced; the Test Sticks preview behaved correctly and the virtual pad recorded independent left and right movement. | Fail-closed capture write, calibration, rumble, in-game acceptance, and the unobserved physical-to-virtual mapping. | required |
 | tool.zcrapegoat | native queue page and engine CLI | Prepare loads saved settings, so manuals can queue. Restore, settings status, catalog install and `--roms` exist. | Individual-ROM native queue UI, account editor, mapping and priority editors. Standalone remains the fallback. | required |
 | tool.moonlight | native page and `zlyme-moonlight-ui` | Discover, add, pair, retry, forget, stream settings. Keys stay in `keydir`. | Real pairing and streaming. | required |
 | tool.music | `zlyme-music` and native page | Folder navigation with actual folder names, podcasts root, playlist engine, embedded MP3 and M4A artwork published only when the track or cover changes, session-owned control files, command acknowledgement off the frame thread. The helper exits on quit, SIGTERM, or parent death, and the page reaps it and removes the session artwork. | Background playback, radio, lyrics, M3U playlist files, network artwork fallback. Standalone remains the fallback. | required |
@@ -383,7 +383,7 @@ This section records the source-first comparison against pinned NextUI `f0aef335
 | Game cleanup, Clear Recents, RetroArch resets, Reset PortMaster | absent | `zlyme-game-cleanup` | backend requires a focused correction; do not restore as placeholders |
 | Appearance retained controls | Appearance panel | native Appearance | redesign; nine approved removals stay removed |
 | System Display, clock, 24h, haptics, timeouts, joysticks, storage, timezone, LED, backup, Advanced | System clock, timeouts, haptics, Audio, Controllers, Storage, timezone, HDMI, LED, ZRAM, Advanced | shell prefs, `zlyme-ctl`, controllers | clock, haptics, timeouts and controllers are existing safe backends under System; backup, GPU, undervolt, OTG and second SD stay missing; format, eject and restore stay blocked |
-| Joysticks Test/Calibrate/Deadzone/Rumble/Values | Controllers rows | built-in pad driver | redesign; Save and Release stay unavailable |
+| Joysticks Test/Calibrate/Deadzone/Rumble/Values | Controllers rows | built-in pad driver | redesign; Save and Release stay unavailable; 2026-12-27 Test Sticks preview behaved correctly and P21-05 was not reproduced; calibration and rumble stay open under 21R2 |
 | Update | Update status and cancel | `zlyme-update` | keep |
 | About Version, Hardware, OS, Kernel, accounts, IP, BusyBox | Same About fields, password presence only | OS owners | keep; source reads helpers on a bounded worker; installed About still omits them |
 | Reset to defaults | absent | none | open; do not add a destructive reset row |
@@ -397,8 +397,8 @@ This section records the source-first comparison against pinned NextUI `f0aef335
 | Artwork beside the selection | `fit_game_art` | redesign; JPEG size is source-only |
 | Tools RetroArch, PortMaster, Files | same external launches | app |
 | USB Transfer, Overlays | native pages | redesign; USB data-role and Overlays wake remain open |
-| Moonlight standalone UI and native panel | both present | keep the standalone SDL2/KMSDRM UI as the candidate owner; native panel stays until a supervised stream test; discovery, pairing and streaming stay blocked without a host |
-| Music Player standalone and native page | both present | keep the standalone player as the fallback; original FLAC playback parses Vorbis comments only, and embedded covers are MP3 APIC and M4A; FLAC cover support is not an original-player feature |
-| ZcrapeGoat standalone and native queue | both present | keep the standalone SDL2 scraper until native queue execution and data safety are accepted |
+| Moonlight standalone UI and native panel | both present | keep the standalone SDL2/KMSDRM UI as the candidate owner; native panel stays until a supervised stream test; discovery, pairing and streaming stay blocked without a host; after the 2026-12-27 GBA return, ZlymeUI owns DRM and the supervised standalone start was not run |
+| Music Player standalone and native page | both present | keep the standalone player as the fallback; original FLAC playback parses Vorbis comments only, and embedded covers are MP3 APIC and M4A; FLAC cover support is not an original-player feature; after the 2026-12-27 GBA return, ZlymeUI owns DRM and the supervised standalone start was not run |
+| ZcrapeGoat standalone and native queue | both present | keep the standalone SDL2 scraper until native queue execution and data safety are accepted; after the 2026-12-27 GBA return, ZlymeUI owns DRM and the supervised standalone start was not run |
 
 Native Settings entries that were not original root categories are the nested Network, Games, System and Advanced pages. Values and Reclaim on Controllers are diagnostic extras; they are not original NextUI rows.
