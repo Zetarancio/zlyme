@@ -98,30 +98,37 @@ test "$got" = "$usb"
 export ZLYME_LIBRARY_SH="$LIB"
 export ZLYME_CLEANUP_ROOT=$main
 export ZLYME_RECENT_FILE=$td/recent.txt
-export ZLYME_ROM_PLAN=$td/plan
 : > "$ZLYME_RECENT_FILE"
 printf 'only' > "$main/Saves/GBA/Quest.sav"
 rm -rf "$sd2/Saves/GBA" "$usb/Saves/GBA"
-"$CLEAN" rom "$rom" --dry-run >/dev/null
-grep -q "$main/Saves/GBA/Quest.sav" "$td/plan"
-if grep -q "$sd2/Saves" "$td/plan"; then
+dry=$("$CLEAN" rom "$rom" --dry-run)
+printf '%s\n' "$dry" | grep -q '^COUNT='
+printf '%s\n' "$dry" | grep -Fq "$main/Saves/GBA/Quest.sav"
+if printf '%s\n' "$dry" | grep -q "$sd2/Saves"; then
 	echo "delete planned the ROM card save dir" >&2
 	exit 1
 fi
+test -f "$rom"
+test -f "$main/Saves/GBA/Quest.sav"
 # both copies: only the ROM card
 mkdir -p "$sd2/Saves/GBA" "$usb/Saves/GBA"
 printf 'romcard' > "$sd2/Saves/GBA/Quest.sav"
 printf 'other' > "$usb/Saves/GBA/Quest.sav"
-"$CLEAN" rom "$rom" --dry-run >/dev/null
-grep -q "$sd2/Saves/GBA/Quest.sav" "$td/plan"
-if grep -q "$usb/Saves/GBA/Quest.sav" "$td/plan"; then
+dry=$("$CLEAN" rom "$rom" --dry-run)
+printf '%s\n' "$dry" | grep -q '^COUNT='
+printf '%s\n' "$dry" | grep -Fq "$sd2/Saves/GBA/Quest.sav"
+if printf '%s\n' "$dry" | grep -Fq "$usb/Saves/GBA/Quest.sav"; then
 	echo "delete planned a non-selected card" >&2
 	exit 1
 fi
-if grep -q "$main/Saves/GBA/Quest.sav" "$td/plan"; then
+if printf '%s\n' "$dry" | grep -Fq "$main/Saves/GBA/Quest.sav"; then
 	echo "delete planned the losing copy" >&2
 	exit 1
 fi
+test -f "$rom"
+test -f "$sd2/Saves/GBA/Quest.sav"
+test -f "$usb/Saves/GBA/Quest.sav"
+test -f "$main/Saves/GBA/Quest.sav"
 
 # --- Splore visibility ---
 art=$td/art.p8
