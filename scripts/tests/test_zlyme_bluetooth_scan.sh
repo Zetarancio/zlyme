@@ -2,6 +2,8 @@
 # Host checks for zlyme-bluetooth scan failure. No radio and no store writes.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
+# shellcheck disable=SC1091
+. "$ROOT/scripts/tests/zlyme-radio-require-isolation.sh"
 BT="$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-bluetooth"
 fail() { echo "bluetooth-scan: $*" >&2; exit 1; }
 work=$(mktemp -d)

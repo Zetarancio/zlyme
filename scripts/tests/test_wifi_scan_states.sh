@@ -2,6 +2,8 @@
 # Host fault injection for zlyme-wifi scan-details. No radio and no /storage writes.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
+# shellcheck disable=SC1091
+. "$ROOT/scripts/tests/zlyme-radio-require-isolation.sh"
 WIFI="$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-wifi"
 fail() { echo "wifi-scan-states: $*" >&2; exit 1; }
 work=$(mktemp -d)

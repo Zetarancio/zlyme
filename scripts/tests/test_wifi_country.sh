@@ -2,6 +2,8 @@
 # Host checks for zlyme-wifi country. No radio and no /storage writes.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
+# shellcheck disable=SC1091
+. "$ROOT/scripts/tests/zlyme-radio-require-isolation.sh"
 WIFI="$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-wifi"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

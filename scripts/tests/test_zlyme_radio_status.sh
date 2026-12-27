@@ -4,6 +4,9 @@
 # wpa_cli and dbus-send.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
+# This CI test is strictly read-only: it calls only `zlyme-wifi link`
+# and `zlyme-bluetooth status` against fixture paths and mock helpers.
+# It does not enable, disable, scan, or change a radio.
 WIFI="$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-wifi"
 BT="$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-bluetooth"
 work=$(mktemp -d)
