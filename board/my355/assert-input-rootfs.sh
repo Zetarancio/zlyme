@@ -321,8 +321,8 @@ check_artbook "$tmp/artbook"
 # stat. The packed BusyBox is AArch64, so this check reads the archive
 # listing rather than executing the target binary.
 "$host/bin/unsquashfs" -lc "$image" > "$tmp/busybox-listing.txt"
-# BusyBox installs stat in /bin, and timeout and flock in /usr/bin.
-for applet in bin/busybox bin/stat usr/bin/timeout usr/bin/flock; do
+# BusyBox installs stat in /bin, and timeout, flock and setsid in /usr/bin.
+for applet in bin/busybox bin/stat usr/bin/timeout usr/bin/flock usr/bin/setsid; do
 	if ! grep -qx "squashfs-root/$applet" "$tmp/busybox-listing.txt"; then
 		echo "input-rootfs: packed image is missing $applet" >&2
 		exit 1

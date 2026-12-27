@@ -155,29 +155,68 @@ bool host_image_size(const std::string& path, int& w, int& h) {
 void fit_game_art(Rml::Element* art, const std::string& path) {
     if (!art)
         return;
+    int pane_w, pane_h, pane_x, pane_y, width = 0, height = 0;
+    auto hide_unfitted = [&]() {
+        art->SetClass("hidden", true);
+        art->SetProperty("width", "0px");
+        art->SetProperty("height", "0px");
+    };
+    // Previous fits and a failed hide write inline sizes. Read the pane
+    // from the stylesheet after those properties are cleared.
     for (const char* property : {"left", "top", "width", "height"})
         art->RemoveProperty(property);
-    int pane_w, pane_h, pane_x, pane_y, width = 0, height = 0;
     if (!style_px(*art, "width", pane_w) || !style_px(*art, "height", pane_h) ||
         !style_px(*art, "left", pane_x) || !style_px(*art, "top", pane_y) ||
-        !pane_w || !pane_h)
+        !pane_w || !pane_h) {
+        hide_unfitted();
         return;
-    if (!image_size(path, width, height)) {
-#ifdef ZLYME_UI_HAS_SDL_IMAGE
-        SDL_Surface* surface = IMG_Load(path.c_str());
-        if (surface == nullptr || surface->w <= 0 || surface->h <= 0 ||
-            surface->w > 4096 || surface->h > 4096) {
-            if (surface != nullptr)
-                SDL_DestroySurface(surface);
-            return;
-        }
-        width = surface->w;
-        height = surface->h;
-        SDL_DestroySurface(surface);
-#else
-        return;
-#endif
     }
+    {
+        Rml::Vector2f intrinsic;
+        float ratio = 0.f;
+        if (art->GetIntrinsicDimensions(intrinsic, ratio) &&
+            intrinsic.x >= 1.f && intrinsic.y >= 1.f &&
+            intrinsic.x <= 4096.f && intrinsic.y <= 4096.f) {
+            width = static_cast<int>(intrinsic.x + 0.5f);
+            height = static_cast<int>(intrinsic.y + 0.5f);
+        }
+    }
+    if (width <= 0 || height <= 0) {
+        if (!image_size(path, width, height)) {
+#ifdef ZLYME_UI_HAS_SDL_IMAGE
+            // Header parsers already rejected PNG, BMP and JPEG. Decode only
+            // when those formats are absent, and refuse a file larger than
+            // 32 MiB before the synchronous load.
+            const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+            if (fd < 0) {
+                hide_unfitted();
+                return;
+            }
+            const off_t bytes = lseek(fd, 0, SEEK_END);
+            close(fd);
+            if (bytes < 0 || bytes > 32 * 1024 * 1024) {
+                hide_unfitted();
+                return;
+            }
+            SDL_Surface* surface = IMG_Load(path.c_str());
+            if (surface == nullptr || surface->w <= 0 || surface->h <= 0 ||
+                surface->w > 4096 || surface->h > 4096) {
+                if (surface != nullptr)
+                    SDL_DestroySurface(surface);
+                hide_unfitted();
+                return;
+            }
+            width = surface->w;
+            height = surface->h;
+            SDL_DestroySurface(surface);
+#else
+            hide_unfitted();
+            return;
+#endif
+        }
+    }
+    for (const char* property : {"left", "top", "width", "height"})
+        art->RemoveProperty(property);
     int draw_w = pane_w;
     int draw_h = height * pane_w / width;
     if (draw_h > pane_h) {

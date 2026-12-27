@@ -256,7 +256,11 @@ std::string quick_effective[7] = {"unread", "unread", "unread", "unread", "unrea
 std::mutex quick_mu;
 std::thread quick_thread;
 std::thread quick_read_thread;
+std::thread radio_thread;
 std::atomic<bool> quick_running{false};
+std::atomic<bool> radio_running{false};
+std::mutex radio_mu;
+CommandResult radio_result;
 std::atomic<bool> quick_reading{false};
 std::atomic<bool> quick_press_pending{false};
 #ifdef ZLYME_UI_HOST_TEST
@@ -4054,6 +4058,10 @@ void stop_quick() {
         quick_thread.join();
     if (quick_read_thread.joinable())
         quick_read_thread.join();
+    // Process exit waits for an accepted radio transition. Closing Quick
+    // Menu does not reach this path, and the helper is not cancelled here.
+    if (radio_thread.joinable())
+        radio_thread.join();
 }
 
 bool flag_known(const std::string& text, bool* enabled) {
@@ -4167,6 +4175,8 @@ void paint_hud(Rml::ElementDocument* document) {
 void start_quick(int row, int direction) {
     if (quick_running.load() || row < 0 || row > 6)
         return;
+    if ((row == 2 || row == 3) && radio_running.load())
+        return;
     if (row <= 1 && direction == 0)
         return;
     if (row >= 2 && direction < 0)
@@ -4258,31 +4268,45 @@ void start_quick(int row, int direction) {
             }
             const bool turn_on = !enabled;
             const std::string apply = status_tool(wifi ? "zlyme-wifi" : "zlyme-bluetooth");
-            const std::string verb = wifi ? (turn_on ? "enable" : "disable") : (turn_on ? "enable" : "adapter-off");
+            const std::string verb = turn_on ? "enable" : "disable";
             bool command_failed = false;
-            if (!wifi) {
-                const char* set_args[] = {ctl.c_str(), "set", name.c_str(), turn_on ? "on" : "off", nullptr};
-                const CommandResult set = run_bounded(set_args, 1500, 32, &quick_cancel);
-                command_failed = !command_ok(set);
+            // The helper owns the saved flag. The wait stays off the
+            // render thread and keeps the row pending until the bounded
+            // worker finishes. Closing Quick Menu does not cancel it.
+            // Init-script diagnostics can exceed 64 bytes; truncation is
+            // not a successful command. A hung helper still has a 30 s
+            // safety bound. That bound is not descendant containment.
+            const int safety_ms = 30000;
+            const int capture = 2048;
+            if (radio_thread.joinable() && !radio_running.load())
+                radio_thread.join();
+            radio_running.store(true);
+            radio_thread = std::thread([apply, verb, safety_ms, capture] {
+                const char* args[] = {apply.c_str(), verb.c_str(), nullptr};
+                const CommandResult ran = run_bounded(args, safety_ms, capture, nullptr);
+                {
+                    std::lock_guard<std::mutex> lock(radio_mu);
+                    radio_result = ran;
+                }
+                radio_running.store(false);
+            });
+            while (radio_running.load())
+                SDL_Delay(10);
+            if (radio_thread.joinable())
+                radio_thread.join();
+            CommandResult ran;
+            {
+                std::lock_guard<std::mutex> lock(radio_mu);
+                ran = radio_result;
             }
-            // zlyme-wifi enable waits up to 5s for the interface. Bluetooth
-            // enable starts S35btusb, then S40bluetoothd. S35btusb waits up
-            // to 5s for hci0. adapter-on then waits up to 4s for BlueZ.
-            // A 1.5s kill stops those loops and can leave the saved flag
-            // ahead of the adapter.
-            const int radio_ms = wifi ? 20000 : 12000;
-            if (!command_failed) {
-                const CommandResult ran =
-                    wifi ? run_tool(apply, verb, "", 256, radio_ms) : run_tool(apply, verb, "", 64, radio_ms);
-                command_failed = !command_ok(ran);
-            }
+            command_failed = !command_ok(ran);
             const CommandResult again = run_tool(ctl, "get", name, 32, 1500);
             const std::string now = command_ok(again) ? command_text(again) : std::string();
             bool again_enabled = false;
             const bool again_ok = command_ok(again) && flag_known(now, &again_enabled);
             const char* saved_text = again_ok ? (again_enabled ? "saved on" : "saved off") : "readback failed";
             const CommandResult live = run_tool(apply, wifi ? "link" : "status", "", 64, 1500);
-            const std::string live_state = radio_effective(wifi, live);
+            std::string live_state = radio_effective(wifi, live);
             text = std::string(saved_text) + (command_failed ? "; command failed; " : "; ") + live_state;
             saved_line = saved_text;
             effective_line = live_state;

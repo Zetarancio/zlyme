@@ -290,6 +290,62 @@ grep -q '^zlyme-ssh-auth status' "$work/about-helpers.log" || fail "About did no
 grep -q '^zlyme-samba-auth status' "$work/about-helpers.log" || fail "About did not read Samba password presence"
 grep -q '^zlyme-syncthing-gui about' "$work/about-helpers.log" || fail "About did not read Syncthing account presence"
 
+# Leaving About while a helper is still running must not stall the frame thread.
+for tool in zlyme-wifi zlyme-ssh-auth zlyme-samba-auth zlyme-syncthing-gui busybox; do
+	cat > "$work/$tool" <<EOF
+#!/bin/sh
+printf '%s %s\n' "$tool" "\$*" >> "$work/about-helpers.log"
+sleep 2
+exit 1
+EOF
+	chmod 0755 "$work/$tool"
+done
+cat > "$work/about-leave.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key down
+key right
+wait screen=settings focus=content
+key down
+key down
+key down
+key down
+key down
+key confirm
+wait screen=about about=loading
+key back
+wait screen=settings focus=content
+key confirm
+wait screen=about about=loading
+key back
+wait screen=settings focus=content
+quit
+EOF
+: > "$work/about-helpers.log"
+run_script about-leave "$work/card" "$work/libraries" "$work/generation" "$work/about-vol" \
+	"$work/about-leave.txt" key
+
+# A failed helper becomes ready without hanging the page.
+cat > "$work/about-unavailable.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key down
+key right
+wait screen=settings focus=content
+key down
+key down
+key down
+key down
+key down
+key confirm
+wait screen=about about=ready
+quit
+EOF
+run_script about-unavailable "$work/card" "$work/libraries" "$work/generation" "$work/about-vol" \
+	"$work/about-unavailable.txt" key
+
 assert_no_launch() {
 	label=$1
 	if [ -e "$work/next" ] || [ -e "$work/next.meta" ]; then
@@ -519,10 +575,9 @@ else
 fi
 EOF
 	chmod +x "$f/owner/wpa_cli"
-	if PATH="$f/owner:$PATH" "$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-wifi" reconnect 7 1; then
-		fail "owner accepted the wrong numeric-looking SSID"
-	fi
-	[ ! -e "$f/owner/wpa_cli.unexpected" ] || fail "owner attempted to select the wrong profile"
+	# Production reconnect is the isolated fixture
+	# scripts/tests/test_zlyme_wifi_reconnect.sh. This host UI suite
+	# keeps the mock reconnect path and does not call the production helper.
 	cat > "$work/zlyme-usb-transfer" <<'EOF'
 #!/bin/sh
 case "$1" in
@@ -1530,7 +1585,7 @@ exit 1
 EOF
 cat > "$work/zlyme-bluetooth" << 'EOF'
 #!/bin/sh
-if [ "$1" = enable ] || [ "$1" = adapter-on ] || [ "$1" = adapter-off ]; then
+if [ "$1" = enable ] || [ "$1" = disable ] || [ "$1" = adapter-on ] || [ "$1" = adapter-off ]; then
 	: > "$0.toggled"
 	exit 0
 fi
@@ -1973,6 +2028,103 @@ near("options-row", details["value-row-0"], (72, 50, 560, 54))
 print("layout boxes ok", "thumb", thumb, "track", track)
 PY
 
+# Rendered aspect ratios, not header parsing. Pane is 232x320 at absolute 400,80.
+art_fit_dir=$(mktemp -d /tmp/zlyme-ui-visual/frames.XXXXXXXX)
+python3 - "$work/visual-card/Roms/Game Boy (GB)/.media/Super Mario Land.png" << 'PY'
+import struct, sys, zlib
+def chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+def png(path, w, h, color):
+    pixels = bytearray()
+    for _y in range(h):
+        pixels.append(0)
+        pixels.extend(color * w)
+    open(path, "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(bytes(pixels), 9)) + chunk(b"IEND", b""))
+png(sys.argv[1], 320, 116, (40, 90, 140))
+PY
+cat > "$work/art-landscape.txt" << EOF
+wait screen=library ready=1
+key confirm
+wait screen=games ready=1 row=0 focus=content
+boxes $art_fit_dir/landscape.boxes
+quit
+EOF
+run_script art-landscape "$work/visual-card" "$work/visual-libs" "$work/visual-gen" "$work/visual-vol" \
+	"$work/art-landscape.txt" key
+python3 - "$work/visual-card/Roms/Game Boy (GB)/.media/Super Mario Land.png" << 'PY'
+import struct, sys, zlib
+def chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+w, h = 40, 40
+pixels = bytearray()
+for _y in range(h):
+    pixels.append(0)
+    pixels.extend((180, 70, 40) * w)
+open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(bytes(pixels), 9)) + chunk(b"IEND", b""))
+PY
+cat > "$work/art-square.txt" << EOF
+wait screen=library ready=1
+key confirm
+wait screen=games ready=1 row=0 focus=content
+boxes $art_fit_dir/square.boxes
+quit
+EOF
+run_script art-square "$work/visual-card" "$work/visual-libs" "$work/visual-gen" "$work/visual-vol" \
+	"$work/art-square.txt" key
+printf 'not-an-image\n' > "$work/visual-card/Roms/Game Boy (GB)/.media/Super Mario Land.png"
+cat > "$work/write-landscape-art.py" << 'PY'
+import struct, sys, zlib
+path = sys.argv[1]
+w, h = 320, 116
+pixels = bytearray()
+for _y in range(h):
+    pixels.append(0)
+    pixels.extend((40, 90, 140) * w)
+def chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+open(path, "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(bytes(pixels), 9)) + chunk(b"IEND", b""))
+PY
+cat > "$work/art-bad.txt" << EOF
+wait screen=library ready=1
+key confirm
+wait screen=games ready=1 row=0 focus=content
+boxes $art_fit_dir/bad.boxes
+shell python3 "$work/write-landscape-art.py" "$work/visual-card/Roms/Game Boy (GB)/.media/Super Mario Land.png"
+key back
+wait screen=library ready=1
+key confirm
+wait screen=games ready=1 row=0 focus=content
+boxes $art_fit_dir/recover.boxes
+quit
+EOF
+run_script art-bad "$work/visual-card" "$work/visual-libs" "$work/visual-gen" "$work/visual-vol" \
+	"$work/art-bad.txt" key
+python3 - "$art_fit_dir" << 'PY'
+import sys
+root = sys.argv[1]
+def load(name):
+    boxes = {}
+    for line in open(root + "/" + name):
+        parts = line.split()
+        if len(parts) != 5:
+            continue
+        boxes[parts[0]] = None if parts[1] == "missing" else tuple(int(part) for part in parts[1:])
+    return boxes
+def near(label, got, exp, tol=1):
+    if got is None:
+        raise SystemExit("%s missing" % label)
+    for actual, wanted in zip(got, exp):
+        if abs(actual - wanted) > tol:
+            raise SystemExit("%s %s != %s" % (label, got, exp))
+near("landscape", load("landscape.boxes").get("game-art"), (400, 198, 232, 84))
+near("square", load("square.boxes").get("game-art"), (400, 124, 232, 232))
+bad = load("bad.boxes").get("game-art")
+if bad is not None and (bad[2] > 1 or bad[3] > 1):
+    raise SystemExit("malformed artwork kept a visible pane %s" % (bad,))
+near("recover", load("recover.boxes").get("game-art"), (400, 198, 232, 84))
+print("rendered artwork ratios ok")
+PY
+
 fidelity_dir=$(mktemp -d /tmp/zlyme-ui-visual/frames.XXXXXXXX)
 cat > "$work/zlyme-audio" << 'EOF'
 #!/bin/sh
@@ -2369,6 +2521,121 @@ EOF
 # even though link can still be read.
 touch "$work/zlyme-wifi.fail"
 run_script quick-radio-words "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/quick-radio-words.txt" key
+
+# A delayed successful helper stays pending, then publishes the live result.
+# Closing Quick Menu does not cancel that accepted operation. A second
+# confirm cannot start another transition while the first is still running.
+cat > "$work/zlyme-ctl" << 'EOF'
+#!/bin/sh
+if [ "$1" = get ]; then
+	cat "$0.$2"
+	exit 0
+fi
+if [ "$1" = set ]; then
+	printf '%s\n' "$3" > "$0.$2"
+	exit 0
+fi
+exit 1
+EOF
+cat > "$work/zlyme-wifi" << EOF
+#!/bin/sh
+if [ "\$1" = link ]; then
+	if [ "\$(cat "$work/zlyme-ctl.wifi")" = off ]; then
+		printf 'wifi=off\n'
+	else
+		printf 'wifi=connected\n'
+	fi
+	exit 0
+fi
+if [ "\$1" = enable ] || [ "\$1" = disable ]; then
+	n=\$(cat "$work/zlyme-wifi.calls" 2>/dev/null || printf '0')
+	n=\$((n + 1))
+	printf '%s\n' "\$n" > "$work/zlyme-wifi.calls"
+	sleep 0.4
+	if [ "\$1" = disable ]; then
+		printf '%s\n' off > "$work/zlyme-ctl.wifi"
+	else
+		printf '%s\n' on > "$work/zlyme-ctl.wifi"
+	fi
+	: > "$work/zlyme-wifi.done"
+	exit 0
+fi
+exit 1
+EOF
+chmod 0755 "$work/zlyme-ctl" "$work/zlyme-wifi"
+printf '%s\n' on > "$work/zlyme-ctl.wifi"
+printf '%s\n' 0 > "$work/zlyme-wifi.calls"
+rm -f "$work/zlyme-wifi.done"
+cat > "$work/quick-radio-delay.txt" << EOF
+wait screen=library ready=1
+key menu
+key down
+key down
+wait row=2 qshow=Connected
+key confirm
+wait row=2 qshow=Pending
+key confirm
+key back
+wait screen=library
+shell i=0; while [ ! -f "$work/zlyme-wifi.done" ] && [ "\$i" -lt 40 ]; do sleep 0.05; i=\$((i + 1)); done; test -f "$work/zlyme-wifi.done"
+key menu
+wait screen=quick
+key down
+key down
+wait row=2 qshow=Off qsaved=saved off qeffective=off
+check-absent $work/next
+quit
+EOF
+run_script quick-radio-delay "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/quick-radio-delay.txt" key
+[ "$(cat "$work/zlyme-wifi.calls")" = 1 ] || fail "a second radio confirm started another transition"
+
+# Normal init diagnostics longer than 64 bytes must not be reported as failure.
+cat > "$work/zlyme-wifi" << EOF
+#!/bin/sh
+if [ "\$1" = link ]; then
+	if [ "\$(cat "$work/zlyme-ctl.wifi")" = off ]; then
+		printf 'wifi=off\n'
+	else
+		printf 'wifi=connected\n'
+	fi
+	exit 0
+fi
+if [ "\$1" = enable ] || [ "\$1" = disable ]; then
+	printf '%s\n' 'Starting wlan0: OK'
+	printf '%s\n' 'Waiting for wlan0: OK'
+	printf '%s\n' 'WiFi: already running'
+	printf '%s\n' 'Starting wpa_supplicant on wlan0: OK'
+	printf '%s\n' 'Starting udhcpc on wlan0: OK'
+	if [ "\$1" = disable ]; then
+		printf '%s\n' off > "$work/zlyme-ctl.wifi"
+	else
+		printf '%s\n' on > "$work/zlyme-ctl.wifi"
+	fi
+	exit 0
+fi
+exit 1
+EOF
+chmod 0755 "$work/zlyme-wifi"
+printf '%s\n' on > "$work/zlyme-ctl.wifi"
+cat > "$work/quick-radio-diag.txt" << EOF
+wait screen=library ready=1
+key menu
+key down
+key down
+wait row=2 qshow=Connected
+key confirm
+wait row=2 qshow=Off qsaved=saved off qeffective=off
+check-absent $work/next
+quit
+EOF
+run_script quick-radio-diag "$work/a-card" "$work/a-libs" "$work/a-gen" "$work/a-vol" "$work/quick-radio-diag.txt" key
+diag_bytes=$(printf '%s\n' 'Starting wlan0: OK' 'Waiting for wlan0: OK' 'WiFi: already running' 'Starting wpa_supplicant on wlan0: OK' 'Starting udhcpc on wlan0: OK' | wc -c)
+[ "$diag_bytes" -gt 64 ] || fail "the diagnostic fixture did not exceed 64 bytes"
+printf '%s\n' on > "$work/zlyme-ctl.wifi"
+printf '%s\n' off > "$work/zlyme-ctl.bluetooth"
+printf '%s\n' off > "$work/zlyme-ctl.ssh"
+printf '%s\n' off > "$work/zlyme-ctl.samba"
+printf '%s\n' off > "$work/zlyme-ctl.syncthing"
 
 cat > "$work/zlyme-audio" << 'EOF'
 #!/bin/sh

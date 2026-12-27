@@ -81,7 +81,7 @@ start() {
 	done
 	if [ ! -d "/sys/class/net/$IFACE" ]; then
 		echo "absent -- check that rtl8733bu_power and 8733bu loaded"
-		return 0
+		return 1
 	fi
 	echo "OK"
 
@@ -105,7 +105,7 @@ start() {
 		echo "OK"
 	else
 		echo "FAIL"
-		return 0
+		return 1
 	fi
 
 	dhcp_after_assoc &

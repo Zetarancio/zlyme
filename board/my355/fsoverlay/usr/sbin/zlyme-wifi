@@ -178,29 +178,42 @@ net_services() {
 	) >/dev/null 2>&1 &
 }
 
+wifi_s30() {
+	if [ -n "${ZLYME_WIFI_S30:-}" ]; then
+		printf '%s\n' "$ZLYME_WIFI_S30"
+		return 0
+	fi
+	printf '%s\n' /etc/init.d/S30wifi
+}
+
+wifi_set_flag() {
+	if command -v zlyme-ctl >/dev/null 2>&1; then
+		zlyme-ctl set wifi "$1" >/dev/null 2>&1 || return 1
+		return 0
+	fi
+	[ -x /usr/sbin/zlyme-ctl ] || return 1
+	/usr/sbin/zlyme-ctl set wifi "$1" >/dev/null 2>&1 || return 1
+}
+
 do_enable() {
-	if command -v zlyme-ctl >/dev/null; then
-		zlyme-ctl set wifi on >/dev/null 2>&1 || true
-	fi
-	if [ -x /etc/init.d/S30wifi ]; then
-		/etc/init.d/S30wifi start
-	elif [ -x "$SYSTEM_PATH/etc/wifi/wifi_init.sh" ]; then
-		"$SYSTEM_PATH/etc/wifi/wifi_init.sh" start
-	fi
+	wifi_set_flag on || return 1
+	_s30=$(wifi_s30)
+	# NextUI wifi_init.sh calls this helper. Falling back to that wrapper
+	# would recurse when S30wifi is absent.
+	[ -x "$_s30" ] || return 1
+	"$_s30" start || return 1
 	net_services
-	wait_iface || return 0
+	# Interface presence is the hardware result. Association stays a
+	# later link/status read and is not required here.
+	wait_iface || return 1
 }
 
 do_disable() {
-	if command -v zlyme-ctl >/dev/null; then
-		zlyme-ctl set wifi off >/dev/null 2>&1 || true
-	fi
+	wifi_set_flag off || return 1
 	net_services
-	if [ -x /etc/init.d/S30wifi ]; then
-		/etc/init.d/S30wifi stop
-	elif [ -x "$SYSTEM_PATH/etc/wifi/wifi_init.sh" ]; then
-		"$SYSTEM_PATH/etc/wifi/wifi_init.sh" stop
-	fi
+	_s30=$(wifi_s30)
+	[ -x "$_s30" ] || return 1
+	"$_s30" stop || return 1
 }
 
 do_forget() {

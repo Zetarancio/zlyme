@@ -5,12 +5,12 @@
 
 case "$1" in
 	start)
-		zlyme-ctl set wifi on >/dev/null 2>&1 || true
-		/etc/init.d/S30wifi start
+		[ -x /usr/sbin/zlyme-wifi ] || exit 1
+		/usr/sbin/zlyme-wifi enable
 		;;
 	stop)
-		/etc/init.d/S30wifi stop
-		zlyme-ctl set wifi off >/dev/null 2>&1 || true
+		[ -x /usr/sbin/zlyme-wifi ] || exit 1
+		/usr/sbin/zlyme-wifi disable
 		;;
 	*)
 		echo "Usage: $0 {start|stop}" >&2

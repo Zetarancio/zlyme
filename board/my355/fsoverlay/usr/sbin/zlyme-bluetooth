@@ -25,11 +25,104 @@ do_restore() {
 	tar -C /run -xf "$TAR"
 }
 
+# dbus-send has no short reply bound of its own.
+BT_ENABLE_BUDGET=11
+BT_ADAPTER_BUDGET=4
+bt_deadline=
+
+bt_now() {
+	read -r _up _rest < /proc/uptime || _up=0
+	printf '%s\n' "${_up%%.*}"
+}
+
+bt_left() {
+	_now=$(bt_now)
+	_left=$(( ${bt_deadline:-0} - _now ))
+	[ "$_left" -gt 0 ] || return 1
+	printf '%s\n' "$_left"
+}
+
+bt_need_timeout() {
+	command -v timeout >/dev/null 2>&1
+}
+
+bt_lock() {
+	command -v flock >/dev/null 2>&1 || return 1
+	_lock=${ZLYME_BT_LOCK:-/run/zlyme/bluetooth-enable.lock}
+	mkdir -p "$(dirname "$_lock")" 2>/dev/null || true
+	exec 7>>"$_lock" || return 1
+	# BusyBox flock -n fails immediately when another helper holds the
+	# lifecycle lock. A blocking wait can stall enable or disable forever.
+	flock -n 7 || {
+		exec 7>&-
+		return 1
+	}
+}
+
+bt_unlock() {
+	flock -u 7 2>/dev/null || true
+	exec 7>&-
+}
+
+bt_set_flag() {
+	if command -v zlyme-ctl >/dev/null 2>&1; then
+		zlyme-ctl set bluetooth "$1" >/dev/null 2>&1 || return 1
+		return 0
+	fi
+	[ -x /usr/sbin/zlyme-ctl ] || return 1
+	/usr/sbin/zlyme-ctl set bluetooth "$1" >/dev/null 2>&1 || return 1
+}
+
+bt_dbus_pid=
+
+bt_stop_dbus() {
+	if [ -n "$bt_dbus_pid" ]; then
+		kill "$bt_dbus_pid" 2>/dev/null || true
+		wait "$bt_dbus_pid" 2>/dev/null || true
+		bt_dbus_pid=
+	fi
+}
+
+bt_dbus() {
+	bt_need_timeout || return 1
+	_left=$(bt_left) || return 1
+	[ "$_left" -gt 1 ] && _left=1
+	# Close the radio lock before timeout. BusyBox timeout's watcher
+	# and dbus-send otherwise inherit fd 7.
+	timeout "$_left" "${ZLYME_BT_DBUS:-dbus-send}" "$@" 7>&- &
+	_dbus_pid=$!
+	bt_dbus_pid=$_dbus_pid
+	wait "$_dbus_pid"
+	_rc=$?
+	bt_dbus_pid=
+	return "$_rc"
+}
+
+bt_powered() {
+	hci=${ZLYME_BT_HCI:-/sys/class/bluetooth/hci0}
+	[ -d "$hci" ] || return 1
+	adapter=$(basename "$hci")
+	powered=$(bt_dbus --system --print-reply --dest=org.bluez "/org/bluez/$adapter" \
+		org.freedesktop.DBus.Properties.Get \
+		string:org.bluez.Adapter1 string:Powered 2>/dev/null) || return 1
+	true_n=$(printf '%s\n' "$powered" | grep -c 'boolean true' || true)
+	false_n=$(printf '%s\n' "$powered" | grep -c 'boolean false' || true)
+	if [ "$true_n" -eq 1 ] && [ "$false_n" -eq 0 ]; then
+		printf 'true\n'
+		return 0
+	fi
+	if [ "$false_n" -eq 1 ] && [ "$true_n" -eq 0 ]; then
+		printf 'false\n'
+		return 0
+	fi
+	return 1
+}
+
 adapter_set() {
 	prop=$1
 	val=$2
-	command -v dbus-send >/dev/null 2>&1 || return 0
-	dbus-send --system --print-reply --dest=org.bluez "$HCI" \
+	command -v "${ZLYME_BT_DBUS:-dbus-send}" >/dev/null 2>&1 || return 1
+	bt_dbus --system --print-reply --dest=org.bluez "$HCI" \
 		org.freedesktop.DBus.Properties.Set \
 		string:org.bluez.Adapter1 string:"$prop" variant:boolean:"$val" \
 		>/dev/null 2>&1
@@ -37,20 +130,23 @@ adapter_set() {
 
 do_adapter_on() {
 	hci=${ZLYME_BT_HCI:-/sys/class/bluetooth/hci0}
+	trap 'bt_stop_dbus; exit 1' TERM INT
 	# Hardware bring-up and BlueZ startup belong to enable. This verb
-	# only configures an adapter that is already present. S35btusb
-	# already waited for hci0.
+	# only configures an adapter that is already present.
 	[ -d "$hci" ] || return 1
-	command -v dbus-send >/dev/null 2>&1 || return 1
-	# bluetoothd may not have exported Adapter1 yet.
-	i=0
+	command -v "${ZLYME_BT_DBUS:-dbus-send}" >/dev/null 2>&1 || return 1
+	bt_need_timeout || return 1
+	if [ -z "$bt_deadline" ]; then
+		bt_deadline=$(( $(bt_now) + BT_ADAPTER_BUDGET ))
+	fi
+	# bluetoothd may not have exported Adapter1 yet. Bound the wait by
+	# monotonic uptime, including D-Bus reply time.
 	pairable=0
-	while [ "$i" -lt 20 ]; do
-		adapter_set Powered true
-		adapter_set Pairable true
-		adapter_set Discoverable true
-		i=$((i + 1))
-		powered=$(dbus-send --system --print-reply --dest=org.bluez "$HCI" \
+	while bt_left >/dev/null; do
+		adapter_set Powered true || true
+		adapter_set Pairable true || true
+		adapter_set Discoverable true || true
+		powered=$(bt_dbus --system --print-reply --dest=org.bluez "$HCI" \
 			org.freedesktop.DBus.Properties.Get \
 			string:org.bluez.Adapter1 string:Pairable 2>/dev/null) || true
 		if echo "$powered" | grep -q 'boolean true'; then
@@ -60,63 +156,100 @@ do_adapter_on() {
 		sleep 0.2
 	done
 	[ "$pairable" = 1 ] || return 1
-	dbus-send --system --print-reply --dest=org.bluez "$HCI" \
+	[ "$(bt_powered)" = true ] || return 1
+	bt_dbus --system --print-reply --dest=org.bluez "$HCI" \
 		org.freedesktop.DBus.Properties.Set \
 		string:org.bluez.Adapter1 string:Alias \
 		variant:string:"Miyoo Flip" >/dev/null 2>&1 || true
+}
+
+do_adapter_off() {
+	bt_need_timeout || return 1
+	trap 'bt_stop_dbus; exit 1' TERM INT
+	if [ -z "$bt_deadline" ]; then
+		bt_deadline=$(( $(bt_now) + BT_ENABLE_BUDGET ))
+	fi
+	# A missing adapter is already off. A present adapter must read
+	# Powered false after the requests. Killing dbus-send is not a
+	# rollback.
+	hci=${ZLYME_BT_HCI:-/sys/class/bluetooth/hci0}
+	[ -d "$hci" ] || return 0
+	command -v "${ZLYME_BT_DBUS:-dbus-send}" >/dev/null 2>&1 || return 1
+	_off_ok=1
+	adapter_set Discoverable false || _off_ok=0
+	adapter_set Pairable false || _off_ok=0
+	adapter_set Powered false || _off_ok=0
+	_powered=$(bt_powered) || return 1
+	[ "$_powered" = false ] || return 1
+	[ "$_off_ok" = 1 ] || return 1
 }
 
 do_enable() {
 	hci=${ZLYME_BT_HCI:-/sys/class/bluetooth/hci0}
 	s35=${ZLYME_BT_S35:-/etc/init.d/S35btusb}
 	s40=${ZLYME_BT_S40:-/etc/init.d/S40bluetoothd}
-	lock=${ZLYME_BT_LOCK:-/run/zlyme/bluetooth-enable.lock}
-	mkdir -p "$(dirname "$lock")" 2>/dev/null || true
-	if command -v flock >/dev/null 2>&1; then
-		exec 7>>"$lock" || return 1
-		flock 7 || {
-			exec 7>&-
-			return 1
-		}
-	fi
-	# One transaction: hardware, BlueZ, then adapter configuration.
-	# adapter-on must not restart these scripts.
-	# BusyBox start-stop-daemon does not close every inherited descriptor.
-	# Keep the enable lock in this process only.
-	if [ -x "$s35" ]; then
-		"$s35" start 7>&- || {
-			command -v flock >/dev/null 2>&1 && flock -u 7
-			command -v flock >/dev/null 2>&1 && exec 7>&-
-			return 1
-		}
-	fi
-	if [ ! -d "$hci" ]; then
-		command -v flock >/dev/null 2>&1 && flock -u 7
-		command -v flock >/dev/null 2>&1 && exec 7>&-
+	bt_lock || return 1
+	# S35btusb and S40bluetoothd do nothing unless the saved flag is on.
+	if ! bt_set_flag on; then
+		bt_unlock
 		return 1
 	fi
-	if [ -x "$s40" ]; then
-		"$s40" start 7>&- || {
-			command -v flock >/dev/null 2>&1 && flock -u 7
-			command -v flock >/dev/null 2>&1 && exec 7>&-
-			return 1
-		}
-	else
-		do_adapter_on || {
-			command -v flock >/dev/null 2>&1 && flock -u 7
-			command -v flock >/dev/null 2>&1 && exec 7>&-
-			return 1
-		}
+	# Keep the lifecycle lock in this process only. BusyBox
+	# start-stop-daemon does not close every inherited descriptor.
+	if [ ! -x "$s35" ]; then
+		bt_unlock
+		return 1
 	fi
-	command -v flock >/dev/null 2>&1 && flock -u 7
-	command -v flock >/dev/null 2>&1 && exec 7>&-
+	"$s35" start 7>&- || {
+		bt_unlock
+		return 1
+	}
+	if [ ! -d "$hci" ]; then
+		bt_unlock
+		return 1
+	fi
+	# Adapter configuration and the pairing agent belong to S40bluetoothd.
+	[ -x "$s40" ] || {
+		bt_unlock
+		return 1
+	}
+	"$s40" start 7>&- || {
+		bt_unlock
+		return 1
+	}
+	bt_unlock
 	return 0
 }
 
-do_adapter_off() {
-	adapter_set Discoverable false
-	adapter_set Pairable false
-	adapter_set Powered false
+do_disable() {
+	hci=${ZLYME_BT_HCI:-/sys/class/bluetooth/hci0}
+	s35=${ZLYME_BT_S35:-/etc/init.d/S35btusb}
+	s40=${ZLYME_BT_S40:-/etc/init.d/S40bluetoothd}
+	_fail=0
+	bt_lock || return 1
+	# Stop discovery when an adapter can still answer. A missing adapter
+	# is already off and must not require D-Bus.
+	if [ -d "$hci" ]; then
+		do_scan_off >/dev/null 2>&1 || true
+		if [ -z "$bt_deadline" ]; then
+			bt_deadline=$(( $(bt_now) + BT_ENABLE_BUDGET ))
+		fi
+		do_adapter_off || _fail=1
+	fi
+	do_save || _fail=1
+	if [ -x "$s40" ]; then
+		"$s40" stop 7>&- || _fail=1
+	else
+		_fail=1
+	fi
+	if [ -x "$s35" ]; then
+		"$s35" stop 7>&- || _fail=1
+	else
+		_fail=1
+	fi
+	bt_set_flag off || _fail=1
+	bt_unlock
+	[ "$_fail" -eq 0 ]
 }
 
 do_agent() {
@@ -458,6 +591,7 @@ case "${1:-}" in
 	adapter-on) do_adapter_on ;;
 	adapter-off) do_adapter_off ;;
 	enable) do_enable ;;
+	disable) do_disable ;;
 	agent) do_agent ;;
 	agent-stop) do_agent_stop ;;
 	status) do_status ;;
@@ -478,7 +612,7 @@ case "${1:-}" in
 		do_disconnect_device "$2"
 		;;
 	*)
-		echo "usage: $0 {save|restore|enable|adapter-on|adapter-off|agent|agent-stop|status|paired|scan|devices|pair|connect|disconnect}" >&2
+		echo "usage: $0 {save|restore|enable|disable|adapter-on|adapter-off|agent|agent-stop|status|paired|scan|scan-off|devices|pair|connect|disconnect}" >&2
 		exit 1
 		;;
 esac

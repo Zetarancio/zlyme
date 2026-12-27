@@ -3,6 +3,8 @@
 # shellcheck disable=SC1007
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
+# shellcheck disable=SC1091
+. "$ROOT/scripts/tests/zlyme-radio-require-isolation.sh"
 HELPER=$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-net-services
 WIFI=$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-wifi
 LATE=$ROOT/board/my355/fsoverlay/etc/init.d/rc.late
@@ -176,9 +178,18 @@ ZLYME_CTL_STATE=$work/state ZLYME_CTL_LOG=$log PATH="$work/bin:$PATH" \
 	"$S75" start
 grep -q 'syncthing-bin' "$log" && fail "syncthing started while wifi was off"
 
-if [ -x /etc/init.d/S30wifi ]; then
+if [ -x /etc/init.d/S30wifi ] && ! grep -q 'refusing host radio command' /etc/init.d/S30wifi 2>/dev/null; then
 	fail "host S30wifi is executable; refusing to run zlyme-wifi"
 fi
+mkdir -p "$work/init"
+cat > "$work/init/S30wifi" <<'EOF'
+#!/bin/sh
+# Isolated stand-in. zlyme-wifi owns the Wi-Fi flag and calls this script.
+exit 0
+EOF
+chmod 0755 "$work/init/S30wifi"
+# The sandbox hides host sysfs. wait_iface looks for this synthetic iface.
+mkdir -p /sys/class/net/lo
 unset SYSTEM_PATH || true
 mkdir -p "$work/async"
 cat > "$work/net" <<'EOF'
@@ -213,6 +224,7 @@ wifi_cmd() {
 	ZLYME_NET_ASYNC_LOG=$work/async.log \
 	ZLYME_NET_APPLY_DELAY=${1:-0} \
 	ZLYME_NET_APPLY_FAIL=${2:-0} \
+	ZLYME_WIFI_S30=$work/init/S30wifi \
 	PATH="$work/bin:$PATH" \
 		"$WIFI" "$3"
 }
@@ -309,6 +321,7 @@ ZLYME_NET_LOCK=$work/real.lock \
 ZLYME_NET_SSH_INIT=$work/init/ssh \
 ZLYME_NET_SAMBA_INIT=$work/init/samba \
 ZLYME_NET_SYNCTHING_INIT=$work/init/syncthing \
+ZLYME_WIFI_S30=$work/init/S30wifi \
 PATH="$work/bin:$PATH" \
 	"$WIFI" enable
 IFACE=lo \
@@ -320,6 +333,7 @@ ZLYME_NET_LOCK=$work/real.lock \
 ZLYME_NET_SSH_INIT=$work/init/ssh \
 ZLYME_NET_SAMBA_INIT=$work/init/samba \
 ZLYME_NET_SYNCTHING_INIT=$work/init/syncthing \
+ZLYME_WIFI_S30=$work/init/S30wifi \
 PATH="$work/bin:$PATH" \
 	"$WIFI" disable
 [ "$(cat "$work/state/wifi")" = off ] || fail "rapid disable did not save wifi off"
@@ -338,7 +352,7 @@ grep -q 'start_bg /usr/sbin/zlyme-net-services' "$LATE" || fail "rc.late does no
 grep -q 'start_bg /etc/init.d/S50sshd' "$LATE" && fail "rc.late still starts ssh directly"
 grep -q 'start_bg /etc/init.d/S70samba' "$LATE" && fail "rc.late still starts samba directly"
 grep -q 'start_bg /etc/init.d/S75syncthing' "$LATE" && fail "rc.late still starts syncthing directly"
-grep -q 'start_bg /etc/init.d/S30wifi' "$LATE" || fail "rc.late dropped wifi"
-grep -q 'S40bluetoothd' "$LATE" || fail "rc.late dropped bluetooth"
+grep -q 'start_bg /etc/init.d/S30wifi' "$LATE" || fail "rc.late dropped wifi start"
+grep -q 'zlyme-radios boot' "$LATE" && fail "rc.late still starts the rejected radio coordinator"
 
 echo "net services ok"

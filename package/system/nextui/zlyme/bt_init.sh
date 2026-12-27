@@ -1,22 +1,18 @@
 #!/bin/sh
 # NextUI settings.elf calls $SYSTEM_PATH/etc/bluetooth/bt_init.sh.
 # RTL8733BU is btusb after WiFi, not stock rtk_btusb / hciattach ttyS1.
-# No timeout applet: dbus-send for Powered/Pairable, persistent agent.
+# zlyme-bluetooth enable and disable own hardware, BlueZ, adapter state,
+# and the saved Bluetooth flag.
 . /etc/zlyme.conf
 
 start_bt() {
-	zlyme-ctl set bluetooth on >/dev/null 2>&1 || true
-	[ -x /usr/sbin/zlyme-bluetooth ] && /usr/sbin/zlyme-bluetooth enable
-	[ -x /usr/sbin/zlyme-bluetooth ] && /usr/sbin/zlyme-bluetooth agent
+	[ -x /usr/sbin/zlyme-bluetooth ] || return 1
+	/usr/sbin/zlyme-bluetooth enable || return 1
 }
 
 stop_bt() {
-	killall -9 bluetoothctl >/dev/null 2>&1 || true
-	[ -x /usr/sbin/zlyme-bluetooth ] && /usr/sbin/zlyme-bluetooth adapter-off
-	[ -x /usr/sbin/zlyme-bluetooth ] && /usr/sbin/zlyme-bluetooth save
-	[ -x /etc/init.d/S40bluetoothd ] && /etc/init.d/S40bluetoothd stop
-	[ -x /etc/init.d/S35btusb ] && /etc/init.d/S35btusb stop
-	zlyme-ctl set bluetooth off >/dev/null 2>&1 || true
+	[ -x /usr/sbin/zlyme-bluetooth ] || return 1
+	/usr/sbin/zlyme-bluetooth disable || return 1
 }
 
 case "$1" in
