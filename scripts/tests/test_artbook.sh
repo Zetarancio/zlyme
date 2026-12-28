@@ -322,6 +322,8 @@ for tag in tags:
     box = compose.content_box(image)
     if box[4] < 1000 or box[0] < compose.SAFE_X:
         sys.exit("system art crosses the name column " + tag)
+    if tag in ("PSP", "EASYRPG", "MKXPZ") and box[0] < 400:
+        sys.exit("long system logo crosses the native name column " + tag)
 for pak in sorted(p.name for p in paks.iterdir() if p.name.endswith(".pak")):
     label = pak[:-4]
     image = compose.load_rgba(art / "tools" / (label + ".png"))
@@ -398,7 +400,7 @@ work = out / "w"
 work.mkdir(parents=True)
 logo = compose.wordmark("USB File Transfer", upstream / "_inc/fonts/ChangaOne-Italic.ttf", "/usr/bin/rsvg-convert", work)
 if logo.width > compose.LOGO_MAX_W:
-    raise SystemExit("long name is wider than 291")
+    raise SystemExit("long name is wider than the logo bound")
 logo = compose.wordmark("A & B <C>", upstream / "_inc/fonts/ChangaOne-Italic.ttf", "/usr/bin/rsvg-convert", work)
 if logo.width > compose.LOGO_MAX_W:
     raise SystemExit("escaped name does not fit")

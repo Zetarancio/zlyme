@@ -6,7 +6,7 @@ Source: https://github.com/anthonycaccese/art-book-next-es-de
 Commit: `d772d07109701d9bd7c9fda305bfef6601105ab8`
 Author: Anthony Caccese
 
-The system pictures use `_inc/systems/artwork` and `_inc/systems/logos`. They are 640×480 RGBA with a transparent background. The logo is at most 291 pixels wide, including a 2px black contour and a 16px black shadow at 50% opacity, and it stays in the right-hand half of the frame. There is no bundled ROM-list wallpaper.
+The system pictures use `_inc/systems/artwork` and `_inc/systems/logos`. They are 640×480 RGBA with a transparent background. The logo is at most 228 pixels wide, including a 2px black contour and a 16px black shadow at 50% opacity, and it stays right of the native name column. There is no bundled ROM-list wallpaper.
 
 License: CC BY-NC-SA 2.0 (Creative Commons Attribution-NonCommercial-ShareAlike 2.0)
 https://creativecommons.org/licenses/by-nc-sa/2.0/

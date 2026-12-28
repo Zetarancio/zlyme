@@ -4,8 +4,8 @@
 System strips come from the pinned Art Book Next archive. Tool pictures
 come from tools/<Name>.pak/background.png. A 454x1080 tool picture is
 clipped to the canonical alpha. The logo is the pak name, with a black
-contour and a 16px black shadow at 50% opacity. Artwork stays in the
-right half so scrolling names stay clear.
+contour and a 16px black shadow at 50% opacity. Artwork stays right of
+the native name column so scrolling names stay clear.
 """
 
 from __future__ import annotations
@@ -21,8 +21,12 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 WIDTH = 640
 HEIGHT = 480
-SAFE_X = 320
-LOGO_MAX_W = 291
+# Native ZlymeUI keeps a 64 px rail, an 8 px page inset, and a 320 px
+# list. The name column ends at 392. An 8 px gap keeps the styled logo
+# off that column. NextUI has no rail, so the same bound still clears
+# its names.
+SAFE_X = 400
+LOGO_MAX_W = 228
 SHADOW = 16
 OUTLINE = 2
 REGION_W = WIDTH - SAFE_X
@@ -225,7 +229,7 @@ def wordmark(label: str, font: Path, rsvg: str, work: Path, upper: bool = False)
 
 
 def logo_origin(mark: Image.Image) -> tuple[int, int]:
-    """Center the styled logo in the right-hand 320x480 region.
+    """Center the styled logo in the artwork region right of the name column.
 
     Systems and tools both use this. The mark's own box includes the
     contour and the shadow. The background artwork is not part of it.
