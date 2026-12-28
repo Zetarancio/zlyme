@@ -22,12 +22,19 @@ zlyme_exec_ack_drop() {
 }
 trap zlyme_exec_ack_drop EXIT
 
-zlyme_exec_emulator() {
-	if [ -n "${ZLYME_EXEC_ACK_FD:-}" ] && command -v zlyme-exec-ack >/dev/null 2>&1; then
-		exec zlyme-exec-ack "$@"
-	fi
-	exec "$@"
-}
+_zlyme_exec=${ZLYME_EXEC_EMULATOR_SH:-/usr/share/zlyme/exec-emulator.sh}
+if [ -r "$_zlyme_exec" ]; then
+	# shellcheck disable=SC1090
+	. "$_zlyme_exec"
+else
+	zlyme_exec_emulator() {
+		if [ -n "${ZLYME_EXEC_ACK_FD:-}" ] && command -v zlyme-exec-ack >/dev/null 2>&1; then
+			exec zlyme-exec-ack "$@"
+		fi
+		exec "$@"
+	}
+fi
+unset _zlyme_exec
 
 CFGDIR="${XDG_CONFIG_HOME:-/storage/.config}/retroarch"
 MINUI_RA=${ZLYME_RA_MINUI:-/tmp/zlyme-minui-ra.cfg}

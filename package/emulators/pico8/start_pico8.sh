@@ -106,4 +106,11 @@ if [ "${ZLYME_PICO_CMD:-}" = 1 ]; then
 	printf '%s\n' "$@"
 	exit 0
 fi
+_zlyme_exec=${ZLYME_EXEC_EMULATOR_SH:-/usr/share/zlyme/exec-emulator.sh}
+# shellcheck disable=SC1090
+[ -r "$_zlyme_exec" ] && . "$_zlyme_exec"
+unset _zlyme_exec
+if command -v zlyme_exec_emulator >/dev/null 2>&1; then
+	zlyme_exec_emulator "$@"
+fi
 exec "$@"

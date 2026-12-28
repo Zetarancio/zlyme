@@ -114,8 +114,13 @@ files=(
 	usr/share/nextui/paks/Emus/PSP.pak/launch.sh
 	usr/share/nextui/paks/Emus/DC.pak/launch.sh
 	usr/share/nextui/paks/Emus/OPENBOR.pak/launch.sh
+	usr/share/nextui/paks/Emus/SCUMMVM.pak/launch.sh
+	usr/share/nextui/paks/Emus/DAPHNE.pak/launch.sh
+	usr/share/nextui/paks/Emus/DOOM.pak/launch.sh
+	usr/share/nextui/paks/Emus/P8.pak/launch.sh
 	usr/share/nextui/paks/Emus/PORTS.pak/launch.sh
 	usr/share/nextui/paks/Emus/WINE.pak/launch.sh
+	usr/share/zlyme/exec-emulator.sh
 )
 # The packed marker selects the native shell. nextui.elf selects the
 # product image. Dev coexistence requires both plus the exact coexist-dev
@@ -272,6 +277,7 @@ check_copy package/system/zlyme-session/ppsspp-binds.sh usr/share/zlyme/ppsspp-b
 check_copy package/system/zlyme-session/flycast-binds.sh usr/share/zlyme/flycast-binds.sh
 check_copy package/system/zlyme-input/gamecontrollerdb.txt usr/lib/gamecontrollerdb.txt
 check_copy package/system/zlyme-session/ra-run.sh usr/bin/ra-run
+check_copy package/system/zlyme-session/exec-emulator.sh usr/share/zlyme/exec-emulator.sh
 check_copy package/emulators/pico8/start_pico8.sh usr/bin/pico8
 check_copy package/emulators/dsperate/start_dsperate.sh usr/bin/start_dsperate
 check_copy package/emulators/libretro-dolphin/start_dolphin.sh usr/bin/start_dolphin
@@ -283,6 +289,10 @@ check_copy board/my355/fsoverlay/usr/share/zlyme/emu-defaults/flycast/emu.cfg us
 check_copy package/system/zlyme-emu-paks/paks/Emus/PSP.pak/launch.sh usr/share/nextui/paks/Emus/PSP.pak/launch.sh
 check_copy package/system/zlyme-emu-paks/paks/Emus/DC.pak/launch.sh usr/share/nextui/paks/Emus/DC.pak/launch.sh
 check_copy package/system/zlyme-emu-paks/paks/Emus/OPENBOR.pak/launch.sh usr/share/nextui/paks/Emus/OPENBOR.pak/launch.sh
+check_copy package/system/zlyme-emu-paks/paks/Emus/SCUMMVM.pak/launch.sh usr/share/nextui/paks/Emus/SCUMMVM.pak/launch.sh
+check_copy package/system/zlyme-emu-paks/paks/Emus/DAPHNE.pak/launch.sh usr/share/nextui/paks/Emus/DAPHNE.pak/launch.sh
+check_copy package/system/zlyme-emu-paks/paks/Emus/DOOM.pak/launch.sh usr/share/nextui/paks/Emus/DOOM.pak/launch.sh
+check_copy package/system/zlyme-emu-paks/paks/Emus/P8.pak/launch.sh usr/share/nextui/paks/Emus/P8.pak/launch.sh
 check_copy package/system/zlyme-emu-paks/paks/Emus/PORTS.pak/launch.sh usr/share/nextui/paks/Emus/PORTS.pak/launch.sh
 check_copy package/system/zlyme-emu-paks/paks/Emus/WINE.pak/launch.sh usr/share/nextui/paks/Emus/WINE.pak/launch.sh
 

@@ -22,4 +22,6 @@ command -v zlyme-governor >/dev/null 2>&1 && zlyme-governor emu "$EMU_TAG" >/dev
 prefix=$(zlyme-wine-prefix prepare) || exit $?
 export WINEPREFIX="$prefix"
 unset DISPLAY
+# zlyme-weston-run stays the session leader and starts wine as a child.
+# Naming that shell cannot confirm Recents.
 exec zlyme-weston-run wine "$ROM"

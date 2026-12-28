@@ -52,4 +52,11 @@ fi
 unset _flycast_binds
 command -v zlyme-governor >/dev/null 2>&1 && zlyme-governor emu "$EMU_TAG" >/dev/null 2>&1 || true
 [ "${ZLYME_SESSION_FRONTEND:-}" != zlyme-ui ] && command -v zlyme-bcsh >/dev/null 2>&1 && zlyme-bcsh >/dev/null 2>&1 || true
+_zlyme_exec=${ZLYME_EXEC_EMULATOR_SH:-/usr/share/zlyme/exec-emulator.sh}
+# shellcheck disable=SC1090
+[ -r "$_zlyme_exec" ] && . "$_zlyme_exec"
+unset _zlyme_exec
+if command -v zlyme_exec_emulator >/dev/null 2>&1; then
+	zlyme_exec_emulator flycast "$ROM"
+fi
 exec flycast "$ROM"

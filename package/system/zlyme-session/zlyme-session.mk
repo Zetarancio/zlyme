@@ -42,6 +42,8 @@ define ZLYME_SESSION_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/bin/zlyme-exec-ack
 	$(INSTALL) -D -m 0755 $(@D)/ra-run.sh \
 		$(TARGET_DIR)/usr/bin/ra-run
+	$(INSTALL) -D -m 0644 $(@D)/exec-emulator.sh \
+		$(TARGET_DIR)/usr/share/zlyme/exec-emulator.sh
 	$(INSTALL) -D -m 0755 $(@D)/zlyme-stock-seed \
 		$(TARGET_DIR)/usr/sbin/zlyme-stock-seed
 	$(INSTALL) -D -m 0755 $(@D)/zlyme-core-sync \

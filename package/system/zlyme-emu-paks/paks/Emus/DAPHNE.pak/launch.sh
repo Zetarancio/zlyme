@@ -22,12 +22,22 @@ command -v zlyme-governor >/dev/null 2>&1 && zlyme-governor emu "$EMU_TAG" >/dev
 dir=$(dirname "$ROM")
 base=$(basename "$ROM")
 name=${base%.*}
+_zlyme_exec=${ZLYME_EXEC_EMULATOR_SH:-/usr/share/zlyme/exec-emulator.sh}
+# shellcheck disable=SC1090
+[ -r "$_zlyme_exec" ] && . "$_zlyme_exec"
+unset _zlyme_exec
+zlyme_daphne_exec() {
+	if command -v zlyme_exec_emulator >/dev/null 2>&1; then
+		zlyme_exec_emulator "$@"
+	fi
+	exec "$@"
+}
 case "$ROM" in
 	*.txt|*.TXT|*.daphne|*.DAPHNE|*.singe|*.SINGE)
-		exec hypseus "$name" vldp -framefile "$ROM" -fullscreen -gamepad
+		zlyme_daphne_exec hypseus "$name" vldp -framefile "$ROM" -fullscreen -gamepad
 		;;
 esac
 if [ -f "$dir/$name.txt" ]; then
-	exec hypseus "$name" vldp -framefile "$dir/$name.txt" -fullscreen -gamepad
+	zlyme_daphne_exec hypseus "$name" vldp -framefile "$dir/$name.txt" -fullscreen -gamepad
 fi
-exec hypseus "$name" vldp -framefile "$ROM" -fullscreen -gamepad
+zlyme_daphne_exec hypseus "$name" vldp -framefile "$ROM" -fullscreen -gamepad

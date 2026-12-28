@@ -22,6 +22,10 @@ mkdir -p "$bin" "$target/usr/sbin" "$target/usr/bin" "$target/usr/lib" \
 	"$target/usr/share/nextui/paks/Emus/PSP.pak" \
 	"$target/usr/share/nextui/paks/Emus/DC.pak" \
 	"$target/usr/share/nextui/paks/Emus/OPENBOR.pak" \
+	"$target/usr/share/nextui/paks/Emus/SCUMMVM.pak" \
+	"$target/usr/share/nextui/paks/Emus/DAPHNE.pak" \
+	"$target/usr/share/nextui/paks/Emus/DOOM.pak" \
+	"$target/usr/share/nextui/paks/Emus/P8.pak" \
 	"$target/usr/share/nextui/paks/Emus/PORTS.pak" \
 	"$target/usr/share/nextui/paks/Emus/WINE.pak"
 
@@ -33,6 +37,7 @@ cp "$ROOT/package/system/zlyme-session/ppsspp-binds.sh" "$target/usr/share/zlyme
 cp "$ROOT/package/system/zlyme-session/flycast-binds.sh" "$target/usr/share/zlyme/flycast-binds.sh"
 cp "$ROOT/package/system/zlyme-input/gamecontrollerdb.txt" "$target/usr/lib/gamecontrollerdb.txt"
 cp "$ROOT/package/system/zlyme-session/ra-run.sh" "$target/usr/bin/ra-run"
+cp "$ROOT/package/system/zlyme-session/exec-emulator.sh" "$target/usr/share/zlyme/exec-emulator.sh"
 cp "$ROOT/package/emulators/pico8/start_pico8.sh" "$target/usr/bin/pico8"
 cp "$ROOT/package/emulators/dsperate/start_dsperate.sh" "$target/usr/bin/start_dsperate"
 cp "$ROOT/package/emulators/libretro-dolphin/start_dolphin.sh" "$target/usr/bin/start_dolphin"
@@ -51,6 +56,14 @@ cp "$ROOT/package/system/zlyme-emu-paks/paks/Emus/DC.pak/launch.sh" \
 	"$target/usr/share/nextui/paks/Emus/DC.pak/launch.sh"
 cp "$ROOT/package/system/zlyme-emu-paks/paks/Emus/OPENBOR.pak/launch.sh" \
 	"$target/usr/share/nextui/paks/Emus/OPENBOR.pak/launch.sh"
+cp "$ROOT/package/system/zlyme-emu-paks/paks/Emus/SCUMMVM.pak/launch.sh" \
+	"$target/usr/share/nextui/paks/Emus/SCUMMVM.pak/launch.sh"
+cp "$ROOT/package/system/zlyme-emu-paks/paks/Emus/DAPHNE.pak/launch.sh" \
+	"$target/usr/share/nextui/paks/Emus/DAPHNE.pak/launch.sh"
+cp "$ROOT/package/system/zlyme-emu-paks/paks/Emus/DOOM.pak/launch.sh" \
+	"$target/usr/share/nextui/paks/Emus/DOOM.pak/launch.sh"
+cp "$ROOT/package/system/zlyme-emu-paks/paks/Emus/P8.pak/launch.sh" \
+	"$target/usr/share/nextui/paks/Emus/P8.pak/launch.sh"
 cp "$ROOT/package/system/zlyme-emu-paks/paks/Emus/PORTS.pak/launch.sh" \
 	"$target/usr/share/nextui/paks/Emus/PORTS.pak/launch.sh"
 cp "$ROOT/package/system/zlyme-emu-paks/paks/Emus/WINE.pak/launch.sh" \
@@ -63,6 +76,16 @@ printf '%s\n' 'ppsspp-kms' > "$target/usr/bin/PPSSPPSDL"
 printf '%s\n' 'nextui' > "$target/usr/bin/nextui.elf"
 ln -s /usr/sbin/zlyme-suspend "$target/usr/share/nextui/bin/suspend"
 cp -a "$art" "$target/usr/share/nextui/artbook"
+# The retained target artbook can lag a source NOTICE edit. The packed
+# check compares the notice with the current package file.
+cp "$ROOT/package/system/zlyme-artbook/NOTICE.md" \
+	"$target/usr/share/nextui/artbook/NOTICE.md"
+mkdir -p "$target/bin"
+printf '%s\n' 'busybox' > "$target/bin/busybox"
+ln -s ../../bin/busybox "$target/usr/bin/timeout"
+ln -s busybox "$target/bin/stat"
+ln -s ../../bin/busybox "$target/usr/bin/flock"
+ln -s ../../bin/busybox "$target/usr/bin/setsid"
 rm -f "$bin/rootfs.squashfs"
 "$host/bin/mksquashfs" "$target" "$bin/rootfs.squashfs" -noappend -quiet >/dev/null
 

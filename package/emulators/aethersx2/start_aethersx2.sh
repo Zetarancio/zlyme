@@ -175,4 +175,11 @@ fi
 
 cd /usr/share/aethersx2 || true
 [ -x /usr/bin/zlyme-drm-release ] && /usr/bin/zlyme-drm-release
+_zlyme_exec=${ZLYME_EXEC_EMULATOR_SH:-/usr/share/zlyme/exec-emulator.sh}
+# shellcheck disable=SC1090
+[ -r "$_zlyme_exec" ] && . "$_zlyme_exec"
+unset _zlyme_exec
+if command -v zlyme_exec_emulator >/dev/null 2>&1; then
+	zlyme_exec_emulator "$BIN" -batch "$ROM"
+fi
 exec "$BIN" -batch "$ROM"

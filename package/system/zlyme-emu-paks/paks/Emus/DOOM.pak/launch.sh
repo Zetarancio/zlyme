@@ -27,9 +27,25 @@ command -v zlyme-governor >/dev/null 2>&1 && zlyme-governor emu "$EMU_TAG" >/dev
 HOME=$root
 export HOME
 cd "$HOME" || exit 1
+_zlyme_exec=${ZLYME_EXEC_EMULATOR_SH:-/usr/share/zlyme/exec-emulator.sh}
+# shellcheck disable=SC1090
+[ -r "$_zlyme_exec" ] && . "$_zlyme_exec"
+unset _zlyme_exec
 case "$ROM" in
-	*.wad|*.WAD|*.pk3|*.PK3) exec gzdoom +set use_joystick true \
-		-savedir "$SAVES_PATH/DOOM" -iwad "$ROM" ;;
-	*) exec gzdoom +set use_joystick true \
-		-savedir "$SAVES_PATH/DOOM" "$ROM" ;;
+	*.wad|*.WAD|*.pk3|*.PK3)
+		if command -v zlyme_exec_emulator >/dev/null 2>&1; then
+			zlyme_exec_emulator gzdoom +set use_joystick true \
+				-savedir "$SAVES_PATH/DOOM" -iwad "$ROM"
+		fi
+		exec gzdoom +set use_joystick true \
+			-savedir "$SAVES_PATH/DOOM" -iwad "$ROM"
+		;;
+	*)
+		if command -v zlyme_exec_emulator >/dev/null 2>&1; then
+			zlyme_exec_emulator gzdoom +set use_joystick true \
+				-savedir "$SAVES_PATH/DOOM" "$ROM"
+		fi
+		exec gzdoom +set use_joystick true \
+			-savedir "$SAVES_PATH/DOOM" "$ROM"
+		;;
 esac

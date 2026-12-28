@@ -24,6 +24,10 @@ install_shared() {
 		"$tree/usr/share/nextui/paks/Emus/PSP.pak" \
 		"$tree/usr/share/nextui/paks/Emus/DC.pak" \
 		"$tree/usr/share/nextui/paks/Emus/OPENBOR.pak" \
+		"$tree/usr/share/nextui/paks/Emus/SCUMMVM.pak" \
+		"$tree/usr/share/nextui/paks/Emus/DAPHNE.pak" \
+		"$tree/usr/share/nextui/paks/Emus/DOOM.pak" \
+		"$tree/usr/share/nextui/paks/Emus/P8.pak" \
 		"$tree/usr/share/nextui/paks/Emus/PORTS.pak" \
 		"$tree/usr/share/nextui/paks/Emus/WINE.pak"
 	cp "$ROOT/package/system/zlyme-session/zlyme-session" "$tree/usr/share/zlyme/zlyme-session.sh"
@@ -34,6 +38,7 @@ install_shared() {
 	cp "$ROOT/package/system/zlyme-session/flycast-binds.sh" "$tree/usr/share/zlyme/flycast-binds.sh"
 	cp "$ROOT/package/system/zlyme-input/gamecontrollerdb.txt" "$tree/usr/lib/gamecontrollerdb.txt"
 	cp "$ROOT/package/system/zlyme-session/ra-run.sh" "$tree/usr/bin/ra-run"
+	cp "$ROOT/package/system/zlyme-session/exec-emulator.sh" "$tree/usr/share/zlyme/exec-emulator.sh"
 	cp "$ROOT/package/emulators/pico8/start_pico8.sh" "$tree/usr/bin/pico8"
 	cp "$ROOT/package/emulators/dsperate/start_dsperate.sh" "$tree/usr/bin/start_dsperate"
 	cp "$ROOT/package/emulators/libretro-dolphin/start_dolphin.sh" "$tree/usr/bin/start_dolphin"
@@ -52,6 +57,14 @@ install_shared() {
 		"$tree/usr/share/nextui/paks/Emus/DC.pak/launch.sh"
 	cp "$ROOT/package/system/zlyme-emu-paks/paks/Emus/OPENBOR.pak/launch.sh" \
 		"$tree/usr/share/nextui/paks/Emus/OPENBOR.pak/launch.sh"
+	cp "$ROOT/package/system/zlyme-emu-paks/paks/Emus/SCUMMVM.pak/launch.sh" \
+		"$tree/usr/share/nextui/paks/Emus/SCUMMVM.pak/launch.sh"
+	cp "$ROOT/package/system/zlyme-emu-paks/paks/Emus/DAPHNE.pak/launch.sh" \
+		"$tree/usr/share/nextui/paks/Emus/DAPHNE.pak/launch.sh"
+	cp "$ROOT/package/system/zlyme-emu-paks/paks/Emus/DOOM.pak/launch.sh" \
+		"$tree/usr/share/nextui/paks/Emus/DOOM.pak/launch.sh"
+	cp "$ROOT/package/system/zlyme-emu-paks/paks/Emus/P8.pak/launch.sh" \
+		"$tree/usr/share/nextui/paks/Emus/P8.pak/launch.sh"
 	cp "$ROOT/package/system/zlyme-emu-paks/paks/Emus/PORTS.pak/launch.sh" \
 		"$tree/usr/share/nextui/paks/Emus/PORTS.pak/launch.sh"
 	cp "$ROOT/package/system/zlyme-emu-paks/paks/Emus/WINE.pak/launch.sh" \
@@ -63,10 +76,15 @@ install_shared() {
 	printf '%s\n' 'ppsspp-kms' > "$tree/usr/bin/PPSSPPSDL"
 	mkdir -p "$tree/usr/share/nextui" "$tree/bin" "$tree/usr/bin"
 	cp -a "$art" "$tree/usr/share/nextui/artbook"
+	# The retained target artbook can lag a source NOTICE edit. The packed
+	# check compares the notice with the current package file.
+	cp "$ROOT/package/system/zlyme-artbook/NOTICE.md" \
+		"$tree/usr/share/nextui/artbook/NOTICE.md"
 	printf '%s\n' 'busybox' > "$tree/bin/busybox"
 	ln -s ../../bin/busybox "$tree/usr/bin/timeout"
 	ln -s busybox "$tree/bin/stat"
 	ln -s ../../bin/busybox "$tree/usr/bin/flock"
+	ln -s ../../bin/busybox "$tree/usr/bin/setsid"
 }
 
 pack() {

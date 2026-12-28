@@ -15,6 +15,9 @@ HOME="$USERDATA_PATH"
 cd "$HOME"
 command -v zlyme-governor >/dev/null 2>&1 && zlyme-governor emu "$EMU_TAG" >/dev/null 2>&1 || true
 if [ "${ZLYME_EMU_CORE:-}" = native ]; then
+	# pico8 is the start_pico8.sh wrapper. Naming that script closes the
+	# acknowledgement before pico8_64 can be named. The wrapper execs the
+	# binary through exec-emulator.sh.
 	exec pico8 "$ROM"
 fi
 exec ra-run -L "$CORES_PATH/${EMU_EXE}_libretro.so" "$ROM"
