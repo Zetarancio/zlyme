@@ -86,8 +86,11 @@ int main() {
         zlyme::apply_action(&wide, zlyme::Action::Down, fake_status, &reads);
     expect(wide.row == 20, "down stopped early in a long list");
     expect(wide.window == 14 && zlyme::visible_rows(zlyme::Screen::Games) == 7 &&
-               zlyme::visible_rows(zlyme::Screen::Library) == 8,
-           "the seven headed rows or eight system rows do not fit the window");
+               zlyme::visible_rows(zlyme::Screen::Library) == 8 &&
+               zlyme::visible_rows(zlyme::Screen::Overlays) == 7 &&
+               zlyme::visible_rows(zlyme::Screen::About) == 6 &&
+               zlyme::visible_rows(zlyme::Screen::Music) == 6,
+           "the seven headed rows, eight system rows, or six help-list rows do not fit the window");
     expect(zlyme::display_game_name("Super Mario Land.gb", "Roms/Game Boy (GB)/Super Mario Land.gb") ==
                "Super Mario Land", "the raw ROM extension stayed in the visual label");
     expect(zlyme::display_game_name("Alias 1.2", "Roms/a.gb") == "Alias 1.2",
@@ -242,8 +245,18 @@ int main() {
     zlyme::apply_action(&settings, zlyme::Action::Down, fake_status, &reads);
     zlyme::apply_action(&settings, zlyme::Action::Confirm, fake_status, &reads);
     expect(settings.screen == zlyme::Screen::About, "about did not open");
+    settings.list_count = 12;
+    zlyme::apply_action(&settings, zlyme::Action::Down, fake_status, &reads);
+    expect(settings.screen == zlyme::Screen::About && settings.row == 1, "about did not move down");
+    zlyme::apply_action(&settings, zlyme::Action::Up, fake_status, &reads);
+    expect(settings.row == 0, "about did not move up");
+    for (int step = 0; step < 11; ++step)
+        zlyme::apply_action(&settings, zlyme::Action::Down, fake_status, &reads);
+    expect(settings.screen == zlyme::Screen::About && settings.row == 11 && settings.window == 6,
+           "about did not scroll to the last row");
     zlyme::apply_action(&settings, zlyme::Action::Back, fake_status, &reads);
-    expect(settings.screen == zlyme::Screen::Settings && settings.row == 5, "about did not return to its row");
+    expect(settings.screen == zlyme::Screen::Settings && settings.row == 5 && settings.window == 0,
+           "about did not return to its row");
     settings.screen = zlyme::Screen::Controllers;
     settings.row = 8;
     settings.list_count = zlyme::kControllerCount;

@@ -2,6 +2,7 @@
 
 #include "os_status.h"
 #include "present.h"
+#include "shell_model.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -526,7 +527,7 @@ std::string ScrapePanel::markup() const {
         help = "Settings reports saved account and artwork status. Secrets are not shown.";
     else if (step_ == Step::Root && message_.empty())
         help = "Start scrape stays in ZlymeUI. Standalone scraper is a temporary fallback.";
-    return present_value_list(rows, help);
+    return present_value_list(present_slice(rows, row_, visible_rows(Screen::Scrape)), help);
 }
 
 #ifdef ZLYME_UI_HOST_TEST

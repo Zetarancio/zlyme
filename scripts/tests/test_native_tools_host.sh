@@ -5,6 +5,9 @@ ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 fail() { echo "native-tools-host: $*" >&2; exit 1; }
 
 work=$(mktemp -d)
+mkdir -p /tmp/zlyme-ui-visual
+visual_dir=$(mktemp -d /tmp/zlyme-ui-visual/tools.XXXXXXXX)
+echo "native-tools visual evidence: $visual_dir"
 ui_pid=
 helper_cleanup() {
 	if [ -n "${ui_pid:-}" ]; then
@@ -131,16 +134,16 @@ key down
 key down
 key confirm
 wait screen=moonlight moonlight=servers
-shot $work/moonlight-servers.png
+shot $visual_dir/moonlight-servers.png
 key confirm
 wait screen=moonlight moonlight=apps
-shot $work/moonlight-apps.png
+shot $visual_dir/moonlight-apps.png
 key back
 wait screen=moonlight moonlight=servers
 key down
 key confirm
 wait screen=moonlight moonlight=discover
-shot $work/moonlight-discover.png
+shot $visual_dir/moonlight-discover.png
 key back
 wait screen=moonlight moonlight=servers
 key down
@@ -148,7 +151,7 @@ key down
 key down
 key confirm
 wait screen=moonlight moonlight=pin
-shot $work/moonlight-pin.png
+shot $visual_dir/moonlight-pin.png
 key back
 wait screen=moonlight moonlight=servers
 key down
@@ -157,8 +160,8 @@ key down
 key down
 key confirm
 wait screen=moonlight moonlight=forget
-markup $work/moonlight-forget.rml
-shot $work/moonlight-forget.png
+markup $visual_dir/moonlight-forget.rml
+shot $visual_dir/moonlight-forget.png
 key back
 wait screen=moonlight moonlight=servers
 key back
@@ -180,27 +183,28 @@ key down
 key down
 key confirm
 wait screen=music music=library musicplace=Music
-shot $work/music-library.png
+shot $visual_dir/music-library.png
 key confirm
 wait screen=music music=folder musicfolder=Album musicplace=Music / Album
-shot $work/music-folder.png
+shot $visual_dir/music-folder.png
 key confirm
 wait screen=music music=playing musicart=art-1.png musictimeok=1
-shot $work/music-cover-a.png
+shot $visual_dir/music-cover-a.png
 key down
 key confirm
 wait screen=music music=playing musicart=art-2.png
-shot $work/music-cover-b.png
+shot $visual_dir/music-cover-b.png
 key down
 key confirm
 wait screen=music music=playing musicart=absent
-shot $work/music-coverless.png
+shot $visual_dir/music-coverless.png
 key confirm
 wait screen=music music=playing musicart=absent musictime=0:01 / 0:08
 key down
 key confirm
 wait screen=music music=paused
-shot $work/music-paused.png
+markup $visual_dir/music-paused.rml
+shot $visual_dir/music-paused.png
 key back
 wait screen=music music=paused
 key back
@@ -248,26 +252,29 @@ run_ui() {
 }
 
 run_ui "$work/moonlight.txt"
-[ -s "$work/moonlight-servers.png" ] || fail "moonlight servers screenshot missing"
-[ -s "$work/moonlight-apps.png" ] || fail "moonlight apps screenshot missing"
-[ -s "$work/moonlight-discover.png" ] || fail "moonlight discover screenshot missing"
-[ -s "$work/moonlight-pin.png" ] || fail "moonlight pin screenshot missing"
-[ -s "$work/moonlight-forget.png" ] || fail "moonlight forget screenshot missing"
-grep -F '192.168.1.10' "$work/moonlight-forget.rml" >/dev/null ||
+[ -s "$visual_dir/moonlight-servers.png" ] || fail "moonlight servers screenshot missing"
+[ -s "$visual_dir/moonlight-apps.png" ] || fail "moonlight apps screenshot missing"
+[ -s "$visual_dir/moonlight-discover.png" ] || fail "moonlight discover screenshot missing"
+[ -s "$visual_dir/moonlight-pin.png" ] || fail "moonlight pin screenshot missing"
+[ -s "$visual_dir/moonlight-forget.png" ] || fail "moonlight forget screenshot missing"
+grep -F '192.168.1.10' "$visual_dir/moonlight-forget.rml" >/dev/null ||
 	fail "forget confirmation did not identify the selected host"
-grep -F 'Forget 192.168.1.10' "$work/moonlight-forget.rml" >/dev/null ||
+grep -F 'Forget 192.168.1.10' "$visual_dir/moonlight-forget.rml" >/dev/null ||
 	fail "forget confirmation help did not name the selected host"
 
 run_ui "$work/music.txt"
-[ -s "$work/music-library.png" ] || fail "music library screenshot missing"
-[ -s "$work/music-folder.png" ] || fail "music folder screenshot missing"
-[ -s "$work/music-cover-a.png" ] || fail "first cover screenshot missing"
-[ -s "$work/music-cover-b.png" ] || fail "second cover screenshot missing"
-[ -s "$work/music-coverless.png" ] || fail "coverless screenshot missing"
-[ -s "$work/music-paused.png" ] || fail "music paused screenshot missing"
-cmp -s "$work/music-library.png" "$work/music-folder.png" &&
+[ -s "$visual_dir/music-library.png" ] || fail "music library screenshot missing"
+[ -s "$visual_dir/music-folder.png" ] || fail "music folder screenshot missing"
+[ -s "$visual_dir/music-cover-a.png" ] || fail "first cover screenshot missing"
+[ -s "$visual_dir/music-cover-b.png" ] || fail "second cover screenshot missing"
+[ -s "$visual_dir/music-coverless.png" ] || fail "coverless screenshot missing"
+[ -s "$visual_dir/music-paused.png" ] || fail "music paused screenshot missing"
+[ -s "$visual_dir/music-paused.rml" ] || fail "music paused markup missing"
+grep -F 'class="row selected">Play or pause' "$visual_dir/music-paused.rml" >/dev/null ||
+	fail "paused Music page did not keep the selected action in the visible window"
+cmp -s "$visual_dir/music-library.png" "$visual_dir/music-folder.png" &&
 	fail "entering the Album folder did not change the rendered page"
-if ! python3 - "$work/music-cover-a.png" "$work/music-cover-b.png" "$work/music-coverless.png" << 'PY'
+if ! python3 - "$visual_dir/music-cover-a.png" "$visual_dir/music-cover-b.png" "$visual_dir/music-coverless.png" << 'PY'
 import sys
 from pathlib import Path
 
@@ -292,12 +299,12 @@ def pane_mean(im):
     b = sum(raw[i] for i in range(2, len(raw), 3)) / n
     return r, g, b
 
-a = pixels(sys.argv[1])
-b = pixels(sys.argv[2])
-c = pixels(sys.argv[3])
-ar, ag, ab = pane_mean(a)
-br, bg, bb = pane_mean(b)
-cr, cg, cb = pane_mean(c)
+cover_a = pixels(sys.argv[1])
+cover_b = pixels(sys.argv[2])
+coverless = pixels(sys.argv[3])
+ar, ag, ab = pane_mean(cover_a)
+br, bg, bb = pane_mean(cover_b)
+cr, cg, cb = pane_mean(coverless)
 if not (ar > 160 and ag > 60 and ab < 80):
     raise SystemExit(f'first cover was not the orange fixture ({ar:.1f},{ag:.1f},{ab:.1f})')
 if not (bb > 120 and br < 90 and bg < 140):
@@ -306,16 +313,32 @@ if abs(ar - br) < 40 or abs(ab - bb) < 40:
     raise SystemExit('the two covers rendered as the same pane')
 if cr > 80 or cg > 80 or cb > 80:
     raise SystemExit(f'coverless playback kept a previous cover ({cr:.1f},{cg:.1f},{cb:.1f})')
+
+# The selected Music row stays in the 320 px list. A wide row would paint
+# the selected orange across the blue cover pane.
+selected_y = None
+for y in range(480):
+    r, g, bch = cover_b.getpixel((90, y))
+    if r > 220 and 90 < g < 160 and bch < 40:
+        selected_y = y
+        break
+if selected_y is None:
+    raise SystemExit('second cover frame had no selected Music row')
+sr, sg, sb = cover_b.getpixel((500, selected_y))
+if sr > 220 and 90 < sg < 160 and sb < 40:
+    raise SystemExit('selected Music row covered the artwork pane')
+if not (sb > 120 and sr < 90 and sg < 140):
+    raise SystemExit(f'artwork pane beside the selected row was not the blue cover ({sr},{sg},{sb})')
 PY
 then
 	mkdir -p /tmp/zlyme-phase21-focused/frames
-	cp "$work"/music-*.png /tmp/zlyme-phase21-focused/frames/ 2>/dev/null || true
+	cp "$visual_dir"/music-*.png /tmp/zlyme-phase21-focused/frames/ 2>/dev/null || true
 	fail "rendered covers did not change with the track"
 fi
 
 echo "native-tools-host ok"
-echo "frames $work"
+echo "frames $visual_dir"
 if [ -n "${ZLYME_KEEP_FRAMES:-}" ]; then
 	mkdir -p "$ZLYME_KEEP_FRAMES"
-	cp "$work"/moonlight-*.png "$work"/music-*.png "$ZLYME_KEEP_FRAMES/"
+	cp "$visual_dir"/moonlight-*.png "$visual_dir"/music-*.png "$ZLYME_KEEP_FRAMES/"
 fi

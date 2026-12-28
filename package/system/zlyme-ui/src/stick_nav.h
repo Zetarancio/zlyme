@@ -18,8 +18,11 @@ struct StickNav {
 
 constexpr int kStickPress = 16000;
 constexpr int kStickRelease = 10000;
-constexpr std::uint64_t kStickRepeatDelayMs = 400;
-constexpr std::uint64_t kStickRepeatMs = 120;
+// Original NextUI PAD_REPEAT_DELAY and PAD_REPEAT_INTERVAL.
+constexpr std::uint64_t kDirRepeatDelayMs = 300;
+constexpr std::uint64_t kDirRepeatMs = 100;
+constexpr std::uint64_t kStickRepeatDelayMs = kDirRepeatDelayMs;
+constexpr std::uint64_t kStickRepeatMs = kDirRepeatMs;
 
 inline int stick_abs(int value) { return value < 0 ? -value : value; }
 
@@ -76,6 +79,50 @@ inline void stick_reset(StickNav* nav) {
     if (nav == nullptr)
         return;
     *nav = StickNav{};
+}
+
+struct DpadNav {
+    StickAction held = StickAction::None;
+    std::uint64_t next_ms = 0;
+};
+
+inline StickAction dpad_press(DpadNav* nav, StickAction direction, std::uint64_t now_ms) {
+    if (nav == nullptr || direction == StickAction::None)
+        return StickAction::None;
+    nav->held = direction;
+    nav->next_ms = now_ms + kDirRepeatDelayMs;
+    return direction;
+}
+
+inline StickAction dpad_tick(DpadNav* nav, StickAction direction, std::uint64_t now_ms) {
+    if (nav == nullptr)
+        return StickAction::None;
+    if (direction == StickAction::None) {
+        nav->held = StickAction::None;
+        nav->next_ms = 0;
+        return StickAction::None;
+    }
+    if (nav->held == StickAction::None) {
+        nav->held = direction;
+        nav->next_ms = now_ms + kDirRepeatDelayMs;
+        return direction;
+    }
+    if (direction != nav->held) {
+        nav->held = direction;
+        nav->next_ms = now_ms + kDirRepeatDelayMs;
+        return direction;
+    }
+    if (now_ms >= nav->next_ms) {
+        nav->next_ms = now_ms + kDirRepeatMs;
+        return nav->held;
+    }
+    return StickAction::None;
+}
+
+inline void dpad_reset(DpadNav* nav) {
+    if (nav == nullptr)
+        return;
+    *nav = DpadNav{};
 }
 
 }  // namespace zlyme

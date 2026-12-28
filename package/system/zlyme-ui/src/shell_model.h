@@ -94,9 +94,20 @@ struct Model {
 
 using ReadStatus = Status (*)(void* ctx);
 
-// The system list has no heading. Headed lists have seven complete 54 px rows.
+// The system list has no heading. Headed lists without in-page help have seven
+// complete 54 px rows. A list that keeps help under the rows shows six, so the
+// 40 px help line stays inside the 378 px page.
 constexpr int kListWindow = 8;
-constexpr int visible_rows(Screen screen) { return screen == Screen::Library ? kListWindow : 7; }
+constexpr int kHelpListRows = 6;
+constexpr int visible_rows(Screen screen) {
+    if (screen == Screen::Library)
+        return kListWindow;
+    if (screen == Screen::Games || screen == Screen::Collections || screen == Screen::Collection ||
+        screen == Screen::Recents || screen == Screen::Search || screen == Screen::Tools ||
+        screen == Screen::Overlays)
+        return 7;
+    return kHelpListRows;
+}
 
 // Presentation only; never use these labels as launch or persistent identity.
 std::string display_game_name(const std::string& name, const std::string& relative);

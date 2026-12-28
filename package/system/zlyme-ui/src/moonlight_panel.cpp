@@ -2,6 +2,7 @@
 
 #include "os_status.h"
 #include "present.h"
+#include "shell_model.h"
 
 #include <unistd.h>
 
@@ -512,7 +513,8 @@ std::string MoonlightPanel::markup() const {
             item.unavailable = true;
             rows.push_back(item);
         }
-        return present_value_list(rows, "Confirm starts the supervised stream session.");
+        return present_value_list(present_slice(rows, row_, visible_rows(Screen::Moonlight)),
+                                  "Confirm starts the supervised stream session.");
     }
     for (int i = 0; i < static_cast<int>(servers_.size()); ++i) {
         PresentItem item;
@@ -562,7 +564,8 @@ std::string MoonlightPanel::markup() const {
         item.unavailable = true;
         rows.push_back(item);
     }
-    return present_value_list(rows, message_.empty() ? "Confirm opens applications for this server." : message_);
+    return present_value_list(present_slice(rows, row_, visible_rows(Screen::Moonlight)),
+                              message_.empty() ? "Confirm opens applications for this server." : message_);
 }
 
 #ifdef ZLYME_UI_HOST_TEST

@@ -1,6 +1,7 @@
 #include "music_panel.h"
 
 #include "present.h"
+#include "shell_model.h"
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -597,9 +598,13 @@ std::string MusicPanel::markup() const {
         item.unavailable = true;
         rows.push_back(item);
     }
-    return present_value_list(rows, message_.empty()
-                                        ? "Playback stays on this page. Leaving stops the helper. Volume stays in Quick Menu."
-                                        : message_);
+    // The three status rows sit above the selectable list. Window by the
+    // selected item's index in that combined list, not by the selectable row.
+    const int selected = 3 + row_;
+    return present_value_list(present_slice(rows, selected, visible_rows(Screen::Music)),
+                              message_.empty()
+                                  ? "Playback stays on this page. Leaving stops the helper. Volume stays in Quick Menu."
+                                  : message_);
 }
 
 std::string MusicPanel::artwork_path() const {

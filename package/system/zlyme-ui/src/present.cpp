@@ -57,6 +57,23 @@ std::string present_value_list(const std::vector<PresentItem>& rows, const std::
     return body;
 }
 
+int present_window(int row, int count, int visible) {
+    if (visible < 1 || count <= visible || row < visible)
+        return 0;
+    const int max_start = count - visible;
+    const int start = row - visible + 1;
+    return start > max_start ? max_start : start;
+}
+
+std::vector<PresentItem> present_slice(const std::vector<PresentItem>& rows, int row, int visible) {
+    const int count = static_cast<int>(rows.size());
+    const int window = present_window(row, count, visible);
+    std::vector<PresentItem> visible_rows;
+    for (int i = window; i < count && i < window + visible; ++i)
+        visible_rows.push_back(rows[static_cast<std::size_t>(i)]);
+    return visible_rows;
+}
+
 std::string present_markup(const PresentView& view) {
     std::string body = "<div class=\"split\"><div class=\"split-options\">";
     for (const PresentItem& item : view.options)

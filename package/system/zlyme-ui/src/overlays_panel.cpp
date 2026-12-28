@@ -1,6 +1,7 @@
 #include "overlays_panel.h"
 
 #include "os_status.h"
+#include "present.h"
 #include "shell_model.h"
 
 #include <SDL3_image/SDL_image.h>
@@ -231,21 +232,37 @@ void OverlaysPanel::input(Action action, const std::function<void()>& wake) {
 }
 
 std::string OverlaysPanel::markup() const {
-    std::string body;
-    if (busy_)
-        body += "<div class=\"row\">" + rml_text(message_.empty() ? "Loading" : message_) + "</div>";
-    if (!message_.empty())
-        body += "<div class=\"row\">" + rml_text(message_) + "</div>";
-    if (page_ == Page::Preview && !busy_ && preview_ok_)
-        body += "<div class=\"row selected\">Install this overlay</div>";
-    const int count = static_cast<int>(rows_.size());
-    int window = row_ > 7 ? row_ - 7 : 0;
-    for (int i = window; i < count && i < window + 8; ++i) {
-        const bool selected = page_ != Page::Preview && i == row_;
-        body += std::string("<div class=\"row") + (selected ? " selected" : "") + "\">" +
-                rml_text(rows_[static_cast<std::size_t>(i)]) + "</div>";
+    std::vector<PresentItem> rows;
+    if (busy_) {
+        PresentItem item;
+        item.title = message_.empty() ? "Loading" : message_;
+        item.role = PresentRole::Nav;
+        rows.push_back(item);
     }
-    return body;
+    if (!message_.empty()) {
+        PresentItem item;
+        item.title = message_;
+        item.role = PresentRole::Nav;
+        rows.push_back(item);
+    }
+    if (page_ == Page::Preview && !busy_ && preview_ok_) {
+        PresentItem item;
+        item.title = "Install this overlay";
+        item.role = PresentRole::Nav;
+        item.selected = true;
+        rows.push_back(item);
+    }
+    const int count = static_cast<int>(rows_.size());
+    const int visible = visible_rows(Screen::Overlays);
+    int window = present_window(row_, count, visible);
+    for (int i = window; i < count && i < window + visible; ++i) {
+        PresentItem item;
+        item.title = rows_[static_cast<std::size_t>(i)];
+        item.role = PresentRole::Nav;
+        item.selected = page_ != Page::Preview && i == row_;
+        rows.push_back(item);
+    }
+    return present_value_list(rows, "");
 }
 
 #ifdef ZLYME_UI_HOST_TEST

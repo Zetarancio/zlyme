@@ -1,6 +1,7 @@
 #include "tool_menu.h"
 #include "launch_record.h"
 #include "os_status.h"
+#include "present.h"
 #include "shell_tools.h"
 
 #include <algorithm>
@@ -70,13 +71,17 @@ std::string tool_menu(Model& model, std::string& pending_return) {
     model.row = std::clamp(model.row, 0, model.list_count - 1);
     model.tools_row = model.row;
     reveal_selection(&model);
-    std::string body;
+    std::vector<PresentItem> rows;
     for (int i = model.window; i < model.list_count && i < model.window + visible_rows(Screen::Tools); ++i) {
         const auto& row = available[static_cast<std::size_t>(i)];
-        body += std::string("<div class=\"row") + (i == model.row ? " selected" : "") + "\">" +
-                rml_text(row.name) + (row.available ? "" : " · unavailable") + "</div>";
+        PresentItem item;
+        item.title = std::string(row.name) + (row.available ? "" : " · unavailable");
+        item.role = PresentRole::Nav;
+        item.selected = i == model.row;
+        item.unavailable = !row.available;
+        rows.push_back(item);
     }
-    return body;
+    return present_value_list(rows, "");
 }
 
 bool tool_available(int index) {

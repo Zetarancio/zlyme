@@ -379,7 +379,8 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
     if (model->screen == Screen::Appearance || model->screen == Screen::About ||
         model->screen == Screen::Storage || model->screen == Screen::ControllerValues ||
         model->screen == Screen::ControllerTool) {
-        if (model->screen == Screen::ControllerValues && model->list_count > 0) {
+        if ((model->screen == Screen::ControllerValues || model->screen == Screen::About) &&
+            model->list_count > 0) {
             if (action == Action::Up && model->row > 0)
                 model->row -= 1;
             else if (action == Action::Down && model->row + 1 < model->list_count)
@@ -405,6 +406,8 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
             model->screen = Screen::Settings;
             model->row = row;
             model->list_count = kSettingsCount;
+            // About can leave the shared window past the six Settings rows.
+            reveal_selection(model);
         }
         return;
     }

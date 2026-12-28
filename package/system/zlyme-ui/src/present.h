@@ -28,5 +28,7 @@ struct PresentView {
 
 std::string present_markup(const PresentView& view);
 std::string present_value_list(const std::vector<PresentItem>& rows, const std::string& help);
+int present_window(int row, int count, int visible);
+std::vector<PresentItem> present_slice(const std::vector<PresentItem>& rows, int row, int visible);
 
 }  // namespace zlyme

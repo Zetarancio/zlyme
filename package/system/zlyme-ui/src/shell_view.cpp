@@ -243,11 +243,16 @@ bool pref_target_ok(const GameRow& game);
 std::string parent_relative(const std::string& relative);
 std::uint64_t osd_seq_seen = 0;
 zlyme::StickNav stick_nav;
+zlyme::DpadNav dpad_nav;
 bool dpad_held = false;
+bool nav_hold_suppress = false;
+Screen nav_hold_screen = Screen::Library;
 #ifdef ZLYME_UI_HOST_TEST
 bool host_stick_present = false;
 int host_stick_x = 0;
 int host_stick_y = 0;
+bool host_dpad_present = false;
+zlyme::StickAction host_dpad = zlyme::StickAction::None;
 #endif
 std::string pending_tool_return;
 std::string quick_lines[7] = {"unread", "unread", "unread", "unread", "unread", "unread", "unread"};
@@ -558,6 +563,10 @@ bool on_key(Rml::Context* /*context*/, Rml::Input::KeyIdentifier key, int /*modi
     default:
         return true;
     }
+    if ((action == Action::Up || action == Action::Down || action == Action::Left ||
+         action == Action::Right) &&
+        nav_hold_suppress)
+        return false;
     apply_nav_action(action, active_worker);
     return false;
 }
@@ -582,6 +591,8 @@ void apply_note(const Note& note, std::vector<OpenPad>* pads, StatusWorker* work
             SDL_CloseGamepad((*pads)[i].pad);
             pads->erase(pads->begin() + static_cast<std::ptrdiff_t>(i));
             zlyme::stick_reset(&stick_nav);
+            zlyme::dpad_reset(&dpad_nav);
+            nav_hold_suppress = true;
             break;
         }
         return;
@@ -603,14 +614,68 @@ void apply_note(const Note& note, std::vector<OpenPad>* pads, StatusWorker* work
         action = Action::Search;
     else if (note.kind == PadNote::Aux)
         action = Action::Aux;
+    if (note.kind == PadNote::Up || note.kind == PadNote::Down || note.kind == PadNote::Left ||
+        note.kind == PadNote::Right) {
+        // Held directional input stays suppressed across a screen change
+        // until release. Confirm, Back and the other buttons still apply.
+        if (nav_hold_suppress)
+            return;
+        zlyme::StickAction direction = zlyme::StickAction::Up;
+        if (note.kind == PadNote::Down)
+            direction = zlyme::StickAction::Down;
+        else if (note.kind == PadNote::Left)
+            direction = zlyme::StickAction::Left;
+        else if (note.kind == PadNote::Right)
+            direction = zlyme::StickAction::Right;
+        zlyme::dpad_press(&dpad_nav, direction, static_cast<std::uint64_t>(SDL_GetTicks()));
+    }
     apply_nav_action(action, worker);
 }
 
 OverlaysPanel* overlays_panel = nullptr;
 
+void reset_nav_holds() {
+    zlyme::stick_reset(&stick_nav);
+    zlyme::dpad_reset(&dpad_nav);
+    nav_hold_suppress = true;
+}
+
+bool nav_holds_released(std::vector<OpenPad>* pads) {
+    if (pads != nullptr) {
+        for (const OpenPad& pad : *pads) {
+            if (pad.pad == nullptr)
+                continue;
+            if (SDL_GetGamepadButton(pad.pad, SDL_GAMEPAD_BUTTON_DPAD_UP) ||
+                SDL_GetGamepadButton(pad.pad, SDL_GAMEPAD_BUTTON_DPAD_DOWN) ||
+                SDL_GetGamepadButton(pad.pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT) ||
+                SDL_GetGamepadButton(pad.pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT))
+                return false;
+            const int ax = SDL_GetGamepadAxis(pad.pad, SDL_GAMEPAD_AXIS_LEFTX);
+            const int ay = SDL_GetGamepadAxis(pad.pad, SDL_GAMEPAD_AXIS_LEFTY);
+            if (zlyme::stick_abs(ax) >= zlyme::kStickRelease || zlyme::stick_abs(ay) >= zlyme::kStickRelease)
+                return false;
+        }
+    }
+#ifdef ZLYME_UI_HOST_TEST
+    if (host_dpad_present && host_dpad != zlyme::StickAction::None)
+        return false;
+    if (host_stick_present && (zlyme::stick_abs(host_stick_x) >= zlyme::kStickRelease ||
+                               zlyme::stick_abs(host_stick_y) >= zlyme::kStickRelease))
+        return false;
+#endif
+    const bool* keys = SDL_GetKeyboardState(nullptr);
+    if (keys != nullptr &&
+        (keys[SDL_SCANCODE_UP] || keys[SDL_SCANCODE_DOWN] || keys[SDL_SCANCODE_LEFT] ||
+         keys[SDL_SCANCODE_RIGHT]))
+        return false;
+    return true;
+}
+
 void apply_nav_action(Action action, StatusWorker* worker) {
-    if (consume_wake_input())
+    if (consume_wake_input()) {
+        reset_nav_holds();
         return;
+    }
     note_activity();
     if (overlays_panel) {
         if (overlays_panel->done()) {
@@ -887,7 +952,58 @@ void apply_nav_action(Action action, StatusWorker* worker) {
     dirty = true;
 }
 
+zlyme::StickAction read_dpad(std::vector<OpenPad>* pads) {
+#ifdef ZLYME_UI_HOST_TEST
+    if (host_dpad_present)
+        return host_dpad;
+#endif
+    if (pads == nullptr)
+        return zlyme::StickAction::None;
+    for (const OpenPad& pad : *pads) {
+        if (pad.pad == nullptr)
+            continue;
+        if (SDL_GetGamepadButton(pad.pad, SDL_GAMEPAD_BUTTON_DPAD_UP))
+            return zlyme::StickAction::Up;
+        if (SDL_GetGamepadButton(pad.pad, SDL_GAMEPAD_BUTTON_DPAD_DOWN))
+            return zlyme::StickAction::Down;
+        if (SDL_GetGamepadButton(pad.pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT))
+            return zlyme::StickAction::Left;
+        if (SDL_GetGamepadButton(pad.pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT))
+            return zlyme::StickAction::Right;
+    }
+    return zlyme::StickAction::None;
+}
+
+void apply_dir_action(zlyme::StickAction move, StatusWorker* worker) {
+    if (move == zlyme::StickAction::None)
+        return;
+    Action action = Action::Up;
+    if (move == zlyme::StickAction::Down)
+        action = Action::Down;
+    else if (move == zlyme::StickAction::Left)
+        action = Action::Left;
+    else if (move == zlyme::StickAction::Right)
+        action = Action::Right;
+    apply_nav_action(action, worker);
+}
+
 void sample_stick(std::vector<OpenPad>* pads, StatusWorker* worker) {
+    if (model.screen != nav_hold_screen) {
+        nav_hold_screen = model.screen;
+        reset_nav_holds();
+    }
+    if (nav_hold_suppress) {
+        if (!nav_holds_released(pads))
+            return;
+        nav_hold_suppress = false;
+    }
+    const zlyme::StickAction dpad = read_dpad(pads);
+    dpad_held = dpad != zlyme::StickAction::None;
+    if (dpad_held) {
+        apply_dir_action(zlyme::dpad_tick(&dpad_nav, dpad, static_cast<std::uint64_t>(SDL_GetTicks())), worker);
+    } else {
+        zlyme::dpad_tick(&dpad_nav, zlyme::StickAction::None, static_cast<std::uint64_t>(SDL_GetTicks()));
+    }
     int x = 0;
     int y = 0;
 #ifdef ZLYME_UI_HOST_TEST
@@ -910,26 +1026,11 @@ void sample_stick(std::vector<OpenPad>* pads, StatusWorker* worker) {
                 x = ax;
                 y = ay;
             }
-            if (SDL_GetGamepadButton(pad.pad, SDL_GAMEPAD_BUTTON_DPAD_UP) ||
-                SDL_GetGamepadButton(pad.pad, SDL_GAMEPAD_BUTTON_DPAD_DOWN) ||
-                SDL_GetGamepadButton(pad.pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT) ||
-                SDL_GetGamepadButton(pad.pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT))
-                dpad_held = true;
         }
     }
     const zlyme::StickAction move =
         zlyme::stick_tick(&stick_nav, x, y, static_cast<std::uint64_t>(SDL_GetTicks()), dpad_held);
-    dpad_held = false;
-    if (move == zlyme::StickAction::None)
-        return;
-    Action action = Action::Up;
-    if (move == zlyme::StickAction::Down)
-        action = Action::Down;
-    else if (move == zlyme::StickAction::Left)
-        action = Action::Left;
-    else if (move == zlyme::StickAction::Right)
-        action = Action::Right;
-    apply_nav_action(action, worker);
+    apply_dir_action(move, worker);
 }
 
 void drain_pads(std::vector<OpenPad>* pads, StatusWorker* worker) {
@@ -2381,13 +2482,11 @@ bool sync_lists() {
 }
 
 std::string list_row(const std::string& label, bool selected) {
-    std::string body = "<div class=\"row";
-    if (selected)
-        body += " selected";
-    body += "\">";
-    body += rml_text(label);
-    body += "</div>";
-    return body;
+    PresentItem item;
+    item.title = label;
+    item.role = PresentRole::Nav;
+    item.selected = selected;
+    return present_value_list({item}, "");
 }
 
 struct GamesNavigation {
@@ -2581,8 +2680,8 @@ bool games_action(Action action) {
             nav.options_row += 1;
         if (nav.options_row < nav.options_window)
             nav.options_window = nav.options_row;
-        if (nav.options_row >= nav.options_window + 7)
-            nav.options_window = nav.options_row - 6;
+        if (nav.options_row >= nav.options_window + visible_rows(Screen::Details))
+            nav.options_window = nav.options_row - visible_rows(Screen::Details) + 1;
         return true;
     }
     if (nav.confirm) {
@@ -3430,7 +3529,7 @@ std::string detail_rml() {
         }
     }
     std::vector<PresentItem> visible;
-    const int last = games_nav.options_window + 7;
+    const int last = games_nav.options_window + visible_rows(Screen::Details);
     for (int i = games_nav.options_window; i < static_cast<int>(rows.size()) && i < last; ++i)
         visible.push_back(rows[static_cast<size_t>(i)]);
     if (games_nav.system_scope)
@@ -5073,8 +5172,11 @@ std::string settings_rml() {
         "Installed identity. No credentials are shown."
     };
     std::vector<PresentItem> rows;
-    const int last = model.window + visible_rows(Screen::Settings);
-    for (int i = model.window; i < kSettingsCount && i < last; ++i) {
+    // Hidden Settings markup is rebuilt with the rest of the document.
+    // Do not slice it from another page's window.
+    const int window = model.screen == Screen::Settings ? model.window : 0;
+    const int last = window + visible_rows(Screen::Settings);
+    for (int i = window; i < kSettingsCount && i < last; ++i) {
         PresentItem item;
         item.title = names[i];
         item.detail = "";
@@ -6133,7 +6235,11 @@ std::string controller_menu_rml() {
         rows.push_back(item);
     }
     const std::string hint = model.row >= 0 && model.row < kControllerCount ? help[model.row] : "";
-    return present_value_list(rows, hint);
+    // Hidden controller markup is rebuilt with the rest of the document.
+    // Do not rewrite the active list count or window from that paint.
+    if (model.screen != Screen::Controllers)
+        return present_value_list(present_slice(rows, 0, visible_rows(Screen::Controllers)), hint);
+    return present_value_list(present_slice(rows, model.row, visible_rows(Screen::Controllers)), hint);
 }
 
 std::string controllers_rml() {
@@ -6228,7 +6334,7 @@ std::string controllers_rml() {
     if (model.row >= model.list_count)
         model.row = model.list_count > 0 ? model.list_count - 1 : 0;
     std::vector<PresentItem> visible;
-    const int last = model.window + 7;
+    const int last = model.window + visible_rows(Screen::ControllerValues);
     for (int i = model.window; i < static_cast<int>(rows.size()) && i < last; ++i) {
         rows[static_cast<std::size_t>(i)].selected = i == model.row;
         visible.push_back(rows[static_cast<std::size_t>(i)]);
@@ -6358,7 +6464,17 @@ std::string about_rml() {
         status("Syncthing account", about_helpers.sync_user);
         status("Syncthing password", about_helpers.sync_password);
     }
-    return present_value_list(rows, "Installed identity. No credentials are shown.");
+    model.list_count = static_cast<int>(rows.size());
+    if (model.row >= model.list_count)
+        model.row = model.list_count > 0 ? model.list_count - 1 : 0;
+    reveal_selection(&model);
+    std::vector<PresentItem> visible;
+    const int last = model.window + visible_rows(Screen::About);
+    for (int i = model.window; i < static_cast<int>(rows.size()) && i < last; ++i) {
+        rows[static_cast<std::size_t>(i)].selected = i == model.row;
+        visible.push_back(rows[static_cast<std::size_t>(i)]);
+    }
+    return present_value_list(visible, "Installed identity. No credentials are shown.");
 }
 
 // Host interaction driver. The product recipe does not define ZLYME_UI_HOST_TEST.
@@ -6573,6 +6689,8 @@ bool script_matches(const std::string& cond) {
     }
     if (key == "row")
         return std::to_string(model.row) == value;
+    if (key == "window")
+        return std::to_string(model.window) == value;
     if (key == "serial>=")
         return library_serial >= static_cast<std::uint64_t>(std::strtoull(value.c_str(), nullptr, 10));
     if (key == "qresult" || key == "qsaved" || key == "qeffective") {
@@ -6730,14 +6848,14 @@ bool write_boxes(Rml::ElementDocument* document, const std::string& path) {
         return false;
     const char* ids[] = {"shell", "rail", "stage", "canvas", "footer", "heading-row", "library", "games",
                          "collections", "collection", "system-list", "game-list", "quick", "settings",
-                         "appearance", "about", "storage", "controllers", "controller-values", "hud", "status", "home", "details", "detail-shade", "detail-panel",
+                         "appearance", "about", "about-body", "storage", "controllers", "controller-values", "hud", "status", "home", "details", "detail-shade", "detail-panel",
                          "session-error", "session-error-panel",
                          "system-art", "game-art", "rail-clock", "rail-games", "rail-status", "wifi-icon",
                          "bt-icon", "battery-icon"};
     for (const char* id : ids)
         write_box(out, id, document->GetElementById(id));
     const char* classes[] = {"q-slider", "q-track", "q-thumb-lane", "q-thumb", "q-row", "q-tile", "row",
-                             "value-row",
+                             "value-row", "help",
                              "search-row", "search-name", "search-source",
                              "detail-action", "detail-hints"};
     for (const char* cls : classes) {
@@ -6899,6 +7017,37 @@ bool drive_script() {
             host_stick_x = 0;
             host_stick_y = 0;
             zlyme::stick_reset(&stick_nav);
+            pending.clear();
+            continue;
+        }
+        if (pending.compare(0, 5, "dpad ") == 0) {
+            const std::string name = pending.substr(5);
+            host_dpad_present = true;
+            if (name == "up")
+                host_dpad = zlyme::StickAction::Up;
+            else if (name == "down")
+                host_dpad = zlyme::StickAction::Down;
+            else if (name == "left")
+                host_dpad = zlyme::StickAction::Left;
+            else if (name == "right")
+                host_dpad = zlyme::StickAction::Right;
+            else
+                return false;
+            pending.clear();
+            continue;
+        }
+        if (pending == "dpad-off") {
+            host_dpad_present = false;
+            host_dpad = zlyme::StickAction::None;
+            zlyme::dpad_reset(&dpad_nav);
+            pending.clear();
+            continue;
+        }
+        if (pending.compare(0, 6, "sleep ") == 0) {
+            const int ms = std::atoi(pending.c_str() + 6);
+            if (ms < 0 || ms > 2000)
+                return false;
+            SDL_Delay(static_cast<Uint32>(ms));
             pending.clear();
             continue;
         }
@@ -7875,7 +8024,8 @@ int shell_main(int argc, char** argv) {
             const bool poll = worker.event_type() == 0 || worker.busy() || library_scanning.load() ||
                               library_refresh.load() || scan_ready || playlist_ready_wait || controllers_wait ||
                               quick_expect.load() || pico_expect.load() ||
-                              stick_nav.held != zlyme::StickAction::None;
+                              stick_nav.held != zlyme::StickAction::None ||
+                              dpad_nav.held != zlyme::StickAction::None;
             if (poll && (wait < 0 || wait > 50))
                 wait = 50;
             if (model.screen == Screen::ControllerTool && (wait < 0 || wait > 80))
@@ -7886,6 +8036,8 @@ int shell_main(int argc, char** argv) {
             if (std::getenv("ZLYME_UI_SCRIPT") != nullptr && (wait < 0 || wait > 50))
                 wait = 50;
             if (host_stick_present && (wait < 0 || wait > 50))
+                wait = 50;
+            if (host_dpad_present && (wait < 0 || wait > 50))
                 wait = 50;
 #endif
             if (demo && !shot && !screenshot.empty() && (wait < 0 || wait > 50))
