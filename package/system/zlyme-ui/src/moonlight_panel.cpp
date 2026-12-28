@@ -443,24 +443,30 @@ std::string MoonlightPanel::markup() const {
         PresentItem retry;
         retry.title = "Retry pairing";
         retry.detail = selected_host_;
-        retry.role = PresentRole::Option;
+        retry.role = PresentRole::Nav;
         rows.push_back(retry);
         return present_value_list(rows, "Enter this PIN on the host. Pairing stops after 30 seconds. Confirm retries.");
     }
     if (mode_ == Mode::ForgetAsk) {
+        PresentItem host;
+        host.title = "Server";
+        host.detail = selected_host_.empty() ? "None selected" : selected_host_;
+        host.role = PresentRole::Status;
+        rows.push_back(host);
         PresentItem yes;
         yes.title = "Forget server";
-        yes.detail = selected_host_;
-        yes.role = PresentRole::Option;
+        yes.role = PresentRole::Nav;
         yes.selected = row_ == 0;
         rows.push_back(yes);
         PresentItem no;
         no.title = "Keep server";
-        no.detail = "Back also keeps it";
-        no.role = PresentRole::Option;
+        no.role = PresentRole::Nav;
         no.selected = row_ == 1;
         rows.push_back(no);
-        return present_value_list(rows, "Forgetting removes the saved host. Pairing keys stay in keydir.");
+        std::string help = "Forgetting removes the saved host. Pairing keys stay in keydir. Back keeps it.";
+        if (!selected_host_.empty())
+            help = "Forget " + selected_host_ + ". " + help;
+        return present_value_list(rows, help);
     }
     if (mode_ == Mode::Settings) {
         PresentItem res;
@@ -484,7 +490,7 @@ std::string MoonlightPanel::markup() const {
         PresentItem save;
         save.title = "Save";
         save.detail = "Write ui.conf";
-        save.role = PresentRole::Option;
+        save.role = PresentRole::Nav;
         save.selected = row_ == 3;
         rows.push_back(save);
         return present_value_list(rows, message_.empty() ? "Left and Right change a draft. Confirm saves." : message_);
@@ -502,6 +508,7 @@ std::string MoonlightPanel::markup() const {
             PresentItem item;
             item.title = "Applications";
             item.detail = message_.empty() ? "Reading" : message_;
+            item.role = PresentRole::Status;
             item.unavailable = true;
             rows.push_back(item);
         }
@@ -519,31 +526,31 @@ std::string MoonlightPanel::markup() const {
         PresentItem discover;
         discover.title = "Discover";
         discover.detail = "Search the local network";
-        discover.role = PresentRole::Option;
+        discover.role = PresentRole::Nav;
         discover.selected = row_ == static_cast<int>(servers_.size());
         rows.push_back(discover);
         PresentItem add;
         add.title = "Add server";
         add.detail = "Type a host address";
-        add.role = PresentRole::Option;
+        add.role = PresentRole::Nav;
         add.selected = row_ == static_cast<int>(servers_.size()) + 1;
         rows.push_back(add);
         PresentItem pair;
         pair.title = servers_.empty() ? "Standalone Moonlight" : "Pair server";
         pair.detail = servers_.empty() ? "Open the existing Moonlight UI" : "Show a pairing PIN";
-        pair.role = PresentRole::Option;
+        pair.role = PresentRole::Nav;
         pair.selected = row_ == static_cast<int>(servers_.size()) + 2;
         rows.push_back(pair);
         PresentItem forget;
         forget.title = "Forget server";
         forget.detail = "Remove the selected saved host";
-        forget.role = PresentRole::Option;
+        forget.role = PresentRole::Nav;
         forget.selected = row_ == static_cast<int>(servers_.size()) + 3;
         rows.push_back(forget);
         PresentItem settings;
         settings.title = "Stream settings";
         settings.detail = "Resolution, frame rate and bitrate";
-        settings.role = PresentRole::Option;
+        settings.role = PresentRole::Nav;
         settings.selected = row_ == static_cast<int>(servers_.size()) + 4;
         rows.push_back(settings);
     }
@@ -551,6 +558,7 @@ std::string MoonlightPanel::markup() const {
         PresentItem item;
         item.title = "Servers";
         item.detail = message_.empty() ? "Reading" : message_;
+        item.role = PresentRole::Status;
         item.unavailable = true;
         rows.push_back(item);
     }

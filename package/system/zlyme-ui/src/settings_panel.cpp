@@ -204,8 +204,14 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
             return true;
         selected.value = ids[static_cast<std::size_t>(current)];
         if (drafted < 0 || drafted == view_.rows[static_cast<std::size_t>(row_)].choice) {
-            view_.message = "Saved value unchanged";
-            return true;
+            const auto& saved = selected.value;
+            const bool overlay_retry = saved.compare(0, 5, "hdmi=") == 0 ||
+                                       saved.compare(0, 10, "undervolt=") == 0 ||
+                                       saved.compare(0, 4, "otg=") == 0 || saved.compare(0, 4, "sd2=") == 0;
+            if (!overlay_retry) {
+                view_.message = "Saved value unchanged";
+                return true;
+            }
         }
     }
     if (view_.rows[static_cast<std::size_t>(row_)].form == SettingsForm::Status)
@@ -299,6 +305,7 @@ const char* action_id(SettingsActionKind kind) {
     case SettingsActionKind::SshClear: return "ssh-clear";
     case SettingsActionKind::SambaSet: return "samba-set";
     case SettingsActionKind::SystemSetFlag: return "system-flag";
+    case SettingsActionKind::ConfigBackup: return "config-backup";
     case SettingsActionKind::UpdateCancel: return "update-cancel";
     case SettingsActionKind::GamesSetFlag: return "games-flag";
     case SettingsActionKind::RaSetFlag: return "ra-flag";
@@ -327,16 +334,28 @@ std::string SettingsPanel::markup() const {
             item.detail = row.choices[static_cast<std::size_t>(shown)];
             item.role = PresentRole::Choice;
             item.pending = shown != row.choice;
+        } else if (row.form == SettingsForm::Nav) {
+            item.detail = row.detail;
+            item.role = PresentRole::Nav;
         } else if (row.form == SettingsForm::Submenu) {
             item.detail = row.detail;
-            item.role = PresentRole::Option;
-        } else if (row.form == SettingsForm::Command) {
-            if (row.action.kind == SettingsActionKind::RaSetUser ||
-                row.action.kind == SettingsActionKind::RaSetPassword)
-                item.detail = row.detail;
-            else
-                item.detail = "Run";
             item.role = PresentRole::Status;
+        } else if (row.form == SettingsForm::Command) {
+            switch (row.action.kind) {
+            case SettingsActionKind::RaSetUser:
+            case SettingsActionKind::RaSetPassword:
+            case SettingsActionKind::WifiConnect:
+            case SettingsActionKind::WifiConnectSecret:
+            case SettingsActionKind::BluetoothConnect:
+            case SettingsActionKind::BluetoothDisconnect:
+                item.detail = row.detail;
+                item.role = PresentRole::Status;
+                break;
+            default:
+                item.detail = row.detail;
+                item.role = PresentRole::Nav;
+                break;
+            }
         } else {
             item.detail = row.detail;
             item.role = PresentRole::Status;

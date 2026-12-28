@@ -566,7 +566,7 @@ std::string MusicPanel::markup() const {
     for (int i = 0; i < static_cast<int>(folders_.size()); ++i) {
         PresentItem item;
         item.title = folders_[static_cast<std::size_t>(i)];
-        item.role = PresentRole::Option;
+        item.role = PresentRole::Nav;
         item.selected = i == row_;
         rows.push_back(item);
     }
@@ -574,7 +574,7 @@ std::string MusicPanel::markup() const {
         PresentItem item;
         item.title = tracks_[static_cast<std::size_t>(i)].name;
         item.detail = tracks_[static_cast<std::size_t>(i)].path == file_ ? state_ : "";
-        item.role = PresentRole::Option;
+        item.role = PresentRole::Nav;
         item.selected = static_cast<int>(folders_.size()) + i == row_;
         rows.push_back(item);
     }
@@ -585,7 +585,7 @@ std::string MusicPanel::markup() const {
         PresentItem item;
         item.title = actions[i];
         item.detail = i == 5 ? "Open the existing Music Player" : "";
-        item.role = PresentRole::Option;
+        item.role = PresentRole::Nav;
         item.selected = row_ == base + i;
         rows.push_back(item);
     }
@@ -593,6 +593,7 @@ std::string MusicPanel::markup() const {
         PresentItem item;
         item.title = "Music";
         item.detail = message_.empty() ? "Unavailable" : message_;
+        item.role = PresentRole::Status;
         item.unavailable = true;
         rows.push_back(item);
     }

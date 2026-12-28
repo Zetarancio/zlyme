@@ -28,8 +28,10 @@ constexpr const char* kWifi = "zlyme-wifi";
 constexpr const char* kBluetooth = "zlyme-bluetooth";
 constexpr const char* kAudio = "zlyme-audio";
 constexpr const char* kCtl = "zlyme-ctl";
+constexpr const char* kBackup = "zlyme-config-backup";
 constexpr const char* kTimezone = "zlyme-timezone";
 constexpr const char* kZoneRoot = "/usr/share/zoneinfo/";
+constexpr int kBackupMs = 60000;
 
 std::string shell_prefs_path() {
     const char* env = std::getenv("ZLYME_UI_SHELL_PREFS");
@@ -41,6 +43,48 @@ std::string ra_policy_path() {
     if (env && env[0])
         return env;
     return "/storage/.config/zlyme/ra-policy";
+}
+
+std::string libraries_file() {
+    const char* env = std::getenv("ZLYME_LIBRARIES_FILE");
+    return env && env[0] ? env : "/run/zlyme/libraries";
+}
+
+int backup_timeout_ms() {
+#ifdef ZLYME_UI_HOST_TEST
+    const char* env = std::getenv("ZLYME_UI_BACKUP_TIMEOUT_MS");
+    if (env != nullptr && env[0] != '\0') {
+        int value = 0;
+        for (const char* p = env; *p != '\0'; ++p) {
+            if (*p < '0' || *p > '9')
+                return kBackupMs;
+            value = value * 10 + (*p - '0');
+            if (value > kBackupMs)
+                return kBackupMs;
+        }
+        if (value >= 200)
+            return value;
+    }
+#endif
+    return kBackupMs;
+}
+
+bool overlay_flag(const std::string& name) {
+    return name == "undervolt" || name == "otg" || name == "hdmi" || name == "sd2";
+}
+
+bool reboot_flag(const std::string& name) {
+    return name == "gpu" || overlay_flag(name);
+}
+
+bool sd2_listed() {
+    std::ifstream in(libraries_file());
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line == "/mnt/sd2")
+            return true;
+    }
+    return false;
 }
 
 std::string minui_settings_path() {
@@ -213,6 +257,16 @@ CommandResult command(const char* tool, std::initializer_list<std::string> token
     return run_bounded(args.data(), timeout, cap, cancel, stdin_bytes);
 }
 
+// These commands call zlyme-boot-write. Its lock and read-only recovery
+// own the transaction, not a shorter frontend kill deadline.
+CommandResult boot_apply(const char* verb, std::atomic<bool>* cancel) {
+    if (cancelled(cancel))
+        return {};
+    const std::string bin = status_tool(kCtl);
+    const char* args[] = {bin.c_str(), verb, nullptr};
+    return run_to_completion(args, 2048);
+}
+
 std::vector<std::string_view> split(std::string_view text, char delimiter) {
     std::vector<std::string_view> parts;
     for (;;) {
@@ -255,6 +309,18 @@ std::string field(const CommandResult& result, std::string_view prefix) {
     return value;
 }
 
+std::string backup_label(std::atomic<bool>* cancel) {
+    const auto status = command(kBackup, {"status"}, cancel, kReadMs, 1024);
+    if (!ok(status))
+        return "Unavailable";
+    const auto present = field(status, "backup=");
+    if (present == "present")
+        return "Present";
+    if (present == "absent")
+        return "Absent";
+    return "Unavailable";
+}
+
 bool display_record(std::string_view value, size_t max_len) {
     return value.size() <= max_len && std::none_of(value.begin(), value.end(), [](unsigned char ch) {
         return ch < 0x20 || ch == 0x7f;
@@ -278,6 +344,15 @@ void link_row(SettingsResult& result, const char* title, std::string detail, Set
     item.detail = std::move(detail);
     item.action = {SettingsActionKind::Open, next, {}, {}, {}};
     item.form = SettingsForm::Submenu;
+    result.rows.push_back(std::move(item));
+}
+
+void nav_row(SettingsResult& result, const char* title, std::string help, SettingsSection next) {
+    SettingsRow item;
+    item.title = title;
+    item.detail = std::move(help);
+    item.action = {SettingsActionKind::Open, next, {}, {}, {}};
+    item.form = SettingsForm::Nav;
     result.rows.push_back(std::move(item));
 }
 
@@ -704,7 +779,7 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
                      state.find("set") == 0 ? "Set" : state.find("default") == 0 ? "Default" : "Unavailable",
                      SettingsSection::SambaAuth);
         }
-        link_row(result, "Syncthing", "Account details stay in Syncthing", SettingsSection::Syncthing);
+        nav_row(result, "Syncthing", "Account details stay in Syncthing", SettingsSection::Syncthing);
         break;
     case SettingsSection::Proxy: {
         const auto proxy = command("zlyme-proxy", {"get"}, cancel, kReadMs, 512);
@@ -755,7 +830,6 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         }
         row(result, "GUI user", user);
         row(result, "GUI password", password);
-        row(result, "Radio", "Quick Menu owns the on/off toggle");
         break;
     }
     case SettingsSection::WifiNetworks: {
@@ -869,7 +943,7 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
             value_row(result, "Suspend timeout", "Stored. Lid and power still own sleep.", std::move(suspend_choices),
                       std::move(suspend_ids), suspend_sel, SettingsActionKind::GamesSetFlag);
         }
-        link_row(result, "Audio", "Output route. Volume stays in Quick Menu.", SettingsSection::Audio);
+        nav_row(result, "Audio", "Output route. Volume stays in Quick Menu.", SettingsSection::Audio);
         row(result, "Controllers", "Built-in pad, deadzone and rumble.", SettingsActionKind::OpenControllers);
         row(result, "Storage", "Published libraries. Format and eject stay unavailable.",
             SettingsActionKind::OpenStorage);
@@ -878,8 +952,9 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
                  SettingsSection::Timezone);
         const auto hdmi = one_line(command(kCtl, {"get", "hdmi"}, cancel));
         if (hdmi == "on" || hdmi == "off")
-            value_row(result, "HDMI", "Left and Right choose. A saves.", {"Off", "On"},
-                      {"hdmi=off", "hdmi=on"}, hdmi == "on" ? 1 : 0, SettingsActionKind::SystemSetFlag);
+            value_row(result, "HDMI", "Left and Right choose. A saves. Takes effect on next boot.",
+                      {"Off", "On"}, {"hdmi=off", "hdmi=on"}, hdmi == "on" ? 1 : 0,
+                      SettingsActionKind::SystemSetFlag);
         else
             row(result, "HDMI", "Unavailable");
         const auto led = one_line(command(kCtl, {"get", "led"}, cancel));
@@ -897,10 +972,43 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
                       {"zram=off", "zram=on"}, zram == "on" ? 1 : 0, SettingsActionKind::SystemSetFlag);
         else
             row(result, "ZRAM", "Unavailable");
-        link_row(result, "Advanced", "Boot logs and recovery.", SettingsSection::Advanced);
+        row(result, "Backup", backup_label(cancel));
+        row(result, "Backup now",
+            "Includes credentials. Not a full-card or ROM backup. Restore stays unavailable.",
+            SettingsActionKind::ConfigBackup);
+        nav_row(result, "Advanced", "GPU, undervolt, ports, boot logs and recovery.", SettingsSection::Advanced);
         break;
     }
     case SettingsSection::Advanced: {
+        const auto gpu = one_line(command(kCtl, {"get", "gpu"}, cancel));
+        if (gpu == "libmali" || gpu == "panfrost")
+            value_row(result, "GPU", "Left and Right choose. A saves. Takes effect on next boot.",
+                      {"libmali", "Panfrost"}, {"gpu=libmali", "gpu=panfrost"}, gpu == "panfrost" ? 1 : 0,
+                      SettingsActionKind::SystemSetFlag);
+        else
+            row(result, "GPU", "Unavailable");
+        const auto undervolt = one_line(command(kCtl, {"get", "undervolt"}, cancel));
+        if (undervolt == "off" || undervolt == "l1" || undervolt == "l2" || undervolt == "l3") {
+            int selected = undervolt == "l1" ? 1 : undervolt == "l2" ? 2 : undervolt == "l3" ? 3 : 0;
+            value_row(result, "CPU undervolt", "Left and Right choose. A saves. Takes effect on next boot.",
+                      {"Off", "L1", "L2", "L3"},
+                      {"undervolt=off", "undervolt=l1", "undervolt=l2", "undervolt=l3"}, selected,
+                      SettingsActionKind::SystemSetFlag);
+        } else
+            row(result, "CPU undervolt", "Unavailable");
+        const auto otg = one_line(command(kCtl, {"get", "otg"}, cancel));
+        if (otg == "on" || otg == "off")
+            value_row(result, "USB OTG", "Left and Right choose. A saves. Takes effect on next boot.",
+                      {"Off", "On"}, {"otg=off", "otg=on"}, otg == "on" ? 1 : 0, SettingsActionKind::SystemSetFlag);
+        else
+            row(result, "USB OTG", "Unavailable");
+        const auto sd2 = one_line(command(kCtl, {"get", "sd2"}, cancel));
+        if (sd2 == "on" || sd2 == "off")
+            value_row(result, "Second SD slot", "Left and Right choose. A saves. Takes effect on next boot.",
+                      {"Off", "On"}, {"sd2=off", "sd2=on"}, sd2 == "on" ? 1 : 0, SettingsActionKind::SystemSetFlag);
+        else
+            row(result, "Second SD slot", "Unavailable");
+        row(result, "Second SD", sd2_listed() ? "Listed" : "Not listed");
         const auto saved = saved_logs(cancel);
         if (saved)
             value_row(result, "Requested boot logs", "Left and Right choose. A saves.", {"Off", "On"},
@@ -908,7 +1016,7 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         else
             row(result, "Requested boot logs", "Unavailable");
         row(result, "Logs this boot", log_label(effective_logs(cancel)));
-        link_row(result, "Recovery", "Preloader status. Arm and restore stay unavailable.",
+        nav_row(result, "Recovery", "Preloader status. Arm and restore stay unavailable.",
                  SettingsSection::Recovery);
         break;
     }
@@ -953,7 +1061,7 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
             value_row(result, "Screenshot notification", "Left and Right choose. A saves.", {"Off", "On"},
                       {"notify_shot=0", "notify_shot=1"}, policy.notify_shot ? 1 : 0, SettingsActionKind::GamesSetFlag);
         }
-        link_row(result, "RetroAchievements", "Account file. A token is not authentication.",
+        nav_row(result, "RetroAchievements", "Account file. A token is not authentication.",
                  SettingsSection::RetroAchievements);
         break;
     }
@@ -1080,14 +1188,21 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
             } else if (scan.killed || scan.status == 124) {
                 result.outcome = SettingsOutcome::Failed;
                 result.message = "Bluetooth discovery timed out";
+            } else if (scan.status == 2) {
+                result.outcome = SettingsOutcome::Failed;
+                result.message = "Bluetooth device enumeration unavailable";
+            } else if (!ok(scan)) {
+                result.outcome = SettingsOutcome::Failed;
+                result.message = "Bluetooth discovery failed to start";
             } else {
                 const auto lines = split(no_final_newline(scan.output), '\n');
-                if (!ok(scan) || lines.empty() || lines[0] != "address\tpaired\ttrusted\tconnected\tname") {
+                if (lines.empty() || lines[0] != "address\tpaired\ttrusted\tconnected\tname") {
                     result.outcome = SettingsOutcome::Failed;
                     result.message = "Bluetooth discovery snapshot unavailable";
                 } else {
                     result.outcome = SettingsOutcome::Verified;
-                    result.message = "Discovery finished; pairing is a separate action";
+                    result.message = lines.size() == 1 ? "Discovery finished; no devices found"
+                                                       : "Discovery finished; pairing is a separate action";
                     for (size_t i = 1; i < lines.size() && i <= 8; ++i) {
                         const auto columns = split(lines[i], '\t');
                         if (columns.size() != 5 || !bt_address(columns[0]) || !display_record(columns[4], 128))
@@ -1255,34 +1370,79 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
                 return finish(SettingsOutcome::Failed, "System setting was not accepted");
             const auto name = value.substr(0, eq);
             const auto next = value.substr(eq + 1);
-            if (section == SettingsSection::Advanced && name != "logs")
+            if (section == SettingsSection::Advanced && name != "logs" && name != "gpu" &&
+                name != "undervolt" && name != "otg" && name != "sd2")
                 return finish(SettingsOutcome::Failed, "System setting was not accepted");
-            if (name != "hdmi" && name != "led" && name != "zram" && name != "logs")
+            if (section == SettingsSection::System && name != "hdmi" && name != "led" && name != "zram" &&
+                name != "logs")
+                return finish(SettingsOutcome::Failed, "System setting was not accepted");
+            if (name != "hdmi" && name != "led" && name != "zram" && name != "logs" && name != "gpu" &&
+                name != "undervolt" && name != "otg" && name != "sd2")
+                return finish(SettingsOutcome::Failed, "System setting was not accepted");
+            if ((name == "gpu" && next != "libmali" && next != "panfrost") ||
+                (name == "undervolt" && next != "off" && next != "l1" && next != "l2" && next != "l3") ||
+                ((name == "otg" || name == "sd2" || name == "hdmi" || name == "zram" || name == "logs") &&
+                 next != "on" && next != "off"))
                 return finish(SettingsOutcome::Failed, "System setting was not accepted");
             const auto current = one_line(command(kCtl, {"get", name}, cancel));
             if (current.empty())
                 return finish(SettingsOutcome::Failed, "Current system setting is unreadable");
-            if (current == next)
-                return finish(SettingsOutcome::Verified, "System setting unchanged");
+            // GPU is consumed by S15gpudriver on the next boot. HDMI, undervolt,
+            // OTG and SD2 need FDTOVERLAYS prepared now. Ordinary reboot does
+            // not call apply-overlays; only OTA and reset do. GPU does not.
+            // Apply runs only after a verified save, or as an explicit retry of
+            // an already saved overlay flag. A failed write or readback does
+            // not prepare overlays or apply another runtime command.
+            auto apply_saved = [&]() {
+                CommandResult applied;
+                applied.started = true;
+                applied.finished = true;
+                applied.status = 0;
+                if (name == "led")
+                    applied = command(kCtl, {"apply-led"}, cancel, 3500);
+                else if (name == "zram")
+                    applied = command(kCtl, {"apply-zram"}, cancel, 3500);
+                else if (name == "logs")
+                    applied = boot_apply("apply-logs", cancel);
+                else if (overlay_flag(name))
+                    applied = boot_apply("apply-overlays", cancel);
+                return applied;
+            };
+            if (current == next) {
+                if (!overlay_flag(name))
+                    return finish(SettingsOutcome::Verified, "System setting unchanged");
+                const auto applied = apply_saved();
+                if (ok(applied))
+                    return finish(SettingsOutcome::Verified, "Saved. Restart to apply.");
+                return finish(SettingsOutcome::Partial, "Saved. Overlay preparation was not verified.");
+            }
             const auto changed = command(kCtl, {"set", name, next}, cancel);
-            CommandResult applied;
-            applied.started = true;
-            applied.finished = true;
-            applied.status = 0;
-            // HDMI overlay apply writes the boot filesystem. Keep the saved
-            // flag and leave that apply to the existing boot owner.
-            if (name == "led")
-                applied = command(kCtl, {"apply-led"}, cancel, 3500);
-            else if (name == "zram")
-                applied = command(kCtl, {"apply-zram"}, cancel, 3500);
-            else if (name == "logs")
-                applied = command(kCtl, {"apply-logs"}, cancel, 3500);
-            const bool saved = ok(changed) && one_line(command(kCtl, {"get", name}, cancel)) == next;
-            if (saved && ok(applied))
+            if (!ok(changed) || one_line(command(kCtl, {"get", name}, cancel)) != next)
+                return finish(SettingsOutcome::Failed, "System setting was not verified");
+            const auto applied = apply_saved();
+            if (ok(applied) && reboot_flag(name))
+                return finish(SettingsOutcome::Verified, "Saved. Restart to apply.");
+            if (ok(applied))
                 return finish(SettingsOutcome::Verified, "System setting verified");
-            if (saved)
-                return finish(SettingsOutcome::Partial, "System setting was saved; runtime apply was not verified");
-            return finish(SettingsOutcome::Failed, "System setting was not verified");
+            if (overlay_flag(name))
+                return finish(SettingsOutcome::Partial, "Saved. Overlay preparation was not verified.");
+            return finish(SettingsOutcome::Partial, "System setting was saved; runtime apply was not verified");
+        }
+        break;
+    case SettingsActionKind::ConfigBackup:
+        if (section == SettingsSection::System) {
+            const auto backed = command(kBackup, {"backup"}, cancel, backup_timeout_ms(), 2048);
+            if (!backed.started)
+                return finish(SettingsOutcome::Failed, "Configuration backup helper is unavailable");
+            if (cancelled(cancel) || backed.killed || backed.status == 124)
+                return finish(SettingsOutcome::Failed, "Configuration backup timed out");
+            if (!ok(backed) || field(backed, "backup=") != "staged")
+                return finish(SettingsOutcome::Failed, "Configuration backup was not written");
+            const auto status = command(kBackup, {"status"}, cancel, kReadMs, 1024);
+            if (ok(status) && field(status, "backup=") == "present")
+                return finish(SettingsOutcome::Verified,
+                              "Configuration backup verified. Archive includes credentials. Not a full-card or ROM backup.");
+            return finish(SettingsOutcome::Failed, "Configuration backup was not verified");
         }
         break;
     case SettingsActionKind::UpdateCancel:

@@ -269,6 +269,7 @@ std::atomic<int> host_overlap{0};
 std::string host_shot_path;
 std::uint64_t usb_painted_at = 0;
 std::string host_box_path;
+std::string host_markup_path;
 Rml::ElementDocument* host_document = nullptr;
 #endif
 std::atomic<int> quick_press_row{-1};
@@ -3352,7 +3353,7 @@ std::string detail_rml() {
         for (int i = 0; i < static_cast<int>(games_nav.library_choices.size()); ++i) {
             PresentItem item;
             item.title = library_choice_label(games_nav.library_choices, static_cast<size_t>(i));
-            item.role = PresentRole::Option;
+            item.role = PresentRole::Nav;
             item.selected = i == games_nav.options_row;
             rows.push_back(item);
         }
@@ -3364,6 +3365,7 @@ std::string detail_rml() {
         PresentItem item;
         item.title = "Game";
         item.detail = "Unavailable";
+        item.role = PresentRole::Status;
         item.unavailable = true;
         rows.push_back(item);
         return present_value_list(rows, "Return to the list to select a game.");
@@ -3404,15 +3406,15 @@ std::string detail_rml() {
     add("Governor", governor, PresentRole::Choice, games_nav.options_row == 1);
     if (!scoped_pref_page()) {
         if (model.back_screen == Screen::Collection)
-            add("Remove", "Take this row out of the collection", PresentRole::Option, games_nav.options_row == 2);
+            add("Remove", "Take this row out of the collection", PresentRole::Nav, games_nav.options_row == 2);
         else
-            add("Favorite", "Add or remove", PresentRole::Option, games_nav.options_row == 2);
+            add("Favorite", "Add or remove", PresentRole::Nav, games_nav.options_row == 2);
     }
     add("Inherit", scoped_pref_page() ? "Use the default policy" : "Use folder or system values",
-        PresentRole::Option, games_nav.options_row == (scoped_pref_page() ? 2 : 3));
-    add("Save", "Keep this draft", PresentRole::Option, games_nav.options_row == (scoped_pref_page() ? 3 : 4));
+        PresentRole::Nav, games_nav.options_row == (scoped_pref_page() ? 2 : 3));
+    add("Save", "Keep this draft", PresentRole::Nav, games_nav.options_row == (scoped_pref_page() ? 3 : 4));
     if (!scoped_pref_page()) {
-        add("Launch", "Start this game", PresentRole::Option, games_nav.options_row == 5);
+        add("Launch", "Start this game", PresentRole::Nav, games_nav.options_row == 5);
         const PlaylistView listed = current_playlist(*game);
         if (selected_disc >= static_cast<int>(listed.discs.size()))
             selected_disc = -1;
@@ -3420,11 +3422,11 @@ std::string detail_rml() {
             const std::string disc = selected_disc < 0 ? "playlist" : listed.discs[static_cast<std::size_t>(selected_disc)];
             add("Disc", disc, PresentRole::Choice, games_nav.options_row == 6);
         }
-        add("Collection", "Add to a named list", PresentRole::Option,
+        add("Collection", "Add to a named list", PresentRole::Nav,
             games_nav.options_row == (listed.discs.empty() ? 6 : 7));
         if (!folder_pref_relative(*game).empty()) {
             const int folder_row = listed.discs.empty() ? 7 : 8;
-            add("Folder", "Edit this folder", PresentRole::Option, games_nav.options_row == folder_row);
+            add("Folder", "Edit this folder", PresentRole::Nav, games_nav.options_row == folder_row);
         }
     }
     std::vector<PresentItem> visible;
@@ -5076,7 +5078,7 @@ std::string settings_rml() {
         PresentItem item;
         item.title = names[i];
         item.detail = "";
-        item.role = PresentRole::Option;
+        item.role = PresentRole::Nav;
         item.selected = model.row == i;
         item.action = std::string("settings-") + names[i];
         rows.push_back(item);
@@ -6123,8 +6125,8 @@ std::string controller_menu_rml() {
     for (int i = 0; i < kControllerCount; ++i) {
         PresentItem item;
         item.title = names[i];
-        item.detail = i == 6 ? "Unavailable" : ">";
-        item.role = i == 6 ? PresentRole::Status : PresentRole::Option;
+        item.detail = i == 6 ? "Unavailable" : "";
+        item.role = i == 6 ? PresentRole::Status : PresentRole::Nav;
         item.selected = model.row == i;
         item.unavailable = i == 6;
         item.action = (i == 1 || i == 2) ? "calibration-preview" : i == 6 ? "release-blocked" : "controller";
@@ -6751,7 +6753,7 @@ bool drive_script() {
     const char* path = std::getenv("ZLYME_UI_SCRIPT");
     if (path == nullptr || path[0] == '\0')
         return true;
-    if (!host_shot_path.empty())
+    if (!host_shot_path.empty() || !host_markup_path.empty())
         return true;
     static std::ifstream in(path);
     static std::string pending;
@@ -6910,6 +6912,13 @@ bool drive_script() {
         if (pending.compare(0, 6, "boxes ") == 0) {
             host_box_path = pending.substr(6);
             if (host_box_path.empty())
+                return false;
+            pending.clear();
+            return true;
+        }
+        if (pending.compare(0, 7, "markup ") == 0) {
+            host_markup_path = pending.substr(7);
+            if (host_markup_path.empty())
                 return false;
             pending.clear();
             return true;
@@ -7709,6 +7718,16 @@ int shell_main(int argc, char** argv) {
                 }
                 host_box_path.clear();
             }
+            if (capture_stable && !host_markup_path.empty()) {
+                std::ofstream markup(host_markup_path);
+                if (!markup || document == nullptr) {
+                    std::cerr << "zlyme-ui: markup was not written\n";
+                    status = 1;
+                    break;
+                }
+                markup << document->GetInnerRML();
+                host_markup_path.clear();
+            }
             if (capture_stable && !host_shot_path.empty()) {
                 bool captured = false;
                 frame_ok = present(true, host_shot_path, &captured, &err) && captured;
@@ -7874,7 +7893,8 @@ int shell_main(int argc, char** argv) {
             if (demo && pad_input && !browse_input && (wait < 0 || wait > 50))
                 wait = 50;
 #ifdef ZLYME_UI_HOST_TEST
-            if ((!host_shot_path.empty() || !host_box_path.empty()) && (wait < 0 || wait > 50))
+            if ((!host_shot_path.empty() || !host_box_path.empty() || !host_markup_path.empty()) &&
+                (wait < 0 || wait > 50))
                 wait = 50;
 #endif
             if (wait == 0)

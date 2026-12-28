@@ -148,21 +148,21 @@ std::string UsbPanel::markup() const {
         PresentItem action_row;
         action_row.title = "Start";
         action_row.detail = "";
-        action_row.role = PresentRole::Option;
+        action_row.role = PresentRole::Nav;
         action_row.selected = true;
         action_row.action = "usb-start";
         rows.push_back(action_row);
     } else if (!view_.requires_stop && view_.state == UsbState::Unknown) {
         PresentItem action_row;
         action_row.title = "Refresh";
-        action_row.role = PresentRole::Option;
+        action_row.role = PresentRole::Nav;
         action_row.selected = true;
         action_row.action = "usb-refresh";
         rows.push_back(action_row);
     } else if (view_.requires_stop) {
         PresentItem action_row;
         action_row.title = "Stop";
-        action_row.role = PresentRole::Option;
+        action_row.role = PresentRole::Nav;
         action_row.selected = true;
         action_row.action = "usb-stop";
         rows.push_back(action_row);

@@ -38,10 +38,11 @@ int rail_interval_ms() {
 
 }  // namespace
 
-CommandResult run_bounded(const char* const* args, int timeout_ms, int max_bytes,
-                          std::atomic<bool>* cancel, const std::string* stdin_bytes) {
+static CommandResult run_command(const char* const* args, int timeout_ms, int max_bytes,
+                                 std::atomic<bool>* cancel, const std::string* stdin_bytes,
+                                 bool finish_started) {
     CommandResult result;
-    if (args == nullptr || args[0] == nullptr || timeout_ms < 1 || max_bytes < 1)
+    if (args == nullptr || args[0] == nullptr || (!finish_started && timeout_ms < 1) || max_bytes < 1)
         return result;
     SDL_Process* process = SDL_CreateProcess(args, true);
     if (process == nullptr)
@@ -107,6 +108,8 @@ CommandResult run_bounded(const char* const* args, int timeout_ms, int max_bytes
         return true;
     };
     auto expired = [&] {
+        if (finish_started)
+            return false;
         const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
                                  std::chrono::steady_clock::now() - start)
                                  .count();
@@ -154,6 +157,15 @@ CommandResult run_bounded(const char* const* args, int timeout_ms, int max_bytes
     result.status = code;
     SDL_DestroyProcess(process);
     return result;
+}
+
+CommandResult run_bounded(const char* const* args, int timeout_ms, int max_bytes,
+                          std::atomic<bool>* cancel, const std::string* stdin_bytes) {
+    return run_command(args, timeout_ms, max_bytes, cancel, stdin_bytes, false);
+}
+
+CommandResult run_to_completion(const char* const* args, int max_bytes) {
+    return run_command(args, 0, max_bytes, nullptr, nullptr, true);
 }
 
 std::string status_tool(const char* name) {

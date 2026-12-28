@@ -59,6 +59,18 @@ int main() {
                              .count();
     expect(slow.finished && !slow.killed && slow_ms < 1000, "a short command was killed");
 
+    // A boot writer's accepted operation must finish rather than be killed
+    // because an observer deadline elapsed. These are harmless mock commands.
+    const zlyme::CommandResult bounded_slow = zlyme::run_bounded(slow_args, 50, 8);
+    expect(bounded_slow.killed, "the ordinary deadline did not kill a slow command");
+    const zlyme::CommandResult completed_slow = zlyme::run_to_completion(slow_args, 8);
+    expect(completed_slow.started && completed_slow.finished && !completed_slow.killed &&
+               !completed_slow.wait_failed && completed_slow.status == 0,
+           "completion mode did not wait for the slow command");
+    const zlyme::CommandResult completed_fail = zlyme::run_to_completion(fail_args, 8);
+    expect(completed_fail.started && completed_fail.finished && !completed_fail.killed &&
+               completed_fail.status != 0, "completion mode concealed a command failure");
+
     const auto hung_start = std::chrono::steady_clock::now();
     const char* hung_args[] = {"/bin/sleep", "30", nullptr};
     const zlyme::CommandResult hung = zlyme::run_bounded(hung_args, 200, 8);

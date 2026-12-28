@@ -49,12 +49,29 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/hci0" "$work/bin"
 cat >"$work/bin/bluetoothctl" <<'EOF'
 #!/bin/sh
+timeout_s=
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--timeout|-t)
+			timeout_s=$2
+			shift 2
+			;;
+		*)
+			break
+			;;
+	esac
+done
 case "$1" in
 scan)
 	printf '%s\n' "$2" >> "$ZLYME_BT_SCAN_LOG"
 	if [ "$2" = on ]; then
+		[ "$timeout_s" = 8 ] || exit 1
+		if [ -n "${ZLYME_BT_CLIENT_PID:-}" ]; then
+			printf '%s\n' "$$" > "$ZLYME_BT_CLIENT_PID"
+		fi
 		printf 'Discovery started\n'
 		sleep 8
+		exit 1
 	fi
 	exit 0
 	;;
@@ -70,9 +87,15 @@ chmod 0755 "$work/bin/bluetoothctl" "$work/bin/dbus-send"
 : > "$work/scan.log"
 PATH="$work/bin:$PATH" ZLYME_BT_HCI="$work/hci0" ZLYME_BT_CTL="$work/bin/bluetoothctl" \
 	ZLYME_BT_DBUS="$work/bin/dbus-send" ZLYME_BT_SCAN_LOG="$work/scan.log" \
-	ZLYME_BT_SCAN_PID="$work/scan.pid" \
+	ZLYME_BT_SCAN_PID="$work/scan.pid" ZLYME_BT_CLIENT_PID="$work/client.pid" \
 	"$cancel" "$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-bluetooth" ||
 	fail "Settings command boundary did not kill the scan helper"
 sleep 1
-grep -qx off "$work/scan.log" || fail "cancelled Settings scan did not attempt scan off"
+[ ! -f "$work/scan.pid" ] || fail "cancelled Settings scan left the owned client pid"
+[ -f "$work/client.pid" ] || fail "cancelled Settings scan did not record the mock client"
+client_pid=$(cat "$work/client.pid")
+if kill -0 "$client_pid" 2>/dev/null; then
+	fail "cancelled Settings scan left the mock client running"
+fi
+grep -qx on "$work/scan.log" || fail "cancelled Settings scan did not start the bounded client"
 echo "bluetooth settings cancel ok"

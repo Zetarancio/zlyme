@@ -151,6 +151,16 @@ wait screen=moonlight moonlight=pin
 shot $work/moonlight-pin.png
 key back
 wait screen=moonlight moonlight=servers
+key down
+key down
+key down
+key down
+key confirm
+wait screen=moonlight moonlight=forget
+markup $work/moonlight-forget.rml
+shot $work/moonlight-forget.png
+key back
+wait screen=moonlight moonlight=servers
 key back
 wait screen=tools
 quit
@@ -242,6 +252,11 @@ run_ui "$work/moonlight.txt"
 [ -s "$work/moonlight-apps.png" ] || fail "moonlight apps screenshot missing"
 [ -s "$work/moonlight-discover.png" ] || fail "moonlight discover screenshot missing"
 [ -s "$work/moonlight-pin.png" ] || fail "moonlight pin screenshot missing"
+[ -s "$work/moonlight-forget.png" ] || fail "moonlight forget screenshot missing"
+grep -F '192.168.1.10' "$work/moonlight-forget.rml" >/dev/null ||
+	fail "forget confirmation did not identify the selected host"
+grep -F 'Forget 192.168.1.10' "$work/moonlight-forget.rml" >/dev/null ||
+	fail "forget confirmation help did not name the selected host"
 
 run_ui "$work/music.txt"
 [ -s "$work/music-library.png" ] || fail "music library screenshot missing"

@@ -441,6 +441,69 @@ body {
 	animation: select-in 0.11s;
 }
 
+.value-row {
+	display: block;
+	position: relative;
+	box-sizing: border-box;
+	width: 100%;
+	height: 54px;
+	color: var(--color-text);
+	border-radius: var(--radius-row);
+}
+
+.value-row.selected {
+	background-color: var(--color-selected);
+	color: var(--color-selected-text);
+}
+
+.value-row.unavailable {
+	color: var(--color-inactive);
+}
+
+.value-label, .value-current {
+	position: absolute;
+	top: 0px;
+	height: 54px;
+	font-size: 22px;
+	line-height: 54px;
+	font-weight: normal;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.value-label {
+	left: 8px;
+	width: 248px;
+}
+
+.value-current {
+	right: 8px;
+	width: 292px;
+	text-align: right;
+}
+
+.value-row.selected .value-label,
+.value-row.selected .value-current {
+	font-weight: var(--selected-font-weight, bold);
+}
+
+#stage.rail-focus .value-row.selected,
+#stage.rail-focus .value-row.selected .value-label,
+#stage.rail-focus .value-row.selected .value-current {
+	background-color: var(--color-focus-idle);
+	color: var(--color-text);
+	font-weight: normal;
+}
+
+.value-row.pending .value-current {
+	color: var(--color-hint);
+}
+
+.value-row.selected.pending .value-current {
+	color: var(--color-selected-text);
+}
+
 @keyframes select-in {
 	from { opacity: 0.68; }
 	to { opacity: 1; }
@@ -679,6 +742,19 @@ body {
 #session-error.hidden, #details.hidden, #quick.hidden, #settings.hidden, #appearance.hidden, #about.hidden, #storage.hidden, #controllers.hidden, #controller-values.hidden, #hud.hidden,
 #status.hidden, #heading-row.hidden, #system-art.hidden, #game-art.hidden, .hidden {
 	display: none;
+}
+
+.help, .notice {
+	display: block;
+	box-sizing: border-box;
+	width: 100%;
+	margin-top: 8px;
+	padding: 0px 8px;
+	font-size: 16px;
+	line-height: 20px;
+	height: 40px;
+	white-space: normal;
+	overflow: hidden;
 }
 
 /* Harbor places the rail on the right and the game list beside artwork on the left. */

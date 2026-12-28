@@ -31,6 +31,11 @@ struct CommandResult {
 CommandResult run_bounded(const char* const* args, int timeout_ms, int max_bytes,
                           std::atomic<bool>* cancel = nullptr, const std::string* stdin_bytes = nullptr);
 
+// For accepted boot-write operations only, on a worker that is joined on
+// normal frontend exit. Wait for the owner's actual completion; do not
+// cancel or kill an in-flight write at an observer deadline.
+CommandResult run_to_completion(const char* const* args, int max_bytes);
+
 // The whole output is the integer, with one optional trailing newline.
 // A truncated buffer, a nonzero exit, or a killed process is rejected.
 bool parse_tool_number(const CommandResult& result, int max_value, int* value);

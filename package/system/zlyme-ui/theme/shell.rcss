@@ -77,7 +77,8 @@ body {
 	border-color: var(--color-selected);
 }
 
-#stage.rail-focus .row.selected {
+#stage.rail-focus .row.selected,
+#stage.rail-focus .value-row.selected {
 	background-color: var(--color-focus-idle);
 	color: var(--color-text);
 	font-weight: normal;
@@ -541,12 +542,17 @@ body {
 	color: var(--color-selected-text);
 }
 
+.value-row.unavailable {
+	color: var(--color-inactive);
+}
+
 .value-label, .value-current {
 	position: absolute;
 	top: 0px;
 	height: 54px;
 	font-size: 22px;
 	line-height: 54px;
+	font-weight: normal;
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -555,13 +561,22 @@ body {
 .value-label {
 	left: 8px;
 	width: 248px;
-	font-weight: bold;
 }
 
 .value-current {
 	right: 8px;
 	width: 292px;
 	text-align: right;
+}
+
+.value-row.selected .value-label,
+.value-row.selected .value-current {
+	font-weight: var(--selected-font-weight, bold);
+}
+
+#stage.rail-focus .value-row.selected .value-label,
+#stage.rail-focus .value-row.selected .value-current {
+	font-weight: normal;
 }
 
 .value-row.pending .value-current {

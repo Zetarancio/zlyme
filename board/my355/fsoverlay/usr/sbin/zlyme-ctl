@@ -142,9 +142,15 @@ apply_led() {
 
 # Compose every dtbo into one FDTOVERLAYS line. Replacing the line with
 # only undervolt used to wipe HDMI/OTG/SD2 overlays.
+# Missing prerequisites fail. A matching configuration is left unwritten.
+# Publication goes through zlyme-boot-write. A failed write is not a rollback.
 apply_overlays() {
-	conf=/boot/extlinux/extlinux.conf
-	[ -f "$conf" ] || return 0
+	conf=${ZLYME_EXTLINUX:-/boot/extlinux/extlinux.conf}
+	writer=${ZLYME_BOOT_WRITE:-/usr/sbin/zlyme-boot-write}
+	if [ ! -f "$conf" ]; then
+		echo "zlyme-ctl: boot configuration is not available" >&2
+		return 1
+	fi
 	ovl=""
 	val=$(get undervolt)
 	case "$val" in
@@ -154,24 +160,47 @@ apply_overlays() {
 	want hdmi || ovl="$ovl /overlays/rk3566-disable-hdmi.dtbo"
 	want sd2 || ovl="$ovl /overlays/rk3566-disable-sd2.dtbo"
 	ovl=$(printf '%s' "$ovl" | sed 's/^ //')
-	tmp=$(mktemp) || return 0
-	out=$(mktemp) || { rm -f "$tmp"; return 0; }
-	grep -v FDTOVERLAYS "$conf" > "$tmp"
-	if [ -n "$ovl" ]; then
-		awk -v ovl="$ovl" '
-			/^[ \t]*FDT / { print; print "    FDTOVERLAYS " ovl; next }
-			{ print }
-		' "$tmp" > "$out"
-	else
-		cat "$tmp" > "$out"
+	out=$(mktemp) || {
+		echo "zlyme-ctl: overlay temporary file was not created" >&2
+		return 1
+	}
+	# Require an actual FDT directive before accepting the composed file.
+	# Preserve unrelated lines; replace only the overlay directives.
+	awk -v ovl="$ovl" '
+		/^[ \t]*FDTOVERLAYS([ \t]|$)/ { next }
+		/^[ \t]*FDT[ \t]+[^ \t]/ {
+			print
+			if (length(ovl)) print "    FDTOVERLAYS " ovl
+			fdt = 1
+			next
+		}
+		{ print }
+		END { if (!fdt) exit 1 }
+	' "$conf" > "$out" || {
+		rm -f "$out"
+		echo "zlyme-ctl: overlay composition failed (boot configuration or FDT unavailable)" >&2
+		return 1
+	}
+	if [ ! -s "$out" ]; then
+		rm -f "$out"
+		echo "zlyme-ctl: overlay composition produced no configuration" >&2
+		return 1
 	fi
-	rm -f "$tmp"
-	if [ ! -x /usr/sbin/zlyme-boot-write ]; then
+	if cmp -s "$out" "$conf"; then
 		rm -f "$out"
 		return 0
 	fi
-	/usr/sbin/zlyme-boot-write cp -f "$out" "$conf"
+	if [ ! -x "$writer" ]; then
+		rm -f "$out"
+		echo "zlyme-ctl: boot write is not available" >&2
+		return 1
+	fi
+	"$writer" cp -f "$out" "$conf"
 	rc=$?
+	if [ "$rc" -eq 0 ] && ! cmp -s "$out" "$conf"; then
+		echo "zlyme-ctl: overlay publication was not verified" >&2
+		rc=1
+	fi
 	rm -f "$out"
 	return "$rc"
 }

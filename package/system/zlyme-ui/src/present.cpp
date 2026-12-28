@@ -29,11 +29,19 @@ std::string item_markup(const PresentItem& item) {
 std::string present_value_list(const std::vector<PresentItem>& rows, const std::string& help) {
     std::string body;
     for (const PresentItem& item : rows) {
+        // Ordinary navigation and actions use the same 54 px row as Games and Tools.
+        if (item.role == PresentRole::Nav || item.role == PresentRole::Option) {
+            std::string cls = "row";
+            if (item.unavailable)
+                cls += " unavailable";
+            if (item.selected && !item.unavailable)
+                cls += " selected";
+            body += "<div class=\"" + cls + "\">" + rml_text(item.title) + "</div>";
+            continue;
+        }
         std::string value = item.detail;
         if (item.role == PresentRole::Choice)
             value = item.pending ? "< " + item.detail + " · unsaved >" : "< " + item.detail + " >";
-        else if (item.role == PresentRole::Option)
-            value = ">";
         std::string cls = "value-row";
         if (item.selected)
             cls += " selected";

@@ -450,23 +450,31 @@ std::string ScrapePanel::markup() const {
         item.selected = static_cast<int>(rows.size()) == row_;
         rows.push_back(item);
     };
+    auto nav = [&](const std::string& title, bool unavailable) {
+        PresentItem item;
+        item.title = title;
+        item.role = PresentRole::Nav;
+        item.unavailable = unavailable;
+        item.selected = static_cast<int>(rows.size()) == row_;
+        rows.push_back(item);
+    };
     if (step_ == Step::Root) {
         const char* queue = !settled_ ? "Reading" : !ready_ ? "Unavailable" : running_ ? "Running" : "Idle";
         add("Queue", queue, !ready_);
-        add("Scrape", "Choose library", false);
-        add("Stop", running_ ? "Confirm first" : "Not running", !running_);
-        add("Restore", "Recover a saved queue", false);
-        add("Settings", "Account and artwork status", false);
-        add("Fallback", "Standalone", false);
+        nav("Scrape", false);
+        nav("Stop", !running_);
+        nav("Restore", false);
+        nav("Settings", false);
+        nav("Fallback", false);
         if (ready_) {
             add("Total", std::to_string(total_), false);
             add("Skipped", std::to_string(skipped_), false);
         }
     } else if (step_ == Step::StopAsk) {
-        add("Stop queue", "Confirm publishes a stop request", false);
-        add("Cancel", "Back returns without stopping", false);
+        nav("Stop queue", false);
+        nav("Cancel", false);
     } else if (step_ == Step::ReplaceAsk) {
-        add("Replace queue", "Unfinished work will be replaced", false);
+        nav("Replace queue", false);
     } else if (step_ == Step::Review) {
         add("Library", prepared_library_, false);
         const auto slash = prepared_console_.find_last_of('/');
@@ -508,6 +516,8 @@ std::string ScrapePanel::markup() const {
     std::string help = message_;
     if (step_ == Step::StopAsk)
         help = "Confirm requests a stop. This does not claim the queue has stopped.";
+    else if (step_ == Step::ReplaceAsk)
+        help = "Replace queue discards unfinished work.";
     else if (stop_requested_ && running_)
         help = "Stop requested. The queue is still running.";
     else if (step_ == Step::Root && message_.empty() && row_ == 3)

@@ -7,7 +7,7 @@ namespace zlyme {
 
 // One native presentation. C++ chooses the item and its stable action id.
 // The renderer does not read a label to decide what Confirm does.
-enum class PresentRole { Option, Choice, Status, Notice };
+enum class PresentRole { Nav, Option, Choice, Status, Notice };
 
 struct PresentItem {
     std::string title;

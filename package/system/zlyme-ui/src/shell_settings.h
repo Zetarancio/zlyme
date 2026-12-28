@@ -19,7 +19,7 @@ enum class SettingsActionKind {
     BluetoothDisconnect, AudioSetSink, SystemSetTimezone,
     ProxyEnable, ProxyDisable, ProxyProtocol, ProxySetHost, ProxySetPort, ProxyTest,
     SshSet, SshClear, SambaSet,
-    SystemSetFlag, UpdateCancel, GamesSetFlag, RaSetFlag, RaSetUser, RaSetPassword
+    SystemSetFlag, ConfigBackup, UpdateCancel, GamesSetFlag, RaSetFlag, RaSetUser, RaSetPassword
 };
 
 struct SettingsAction {
@@ -32,7 +32,7 @@ struct SettingsAction {
     std::string secret{};
 };
 
-enum class SettingsForm { Status, Submenu, Command, Value };
+enum class SettingsForm { Status, Submenu, Command, Value, Nav };
 
 struct SettingsRow {
     std::string title;

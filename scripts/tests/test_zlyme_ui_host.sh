@@ -255,6 +255,7 @@ run_script() {
 		ZLYME_UI_LAUNCH_TOKEN_FILE="$work/token" \
 		ZLYME_UI_CLOCK="${ZLYME_UI_CLOCK:-}" \
 		ZLYME_UI_STATUS_INTERVAL_MS="${ZLYME_UI_STATUS_INTERVAL_MS:-}" \
+		ZLYME_UI_BACKUP_TIMEOUT_MS="${ZLYME_UI_BACKUP_TIMEOUT_MS:-}" \
 		ZLYME_LAUNCH_FILE="$work/next" \
 		CARD="$card" GEN="$gen" VOL="$vol" LIBS="$libs" RUNTIME="$runtime" \
 		timeout --foreground 40 "$@" >"$work/$name.out" 2>"$work/$name.err" && rc=0 || rc=$?
@@ -2009,7 +2010,7 @@ near("brightness", quick["q-slider-1"], (72, 68, 560, 52))
 near("radios", quick["q-row-0"], (72, 128, 560, 100))
 near("services", quick["q-row-1"], (72, 236, 560, 100))
 near("power", quick["q-row-2"], (72, 344, 560, 100))
-near("settings-row", settings["value-row-0"], (72, 50, 560, 54))
+near("settings-row", settings["row-0"], (72, 50, 560, 54))
 tiles = [quick["q-tile-0"], quick["q-tile-1"]]
 if abs(tiles[0][2] - tiles[1][2]) > 1:
     raise SystemExit("radio tiles differ %s" % (tiles,))
@@ -5348,9 +5349,18 @@ printf '%s\n' 1 > "$work/set-gen"
 printf '%s\t%s\n' "$work/set-card" uuid-set > "$work/set-vol"
 cat > "$work/zlyme-ctl" << 'EOF'
 #!/bin/sh
+cfg_write() {
+	[ -n "${ZLYME_CFG:-}" ] || return 0
+	mkdir -p "$ZLYME_CFG/zlyme"
+	printf '%s\n' "$2" > "$ZLYME_CFG/zlyme/$1"
+}
 if [ "$1" = get ]; then
 	if [ -f "$0.fail-$2" ]; then
 		exit 1
+	fi
+	if [ -f "$0.lie-$2" ]; then
+		cat "$0.lie-$2"
+		exit 0
 	fi
 	if [ -f "$0.$2" ]; then
 		cat "$0.$2"
@@ -5365,10 +5375,36 @@ if [ "$1" = set ]; then
 		exit 1
 	fi
 	printf '%s\n' "$3" > "$0.$2"
+	cfg_write "$2" "$3"
 	exit 0
 fi
-if [ "$1" = apply-led ] || [ "$1" = apply-zram ] || [ "$1" = apply-logs ]; then
+if [ "$1" = apply-led ] || [ "$1" = apply-zram ]; then
 	if [ -f "$0.fail-$1" ]; then
+		exit 1
+	fi
+	exit 0
+fi
+if [ "$1" = apply-logs ]; then
+	printf '%s\n' started > "$0.apply-logs.started"
+	if [ -f "$0.hang-apply-logs" ]; then
+		sleep 4
+	fi
+	printf '%s\n' done > "$0.apply-logs.done"
+	if [ -f "$0.fail-apply-logs" ]; then
+		exit 1
+	fi
+	exit 0
+fi
+if [ "$1" = apply-overlays ]; then
+	printf '%s\n' apply-overlays >> "$0.overlays"
+	printf '%s\n' started > "$0.apply-overlays.started"
+	if [ -f "$0.hang-apply-overlays" ]; then
+		sleep 16
+	elif [ -f "$0.hang-apply-overlays-short" ]; then
+		sleep 3
+	fi
+	printf '%s\n' done > "$0.apply-overlays.done"
+	if [ -f "$0.fail-apply-overlays" ]; then
 		exit 1
 	fi
 	exit 0
@@ -5379,6 +5415,17 @@ printf '%s\n' off > "$work/zlyme-ctl.hdmi"
 printf '%s\n' battery > "$work/zlyme-ctl.led"
 printf '%s\n' off > "$work/zlyme-ctl.zram"
 printf '%s\n' off > "$work/zlyme-ctl.logs"
+printf '%s\n' libmali > "$work/zlyme-ctl.gpu"
+printf '%s\n' off > "$work/zlyme-ctl.undervolt"
+printf '%s\n' on > "$work/zlyme-ctl.otg"
+printf '%s\n' on > "$work/zlyme-ctl.sd2"
+cat > "$work/zlyme-bootcfg" << EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> "$work/zlyme-bootcfg.calls"
+exit 0
+EOF
+chmod 0755 "$work/zlyme-bootcfg"
+: > "$work/zlyme-bootcfg.calls"
 cat > "$work/zlyme-wifi" << 'EOF'
 #!/bin/sh
 case "$1" in
@@ -5427,6 +5474,7 @@ key confirm
 wait settings-result=verified
 wait settings-draft=0
 key confirm
+wait settings-result=verified
 wait settings-draft=0
 key right
 wait settings-draft=1
@@ -5501,11 +5549,535 @@ EOF
 run_script settings-draft "$work/set-card" "$work/set-libs" "$work/set-gen" "$work/set-vol" "$work/settings-draft.txt" key
 [ "$(grep -c '^hdmi=' "$work/zlyme-ctl.writes")" -eq 1 ] || fail "unchanged HDMI Confirm wrote again"
 grep -qx on "$work/zlyme-ctl.hdmi" || fail "HDMI draft was not committed"
+[ "$(grep -c '^apply-overlays$' "$work/zlyme-ctl.overlays")" -eq 2 ] || fail "HDMI save and unchanged retry did not prepare overlays"
+[ ! -s "$work/zlyme-bootcfg.calls" ] || fail "Settings entry captured an unused boot snapshot"
 [ ! -f "$work/zlyme-wifi.writes" ] || [ "$(wc -l < "$work/zlyme-wifi.writes")" -eq 1 ] || fail "country Confirm wrote more than the changed code"
 grep -qx US "$work/zlyme-wifi.code" || fail "saved FR country was not preserved until a listed code was chosen"
 [ -s "$visual_dir/settings-hdmi-saved.png" ] || fail "HDMI saved screenshot missing"
 [ -s "$visual_dir/settings-hdmi-draft.png" ] || fail "HDMI draft screenshot missing"
 [ -s "$visual_dir/settings-country-fr.png" ] || fail "saved FR country screenshot missing"
+
+printf '%s\n' libmali > "$work/zlyme-ctl.gpu"
+printf '%s\n' off > "$work/zlyme-ctl.undervolt"
+printf '%s\n' on > "$work/zlyme-ctl.otg"
+printf '%s\n' on > "$work/zlyme-ctl.sd2"
+cat > "$work/zlyme-config-backup" << 'EOF'
+#!/bin/sh
+case "$1" in
+status)
+	if [ -f "$0.present" ]; then
+		printf 'backup=present\n'
+	else
+		printf 'backup=absent\n'
+	fi
+	printf 'restore=absent\n'
+	;;
+backup)
+	if [ -f "$0.fail" ]; then
+		exit 1
+	fi
+	if [ -f "$0.hang" ]; then
+		sleep 8
+		exit 1
+	fi
+	printf 'backup=staged\n' > "$0.present"
+	printf 'backup=staged\n'
+	printf 'scope=/storage/.config\n'
+	printf 'credentials=included\n'
+	;;
+*) exit 1 ;;
+esac
+EOF
+chmod 0755 "$work/zlyme-config-backup"
+mkdir -p "$work/themes"
+cp -R "$ROOT/package/system/zlyme-ui/theme/fixtures/harbor" "$work/themes/harbor"
+cat > "$work/settings-parity.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key right
+wait screen=tools focus=content
+shot $visual_dir/tools.png
+key left
+key down
+key right
+wait screen=settings focus=content
+key confirm
+wait settings=Network
+shot $visual_dir/settings-network.png
+key back
+key down
+wait screen=settings row=1
+key confirm
+wait settings=Games
+shot $visual_dir/settings-games.png
+key back
+key down
+key down
+key confirm
+wait screen=settings-page settings=System
+shot $visual_dir/settings-system.png
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key confirm
+wait settings-result=verified
+shot $visual_dir/settings-backup.png
+key down
+key confirm
+wait settings=Advanced
+wait settings-result=read
+shot $visual_dir/settings-advanced.png
+key right
+key confirm
+wait settings-result=verified
+key back
+wait settings=System
+key back
+wait screen=settings row=3
+key up
+key confirm
+wait screen=appearance
+key right
+key confirm
+wait theme=harbor
+key back
+wait screen=settings row=2
+shot $visual_dir/settings-harbor.png
+quit
+EOF
+run_script settings-parity "$work/set-card" "$work/set-libs" "$work/set-gen" "$work/set-vol" "$work/settings-parity.txt" key
+[ -f "$work/zlyme-config-backup.present" ] || fail "Backup now did not write the archive fixture"
+grep -qx panfrost "$work/zlyme-ctl.gpu" || fail "Advanced GPU save was not recorded"
+[ "$(grep -c '^apply-overlays$' "$work/zlyme-ctl.overlays")" -eq 2 ] || fail "GPU save prepared overlays"
+[ ! -s "$work/zlyme-bootcfg.calls" ] || fail "Settings entry captured an unused boot snapshot"
+
+# Overlay flags prepare FDTOVERLAYS. A failed prepare is partial. GPU does not.
+printf '%s\n' off > "$work/zlyme-ctl.undervolt"
+: > "$work/zlyme-ctl.fail-apply-overlays"
+cat > "$work/settings-overlay.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key down
+key right
+wait screen=settings focus=content
+key down
+key down
+key down
+key confirm
+wait settings=System
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key confirm
+wait settings=Advanced
+wait settings-result=read
+key down
+key right
+key confirm
+wait settings-result=partial
+shot $visual_dir/settings-overlay-partial.png
+key back
+wait settings=System
+key back
+wait screen=settings row=3
+quit
+EOF
+run_script settings-overlay "$work/set-card" "$work/set-libs" "$work/set-gen" "$work/set-vol" "$work/settings-overlay.txt" key
+grep -qx l1 "$work/zlyme-ctl.undervolt" || fail "undervolt preference was not saved after overlay failure"
+[ -s "$visual_dir/settings-overlay-partial.png" ] || fail "overlay failure screenshot missing"
+rm -f "$work/zlyme-ctl.fail-apply-overlays"
+
+# Failed preference write or readback must not prepare overlays.
+printf '%s\n' off > "$work/zlyme-ctl.hdmi"
+: > "$work/zlyme-ctl.overlays"
+: > "$work/zlyme-ctl.writes"
+: > "$work/zlyme-ctl.fail-set-hdmi"
+cat > "$work/settings-save-fail.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key down
+key right
+wait screen=settings focus=content
+key down
+key down
+key down
+key confirm
+wait settings=System
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key right
+key confirm
+wait settings-result=failed
+key back
+wait screen=settings row=3
+quit
+EOF
+run_script settings-save-fail "$work/set-card" "$work/set-libs" "$work/set-gen" "$work/set-vol" "$work/settings-save-fail.txt" key
+[ ! -s "$work/zlyme-ctl.overlays" ] || fail "failed preference write prepared overlays"
+rm -f "$work/zlyme-ctl.fail-set-hdmi"
+printf '%s\n' off > "$work/zlyme-ctl.hdmi"
+printf '%s\n' off > "$work/zlyme-ctl.lie-hdmi"
+: > "$work/zlyme-ctl.overlays"
+: > "$work/zlyme-ctl.writes"
+run_script settings-readback-fail "$work/set-card" "$work/set-libs" "$work/set-gen" "$work/set-vol" "$work/settings-save-fail.txt" key
+[ ! -s "$work/zlyme-ctl.overlays" ] || fail "failed saved-value readback prepared overlays"
+rm -f "$work/zlyme-ctl.lie-hdmi"
+
+# A saved overlay flag can retry preparation without rewriting the preference.
+printf '%s\n' off > "$work/zlyme-ctl.undervolt"
+: > "$work/zlyme-ctl.overlays"
+: > "$work/zlyme-ctl.writes"
+: > "$work/zlyme-ctl.fail-apply-overlays"
+cat > "$work/settings-overlay-retry.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key down
+key right
+wait screen=settings focus=content
+key down
+key down
+key down
+key confirm
+wait settings=System
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key confirm
+wait settings=Advanced
+wait settings-result=read
+key down
+key right
+key confirm
+wait settings-result=partial
+shell rm -f "$work/zlyme-ctl.fail-apply-overlays"
+key confirm
+wait settings-result=verified
+key back
+wait settings=System
+key back
+wait screen=settings row=3
+quit
+EOF
+run_script settings-overlay-retry "$work/set-card" "$work/set-libs" "$work/set-gen" "$work/set-vol" "$work/settings-overlay-retry.txt" key
+grep -qx l1 "$work/zlyme-ctl.undervolt" || fail "overlay retry lost the saved undervolt preference"
+[ "$(grep -c '^undervolt=' "$work/zlyme-ctl.writes")" -eq 1 ] || fail "overlay retry rewrote the saved preference"
+[ "$(grep -c '^apply-overlays$' "$work/zlyme-ctl.overlays")" -eq 2 ] || fail "overlay retry did not prepare overlays again"
+
+# An accepted overlay apply waits past the old 15 s frontend deadline.
+# Leaving Settings does not kill that write. A second Confirm is ignored
+# while the worker is still pending. Host _exit is not production shutdown.
+printf '%s\n' off > "$work/zlyme-ctl.undervolt"
+: > "$work/zlyme-ctl.overlays"
+: > "$work/zlyme-ctl.writes"
+rm -f "$work/zlyme-ctl.apply-overlays.started" "$work/zlyme-ctl.apply-overlays.done"
+: > "$work/zlyme-ctl.hang-apply-overlays"
+cat > "$work/settings-overlay-wait.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key down
+key right
+wait screen=settings focus=content
+key down
+key down
+key down
+key confirm
+wait settings=System
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key confirm
+wait settings=Advanced
+wait settings-result=read
+key down
+key right
+key confirm
+shell sh -c 'i=0; while [ ! -f "\$1.apply-overlays.started" ] && [ "\$i" -lt 40 ]; do sleep 0.05; i=\$((i+1)); done; test -f "\$1.apply-overlays.started" && test ! -f "\$1.apply-overlays.done"' sh "$work/zlyme-ctl"
+key confirm
+shell test ! -f "$work/zlyme-ctl.apply-overlays.done"
+wait settings-result=verified
+shell test -f "$work/zlyme-ctl.apply-overlays.done"
+key back
+wait settings=System
+key back
+wait screen=settings row=3
+quit
+EOF
+run_script settings-overlay-wait "$work/set-card" "$work/set-libs" "$work/set-gen" "$work/set-vol" "$work/settings-overlay-wait.txt" key
+grep -qx l1 "$work/zlyme-ctl.undervolt" || fail "slow overlay apply lost the saved undervolt preference"
+[ "$(grep -c '^apply-overlays$' "$work/zlyme-ctl.overlays")" -eq 1 ] || fail "a pending overlay apply started a second preparation"
+[ -f "$work/zlyme-ctl.apply-overlays.done" ] || fail "accepted overlay apply did not wait for completion"
+rm -f "$work/zlyme-ctl.hang-apply-overlays"
+
+printf '%s\n' off > "$work/zlyme-ctl.undervolt"
+: > "$work/zlyme-ctl.overlays"
+: > "$work/zlyme-ctl.writes"
+rm -f "$work/zlyme-ctl.apply-overlays.started" "$work/zlyme-ctl.apply-overlays.done"
+: > "$work/zlyme-ctl.hang-apply-overlays-short"
+cat > "$work/settings-overlay-leave.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key down
+key right
+wait screen=settings focus=content
+key down
+key down
+key down
+key confirm
+wait settings=System
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key confirm
+wait settings=Advanced
+wait settings-result=read
+key down
+key right
+key confirm
+shell sh -c 'i=0; while [ ! -f "\$1.apply-overlays.started" ] && [ "\$i" -lt 40 ]; do sleep 0.05; i=\$((i+1)); done; test -f "\$1.apply-overlays.started" && test ! -f "\$1.apply-overlays.done"' sh "$work/zlyme-ctl"
+key back
+key back
+key back
+key back
+wait screen=library
+shell test -f "$work/zlyme-ctl.apply-overlays.started"
+shell test ! -f "$work/zlyme-ctl.apply-overlays.done"
+shell sh -c 'i=0; while [ ! -f "\$1.apply-overlays.done" ] && [ "\$i" -lt 80 ]; do sleep 0.25; i=\$((i+1)); done; test -f "\$1.apply-overlays.done"' sh "$work/zlyme-ctl"
+key left
+key down
+key down
+key right
+wait screen=settings focus=content
+key confirm
+wait settings=System
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key confirm
+wait settings=Advanced
+wait settings-result=read
+quit
+EOF
+run_script settings-overlay-leave "$work/set-card" "$work/set-libs" "$work/set-gen" "$work/set-vol" "$work/settings-overlay-leave.txt" key
+grep -qx l1 "$work/zlyme-ctl.undervolt" || fail "leaving Settings lost the saved undervolt preference"
+[ "$(grep -c '^apply-overlays$' "$work/zlyme-ctl.overlays")" -eq 1 ] || fail "leaving Settings started or killed the overlay apply"
+[ -f "$work/zlyme-ctl.apply-overlays.done" ] || fail "leaving Settings killed the accepted overlay apply"
+rm -f "$work/zlyme-ctl.hang-apply-overlays-short"
+
+# Accepted apply-logs also waits for the boot writer.
+printf '%s\n' off > "$work/zlyme-ctl.logs"
+rm -f "$work/zlyme-ctl.apply-logs.started" "$work/zlyme-ctl.apply-logs.done"
+: > "$work/zlyme-ctl.hang-apply-logs"
+cat > "$work/settings-logs-wait.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key down
+key right
+wait screen=settings focus=content
+key down
+key down
+key down
+key confirm
+wait settings=System
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key confirm
+wait settings=Advanced
+wait settings-result=read
+key down
+key down
+key down
+key down
+key down
+key right
+key confirm
+shell sh -c 'i=0; while [ ! -f "\$1.apply-logs.started" ] && [ "\$i" -lt 40 ]; do sleep 0.05; i=\$((i+1)); done; test -f "\$1.apply-logs.started" && test ! -f "\$1.apply-logs.done"' sh "$work/zlyme-ctl"
+wait settings-result=verified
+shell test -f "$work/zlyme-ctl.apply-logs.done"
+key back
+wait settings=System
+key back
+wait screen=settings row=3
+quit
+EOF
+run_script settings-logs-wait "$work/set-card" "$work/set-libs" "$work/set-gen" "$work/set-vol" "$work/settings-logs-wait.txt" key
+grep -qx on "$work/zlyme-ctl.logs" || fail "slow apply-logs lost the saved logs preference"
+[ -f "$work/zlyme-ctl.apply-logs.done" ] || fail "accepted apply-logs did not wait for completion"
+rm -f "$work/zlyme-ctl.hang-apply-logs"
+printf '%s\n' off > "$work/zlyme-ctl.logs"
+
+# Backup now must finish this operation. A pre-existing archive is not success.
+touch "$work/zlyme-config-backup.present"
+touch "$work/zlyme-config-backup.fail"
+cat > "$work/settings-backup-fail.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key down
+key right
+wait screen=settings focus=content
+key down
+key down
+key down
+key confirm
+wait settings=System
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key confirm
+wait settings-result=failed
+shot $visual_dir/settings-backup-failed.png
+quit
+EOF
+run_script settings-backup-fail "$work/set-card" "$work/set-libs" "$work/set-gen" "$work/set-vol" "$work/settings-backup-fail.txt" key
+[ -f "$work/zlyme-config-backup.present" ] || fail "failed replacement removed the existing backup fixture"
+[ -s "$visual_dir/settings-backup-failed.png" ] || fail "failed backup screenshot missing"
+rm -f "$work/zlyme-config-backup.fail"
+
+mv "$work/zlyme-config-backup" "$work/zlyme-config-backup.saved"
+cat > "$work/settings-backup-missing.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key down
+key right
+wait screen=settings focus=content
+key down
+key down
+key down
+key confirm
+wait settings=System
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key confirm
+wait settings-result=failed
+quit
+EOF
+run_script settings-backup-missing "$work/set-card" "$work/set-libs" "$work/set-gen" "$work/set-vol" "$work/settings-backup-missing.txt" key
+mv "$work/zlyme-config-backup.saved" "$work/zlyme-config-backup"
+
+touch "$work/zlyme-config-backup.hang"
+ZLYME_UI_BACKUP_TIMEOUT_MS=800 \
+	run_script settings-backup-timeout "$work/set-card" "$work/set-libs" "$work/set-gen" "$work/set-vol" "$work/settings-backup-missing.txt" key
+rm -f "$work/zlyme-config-backup.hang"
+[ -s "$visual_dir/tools.png" ] || fail "Tools screenshot missing"
+[ -s "$visual_dir/settings-network.png" ] || fail "Network screenshot missing"
+[ -s "$visual_dir/settings-games.png" ] || fail "Games Settings screenshot missing"
+[ -s "$visual_dir/settings-system.png" ] || fail "System screenshot missing"
+[ -s "$visual_dir/settings-advanced.png" ] || fail "Advanced screenshot missing"
+[ -s "$visual_dir/settings-harbor.png" ] || fail "Harbor Settings screenshot missing"
+rm -f "$work/appearance.tsv"
 
 cat > "$work/zlyme-gamepad-cal" << 'EOF'
 #!/bin/sh
@@ -5764,6 +6336,52 @@ quit
 EOF
 run_script scrape-native "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/scrape.txt" key
 [ -s "$visual_dir/tools-zcrapegoat.png" ] || fail "native ZcrapeGoat screenshot missing"
+
+cat > "$work/zcrapegoat" << 'EOF'
+#!/bin/sh
+case "$1" in
+--queue-status)
+	printf '%s\n' 'state=ok' 'owner=idle' 'running=0' 'total=2' 'done=0' 'failed=0' 'pending=1' 'skipped=1' 'identity=abc'
+	exit 0 ;;
+--libraries)
+	printf '%s\n' '/tmp/zlyme-lib	uuid-lib'
+	exit 0 ;;
+--consoles)
+	printf '%s\n' 'GB	/tmp/zlyme-lib/Roms/GB'
+	exit 0 ;;
+esac
+exit 1
+EOF
+chmod 0755 "$work/zcrapegoat"
+cat > "$work/scrape-replace.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key right
+wait screen=tools
+key down
+key down
+key down
+key down
+key confirm
+wait screen=scrape scrape=idle
+key down
+key confirm
+wait screen=scrape scrape=libraries
+key confirm
+wait screen=scrape scrape=consoles
+key confirm
+wait screen=scrape scrape=mode
+key confirm
+wait screen=scrape scrape=replace
+markup $work/scrape-replace.rml
+key back
+wait screen=scrape scrape=idle
+quit
+EOF
+run_script scrape-replace "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/scrape-replace.txt" key
+grep -F 'Replace queue discards unfinished work.' "$work/scrape-replace.rml" >/dev/null ||
+	fail "replace-queue confirmation did not warn that unfinished work will be replaced"
 
 correction_batch
 feature_batch
