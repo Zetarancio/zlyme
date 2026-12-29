@@ -27,8 +27,15 @@ printf '%s\n' "$out" | grep -qx 'cheevos_hardcore_mode_enable = "true"' || fail 
 printf '%s\n' "$out" | grep -qx 'cheevos_verbose_enable = "false"' || fail "notifications stayed on"
 printf '%s\n' "$out" | grep -qx 'notification_show_save_state = "true"' || fail "save notice was dropped"
 printf '%s\n' "$out" | grep -qx 'notification_show_screenshot_duration = "2"' || fail "screenshot duration was not 2"
+printf '%s\n' "$out" | grep -qx 'cheevos_challenge_indicators = "true"' || fail "missing challenge key defaulted off"
+printf '%s\n' "$out" | grep -qx 'cheevos_visibility_progress_tracker = "true"' || fail "progress tracker stayed off"
 printf '%s\n' "$out" | grep -q 'cheevos_password = "secret-value"' || fail "the account password was not passed to RetroArch"
 printf '%s\n' "$out" | grep -q 'cheevos_token = "token-value"' || fail "the account token was not passed to RetroArch"
+
+printf '%s\n' 'raEnable=1' 'raChallengeIndicators=0' 'raProgressNotificationDuration=0' > "$work/off"
+out=$(MINUI_SETTINGS=$work/off sh "$policy")
+printf '%s\n' "$out" | grep -qx 'cheevos_challenge_indicators = "false"' || fail "challenge indicators stayed on"
+printf '%s\n' "$out" | grep -qx 'cheevos_visibility_progress_tracker = "false"' || fail "progress duration 0 stayed on"
 
 cat > "$work/bad-policy" << 'EOF'
 #!/bin/sh

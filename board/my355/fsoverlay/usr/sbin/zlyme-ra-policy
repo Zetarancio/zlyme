@@ -35,6 +35,7 @@ ra_hardcore=0
 ra_notify=1
 ra_notify_dur=3
 ra_progress_dur=1
+ra_challenge=1
 notify_save=1
 notify_load=1
 notify_shot=1
@@ -51,6 +52,7 @@ if [ -f "$MINUI_SETTINGS" ]; then
 			raShowNotifications=*) ra_notify=${line#*=} ;;
 			raNotificationDuration=*) ra_notify_dur=${line#*=} ;;
 			raProgressNotificationDuration=*) ra_progress_dur=${line#*=} ;;
+			raChallengeIndicators=*) ra_challenge=${line#*=} ;;
 			notifyManualSave=*) notify_save=${line#*=} ;;
 			notifyLoad=*) notify_load=${line#*=} ;;
 			notifyScreenshot=*) notify_shot=${line#*=} ;;
@@ -93,6 +95,7 @@ printf '%s\n' "cheevos_verbose_enable = \"$(ra_bool "$ra_notify")\""
 printf '%s\n' "cheevos_visibility_unlock = \"$(ra_bool "$ra_notify")\""
 printf '%s\n' "cheevos_visibility_mastery = \"$(ra_bool "$ra_notify")\""
 printf '%s\n' "cheevos_visibility_progress_tracker = \"$progress\""
+printf '%s\n' "cheevos_challenge_indicators = \"$(ra_bool "$ra_challenge")\""
 printf '%s\n' "cheevos_badges_enable = \"$(ra_bool "$ra_enable")\""
 printf '%s\n' "cheevos_richpresence_enable = \"$(ra_bool "$ra_enable")\""
 printf '%s\n' "cheevos_start_active = \"$(ra_bool "$ra_enable")\""
