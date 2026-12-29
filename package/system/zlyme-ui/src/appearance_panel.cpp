@@ -59,6 +59,13 @@ std::string bump_channel(std::string color, int channel, int direction) {
     return color;
 }
 
+bool same_appearance(const ShellAppearance& a, const ShellAppearance& b) {
+    return a.theme_id == b.theme_id && a.font == b.font && a.weight == b.weight &&
+           a.palette == b.palette && a.show_recents == b.show_recents &&
+           a.folder_backgrounds == b.folder_backgrounds && a.prompts == b.prompts &&
+           a.custom_colors == b.custom_colors;
+}
+
 const char* palette_label(AppearancePalette palette) {
     switch (palette) {
     case AppearancePalette::Zlyme: return "Zlyme";
@@ -72,7 +79,7 @@ const char* palette_label(AppearancePalette palette) {
 } // namespace
 
 bool AppearancePanel::input(Action action, const std::function<void()>& wake) {
-    const int last = draft_.palette == AppearancePalette::Custom ? 13 : 6;
+    const int last = draft_.palette == AppearancePalette::Custom ? 14 : 7;
     if (action == Action::Up || action == Action::Down) {
         row_ = std::clamp(row_ + (action == Action::Up ? -1 : 1), 0, last);
         return true;
@@ -80,11 +87,9 @@ bool AppearancePanel::input(Action action, const std::function<void()>& wake) {
     if (action == Action::Back) {
         if (thread_.joinable())
             return true;
-        if (draft_.theme_id != active_.theme_id || draft_.font != active_.font || draft_.weight != active_.weight ||
-            draft_.palette != active_.palette || draft_.show_recents != active_.show_recents ||
-            draft_.folder_backgrounds != active_.folder_backgrounds || draft_.prompts != active_.prompts ||
-            draft_.custom_colors != active_.custom_colors) {
+        if (!same_appearance(draft_, active_)) {
             draft_ = active_;
+            row_ = std::min(row_, active_.palette == AppearancePalette::Custom ? 14 : 7);
             message_ = "Unsaved change discarded";
             return true;
         }
@@ -95,10 +100,15 @@ bool AppearancePanel::input(Action action, const std::function<void()>& wake) {
     if (thread_.joinable())
         return true;
     if (action == Action::Confirm) {
-        if (draft_.theme_id == active_.theme_id && draft_.font == active_.font && draft_.weight == active_.weight &&
-            draft_.palette == active_.palette && draft_.show_recents == active_.show_recents &&
-            draft_.folder_backgrounds == active_.folder_backgrounds && draft_.prompts == active_.prompts &&
-            draft_.custom_colors == active_.custom_colors) {
+        if (row_ == last) {
+            draft_ = ShellAppearance{};
+            row_ = 0;
+            channel_ = 0;
+            message_ = same_appearance(draft_, active_) ? "Appearance already at defaults" :
+                "Defaults staged. Confirm saves. Back restores.";
+            return true;
+        }
+        if (same_appearance(draft_, active_)) {
             if (draft_.palette == AppearancePalette::Custom && row_ >= 7 && row_ <= 13)
                 channel_ = (channel_ + 1) % 3;
             return true;
@@ -218,11 +228,7 @@ std::string AppearancePanel::markup() const {
     const char* prompts[] = {"Text", "ABXY", "Cardinals", "Shapes"};
     const char* channels[] = {"R", "G", "B"};
     std::vector<PresentItem> rows;
-    const bool dirty = draft_.theme_id != active_.theme_id || draft_.font != active_.font ||
-                       draft_.weight != active_.weight || draft_.palette != active_.palette ||
-                       draft_.show_recents != active_.show_recents ||
-                       draft_.folder_backgrounds != active_.folder_backgrounds || draft_.prompts != active_.prompts ||
-                       draft_.custom_colors != active_.custom_colors;
+    const bool dirty = !same_appearance(draft_, active_);
     auto add_choice = [&](const char* title, const std::string& value) {
         PresentItem item;
         item.title = title;
@@ -252,6 +258,12 @@ std::string AppearancePanel::markup() const {
             add_choice(names[i], color + " · " + channels[channel_]);
         }
     }
+    PresentItem reset;
+    reset.title = "Reset to defaults";
+    reset.detail = "Stage Appearance defaults";
+    reset.role = PresentRole::Choice;
+    reset.selected = static_cast<int>(rows.size()) == row_;
+    rows.push_back(std::move(reset));
     const int first = std::max(0, row_ - 5);
     std::vector<PresentItem> visible;
     for (int i = first; i < first + 6 && i < static_cast<int>(rows.size()); ++i)
