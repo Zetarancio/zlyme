@@ -206,6 +206,7 @@ class NativePreviewTests(unittest.TestCase):
 
     def tearDown(self):
         os.environ.pop("ZLYME_UPDATE_SELECTION", None)
+        os.environ.pop("ZLYME_RELEASE_TEST", None)
 
     def test_records_are_bounded_and_not_a_queue(self):
         out = self.gh.native_preview_records(self.rel, self.tar, self.sidecar, {},
@@ -226,6 +227,7 @@ class NativePreviewTests(unittest.TestCase):
     def test_native_check_private_workspace(self):
         old_stage = self.gh.STAGEDIR
         selection = tempfile.mkdtemp()
+        os.environ["ZLYME_RELEASE_TEST"] = "1"
         os.environ["ZLYME_UPDATE_SELECTION"] = os.path.join(selection, "selection")
         paths = []
 
@@ -492,6 +494,7 @@ class NativeDownloadTests(unittest.TestCase):
         self.work = tempfile.mkdtemp()
         self.stage = os.path.join(self.work, "stage")
         os.makedirs(self.stage)
+        os.environ["ZLYME_RELEASE_TEST"] = "1"
         os.environ["ZLYME_UPDATE_SELECTION"] = os.path.join(self.work, "selection")
         os.environ["ZLYME_UPDATE_PROGRESS"] = os.path.join(self.work, "progress")
         os.environ["ZLYME_UPDATE_STAGE"] = self.stage
@@ -538,7 +541,8 @@ class NativeDownloadTests(unittest.TestCase):
     def tearDown(self):
         for key in ("ZLYME_UPDATE_SELECTION", "ZLYME_UPDATE_PROGRESS", "ZLYME_UPDATE_STAGE",
                     "ZLYME_INSTALLED_VERSION", "ZLYME_INSTALLED_ROOT", "ZLYME_BATTERY_CAPACITY",
-                    "ZLYME_POWER_ROOT", "ZLYME_UPDATE_BIN", "ZLYME_UPDATE_ALLOW_DEV"):
+                    "ZLYME_POWER_ROOT", "ZLYME_UPDATE_BIN", "ZLYME_UPDATE_ALLOW_DEV",
+                    "ZLYME_RELEASE_TEST", "ZLYME_COEXIST_MARKER"):
             os.environ.pop(key, None)
 
     def write_selection(self, **overrides):
@@ -650,6 +654,21 @@ class NativeDownloadTests(unittest.TestCase):
         os.makedirs(online)
         with open(os.path.join(online, "online"), "w", encoding="utf-8") as handle:
             handle.write("1\n")
+        with mock.patch.object(self.gh, "curl_download", side_effect=self.fake_download):
+            records = self.gh.native_download("releases")
+        self.assertIn("QUEUED=yes", records)
+
+    def test_sysfs_class_symlink_counts_as_charging(self):
+        with open(os.environ["ZLYME_BATTERY_CAPACITY"], "w", encoding="utf-8") as handle:
+            handle.write("10\n")
+        real = os.path.join(self.work, "devices", "ac")
+        os.makedirs(real)
+        with open(os.path.join(real, "online"), "w", encoding="utf-8") as handle:
+            handle.write("1\n")
+        os.symlink(real, os.path.join(os.environ["ZLYME_POWER_ROOT"], "ac"))
+        cap, charging = self.gh.battery_allows_download()
+        self.assertEqual(cap, 10)
+        self.assertTrue(charging)
         with mock.patch.object(self.gh, "curl_download", side_effect=self.fake_download):
             records = self.gh.native_download("releases")
         self.assertIn("QUEUED=yes", records)
@@ -797,6 +816,15 @@ class NativeDownloadTests(unittest.TestCase):
             self.assertNotIn("--insecure", cmd)
             self.assertIn("--fail", cmd)
             self.assertEqual(cmd[cmd.index("--proto") + 1], "=https")
+
+    def test_production_ignores_helper_override(self):
+        os.environ.pop("ZLYME_RELEASE_TEST", None)
+        os.environ["ZLYME_UPDATE_BIN"] = os.path.join(self.work, "evil-update")
+        with open(os.environ["ZLYME_UPDATE_BIN"], "w", encoding="utf-8") as handle:
+            handle.write("#!/bin/sh\nprintf 'pwned\\n'\n")
+        os.chmod(os.environ["ZLYME_UPDATE_BIN"], 0o755)
+        with self.assertRaises(ValueError):
+            self.gh.already_queued()
 
 
 def json_load(handle):

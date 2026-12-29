@@ -138,6 +138,7 @@ assert m.install_match("zlyme44.2 (2026-10-06)", "zlyme44.2", "", "zlyme44.2 (20
 assert m.install_match("zlyme44.2", "zlyme44.2", "", "zlyme44.1", "") == "different"
 for value in ("exact-root", "same-version", "different"):
     assert value != "reject"
+os.environ["ZLYME_RELEASE_TEST"] = "1"
 os.environ["ZLYME_INSTALLED_VERSION"] = "zlyme44.2 (2026-10-01)"
 os.environ["ZLYME_INSTALLED_ROOT"] = "c" * 64
 m.STAGEDIR = "$work"

@@ -291,8 +291,50 @@ def notes_status(rel):
     return "present"
 
 
+def _test_mode():
+    return os.environ.get("ZLYME_RELEASE_TEST") == "1"
+
+
+def _env_or(name, default):
+    if _test_mode():
+        return os.environ.get(name) or default
+    return default
+
+
+def _abs_path(path):
+    if not path or not os.path.isabs(path) or "\0" in path:
+        raise ValueError("update path is invalid")
+    return os.path.realpath(path)
+
+
+def _plain_abs(path):
+    if not path or not os.path.isabs(path) or "\0" in path:
+        raise ValueError("update path is invalid")
+    return os.path.normpath(path)
+
+
+def _confined_file(directory, name):
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,220}", name):
+        raise ValueError("release selection asset name is invalid")
+    root = _abs_path(directory)
+    path = os.path.realpath(os.path.join(root, name))
+    if os.path.dirname(path) != root:
+        raise ValueError("release selection asset name is invalid")
+    return path
+
+
+def _helper_path(env_name, default):
+    helper = _env_or(env_name, default)
+    if not os.path.isabs(helper):
+        raise ValueError("update helper is invalid")
+    real = os.path.realpath(helper)
+    if os.path.islink(helper) or not os.path.isfile(real) or not os.access(real, os.X_OK):
+        raise ValueError("update helper is invalid")
+    return real
+
+
 def installed_version_text():
-    override = os.environ.get("ZLYME_INSTALLED_VERSION")
+    override = _env_or("ZLYME_INSTALLED_VERSION", "")
     if override:
         return override
     try:
@@ -306,7 +348,7 @@ def installed_version_text():
 
 
 def installed_root_sha():
-    override = os.environ.get("ZLYME_INSTALLED_ROOT")
+    override = _env_or("ZLYME_INSTALLED_ROOT", "")
     if override:
         return override.strip().lower()
     if os.path.isfile("/boot/zlyme"):
@@ -474,15 +516,15 @@ def https_url_ok(url):
 
 
 def selection_path():
-    return os.environ.get("ZLYME_UPDATE_SELECTION") or "/run/zlyme/update-selection"
+    return _plain_abs(_env_or("ZLYME_UPDATE_SELECTION", "/run/zlyme/update-selection"))
 
 
 def progress_path():
-    return os.environ.get("ZLYME_UPDATE_PROGRESS") or "/run/zlyme/update-progress"
+    return _plain_abs(_env_or("ZLYME_UPDATE_PROGRESS", "/run/zlyme/update-progress"))
 
 
 def stage_dir():
-    return os.environ.get("ZLYME_UPDATE_STAGE") or STAGEDIR
+    return _abs_path(_env_or("ZLYME_UPDATE_STAGE", STAGEDIR))
 
 
 def development_restricted():
@@ -491,8 +533,9 @@ def development_restricted():
     version = installed_version_text()
     if "zlyme21-dev" in version:
         return True
-    marker = os.environ.get("ZLYME_COEXIST_MARKER") or "/usr/share/zlyme/coexist-dev"
+    marker = _env_or("ZLYME_COEXIST_MARKER", "/usr/share/zlyme/coexist-dev")
     try:
+        marker = _abs_path(marker)
         return os.path.isfile(marker) and not os.path.islink(marker)
     except OSError:
         return False
@@ -614,8 +657,9 @@ def native_selection_records():
 
 
 def battery_allows_download():
-    capfile = os.environ.get("ZLYME_BATTERY_CAPACITY") or "/sys/class/power_supply/battery/capacity"
-    proot = os.environ.get("ZLYME_POWER_ROOT") or "/sys/class/power_supply"
+    capfile = _abs_path(_env_or("ZLYME_BATTERY_CAPACITY",
+                               "/sys/class/power_supply/battery/capacity"))
+    proot = _abs_path(_env_or("ZLYME_POWER_ROOT", "/sys/class/power_supply"))
     try:
         with open(capfile, encoding="utf-8") as handle:
             cap = int(handle.read().strip())
@@ -624,6 +668,9 @@ def battery_allows_download():
     charging = False
     try:
         for name in os.listdir(proot):
+            if name in (".", "..") or not re.fullmatch(r"[A-Za-z0-9_.-]+", name):
+                continue
+            # Class entries are sysfs symlinks. Read through them.
             online = os.path.join(proot, name, "online")
             if not os.path.isfile(online):
                 continue
@@ -650,15 +697,16 @@ def download_need_bytes(data):
 
 
 def already_queued():
-    helper = os.environ.get("ZLYME_UPDATE_BIN") or "/usr/sbin/zlyme-update"
+    helper = _helper_path("ZLYME_UPDATE_BIN", "/usr/sbin/zlyme-update")
     proc = subprocess.run([helper, "status"], capture_output=True, text=True)
     return proc.returncode == 0 and "queued=yes" in proc.stdout.splitlines()
 
 
 def wifi_allows_download():
-    helper = os.environ.get("ZLYME_WIFI_BIN") or "/usr/sbin/zlyme-wifi"
-    if not os.path.isfile(helper) or not os.access(helper, os.X_OK):
+    helper = _env_or("ZLYME_WIFI_BIN", "/usr/sbin/zlyme-wifi")
+    if not os.path.isabs(helper) or not os.path.isfile(helper) or not os.access(helper, os.X_OK):
         return
+    helper = os.path.realpath(helper)
     proc = subprocess.run([helper, "link"], capture_output=True, text=True, timeout=5)
     if proc.returncode != 0 or "wifi=connected" not in (proc.stdout or "").splitlines():
         raise ValueError("Wi-Fi is down. Connect first.")
@@ -774,7 +822,8 @@ def refuse_unsupported_transition(tar_path):
 
 
 def queue_verified(tar_path):
-    helper = os.environ.get("ZLYME_UPDATE_BIN") or "/usr/sbin/zlyme-update"
+    helper = _helper_path("ZLYME_UPDATE_BIN", "/usr/sbin/zlyme-update")
+    tar_path = _abs_path(tar_path)
     proc = subprocess.run([helper, "queue", tar_path], capture_output=True, text=True)
     if proc.returncode != 0:
         raise ValueError((proc.stderr or proc.stdout or "queue failed").strip().splitlines()[-1])
@@ -802,8 +851,8 @@ def native_download(channel):
     os.makedirs(directory, exist_ok=True)
     if free_bytes(directory) < download_need_bytes(data):
         raise ValueError("Not enough space on ZLYME")
-    part = os.path.join(directory, data["TAR_NAME"] + ".part")
-    sha_part = os.path.join(directory, data["SHA_NAME"] + ".part")
+    part = _confined_file(directory, data["TAR_NAME"] + ".part")
+    sha_part = _confined_file(directory, data["SHA_NAME"] + ".part")
     old_preview = _NATIVE_PREVIEW
     _NATIVE_PREVIEW = True
     _NATIVE_CANCEL = False
