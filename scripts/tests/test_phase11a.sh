@@ -138,9 +138,8 @@ assert m.install_match("zlyme44.2 (2026-10-06)", "zlyme44.2", "", "zlyme44.2 (20
 assert m.install_match("zlyme44.2", "zlyme44.2", "", "zlyme44.1", "") == "different"
 for value in ("exact-root", "same-version", "different"):
     assert value != "reject"
-os.environ["ZLYME_RELEASE_TEST"] = "1"
-os.environ["ZLYME_INSTALLED_VERSION"] = "zlyme44.2 (2026-10-01)"
-os.environ["ZLYME_INSTALLED_ROOT"] = "c" * 64
+m.INSTALLED_VERSION_OVERRIDE = "zlyme44.2 (2026-10-01)"
+m.INSTALLED_ROOT_OVERRIDE = "c" * 64
 m.STAGEDIR = "$work"
 m.BODY_FILE = "$work/body.txt"
 body = "\n".join("line %d" % i for i in range(30)) + "\n\npara\n"

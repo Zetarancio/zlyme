@@ -291,14 +291,13 @@ def notes_status(rel):
     return "present"
 
 
-def _test_mode():
-    return os.environ.get("ZLYME_RELEASE_TEST") == "1"
-
-
-def _env_or(name, default):
-    if _test_mode():
-        return os.environ.get(name) or default
-    return default
+SELECTION_FILE = "/run/zlyme/update-selection"
+PROGRESS_FILE = "/run/zlyme/update-progress"
+BATTERY_FILE = "/sys/class/power_supply/battery/capacity"
+POWER_SUPPLY_ROOT = "/sys/class/power_supply"
+COEXIST_MARKER_FILE = "/usr/share/zlyme/coexist-dev"
+INSTALLED_VERSION_OVERRIDE = ""
+INSTALLED_ROOT_OVERRIDE = ""
 
 
 def _abs_path(path):
@@ -323,20 +322,9 @@ def _confined_file(directory, name):
     return path
 
 
-def _helper_path(env_name, default):
-    helper = _env_or(env_name, default)
-    if not os.path.isabs(helper):
-        raise ValueError("update helper is invalid")
-    real = os.path.realpath(helper)
-    if os.path.islink(helper) or not os.path.isfile(real) or not os.access(real, os.X_OK):
-        raise ValueError("update helper is invalid")
-    return real
-
-
 def installed_version_text():
-    override = _env_or("ZLYME_INSTALLED_VERSION", "")
-    if override:
-        return override
+    if INSTALLED_VERSION_OVERRIDE:
+        return INSTALLED_VERSION_OVERRIDE
     try:
         with open("/etc/os-release", encoding="utf-8") as handle:
             for line in handle:
@@ -348,9 +336,8 @@ def installed_version_text():
 
 
 def installed_root_sha():
-    override = _env_or("ZLYME_INSTALLED_ROOT", "")
-    if override:
-        return override.strip().lower()
+    if INSTALLED_ROOT_OVERRIDE:
+        return INSTALLED_ROOT_OVERRIDE.strip().lower()
     if os.path.isfile("/boot/zlyme"):
         return sha256_file("/boot/zlyme")
     return ""
@@ -516,15 +503,15 @@ def https_url_ok(url):
 
 
 def selection_path():
-    return _plain_abs(_env_or("ZLYME_UPDATE_SELECTION", "/run/zlyme/update-selection"))
+    return _plain_abs(SELECTION_FILE)
 
 
 def progress_path():
-    return _plain_abs(_env_or("ZLYME_UPDATE_PROGRESS", "/run/zlyme/update-progress"))
+    return _plain_abs(PROGRESS_FILE)
 
 
 def stage_dir():
-    return _abs_path(_env_or("ZLYME_UPDATE_STAGE", STAGEDIR))
+    return _abs_path(STAGEDIR)
 
 
 def development_restricted():
@@ -533,9 +520,8 @@ def development_restricted():
     version = installed_version_text()
     if "zlyme21-dev" in version:
         return True
-    marker = _env_or("ZLYME_COEXIST_MARKER", "/usr/share/zlyme/coexist-dev")
     try:
-        marker = _abs_path(marker)
+        marker = _plain_abs(COEXIST_MARKER_FILE)
         return os.path.isfile(marker) and not os.path.islink(marker)
     except OSError:
         return False
@@ -657,9 +643,8 @@ def native_selection_records():
 
 
 def battery_allows_download():
-    capfile = _abs_path(_env_or("ZLYME_BATTERY_CAPACITY",
-                               "/sys/class/power_supply/battery/capacity"))
-    proot = _abs_path(_env_or("ZLYME_POWER_ROOT", "/sys/class/power_supply"))
+    capfile = _abs_path(BATTERY_FILE)
+    proot = _abs_path(POWER_SUPPLY_ROOT)
     try:
         with open(capfile, encoding="utf-8") as handle:
             cap = int(handle.read().strip())
@@ -697,17 +682,14 @@ def download_need_bytes(data):
 
 
 def already_queued():
-    helper = _helper_path("ZLYME_UPDATE_BIN", "/usr/sbin/zlyme-update")
-    proc = subprocess.run([helper, "status"], capture_output=True, text=True)
+    proc = subprocess.run(["/usr/sbin/zlyme-update", "status"], capture_output=True, text=True)
     return proc.returncode == 0 and "queued=yes" in proc.stdout.splitlines()
 
 
 def wifi_allows_download():
-    helper = _env_or("ZLYME_WIFI_BIN", "/usr/sbin/zlyme-wifi")
-    if not os.path.isabs(helper) or not os.path.isfile(helper) or not os.access(helper, os.X_OK):
+    if not os.path.isfile("/usr/sbin/zlyme-wifi") or not os.access("/usr/sbin/zlyme-wifi", os.X_OK):
         return
-    helper = os.path.realpath(helper)
-    proc = subprocess.run([helper, "link"], capture_output=True, text=True, timeout=5)
+    proc = subprocess.run(["/usr/sbin/zlyme-wifi", "link"], capture_output=True, text=True, timeout=5)
     if proc.returncode != 0 or "wifi=connected" not in (proc.stdout or "").splitlines():
         raise ValueError("Wi-Fi is down. Connect first.")
 
@@ -822,12 +804,11 @@ def refuse_unsupported_transition(tar_path):
 
 
 def queue_verified(tar_path):
-    helper = _helper_path("ZLYME_UPDATE_BIN", "/usr/sbin/zlyme-update")
     tar_path = _abs_path(tar_path)
-    proc = subprocess.run([helper, "queue", tar_path], capture_output=True, text=True)
+    proc = subprocess.run(["/usr/sbin/zlyme-update", "queue", tar_path], capture_output=True, text=True)
     if proc.returncode != 0:
         raise ValueError((proc.stderr or proc.stdout or "queue failed").strip().splitlines()[-1])
-    status = subprocess.run([helper, "status"], capture_output=True, text=True)
+    status = subprocess.run(["/usr/sbin/zlyme-update", "status"], capture_output=True, text=True)
     if status.returncode != 0 or "queued=yes" not in status.stdout.splitlines():
         raise ValueError("Queued update status was not verified")
 
