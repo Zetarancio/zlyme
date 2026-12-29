@@ -96,6 +96,8 @@ files=(
 	usr/sbin/zlyme-governor
 	usr/sbin/zlyme-suspend
 	usr/sbin/zlyme-game-cleanup
+	usr/sbin/zlyme-release-preview
+	usr/share/zlyme/github-release.py
 	usr/sbin/nextui-session
 	usr/share/zlyme/zlyme-session.sh
 	usr/share/zlyme/pak-input.sh
@@ -235,6 +237,12 @@ check_copy package/system/zlyme-session/zlyme-session usr/share/zlyme/zlyme-sess
 check_copy package/system/zlyme-session/governor.sh usr/sbin/zlyme-governor
 check_copy package/system/zlyme-session/suspend usr/sbin/zlyme-suspend
 check_copy package/system/nextui/zlyme/zlyme-game-cleanup.sh usr/sbin/zlyme-game-cleanup
+check_copy package/system/nextui/zlyme/github-release.py usr/share/zlyme/github-release.py
+if [ ! -x "$tmp/usr/share/zlyme/github-release.py" ] ||
+   [ "$(readlink "$tmp/usr/sbin/zlyme-release-preview")" != ../share/zlyme/github-release.py ]; then
+	echo "input-rootfs: missing executable release resolver or preview link" >&2
+	exit 1
+fi
 if [ "$product" -eq 1 ]; then
 	if [ "$(readlink "$tmp/usr/share/nextui/bin/suspend")" != /usr/sbin/zlyme-suspend ]; then
 		echo "input-rootfs: NextUI suspend is not the zlyme-suspend link" >&2

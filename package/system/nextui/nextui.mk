@@ -197,8 +197,6 @@ define NEXTUI_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/emu-defaults.txt \
 		$(TARGET_DIR)/usr/share/nextui/emu-defaults.txt
 	rm -f $(TARGET_DIR)/usr/share/nextui/bin/zlyme-migrate-tree.sh
-	$(INSTALL) -D -m 0755 $(NEXTUI_PKGDIR)/zlyme/zlyme-game-cleanup.sh \
-		$(TARGET_DIR)/usr/sbin/zlyme-game-cleanup
 	$(INSTALL) -D -m 0755 $(@D)/show.elf \
 		$(TARGET_DIR)/usr/share/nextui/bin/show.elf
 	$(INSTALL) -D -m 0755 $(@D)/nextval.elf \

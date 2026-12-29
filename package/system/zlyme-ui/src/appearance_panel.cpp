@@ -261,7 +261,7 @@ std::string AppearancePanel::markup() const {
     PresentItem reset;
     reset.title = "Reset to defaults";
     reset.detail = "Stage Appearance defaults";
-    reset.role = PresentRole::Choice;
+    reset.role = PresentRole::Option;
     reset.selected = static_cast<int>(rows.size()) == row_;
     rows.push_back(std::move(reset));
     const int first = std::max(0, row_ - 5);

@@ -446,7 +446,7 @@ def native_preview_records(rel, tar_a, sha_a, extra, channel, installed_ver, ins
         body = str(rel.get("body") or "")
         clipped = len(body) > 32768
         for line in body[:32768].splitlines():
-            notes.extend(textwrap.wrap(preview_text(line, 4096), width=28))
+            notes.extend(textwrap.wrap(preview_text(line, 131072), width=28))
             if len(notes) > 120:
                 clipped = True
                 break
