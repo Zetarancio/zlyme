@@ -458,6 +458,36 @@ grep -q 'uuid-b	Roms/GBA/Gone.gba' "$prefs_os/.config/zlyme-ui/prefs.tsv" || {
 	echo "absent-card native preference was removed" >&2
 	exit 1
 }
+mkdir -p "$libA/Roms/GBA/Folder"
+cat >"$prefs_os/.config/zlyme-ui/prefs.tsv" << EOF
+zlyme-prefs 1
+uuid-a	Roms/GBA	mgba
+uuid-a	Roms/GBA/Folder	mgba
+uuid-a	Roms/GBA/Keep.gba	mgba
+uuid-a	Roms/GBA/Gone.gba	mgba
+end
+EOF
+dry=$(ZLYME_LIBRARIES_FILE="$work/prefs-libs" ZLYME_LIBRARY_VOLUMES="$work/prefs-vols" \
+	ZLYME_CLEANUP_ROOT="$prefs_os" ZLYME_DEVICE_CONF= "$CLEAN" orphan-prefs --dry-run)
+printf '%s\n' "$dry" | awk -F= '/^COUNT=/{c=$2; found=1} END{exit !(found && c+0==1)}'
+ZLYME_LIBRARIES_FILE="$work/prefs-libs" ZLYME_LIBRARY_VOLUMES="$work/prefs-vols" \
+	ZLYME_CLEANUP_ROOT="$prefs_os" ZLYME_DEVICE_CONF= "$CLEAN" orphan-prefs >/dev/null
+grep -q 'uuid-a	Roms/GBA	mgba' "$prefs_os/.config/zlyme-ui/prefs.tsv" || {
+	echo "present system preference was removed" >&2
+	exit 1
+}
+grep -q 'uuid-a	Roms/GBA/Folder	mgba' "$prefs_os/.config/zlyme-ui/prefs.tsv" || {
+	echo "present folder preference was removed" >&2
+	exit 1
+}
+grep -q Keep.gba "$prefs_os/.config/zlyme-ui/prefs.tsv" || {
+	echo "present native preference was removed" >&2
+	exit 1
+}
+if grep -q 'uuid-a	Roms/GBA/Gone.gba' "$prefs_os/.config/zlyme-ui/prefs.tsv"; then
+	echo "native orphan preference survived" >&2
+	exit 1
+fi
 printf 'zlyme-prefs 1\nuuid-a	Roms/GBA/Gone.gba	mgba\n' >"$prefs_os/.config/zlyme-ui/prefs.tsv"
 if ZLYME_LIBRARIES_FILE="$work/prefs-libs" ZLYME_LIBRARY_VOLUMES="$work/prefs-vols" \
 	ZLYME_CLEANUP_ROOT="$prefs_os" ZLYME_DEVICE_CONF= "$CLEAN" orphan-prefs >/dev/null; then

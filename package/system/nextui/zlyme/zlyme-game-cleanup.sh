@@ -751,6 +751,7 @@ filter_native_prefs() {
 		"${ZLYME_LIBRARY_VOLUMES:-/run/zlyme/library-volumes}" \
 		"$LIBRARIES" << 'PY'
 import os
+import stat
 import sys
 
 prefs, body, volumes, libraries = sys.argv[1:5]
@@ -808,8 +809,15 @@ for line in lines[1:-1]:
     orphan = False
     if root and (not listed or root in listed) and os.path.isdir(root) and not os.path.islink(root):
         target = os.path.join(root, relative)
-        if not os.path.isfile(target):
+        # A ROM is a regular file. A folder or system preference names a
+        # directory. A symlink is not a present target.
+        try:
+            mode = os.lstat(target).st_mode
+        except OSError:
             orphan = True
+        else:
+            if stat.S_ISLNK(mode) or not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
+                orphan = True
     if orphan:
         count += 1
     else:

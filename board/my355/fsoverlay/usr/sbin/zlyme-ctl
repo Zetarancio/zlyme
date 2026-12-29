@@ -129,11 +129,12 @@ apply_refresh() {
 		50|40|60) ;;
 		*) hz=60 ;;
 	esac
-	for c in /sys/class/drm/card*-DSI-*; do
+	root=${ZLYME_DRM_CLASS:-/sys/class/drm}
+	for c in "$root"/card*-DSI-*; do
 		[ -e "$c/mode" ] || continue
-		printf '%s\n' "640x480@${hz}" > "$c/mode" 2>/dev/null && return 0
+		printf '%s\n' "640x480@${hz}" 2>/dev/null > "$c/mode" && return 0
 	done
-	return 0
+	return 1
 }
 
 apply_led() {
@@ -230,11 +231,12 @@ apply_zram() {
 apply_hdmi_mode() {
 	mode=$(get display_mode)
 	[ -n "$mode" ] || return 0
-	for c in /sys/class/drm/card*-HDMI-A-1; do
+	root=${ZLYME_DRM_CLASS:-/sys/class/drm}
+	for c in "$root"/card*-HDMI-A-1; do
 		[ -e "$c/mode" ] || continue
-		printf '%s\n' "$mode" > "$c/mode" 2>/dev/null && return 0
+		printf '%s\n' "$mode" 2>/dev/null > "$c/mode" && return 0
 	done
-	return 0
+	return 1
 }
 
 # One mode per line from the HDMI connector. An empty list means no
