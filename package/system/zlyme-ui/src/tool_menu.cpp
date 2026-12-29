@@ -98,6 +98,9 @@ bool launch_tool(int index) {
     const auto& row = available[static_cast<std::size_t>(index)];
     if (!row.available)
         return false;
+    struct stat pak {};
+    if (lstat(row.pak.c_str(), &pak) != 0 || !S_ISREG(pak.st_mode) || S_ISLNK(pak.st_mode))
+        return false;
     const char* token = std::getenv("ZLYME_UI_LAUNCH_TOKEN");
     const char* token_file = std::getenv("ZLYME_UI_LAUNCH_TOKEN_FILE");
     if (!token || !*token || !token_file || !*token_file)

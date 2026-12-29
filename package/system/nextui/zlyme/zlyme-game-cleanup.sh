@@ -2,8 +2,9 @@
 # Settings → Game housekeeping. Walk /run/zlyme/libraries.
 # First line of stdout is COUNT=n. Rest is a short summary.
 #
-# ZLYME_LIBRARIES_FILE and ZLYME_CLEANUP_ROOT are test seams.
-# Production leaves both unset.
+# ZLYME_LIBRARIES_FILE, ZLYME_LIBRARY_VOLUMES, ZLYME_CLEANUP_ROOT,
+# ZLYME_UI_PREFS and ZLYME_CONFIG_CHECK are test seams.
+# Production leaves them unset.
 
 set -u
 
@@ -222,18 +223,58 @@ do_orphan_media() {
 }
 
 do_recents() {
-	f=$STORAGE/.config/nextui/shared/.minui/recent.txt
-	if [ -f "$f" ]; then
-		n=$(wc -l < "$f" | tr -d ' ')
-		miss=0
-		if [ "$DRY" = 0 ]; then
-			: > "$f" || miss=1
-		fi
-		printf '%s\n' "$n"
-		[ "$miss" = 0 ] || return 1
-	else
-		printf '0\n'
+	# Native Recently Played is recents.tsv. The NextUI list stays a
+	# coexistence file. Clear both so either frontend sees an empty list.
+	native=${ZLYME_UI_RECENTS:-$STORAGE/.config/zlyme-ui/recents.tsv}
+	legacy=$STORAGE/.config/nextui/shared/.minui/recent.txt
+	n=0
+	miss=0
+	if [ -L "$native" ]; then
+		echo "zlyme-game-cleanup: recents file is not writable" >&2
+		return 1
 	fi
+	if [ -f "$native" ]; then
+		# Invalid, unreadable and newer native tables stay. The frontend
+		# writer refuses those files, and Clear Recents must not replace them.
+		check=${ZLYME_CONFIG_CHECK:-/usr/sbin/zlyme-config-check}
+		if [ ! -x "$check" ] || ! "$check" recents "$native"; then
+			echo "zlyme-game-cleanup: recents file is not writable" >&2
+			return 1
+		fi
+		nn=$(awk '
+			$0 == "end" { exit }
+			$0 ~ /^zlyme-recents / { next }
+			NF { c++ }
+			END { print c+0 }
+		' "$native")
+		n=$((n + nn))
+	fi
+	if [ -f "$legacy" ]; then
+		ln=$(wc -l < "$legacy" | tr -d ' ')
+		n=$((n + ln))
+		if [ "$DRY" = 0 ] && [ ! -w "$legacy" ]; then
+			echo "zlyme-game-cleanup: recents file is not writable" >&2
+			return 1
+		fi
+	fi
+	if [ -f "$native" ] && [ "$DRY" = 0 ]; then
+		dir=$(dirname "$native")
+		mkdir -p "$dir" || return 1
+		tmp=$(mktemp "$dir/.zlyme-recents.XXXXXX") || return 1
+		if ! printf 'zlyme-recents 1\nend\n' > "$tmp"; then
+			rm -f "$tmp"
+			return 1
+		fi
+		if ! mv -f "$tmp" "$native"; then
+			rm -f "$tmp"
+			return 1
+		fi
+	fi
+	if [ -f "$legacy" ] && [ "$DRY" = 0 ]; then
+		: > "$legacy" || miss=1
+	fi
+	printf '%s\n' "$n"
+	[ "$miss" = 0 ] || return 1
 }
 
 do_ra_cores() {
@@ -681,7 +722,165 @@ filter_orphan_prefs() {
 	printf '%s\n' "$_fo_n"
 }
 
-do_orphan_prefs() {
+native_prefs_path() {
+	if [ -n "${ZLYME_UI_PREFS:-}" ]; then
+		printf '%s\n' "$ZLYME_UI_PREFS"
+		return 0
+	fi
+	printf '%s\n' "$STORAGE/.config/zlyme-ui/prefs.tsv"
+}
+
+# Count or rewrite native prefs.tsv. Prints the orphan count.
+# Invalid, unreadable and newer tables stay.
+filter_native_prefs() {
+	_fn_file=$1
+	_fn_body=$2
+	check=${ZLYME_CONFIG_CHECK:-/usr/sbin/zlyme-config-check}
+	if [ -L "$_fn_file" ]; then
+		echo "zlyme-game-cleanup: preferences file is not writable" >&2
+		return 1
+	fi
+	if [ ! -x "$check" ] || ! "$check" prefs "$_fn_file"; then
+		echo "zlyme-game-cleanup: preferences file is not writable" >&2
+		return 1
+	fi
+	if ! command -v python3 >/dev/null 2>&1; then
+		return 1
+	fi
+	python3 - "$_fn_file" "$_fn_body" \
+		"${ZLYME_LIBRARY_VOLUMES:-/run/zlyme/library-volumes}" \
+		"$LIBRARIES" << 'PY'
+import os
+import sys
+
+prefs, body, volumes, libraries = sys.argv[1:5]
+
+def unescape(text):
+    out = []
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if ch in "\0\n\r\t":
+            raise ValueError("field")
+        if ch != "\\":
+            out.append(ch)
+            i += 1
+            continue
+        if i + 1 >= len(text):
+            raise ValueError("escape")
+        esc = text[i + 1]
+        mapping = {"\\": "\\", "t": "\t", "n": "\n", "r": "\r"}
+        if esc not in mapping:
+            raise ValueError("escape")
+        out.append(mapping[esc])
+        i += 2
+    return "".join(out)
+
+volmap = {}
+dup = set()
+if os.path.isfile(volumes) and not os.path.islink(volumes):
+    with open(volumes, encoding="utf-8") as handle:
+        for raw in handle:
+            line = raw.rstrip("\n")
+            if not line or "\t" not in line:
+                continue
+            root, vid = line.split("\t", 1)
+            if vid in volmap:
+                dup.add(vid)
+            volmap[vid] = root
+for vid in dup:
+    volmap.pop(vid, None)
+
+listed = set()
+if os.path.isfile(libraries):
+    with open(libraries, encoding="utf-8") as handle:
+        listed = {row.rstrip("\n") for row in handle if row.strip()}
+
+with open(prefs, encoding="utf-8") as handle:
+    lines = handle.read().splitlines()
+kept = []
+count = 0
+for line in lines[1:-1]:
+    raw = line.split("\t")
+    volume = unescape(raw[0])
+    relative = unescape(raw[1])
+    root = volmap.get(volume)
+    orphan = False
+    if root and (not listed or root in listed) and os.path.isdir(root) and not os.path.islink(root):
+        target = os.path.join(root, relative)
+        if not os.path.isfile(target):
+            orphan = True
+    if orphan:
+        count += 1
+    else:
+        kept.append(line)
+with open(body, "w", encoding="utf-8") as handle:
+    handle.write(lines[0] + "\n")
+    for line in kept:
+        handle.write(line + "\n")
+    handle.write("end\n")
+print(count)
+PY
+}
+
+native_prefs_locked=0
+native_prefs_hold() {
+	_nph_dir=$(dirname "$1")
+	if [ "$native_prefs_locked" = 1 ]; then
+		return 0
+	fi
+	if ! command -v flock >/dev/null 2>&1; then
+		return 1
+	fi
+	mkdir -p "$_nph_dir" || return 1
+	exec 8>>"$_nph_dir/.zlyme-prefs.lock" || return 1
+	if ! flock 8; then
+		exec 8>&-
+		return 1
+	fi
+	native_prefs_locked=1
+}
+
+native_prefs_release() {
+	if [ "$native_prefs_locked" != 1 ]; then
+		return 0
+	fi
+	flock -u 8 2>/dev/null || true
+	exec 8>&-
+	native_prefs_locked=0
+}
+
+do_native_orphan_prefs() {
+	file=$(native_prefs_path)
+	if [ ! -e "$file" ] && [ ! -L "$file" ]; then
+		printf '%s\n' 0
+		return 0
+	fi
+	if [ "$DRY" = 0 ]; then
+		native_prefs_hold "$file" || return 1
+	fi
+	body=$(mktemp) || {
+		native_prefs_release
+		return 1
+	}
+	n=$(filter_native_prefs "$file" "$body") || {
+		rm -f "$body"
+		native_prefs_release
+		return 1
+	}
+	if [ "$DRY" = 0 ] && [ "$n" -gt 0 ]; then
+		rewrite_prefs "$file" "$body" || {
+			rm -f "$body"
+			native_prefs_release
+			return 1
+		}
+	fi
+	rm -f "$body"
+	native_prefs_release
+	printf '%s\n' "$n"
+}
+
+do_legacy_orphan_prefs() {
 	file=$(prefs_path)
 	[ -f "$file" ] || {
 		printf '%s\n' 0
@@ -707,7 +906,6 @@ do_orphan_prefs() {
 		prefs_release
 		return 1
 	}
-	printf '%s\n' "$n"
 	if [ "$n" -gt 0 ]; then
 		rewrite_prefs "$file" "$body" || {
 			rm -f "$body"
@@ -717,6 +915,24 @@ do_orphan_prefs() {
 	fi
 	rm -f "$body"
 	prefs_release
+	printf '%s\n' "$n"
+}
+
+do_orphan_prefs() {
+	legacy_file=$(prefs_path)
+	if [ "$DRY" = 0 ] && [ -f "$legacy_file" ]; then
+		prefs_hold "$(dirname "$legacy_file")" || return 1
+	fi
+	native=$(do_native_orphan_prefs) || {
+		prefs_release
+		return 1
+	}
+	legacy=$(do_legacy_orphan_prefs) || {
+		prefs_release
+		return 1
+	}
+	prefs_release
+	printf '%s\n' $((native + legacy))
 }
 
 path_parts_safe() {

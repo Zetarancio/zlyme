@@ -1,7 +1,12 @@
 #include "shell_settings.h"
 
+#include "recents.h"
 #include "shell_prefs.h"
 #include "text_store.h"
+
+namespace zlyme {
+void reload_prefs_cache();
+}
 
 #include <algorithm>
 #include <array>
@@ -32,6 +37,7 @@ constexpr const char* kBackup = "zlyme-config-backup";
 constexpr const char* kTimezone = "zlyme-timezone";
 constexpr const char* kZoneRoot = "/usr/share/zoneinfo/";
 constexpr int kBackupMs = 60000;
+constexpr int kCleanupMs = 60000;
 
 std::string shell_prefs_path() {
     const char* env = std::getenv("ZLYME_UI_SHELL_PREFS");
@@ -945,7 +951,7 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         }
         nav_row(result, "Audio", "Output route. Volume stays in Quick Menu.", SettingsSection::Audio);
         row(result, "Controllers", "Built-in pad, deadzone and rumble.", SettingsActionKind::OpenControllers);
-        row(result, "Storage", "Published libraries. Format and eject stay unavailable.",
+        row(result, "Storage", "Libraries, game folders and PortMaster. Format and eject stay unavailable.",
             SettingsActionKind::OpenStorage);
         const auto zone = timezone();
         link_row(result, "Time zone", zone.empty() ? "Current zone name unavailable" : zone,
@@ -972,6 +978,42 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
                       {"zram=off", "zram=on"}, zram == "on" ? 1 : 0, SettingsActionKind::SystemSetFlag);
         else
             row(result, "ZRAM", "Unavailable");
+        const auto refresh = one_line(command(kCtl, {"get", "refresh"}, cancel));
+        if (refresh == "60" || refresh == "50" || refresh == "40")
+            value_row(result, "Panel refresh", "Left and Right choose. A saves.",
+                      {"60 Hz", "50 Hz", "40 Hz"}, {"refresh=60", "refresh=50", "refresh=40"},
+                      refresh == "50" ? 1 : refresh == "40" ? 2 : 0, SettingsActionKind::SystemSetFlag);
+        else
+            row(result, "Panel refresh", "Unavailable");
+        {
+            const auto modes = command(kCtl, {"hdmi-modes"}, cancel, kReadMs, kListCap);
+            const auto current = one_line(command(kCtl, {"get", "display_mode"}, cancel));
+            std::vector<std::string> labels;
+            std::vector<std::string> ids;
+            int selected = -1;
+            if (ok(modes)) {
+                for (const auto line : split(no_final_newline(modes.output), '\n')) {
+                    if (line.empty() || line.find_first_of(" \t\r/") != line.npos)
+                        continue;
+                    labels.emplace_back(line);
+                    ids.push_back("display_mode=" + std::string(line));
+                    if (line == current)
+                        selected = static_cast<int>(labels.size() - 1);
+                }
+            }
+            if (labels.empty())
+                row(result, "Display resolution", "Unavailable");
+            else {
+                if (selected < 0 && !current.empty()) {
+                    labels.insert(labels.begin(), current);
+                    ids.insert(ids.begin(), "display_mode=" + current);
+                    selected = 0;
+                } else if (selected < 0)
+                    selected = 0;
+                value_row(result, "Display resolution", "Left and Right choose. A saves.",
+                          std::move(labels), std::move(ids), selected, SettingsActionKind::SystemSetFlag);
+            }
+        }
         row(result, "Backup", backup_label(cancel));
         row(result, "Backup now",
             "Includes credentials. Not a full-card or ROM backup. Restore stays unavailable.",
@@ -1018,6 +1060,8 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         row(result, "Logs this boot", log_label(effective_logs(cancel)));
         nav_row(result, "Recovery", "Preloader status. Arm and restore stay unavailable.",
                  SettingsSection::Recovery);
+        row(result, "Reset Settings", "Unavailable from this page");
+        row(result, "Factory Reset", "Unavailable from this page");
         break;
     }
     case SettingsSection::Timezone:
@@ -1063,6 +1107,29 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         }
         nav_row(result, "RetroAchievements", "Account file. A token is not authentication.",
                  SettingsSection::RetroAchievements);
+        row(result, "Clean junk", "Remove desktop metadata and trash folders.",
+            SettingsActionKind::GameCleanup, "junk");
+        row(result, "Orphan saves / states", "Remove saves whose ROM is missing from that same card.",
+            SettingsActionKind::GameCleanup, "orphan-saves");
+        row(result, "Orphan boxart", "Remove artwork whose ROM is missing.",
+            SettingsActionKind::GameCleanup, "orphan-media");
+        row(result, "Orphan game preferences", "Remove settings for games that no longer exist.",
+            SettingsActionKind::GameCleanup, "orphan-prefs");
+        row(result, "Clear Recents", "Clear the Recently Played list.",
+            SettingsActionKind::GameCleanup, "recents");
+        row(result, "Reset RetroArch core options", "Reset per-core RetroArch options.",
+            SettingsActionKind::GameCleanup, "ra-cores");
+        row(result, "Reset RetroArch configuration",
+            "Restore the stock RetroArch configuration. Core options, cores, saves, and BIOS stay.",
+            SettingsActionKind::GameCleanup, "ra-cfg");
+        row(result, "Reset standalone settings", "Reset standalone emulator settings. Games and saves are kept.",
+            SettingsActionKind::GameCleanup, "standalones");
+        row(result, "Reset PortMaster",
+            "Remove PortMaster and its settings. Installed ports stay. Runtimes may download again.",
+            SettingsActionKind::GameResetPortmaster);
+        row(result, "Orphan per-ROM RetroArch configs",
+            "Remove per-ROM RetroArch configs whose ROM is missing.",
+            SettingsActionKind::GameCleanup, "ra-rom-cfg");
         break;
     }
     case SettingsSection::RetroAchievements: {
@@ -1374,19 +1441,38 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
                 name != "undervolt" && name != "otg" && name != "sd2")
                 return finish(SettingsOutcome::Failed, "System setting was not accepted");
             if (section == SettingsSection::System && name != "hdmi" && name != "led" && name != "zram" &&
-                name != "logs")
+                name != "logs" && name != "refresh" && name != "display_mode")
                 return finish(SettingsOutcome::Failed, "System setting was not accepted");
             if (name != "hdmi" && name != "led" && name != "zram" && name != "logs" && name != "gpu" &&
-                name != "undervolt" && name != "otg" && name != "sd2")
+                name != "undervolt" && name != "otg" && name != "sd2" && name != "refresh" &&
+                name != "display_mode")
                 return finish(SettingsOutcome::Failed, "System setting was not accepted");
             if ((name == "gpu" && next != "libmali" && next != "panfrost") ||
                 (name == "undervolt" && next != "off" && next != "l1" && next != "l2" && next != "l3") ||
                 ((name == "otg" || name == "sd2" || name == "hdmi" || name == "zram" || name == "logs") &&
-                 next != "on" && next != "off"))
+                 next != "on" && next != "off") ||
+                (name == "refresh" && next != "60" && next != "50" && next != "40"))
                 return finish(SettingsOutcome::Failed, "System setting was not accepted");
+            if (name == "display_mode") {
+                const auto modes = command(kCtl, {"hdmi-modes"}, cancel, kReadMs, kListCap);
+                bool listed = false;
+                if (ok(modes) && !next.empty() && next.find_first_of(" \t\r/") == next.npos) {
+                    for (const auto line : split(no_final_newline(modes.output), '\n')) {
+                        if (line == next)
+                            listed = true;
+                    }
+                }
+                if (!listed)
+                    return finish(SettingsOutcome::Failed, "System setting was not accepted");
+            }
             const auto current = one_line(command(kCtl, {"get", name}, cancel));
-            if (current.empty())
+            if (current.empty() && name != "display_mode")
                 return finish(SettingsOutcome::Failed, "Current system setting is unreadable");
+            if (name == "display_mode") {
+                const auto got = command(kCtl, {"get", "display_mode"}, cancel);
+                if (!ok(got))
+                    return finish(SettingsOutcome::Failed, "Current system setting is unreadable");
+            }
             // GPU is consumed by S15gpudriver on the next boot. HDMI, undervolt,
             // OTG and SD2 need FDTOVERLAYS prepared now. Ordinary reboot does
             // not call apply-overlays; only OTA and reset do. GPU does not.
@@ -1402,6 +1488,10 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
                     applied = command(kCtl, {"apply-led"}, cancel, 3500);
                 else if (name == "zram")
                     applied = command(kCtl, {"apply-zram"}, cancel, 3500);
+                else if (name == "refresh")
+                    applied = command(kCtl, {"apply-refresh"}, cancel, 3500);
+                else if (name == "display_mode")
+                    applied = command(kCtl, {"apply-hdmi-mode"}, cancel, 3500);
                 else if (name == "logs")
                     applied = boot_apply("apply-logs", cancel);
                 else if (overlay_flag(name))
@@ -1505,6 +1595,86 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
         if (section == SettingsSection::RetroAchievements && write_ra_key("raPassword", action.secret))
             return finish(SettingsOutcome::Verified, "Password saved. This is not authentication.");
         return finish(SettingsOutcome::Failed, "Password was not saved");
+    case SettingsActionKind::GameCleanup:
+        if (section == SettingsSection::Games) {
+            static const char* const allowed[] = {"junk",         "orphan-saves", "orphan-media",
+                                                  "orphan-prefs", "recents",      "ra-cores",
+                                                  "ra-cfg",       "standalones",  "ra-rom-cfg"};
+            bool known = false;
+            for (const char* name : allowed) {
+                if (value == name)
+                    known = true;
+            }
+            if (!known)
+                return finish(SettingsOutcome::Failed, "Cleanup action is not valid");
+            const bool apply = action.expected == "apply";
+            CommandResult ran;
+            if (apply)
+                ran = command("zlyme-game-cleanup", {value}, cancel, kCleanupMs, 2048);
+            else
+                ran = command("zlyme-game-cleanup", {value, "--dry-run"}, cancel, kCleanupMs, 2048);
+            if (!ok(ran)) {
+                if (apply && value == "recents")
+                    reload_recents_cache();
+                if (apply && value == "orphan-prefs")
+                    reload_prefs_cache();
+                return finish(SettingsOutcome::Failed, apply ? "Cleanup failed" : "Scan failed");
+            }
+            int count = -1;
+            std::istringstream in(ran.output);
+            std::string line;
+            while (std::getline(in, line)) {
+                if (line.compare(0, 6, "COUNT=") == 0) {
+                    count = std::atoi(line.c_str() + 6);
+                    break;
+                }
+            }
+            if (count < 0)
+                return finish(SettingsOutcome::Failed, apply ? "Cleanup failed" : "Scan failed");
+            if (apply && value == "recents") {
+                if (!discard_launch_receipt())
+                    return finish(SettingsOutcome::Failed, "Cleanup failed");
+                reload_recents_cache();
+            }
+            if (apply && value == "orphan-prefs")
+                reload_prefs_cache();
+            if (!apply) {
+                if (count == 0) {
+                    if (value == "junk")
+                        return finish(SettingsOutcome::Verified, "No junk files");
+                    if (value == "orphan-saves")
+                        return finish(SettingsOutcome::Verified, "No orphan saves");
+                    if (value == "orphan-media")
+                        return finish(SettingsOutcome::Verified, "No orphan boxart");
+                    if (value == "orphan-prefs")
+                        return finish(SettingsOutcome::Verified, "No orphan preferences");
+                    if (value == "recents")
+                        return finish(SettingsOutcome::Verified, "Recents already empty");
+                    if (value == "ra-cores")
+                        return finish(SettingsOutcome::Verified, "No core options");
+                    if (value == "ra-cfg")
+                        return finish(SettingsOutcome::Verified, "No RetroArch configuration");
+                    if (value == "standalones")
+                        return finish(SettingsOutcome::Verified, "No standalone settings");
+                    return finish(SettingsOutcome::Verified, "No orphan RA configs");
+                }
+                const std::string ask = std::to_string(count) + ". Confirm again to apply.";
+                return finish(SettingsOutcome::Read, ask.c_str());
+            }
+            return finish(SettingsOutcome::Verified, "Done");
+        }
+        break;
+    case SettingsActionKind::GameResetPortmaster:
+        if (section == SettingsSection::Games) {
+            if (action.expected != "apply")
+                return finish(SettingsOutcome::Read,
+                              "Reset PortMaster and its settings? Confirm again to apply.");
+            const auto ran = command("zlyme-reset", {"portmaster"}, cancel, kCleanupMs, 2048);
+            if (!ok(ran))
+                return finish(SettingsOutcome::Failed, "Reset failed");
+            return finish(SettingsOutcome::Verified, "PortMaster reset");
+        }
+        break;
     case SettingsActionKind::SystemSetTimezone:
         if (section == SettingsSection::Timezone && zone_name(value) &&
             (value == "UTC" || value == "Etc/UTC" || zones().count(value) != 0) && zone_exists(value)) {

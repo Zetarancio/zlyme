@@ -237,6 +237,18 @@ apply_hdmi_mode() {
 	return 0
 }
 
+# One mode per line from the HDMI connector. An empty list means no
+# attached HDMI modes. Settings does not read DRM paths.
+hdmi_modes() {
+	root=${ZLYME_DRM_CLASS:-/sys/class/drm}
+	for c in "$root"/card*-HDMI-A-1; do
+		[ -r "$c/modes" ] || continue
+		cat "$c/modes"
+		return 0
+	done
+	return 0
+}
+
 # The saved flag is the next boot. This only prepares the initramfs
 # marker. It does not start or stop capture in the running boot.
 # A failed boot write leaves the saved request as Settings stored it.
@@ -328,6 +340,7 @@ case "$cmd" in
 	reconcile-boot-logs) reconcile_boot_logs ;;
 	reconcile-boot-logs-locked) reconcile_boot_logs_locked ;;
 	apply-hdmi-mode) apply_hdmi_mode ;;
+	hdmi-modes) hdmi_modes ;;
 	apply-settings) apply_settings ;;
 	status)
 		for n in wifi bluetooth ssh samba syncthing gpu display_mode refresh undervolt led otg hdmi sd2 zram logs update_channel; do
@@ -335,7 +348,7 @@ case "$cmd" in
 		done
 		;;
 	*)
-		echo "usage: zlyme-ctl {get|want|set|toggle|apply-refresh|apply-undervolt|apply-overlays|apply-led|apply-gov|apply-zram|apply-logs|latch-logs|reconcile-boot-logs|apply-hdmi-mode|apply-settings|status} [name] [value]" >&2
+		echo "usage: zlyme-ctl {get|want|set|toggle|apply-refresh|apply-undervolt|apply-overlays|apply-led|apply-gov|apply-zram|apply-logs|latch-logs|reconcile-boot-logs|apply-hdmi-mode|hdmi-modes|apply-settings|status} [name] [value]" >&2
 		exit 1
 		;;
 esac

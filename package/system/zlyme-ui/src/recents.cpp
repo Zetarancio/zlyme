@@ -3,6 +3,7 @@
 #include "text_store.h"
 
 #include <cctype>
+#include <cerrno>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -392,6 +393,21 @@ void load_recents_cache() {
     const char* session = std::getenv("ZLYME_UI_SESSION");
     const bool native = session != nullptr && std::strcmp(session, "1") == 0;
     consume_launch_receipt(recents_live_path(), native ? receipt_live_path() : std::string());
+}
+
+void reload_recents_cache() { remember_cache(load_recents(recents_live_path())); }
+
+bool discard_launch_receipt() {
+    const char* session = std::getenv("ZLYME_UI_SESSION");
+    if (session == nullptr || std::strcmp(session, "1") != 0)
+        return true;
+    const std::string path = receipt_live_path();
+    struct stat st;
+    if (lstat(path.c_str(), &st) != 0)
+        return errno == ENOENT;
+    if (S_ISLNK(st.st_mode) || !S_ISREG(st.st_mode))
+        return false;
+    return unlink(path.c_str()) == 0;
 }
 
 RecentsFile recents_snapshot() {

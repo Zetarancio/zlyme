@@ -56,6 +56,10 @@ void consume_launch_receipt(const std::string& recents_path, const std::string& 
 std::string recents_live_path();
 std::string receipt_live_path();
 void load_recents_cache();
+// Reload the live table without consuming a leftover receipt.
+void reload_recents_cache();
+// Drop a leftover native receipt so Clear Recents cannot restore the list.
+bool discard_launch_receipt();
 RecentsFile recents_snapshot();
 int recents_count();
 

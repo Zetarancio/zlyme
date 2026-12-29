@@ -257,6 +257,7 @@ run_script() {
 		ZLYME_UI_STATUS_INTERVAL_MS="${ZLYME_UI_STATUS_INTERVAL_MS:-}" \
 		ZLYME_UI_BACKUP_TIMEOUT_MS="${ZLYME_UI_BACKUP_TIMEOUT_MS:-}" \
 		ZLYME_LAUNCH_FILE="$work/next" \
+		ZLYME_BOOTCFG_FILE="$work/bootcfg.snap" \
 		CARD="$card" GEN="$gen" VOL="$vol" LIBS="$libs" RUNTIME="$runtime" \
 		timeout --foreground 40 "$@" >"$work/$name.out" 2>"$work/$name.err" && rc=0 || rc=$?
 	if [ "$rc" -ne 0 ]; then
@@ -5580,9 +5581,15 @@ if [ "$1" = set ]; then
 	cfg_write "$2" "$3"
 	exit 0
 fi
-if [ "$1" = apply-led ] || [ "$1" = apply-zram ]; then
+if [ "$1" = apply-led ] || [ "$1" = apply-zram ] || [ "$1" = apply-refresh ] || [ "$1" = apply-hdmi-mode ]; then
 	if [ -f "$0.fail-$1" ]; then
 		exit 1
+	fi
+	exit 0
+fi
+if [ "$1" = hdmi-modes ]; then
+	if [ -f "$0.hdmi-modes" ]; then
+		cat "$0.hdmi-modes"
 	fi
 	exit 0
 fi
@@ -5616,6 +5623,9 @@ EOF
 printf '%s\n' off > "$work/zlyme-ctl.hdmi"
 printf '%s\n' battery > "$work/zlyme-ctl.led"
 printf '%s\n' off > "$work/zlyme-ctl.zram"
+printf '%s\n' 60 > "$work/zlyme-ctl.refresh"
+: > "$work/zlyme-ctl.display_mode"
+printf '%s\n' 1280x720 1920x1080 > "$work/zlyme-ctl.hdmi-modes"
 printf '%s\n' off > "$work/zlyme-ctl.logs"
 printf '%s\n' libmali > "$work/zlyme-ctl.gpu"
 printf '%s\n' off > "$work/zlyme-ctl.undervolt"
@@ -5624,10 +5634,21 @@ printf '%s\n' on > "$work/zlyme-ctl.sd2"
 cat > "$work/zlyme-bootcfg" << EOF
 #!/bin/sh
 printf '%s\n' "\$*" >> "$work/zlyme-bootcfg.calls"
-exit 0
+case "\$1" in
+capture)
+	printf 'captured\n' > "\$2"
+	exit 0
+	;;
+dirty)
+	[ -f "$work/bootcfg.dirty" ] && exit 0
+	exit 1
+	;;
+esac
+exit 2
 EOF
 chmod 0755 "$work/zlyme-bootcfg"
 : > "$work/zlyme-bootcfg.calls"
+rm -f "$work/bootcfg.dirty"
 cat > "$work/zlyme-wifi" << 'EOF'
 #!/bin/sh
 case "$1" in
@@ -5752,7 +5773,7 @@ run_script settings-draft "$work/set-card" "$work/set-libs" "$work/set-gen" "$wo
 [ "$(grep -c '^hdmi=' "$work/zlyme-ctl.writes")" -eq 1 ] || fail "unchanged HDMI Confirm wrote again"
 grep -qx on "$work/zlyme-ctl.hdmi" || fail "HDMI draft was not committed"
 [ "$(grep -c '^apply-overlays$' "$work/zlyme-ctl.overlays")" -eq 2 ] || fail "HDMI save and unchanged retry did not prepare overlays"
-[ ! -s "$work/zlyme-bootcfg.calls" ] || fail "Settings entry captured an unused boot snapshot"
+grep -q '^capture ' "$work/zlyme-bootcfg.calls" || fail "Settings entry did not capture boot state"
 [ ! -f "$work/zlyme-wifi.writes" ] || [ "$(wc -l < "$work/zlyme-wifi.writes")" -eq 1 ] || fail "country Confirm wrote more than the changed code"
 grep -qx US "$work/zlyme-wifi.code" || fail "saved FR country was not preserved until a listed code was chosen"
 [ -s "$visual_dir/settings-hdmi-saved.png" ] || fail "HDMI saved screenshot missing"
@@ -5832,6 +5853,8 @@ key down
 key down
 key down
 key down
+key down
+key down
 key confirm
 wait settings-result=verified
 shot $visual_dir/settings-backup.png
@@ -5862,7 +5885,7 @@ run_script settings-parity "$work/set-card" "$work/set-libs" "$work/set-gen" "$w
 [ -f "$work/zlyme-config-backup.present" ] || fail "Backup now did not write the archive fixture"
 grep -qx panfrost "$work/zlyme-ctl.gpu" || fail "Advanced GPU save was not recorded"
 [ "$(grep -c '^apply-overlays$' "$work/zlyme-ctl.overlays")" -eq 2 ] || fail "GPU save prepared overlays"
-[ ! -s "$work/zlyme-bootcfg.calls" ] || fail "Settings entry captured an unused boot snapshot"
+grep -q '^capture ' "$work/zlyme-bootcfg.calls" || fail "Settings entry did not capture boot state"
 
 # Overlay flags prepare FDTOVERLAYS. A failed prepare is partial. GPU does not.
 printf '%s\n' off > "$work/zlyme-ctl.undervolt"
@@ -5879,6 +5902,8 @@ key down
 key down
 key confirm
 wait settings=System
+key down
+key down
 key down
 key down
 key down
@@ -5987,6 +6012,8 @@ key down
 key down
 key down
 key down
+key down
+key down
 key confirm
 wait settings=Advanced
 wait settings-result=read
@@ -6028,6 +6055,8 @@ key down
 key down
 key confirm
 wait settings=System
+key down
+key down
 key down
 key down
 key down
@@ -6096,6 +6125,8 @@ key down
 key down
 key down
 key down
+key down
+key down
 key confirm
 wait settings=Advanced
 wait settings-result=read
@@ -6118,6 +6149,8 @@ key right
 wait screen=settings focus=content
 key confirm
 wait settings=System
+key down
+key down
 key down
 key down
 key down
@@ -6159,6 +6192,8 @@ key down
 key down
 key confirm
 wait settings=System
+key down
+key down
 key down
 key down
 key down
@@ -6226,6 +6261,8 @@ key down
 key down
 key down
 key down
+key down
+key down
 key confirm
 wait settings-result=failed
 shot $visual_dir/settings-backup-failed.png
@@ -6262,6 +6299,8 @@ key down
 key down
 key down
 key down
+key down
+key down
 key confirm
 wait settings-result=failed
 quit
@@ -6273,6 +6312,50 @@ touch "$work/zlyme-config-backup.hang"
 ZLYME_UI_BACKUP_TIMEOUT_MS=800 \
 	run_script settings-backup-timeout "$work/set-card" "$work/set-libs" "$work/set-gen" "$work/set-vol" "$work/settings-backup-missing.txt" key
 rm -f "$work/zlyme-config-backup.hang"
+
+# Panel refresh and HDMI resolution use the existing zlyme-ctl owner.
+printf '%s\n' 60 > "$work/zlyme-ctl.refresh"
+: > "$work/zlyme-ctl.display_mode"
+: > "$work/zlyme-ctl.writes"
+cat > "$work/settings-display.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key down
+key right
+wait screen=settings focus=content
+key down
+key down
+key down
+key confirm
+wait settings=System
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key right
+key confirm
+wait settings-result=verified
+key down
+key right
+key confirm
+wait settings-result=verified
+key back
+wait screen=settings row=3
+quit
+EOF
+run_script settings-display "$work/set-card" "$work/set-libs" "$work/set-gen" "$work/set-vol" "$work/settings-display.txt" key
+grep -qx 50 "$work/zlyme-ctl.refresh" || fail "panel refresh was not saved"
+grep -qx 1920x1080 "$work/zlyme-ctl.display_mode" || fail "HDMI display resolution was not saved"
+
 [ -s "$visual_dir/tools.png" ] || fail "Tools screenshot missing"
 [ -s "$visual_dir/settings-network.png" ] || fail "Network screenshot missing"
 [ -s "$visual_dir/settings-games.png" ] || fail "Games Settings screenshot missing"
@@ -6584,6 +6667,229 @@ EOF
 run_script scrape-replace "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/scrape-replace.txt" key
 grep -F 'Replace queue discards unfinished work.' "$work/scrape-replace.rml" >/dev/null ||
 	fail "replace-queue confirmation did not warn that unfinished work will be replaced"
+
+# Remaining original Settings actions, restart prompt, Storage helpers,
+# and supervised standalone Tools launches.
+mkdir -p "$work/parity-card/Roms/Game Boy (GB)" "$work/parity-tools/Music Player.pak" \
+	"$work/parity-tools/Moonlight.pak" "$work/parity-tools/ZcrapeGoat.pak" \
+	"$work/parity-os/.config/zlyme-ui"
+printf 'rom\n' > "$work/parity-card/Roms/Game Boy (GB)/a.gb"
+printf '%s\n' "$work/parity-card" > "$work/parity-libs"
+printf '%s\n' 1 > "$work/parity-gen"
+printf '%s\t%s\n' "$work/parity-card" uuid-parity > "$work/parity-vol"
+printf '#!/bin/sh\nexit 0\n' > "$work/parity-tools/Music Player.pak/launch.sh"
+printf '#!/bin/sh\nexit 0\n' > "$work/parity-tools/Moonlight.pak/launch.sh"
+printf '#!/bin/sh\nexit 0\n' > "$work/parity-tools/ZcrapeGoat.pak/launch.sh"
+chmod 0755 "$work/parity-tools/Music Player.pak/launch.sh" \
+	"$work/parity-tools/Moonlight.pak/launch.sh" \
+	"$work/parity-tools/ZcrapeGoat.pak/launch.sh"
+printf '#!/bin/sh\nexit 0\n' > "$work/musicplayer.elf"
+printf '#!/bin/sh\nexit 0\n' > "$work/zlyme-moonlight-ui"
+printf '#!/bin/sh\nexit 0\n' > "$work/zcrapegoat"
+chmod 0755 "$work/musicplayer.elf" "$work/zlyme-moonlight-ui" "$work/zcrapegoat"
+printf 'zlyme-recents 1\nuuid-parity\tRoms/Game Boy (GB)/a.gb\tabc\nend\n' > "$work/parity-recents.tsv"
+cat > "$work/zlyme-bootcfg" << EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> "$work/zlyme-bootcfg.calls"
+case "\$1" in
+capture)
+	printf 'captured\n' > "\$2"
+	exit 0
+	;;
+dirty)
+	[ -f "$work/bootcfg.dirty" ] && exit 0
+	exit 1
+	;;
+esac
+exit 2
+EOF
+chmod 0755 "$work/zlyme-bootcfg"
+: > "$work/zlyme-bootcfg.calls"
+cat > "$work/zlyme-game-cleanup" << EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> "$work/zlyme-game-cleanup.calls"
+action=\$1
+dry=0
+[ "\${2:-}" = --dry-run ] && dry=1
+if [ "\$action" = recents ]; then
+	if [ "\$dry" = 1 ]; then
+		printf 'COUNT=1\n'
+	else
+		printf 'zlyme-recents 1\nend\n' > "$work/parity-recents.tsv"
+		printf 'COUNT=1\n'
+	fi
+	exit 0
+fi
+printf 'COUNT=0\n'
+exit 0
+EOF
+chmod 0755 "$work/zlyme-game-cleanup"
+: > "$work/zlyme-game-cleanup.calls"
+cat > "$work/zlyme-reset" << EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> "$work/zlyme-reset.calls"
+[ "\$1" = portmaster ] || exit 1
+exit 0
+EOF
+chmod 0755 "$work/zlyme-reset"
+: > "$work/zlyme-reset.calls"
+cat > "$work/zlyme-portmaster-root" << EOF
+#!/bin/sh
+flag="$work/pm-root"
+case "\$1" in
+list)
+	printf '%s\n' /storage
+	printf '%s\n' "$work/parity-card"
+	;;
+get)
+	if [ -s "\$flag" ]; then
+		cat "\$flag"
+	else
+		printf '%s\n' /storage
+	fi
+	;;
+set)
+	printf '%s\n' "\$2" > "\$flag"
+	;;
+*) exit 2 ;;
+esac
+EOF
+chmod 0755 "$work/zlyme-portmaster-root"
+rm -f "$work/pm-root"
+cat > "$work/zlyme-library-populate" << EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> "$work/zlyme-library-populate.calls"
+sleep 2
+exit 0
+EOF
+chmod 0755 "$work/zlyme-library-populate"
+: > "$work/zlyme-library-populate.calls"
+
+cat > "$work/settings-cleanup.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key down
+key right
+wait screen=settings focus=content
+key down
+key confirm
+wait settings=Games
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+wait settings=Games
+key confirm
+wait settings-result=read
+key confirm
+wait settings-result=verified
+key down
+key down
+key down
+key down
+key confirm
+wait settings-result=read
+key confirm
+wait settings-result=verified
+key back
+wait screen=settings row=1
+key left
+wait screen=settings focus=rail
+key back
+wait screen=library
+quit
+EOF
+ZLYME_UI_RECENTS="$work/parity-recents.tsv" \
+	run_script settings-cleanup "$work/parity-card" "$work/parity-libs" "$work/parity-gen" "$work/parity-vol" "$work/settings-cleanup.txt" key
+grep -q '^recents --dry-run$' "$work/zlyme-game-cleanup.calls" || fail "Clear Recents did not dry-run"
+grep -q '^recents$' "$work/zlyme-game-cleanup.calls" || fail "Clear Recents did not apply"
+grep -qx 'zlyme-recents 1' "$work/parity-recents.tsv" || fail "Clear Recents did not rewrite native recents"
+grep -q '^portmaster$' "$work/zlyme-reset.calls" || fail "Reset PortMaster did not call zlyme-reset"
+
+: > "$work/bootcfg.dirty"
+cat > "$work/settings-restart.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key down
+key right
+wait screen=settings focus=content restart=none
+key left
+wait screen=settings focus=rail
+key back
+wait restart=ask
+key back
+wait screen=library restart=none
+quit
+EOF
+run_script settings-restart "$work/parity-card" "$work/parity-libs" "$work/parity-gen" "$work/parity-vol" "$work/settings-restart.txt" key
+rm -f "$work/bootcfg.dirty"
+
+cat > "$work/storage-actions.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key down
+key right
+wait screen=settings focus=content
+key down
+key down
+key down
+key confirm
+wait settings=System
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key confirm
+wait screen=storage ready=1 storage=$work/parity-card:ok:uuid-parity
+key down
+key confirm
+wait screen=storage
+key down
+key confirm
+wait screen=storage
+key confirm
+wait storejob=pending
+wait storejob=idle
+wait screen=storage
+key back
+wait screen=settings-page settings=System
+quit
+EOF
+run_script storage-actions "$work/parity-card" "$work/parity-libs" "$work/parity-gen" "$work/parity-vol" "$work/storage-actions.txt" key
+grep -qx "$work/parity-card" "$work/pm-root" || fail "PortMaster location was not saved"
+grep -q "$work/parity-card" "$work/zlyme-library-populate.calls" || fail "Create game folders did not call populate"
+
+cat > "$work/tools-standalone.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key right
+wait screen=tools focus=content row=0
+key down
+key down
+key down
+key down
+key down
+key down
+wait screen=tools row=6
+key confirm
+quit
+EOF
+ZLYME_TOOLS_ROOT="$work/parity-tools" \
+	run_script tools-standalone "$work/parity-card" "$work/parity-libs" "$work/parity-gen" "$work/parity-vol" "$work/tools-standalone.txt" key
+grep -q 'Music Player.pak/launch.sh' "$work/next" || fail "Music Player Confirm did not write the standalone launch record"
+grep -q 'kind=tool' "$work/next.meta" || fail "Music Player launch record omitted the tool kind"
 
 correction_batch
 feature_batch

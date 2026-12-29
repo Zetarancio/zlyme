@@ -19,7 +19,8 @@ enum class SettingsActionKind {
     BluetoothDisconnect, AudioSetSink, SystemSetTimezone,
     ProxyEnable, ProxyDisable, ProxyProtocol, ProxySetHost, ProxySetPort, ProxyTest,
     SshSet, SshClear, SambaSet,
-    SystemSetFlag, ConfigBackup, UpdateCancel, GamesSetFlag, RaSetFlag, RaSetUser, RaSetPassword
+    SystemSetFlag, ConfigBackup, UpdateCancel, GamesSetFlag, RaSetFlag, RaSetUser, RaSetPassword,
+    GameCleanup, GameResetPortmaster
 };
 
 struct SettingsAction {

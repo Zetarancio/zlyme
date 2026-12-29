@@ -35,6 +35,7 @@ void SettingsPanel::leave() {
     keyboard_.clear();
     pending_.secret.assign(pending_.secret.size(), '\0');
     pending_ = {};
+    confirm_ask_ = {};
     if (job_ && !job_->writing)
         cancel_.store(true);
     category_ = -1;
@@ -79,6 +80,9 @@ bool SettingsPanel::pump(const std::function<void()>& wake) {
             view_ = std::move(job_->result);
             drafts_.assign(view_.rows.size(), -1);
             ready_ = true;
+            if (confirm_ask_.kind != SettingsActionKind::None &&
+                view_.message.find("Confirm again") == std::string::npos)
+                confirm_ask_ = {};
             reveal();
         }
         job_.reset();
@@ -149,6 +153,12 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
     if (action == Action::Back && has_draft()) {
         restore_drafts(&view_, &drafts_);
         view_.message = "Unsaved change discarded";
+        confirm_ask_ = {};
+        return true;
+    }
+    if (action == Action::Back && confirm_ask_.kind != SettingsActionKind::None) {
+        confirm_ask_ = {};
+        view_.message = "Cancelled";
         return true;
     }
     if (action == Action::Back && !parents_.empty()) {
@@ -192,6 +202,7 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
     }
     if (action == Action::Up || action == Action::Down) {
         row_ += action == Action::Up ? -1 : 1;
+        confirm_ask_ = {};
         reveal();
         return true;
     }
@@ -249,7 +260,19 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
     } else if (selected.kind == SettingsActionKind::RaSetPassword) {
         pending_ = selected;
         keyboard_.open("RetroAchievements password", {}, true, false);
+    } else if (selected.kind == SettingsActionKind::GameCleanup ||
+               selected.kind == SettingsActionKind::GameResetPortmaster) {
+        if (confirm_ask_.kind == selected.kind && confirm_ask_.value == selected.value) {
+            selected.expected = "apply";
+            confirm_ask_ = {};
+            start(selected, wake);
+        } else {
+            confirm_ask_ = selected;
+            selected.expected.clear();
+            start(selected, wake);
+        }
     } else if (selected.kind != SettingsActionKind::None) {
+        confirm_ask_ = {};
         start(selected, wake);
     }
     return true;
@@ -311,6 +334,8 @@ const char* action_id(SettingsActionKind kind) {
     case SettingsActionKind::RaSetFlag: return "ra-flag";
     case SettingsActionKind::RaSetUser: return "ra-user";
     case SettingsActionKind::RaSetPassword: return "ra-password";
+    case SettingsActionKind::GameCleanup: return "game-cleanup";
+    case SettingsActionKind::GameResetPortmaster: return "reset-portmaster";
     }
     return "";
 }

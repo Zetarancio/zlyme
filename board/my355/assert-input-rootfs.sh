@@ -95,6 +95,7 @@ files=(
 	usr/sbin/zlyme-session
 	usr/sbin/zlyme-governor
 	usr/sbin/zlyme-suspend
+	usr/sbin/zlyme-game-cleanup
 	usr/sbin/nextui-session
 	usr/share/zlyme/zlyme-session.sh
 	usr/share/zlyme/pak-input.sh
@@ -233,6 +234,7 @@ check_copy() {
 check_copy package/system/zlyme-session/zlyme-session usr/share/zlyme/zlyme-session.sh
 check_copy package/system/zlyme-session/governor.sh usr/sbin/zlyme-governor
 check_copy package/system/zlyme-session/suspend usr/sbin/zlyme-suspend
+check_copy package/system/nextui/zlyme/zlyme-game-cleanup.sh usr/sbin/zlyme-game-cleanup
 if [ "$product" -eq 1 ]; then
 	if [ "$(readlink "$tmp/usr/share/nextui/bin/suspend")" != /usr/sbin/zlyme-suspend ]; then
 		echo "input-rootfs: NextUI suspend is not the zlyme-suspend link" >&2

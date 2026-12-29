@@ -7,6 +7,10 @@
 #include <string>
 #include <vector>
 
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/file.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace zlyme {
@@ -234,6 +238,40 @@ PrefsFile load_prefs(const std::string& path) {
         return parse_prefs(body);
     }
     return marked(PrefsStatus::Unreadable);
+}
+
+bool lock_prefs_table(const std::string& path, int* fd) {
+    if (fd == nullptr)
+        return false;
+    *fd = -1;
+    const auto slash = path.find_last_of('/');
+    if (slash == std::string::npos || slash == 0)
+        return false;
+    const std::string parent = path.substr(0, slash);
+    struct stat st;
+    if (lstat(parent.c_str(), &st) != 0) {
+        if (errno != ENOENT || mkdir(parent.c_str(), 0755) != 0)
+            return false;
+    } else if (S_ISLNK(st.st_mode) || !S_ISDIR(st.st_mode)) {
+        return false;
+    }
+    const std::string lock = parent + "/.zlyme-prefs.lock";
+    const int opened = open(lock.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0644);
+    if (opened < 0)
+        return false;
+    if (flock(opened, LOCK_EX) != 0) {
+        close(opened);
+        return false;
+    }
+    *fd = opened;
+    return true;
+}
+
+void unlock_prefs_table(int fd) {
+    if (fd < 0)
+        return;
+    flock(fd, LOCK_UN);
+    close(fd);
 }
 
 PublishResult publish_prefs(const std::string& path, const std::vector<PrefsRow>& rows, std::string* error) {

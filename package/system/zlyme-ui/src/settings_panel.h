@@ -53,6 +53,7 @@ private:
     std::thread thread_;
     TextKeyboard keyboard_;
     SettingsAction pending_{};
+    SettingsAction confirm_ask_{};
     SettingsActionKind jump_ = SettingsActionKind::None;
 };
 

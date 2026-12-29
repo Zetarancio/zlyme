@@ -5,6 +5,11 @@ ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 CLEAN="$ROOT/package/system/nextui/zlyme/zlyme-game-cleanup.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+src=$ROOT/package/system/zlyme-ui/src
+c++ -std=c++17 -Wall -Wextra -Werror -I"$src" -o "$work/zlyme-config-check" \
+	"$src/config_check.cpp" "$src/shell_prefs.cpp" "$src/prefs.cpp" "$src/recents.cpp" \
+	"$src/text_store.cpp" "$src/shell_appearance.cpp" "$src/theme_ids.cpp"
+export ZLYME_CONFIG_CHECK="$work/zlyme-config-check"
 
 libA=$work/libA
 libB=$work/libB
@@ -368,6 +373,227 @@ test ! -e "$code/Roms/Nintendo DS (NDS)/ABCD.nds"
 test -f "$code/Roms/Nintendo DS (NDS)/Other.nds"
 test -f "$code/Saves/NDS/dsperate/Other.sav"
 test -f "$code/Saves/NDS/dsperate/states/ABCD.0.dss"
+
+# Native Recents and the coexistence NextUI list both clear.
+recents_os=$work/recents-os
+mkdir -p "$recents_os/.config/zlyme-ui" "$recents_os/.config/nextui/shared/.minui"
+printf 'zlyme-recents 1\nuuid\tRoms/GBA/Mario.gba\tabc\nend\n' >"$recents_os/.config/zlyme-ui/recents.tsv"
+printf 'Mario\n' >"$recents_os/.config/nextui/shared/.minui/recent.txt"
+printf '%s\n' "$libA" >"$work/recents-libs"
+dry=$(ZLYME_LIBRARIES_FILE="$work/recents-libs" ZLYME_CLEANUP_ROOT="$recents_os" \
+	ZLYME_DEVICE_CONF= "$CLEAN" recents --dry-run)
+printf '%s\n' "$dry" | awk -F= '/^COUNT=/{c=$2; found=1} END{exit !(found && c+0==2)}'
+grep -q Mario.gba "$recents_os/.config/zlyme-ui/recents.tsv"
+ZLYME_LIBRARIES_FILE="$work/recents-libs" ZLYME_CLEANUP_ROOT="$recents_os" \
+	ZLYME_DEVICE_CONF= "$CLEAN" recents >/dev/null
+grep -qx 'zlyme-recents 1' "$recents_os/.config/zlyme-ui/recents.tsv"
+grep -qx end "$recents_os/.config/zlyme-ui/recents.tsv"
+if grep -q Mario.gba "$recents_os/.config/zlyme-ui/recents.tsv"; then
+	echo "native recents survived Clear Recents" >&2
+	exit 1
+fi
+[ ! -s "$recents_os/.config/nextui/shared/.minui/recent.txt" ] || {
+	echo "legacy recents survived Clear Recents" >&2
+	exit 1
+}
+printf 'zlyme-recents 2\nuuid\tRoms/GBA/Mario.gba\tabc\nend\n' >"$recents_os/.config/zlyme-ui/recents.tsv"
+if ZLYME_LIBRARIES_FILE="$work/recents-libs" ZLYME_CLEANUP_ROOT="$recents_os" \
+	ZLYME_DEVICE_CONF= "$CLEAN" recents --dry-run >/dev/null; then
+	echo "newer recents schema was treated as writable" >&2
+	exit 1
+fi
+grep -q 'zlyme-recents 2' "$recents_os/.config/zlyme-ui/recents.tsv" || {
+	echo "newer recents schema was rewritten" >&2
+	exit 1
+}
+printf 'zlyme-recents 1\nuuid\tRoms/GBA/Mario.gba\tabc\n' >"$recents_os/.config/zlyme-ui/recents.tsv"
+if ZLYME_LIBRARIES_FILE="$work/recents-libs" ZLYME_CLEANUP_ROOT="$recents_os" \
+	ZLYME_DEVICE_CONF= "$CLEAN" recents >/dev/null; then
+	echo "invalid recents table was treated as writable" >&2
+	exit 1
+fi
+grep -q Mario.gba "$recents_os/.config/zlyme-ui/recents.tsv" || {
+	echo "invalid recents table was rewritten" >&2
+	exit 1
+}
+printf 'zlyme-recents 1\r\nuuid\tRoms/GBA/Mario.gba\tabc\nend\n' >"$recents_os/.config/zlyme-ui/recents.tsv"
+if ZLYME_LIBRARIES_FILE="$work/recents-libs" ZLYME_CLEANUP_ROOT="$recents_os" \
+	ZLYME_DEVICE_CONF= "$CLEAN" recents >/dev/null; then
+	echo "CR recents table was treated as writable" >&2
+	exit 1
+fi
+grep -q Mario.gba "$recents_os/.config/zlyme-ui/recents.tsv" || {
+	echo "CR recents table was rewritten" >&2
+	exit 1
+}
+
+# Native prefs.tsv orphans are counted and removed. An absent card stays.
+prefs_os=$work/prefs-os
+mkdir -p "$prefs_os/.config/zlyme-ui" "$libA/Roms/GBA"
+printf 'rom\n' >"$libA/Roms/GBA/Keep.gba"
+printf '%s\n' "$libA" >"$work/prefs-libs"
+printf '%s\tuuid-a\n' "$libA" >"$work/prefs-vols"
+cat >"$prefs_os/.config/zlyme-ui/prefs.tsv" << EOF
+zlyme-prefs 1
+uuid-a	Roms/GBA/Keep.gba	mgba
+uuid-a	Roms/GBA/Gone.gba	mgba
+uuid-b	Roms/GBA/Gone.gba	mgba
+end
+EOF
+dry=$(ZLYME_LIBRARIES_FILE="$work/prefs-libs" ZLYME_LIBRARY_VOLUMES="$work/prefs-vols" \
+	ZLYME_CLEANUP_ROOT="$prefs_os" ZLYME_DEVICE_CONF= "$CLEAN" orphan-prefs --dry-run)
+printf '%s\n' "$dry" | awk -F= '/^COUNT=/{c=$2; found=1} END{exit !(found && c+0==1)}'
+grep -q Gone.gba "$prefs_os/.config/zlyme-ui/prefs.tsv"
+ZLYME_LIBRARIES_FILE="$work/prefs-libs" ZLYME_LIBRARY_VOLUMES="$work/prefs-vols" \
+	ZLYME_CLEANUP_ROOT="$prefs_os" ZLYME_DEVICE_CONF= "$CLEAN" orphan-prefs >/dev/null
+grep -q Keep.gba "$prefs_os/.config/zlyme-ui/prefs.tsv" || {
+	echo "present native preference was removed" >&2
+	exit 1
+}
+if grep -q 'uuid-a	Roms/GBA/Gone.gba' "$prefs_os/.config/zlyme-ui/prefs.tsv"; then
+	echo "native orphan preference survived" >&2
+	exit 1
+fi
+grep -q 'uuid-b	Roms/GBA/Gone.gba' "$prefs_os/.config/zlyme-ui/prefs.tsv" || {
+	echo "absent-card native preference was removed" >&2
+	exit 1
+}
+printf 'zlyme-prefs 1\nuuid-a	Roms/GBA/Gone.gba	mgba\n' >"$prefs_os/.config/zlyme-ui/prefs.tsv"
+if ZLYME_LIBRARIES_FILE="$work/prefs-libs" ZLYME_LIBRARY_VOLUMES="$work/prefs-vols" \
+	ZLYME_CLEANUP_ROOT="$prefs_os" ZLYME_DEVICE_CONF= "$CLEAN" orphan-prefs >/dev/null; then
+	echo "invalid native preferences were treated as writable" >&2
+	exit 1
+fi
+grep -q Gone.gba "$prefs_os/.config/zlyme-ui/prefs.tsv" || {
+	echo "invalid native preferences were rewritten" >&2
+	exit 1
+}
+
+# An unwritable NextUI list must not empty a valid native table.
+legacy_os=$work/legacy-os
+mkdir -p "$legacy_os/.config/zlyme-ui" "$legacy_os/.config/nextui/shared/.minui"
+printf 'zlyme-recents 1\nuuid\tRoms/GBA/Mario.gba\tabc\nend\n' >"$legacy_os/.config/zlyme-ui/recents.tsv"
+printf 'Mario\n' >"$legacy_os/.config/nextui/shared/.minui/recent.txt"
+chmod 444 "$legacy_os/.config/nextui/shared/.minui/recent.txt"
+if ZLYME_LIBRARIES_FILE="$work/recents-libs" ZLYME_CLEANUP_ROOT="$legacy_os" \
+	ZLYME_DEVICE_CONF= "$CLEAN" recents >/dev/null; then
+	echo "unwritable legacy recents were treated as cleared" >&2
+	exit 1
+fi
+grep -q Mario.gba "$legacy_os/.config/zlyme-ui/recents.tsv" || {
+	echo "native recents were emptied after a legacy write failure" >&2
+	exit 1
+}
+chmod 644 "$legacy_os/.config/nextui/shared/.minui/recent.txt"
+
+# A failed legacy prefs lock must not rewrite native prefs.tsv.
+lock_os=$work/lock-os
+mkdir -p "$lock_os/.config/zlyme-ui" "$lock_os/.config/zlyme/.zlyme-prefs.lock" "$libA/Roms/GBA"
+printf 'rom\n' >"$libA/Roms/GBA/Keep.gba"
+printf '%s\n' "$libA" >"$work/lock-libs"
+printf '%s\tuuid-a\n' "$libA" >"$work/lock-vols"
+cat >"$lock_os/.config/zlyme-ui/prefs.tsv" << EOF
+zlyme-prefs 1
+uuid-a	Roms/GBA/Keep.gba	mgba
+uuid-a	Roms/GBA/Gone.gba	mgba
+end
+EOF
+printf 'rom\tGBA\tGone.gba\tidle\tmgba\n' >"$lock_os/.config/zlyme/zlyme-prefs.txt"
+if ZLYME_LIBRARIES_FILE="$work/lock-libs" ZLYME_LIBRARY_VOLUMES="$work/lock-vols" \
+	ZLYME_CLEANUP_ROOT="$lock_os" ZLYME_CFG="$lock_os/.config/zlyme" \
+	ZLYME_DEVICE_CONF= "$CLEAN" orphan-prefs >/dev/null; then
+	echo "a failed legacy prefs lock was treated as success" >&2
+	exit 1
+fi
+grep -q Gone.gba "$lock_os/.config/zlyme-ui/prefs.tsv" || {
+	echo "native prefs were rewritten after a legacy lock failure" >&2
+	exit 1
+}
+
+# A delayed native orphan rewrite must not drop a concurrent Options save.
+race_os=$work/race-os
+mkdir -p "$race_os/.config/zlyme-ui" "$libA/Roms/GBA"
+printf 'rom\n' >"$libA/Roms/GBA/Keep.gba"
+printf 'rom\n' >"$libA/Roms/GBA/NewSave.gba"
+printf '%s\n' "$libA" >"$work/race-libs"
+printf '%s\tuuid-a\n' "$libA" >"$work/race-vols"
+cat >"$race_os/.config/zlyme-ui/prefs.tsv" << EOF
+zlyme-prefs 1
+uuid-a	Roms/GBA/Keep.gba	mgba
+uuid-a	Roms/GBA/Gone.gba	mgba
+end
+EOF
+cat >"$work/prefs-save.cpp" << 'EOF'
+#include "prefs.h"
+#include <string>
+int main(int argc, char** argv) {
+    if (argc != 2)
+        return 2;
+    int fd = -1;
+    if (!zlyme::lock_prefs_table(argv[1], &fd))
+        return 1;
+    zlyme::PrefsFile live = zlyme::load_prefs(argv[1]);
+    if (live.status != zlyme::PrefsStatus::Ready) {
+        zlyme::unlock_prefs_table(fd);
+        return 1;
+    }
+    live.rows.push_back({"uuid-a", "Roms/GBA/NewSave.gba", "mgba", {}});
+    std::string error;
+    const auto published = zlyme::publish_prefs(argv[1], live.rows, &error);
+    zlyme::unlock_prefs_table(fd);
+    return published == zlyme::PublishResult::Published ? 0 : 1;
+}
+EOF
+c++ -std=c++17 -Wall -Wextra -Werror -I"$src" -o "$work/prefs-save" \
+	"$work/prefs-save.cpp" "$src/prefs.cpp" "$src/text_store.cpp"
+cp "$CLEAN" "$work/cleanup-delay.sh"
+python3 - "$work/cleanup-delay.sh" << 'PY'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+text = p.read_text()
+old = '\tn=$(filter_native_prefs "$file" "$body") || {\n'
+new = '\tn=$(filter_native_prefs "$file" "$body") || {\n'
+# Insert the delay after a successful native filter, before rewrite.
+needle = '''	n=$(filter_native_prefs "$file" "$body") || {
+		rm -f "$body"
+		native_prefs_release
+		return 1
+	}
+	if [ "$DRY" = 0 ] && [ "$n" -gt 0 ]; then
+'''
+insert = '''	n=$(filter_native_prefs "$file" "$body") || {
+		rm -f "$body"
+		native_prefs_release
+		return 1
+	}
+	sleep 2
+	if [ "$DRY" = 0 ] && [ "$n" -gt 0 ]; then
+'''
+if needle not in text:
+    raise SystemExit('delay insertion point missing')
+p.write_text(text.replace(needle, insert, 1))
+PY
+ZLYME_LIBRARIES_FILE="$work/race-libs" ZLYME_LIBRARY_VOLUMES="$work/race-vols" \
+	ZLYME_CLEANUP_ROOT="$race_os" ZLYME_DEVICE_CONF= "$work/cleanup-delay.sh" orphan-prefs >/dev/null &
+cleanup_pid=$!
+sleep 0.4
+"$work/prefs-save" "$race_os/.config/zlyme-ui/prefs.tsv" || {
+	echo "concurrent preference save failed" >&2
+	exit 1
+}
+wait "$cleanup_pid" || {
+	echo "delayed orphan preference cleanup failed" >&2
+	exit 1
+}
+grep -q NewSave.gba "$race_os/.config/zlyme-ui/prefs.tsv" || {
+	echo "concurrent preference save was lost" >&2
+	exit 1
+}
+if grep -q 'uuid-a	Roms/GBA/Gone.gba' "$race_os/.config/zlyme-ui/prefs.tsv"; then
+	echo "native orphan preference survived the locked rewrite" >&2
+	exit 1
+fi
 
 ui=${ZLYME_NEXTUI_SRC:-$ROOT/../NextUI}/workspace/all/settings/zlymemenu.cpp
 if grep -n 'strncat(ask, extra' "$ui"; then

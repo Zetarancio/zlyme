@@ -117,6 +117,16 @@ int main() {
     }
     expect(zlyme::load_recents(path).status == zlyme::RecentsStatus::Invalid, "a duplicate key was accepted");
     expect(exists(receipt), "a failed publish discarded the receipt");
+    write_file(path, "zlyme-recents 1\nend\n");
+    write_file(receipt, "zlyme-exec 1\nattempt=" + eid +
+                            "\nvolume=uuid-a\nrelative=Roms/GB/Alpha.gb\ntag=GB\nemulator=gambatte\nend\n");
+    setenv("ZLYME_UI_SESSION", "1", 1);
+    setenv("ZLYME_UI_RECENTS", path.c_str(), 1);
+    setenv("ZLYME_EXEC_CONFIRMED", receipt.c_str(), 1);
+    expect(zlyme::discard_launch_receipt(), "a leftover receipt was not discarded");
+    zlyme::reload_recents_cache();
+    expect(!exists(receipt), "Clear Recents kept a leftover receipt");
+    expect(zlyme::recents_snapshot().rows.empty(), "a discarded receipt restored a recents row");
     unlink(path.c_str());
     unlink(receipt.c_str());
     rmdir(dir);

@@ -73,6 +73,8 @@ define ZLYME_SESSION_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/share/zlyme/native-launch.sh
 	$(INSTALL) -D -m 0755 $(@D)/zlyme-library.sh \
 		$(TARGET_DIR)/usr/sbin/zlyme-library
+	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_ZLYME_PATH)/package/system/nextui/zlyme/zlyme-game-cleanup.sh \
+		$(TARGET_DIR)/usr/sbin/zlyme-game-cleanup
 	ln -sf zlyme-session $(TARGET_DIR)/usr/sbin/nextui-session
 	ln -sf zlyme-session $(TARGET_DIR)/usr/sbin/minui-session
 	# Stock paks still source the NextUI bin directory. These links

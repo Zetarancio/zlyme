@@ -221,6 +221,7 @@ void apply_return_record();
 void reapply_saved_game();
 bool sync_lists();
 std::string storage_rml();
+bool storage_action(Action action, StatusWorker* worker);
 std::string controllers_rml();
 std::string controller_menu_rml();
 void paint_hud(Rml::ElementDocument* document);
@@ -228,6 +229,8 @@ void seed_osd();
 void apply_nav_action(Action action, StatusWorker* worker);
 void request_controller_action(int row, StatusWorker* worker);
 void take_controller_action();
+void take_storage_action();
+void request_storage_populate(const std::string& root, StatusWorker* worker);
 void wake_shell(std::uint32_t event_type);
 bool games_action(Action action);
 #ifdef ZLYME_UI_HOST_TEST
@@ -299,6 +302,13 @@ std::thread controller_action_thread;
 std::shared_ptr<ControllerActionState> controller_action_state;
 std::atomic<bool> controller_action_cancel{false};
 std::uint64_t controller_action_visit = 1;
+struct StorageActionState {
+    std::mutex mu;
+    std::atomic<bool> done{false};
+    std::string message;
+};
+std::thread storage_action_thread;
+std::shared_ptr<StorageActionState> storage_action_state;
 
 enum class PadNote { Up, Down, Left, Right, Confirm, Back, Menu, Search, Aux, Added, Removed };
 
@@ -482,6 +492,72 @@ Status begin_pending(void* /*ctx*/) {
 std::string session_error_text;
 enum class PowerAsk { None, Shutdown, Reboot };
 PowerAsk power_ask = PowerAsk::None;
+bool settings_restart_ask = false;
+bool settings_boot_captured = false;
+Action settings_leave_action = Action::Back;
+std::string storage_help;
+std::string storage_ask_root;
+
+enum class StorageKind { Status, Portmaster, Populate, Blocked };
+struct StorageRow {
+    PresentItem item;
+    StorageKind kind = StorageKind::Status;
+    std::string path;
+};
+std::vector<StorageRow> storage_rows;
+std::vector<std::string> storage_pm_roots;
+std::string storage_pm_current;
+bool storage_pm_ready = false;
+void refresh_portmaster_location();
+
+bool in_settings_session() {
+    if (model.screen == Screen::Settings || model.screen == Screen::Appearance ||
+        model.screen == Screen::About || model.screen == Screen::Storage ||
+        model.screen == Screen::Controllers || model.screen == Screen::ControllerValues ||
+        model.screen == Screen::ControllerTool || model.screen == Screen::SettingsPage)
+        return true;
+    return model.screen == Screen::Quick &&
+           (model.quick_from == Screen::Settings || model.quick_from == Screen::Appearance ||
+            model.quick_from == Screen::About || model.quick_from == Screen::Storage ||
+            model.quick_from == Screen::Controllers || model.quick_from == Screen::ControllerValues ||
+            model.quick_from == Screen::ControllerTool || model.quick_from == Screen::SettingsPage);
+}
+
+bool settings_leave_action_now(Action action) {
+    if (!in_settings_session())
+        return false;
+    if (model.screen == Screen::Quick)
+        return model.focus == Focus::Rail && (action == Action::Up || action == Action::Down);
+    if (model.focus != Focus::Rail)
+        return false;
+    return action == Action::Up || action == Action::Down || action == Action::Back;
+}
+
+std::string bootcfg_path() {
+    const char* env = std::getenv("ZLYME_BOOTCFG_FILE");
+    return env && env[0] ? env : "/tmp/zlyme-bootcfg";
+}
+
+bool bootcfg_command(const char* verb) {
+    const std::string bin = status_tool("zlyme-bootcfg");
+    const std::string file = bootcfg_path();
+    const char* args[] = {bin.c_str(), verb, file.c_str(), nullptr};
+    const CommandResult ran = run_bounded(args, 1500, 256);
+    return ran.started && ran.finished && !ran.killed && !ran.truncated && !ran.io_error &&
+           !ran.kill_failed && !ran.wait_failed && ran.status == 0;
+}
+
+void capture_settings_boot() {
+    if (settings_boot_captured)
+        return;
+    if (!bootcfg_command("capture"))
+        return;
+    settings_boot_captured = true;
+}
+
+bool settings_boot_dirty() {
+    return settings_boot_captured && bootcfg_command("dirty");
+}
 
 bool arm_power_flag(const char* name) {
     if (std::strcmp(name, "poweroff") != 0 && std::strcmp(name, "reboot") != 0)
@@ -708,6 +784,20 @@ void apply_nav_action(Action action, StatusWorker* worker) {
         dirty = true;
         return;
     }
+    if (settings_restart_ask) {
+        if (action == Action::Confirm) {
+            if (arm_power_flag("reboot"))
+                model.quit = true;
+            else
+                session_error_text = "Reboot was not armed";
+            settings_restart_ask = false;
+        } else if (action == Action::Back) {
+            settings_restart_ask = false;
+            apply_action(&model, settings_leave_action, begin_pending, worker);
+        }
+        dirty = true;
+        return;
+    }
     if (games_action(action)) {
         dirty = true;
         return;
@@ -844,18 +934,24 @@ void apply_nav_action(Action action, StatusWorker* worker) {
                 model.screen = Screen::Overlays;
                 model.focus = Focus::Content;
             }
-        } else if (model.row == 4 && tool_available(4)) {
-            scrape_panel.enter();
-            model.screen = Screen::Scrape;
-            model.focus = Focus::Content;
-        } else if (model.row == 5 && tool_available(5)) {
-            moonlight_panel.enter();
-            model.screen = Screen::Moonlight;
-            model.focus = Focus::Content;
-        } else if (model.row == 6 && tool_available(6)) {
-            music_panel.enter();
-            model.screen = Screen::Music;
-            model.focus = Focus::Content;
+        } else if (model.row == 4 || model.row == 5 || model.row == 6) {
+            // Preferred interface is the supervised standalone. The native
+            // panel stays as the recovery path when that launch cannot start.
+            if (launch_tool(model.row))
+                model.quit = true;
+            else if (model.row == 4 && tool_available(4)) {
+                scrape_panel.enter();
+                model.screen = Screen::Scrape;
+                model.focus = Focus::Content;
+            } else if (model.row == 5 && tool_available(5)) {
+                moonlight_panel.enter();
+                model.screen = Screen::Moonlight;
+                model.focus = Focus::Content;
+            } else if (model.row == 6 && tool_available(6)) {
+                music_panel.enter();
+                model.screen = Screen::Music;
+                model.focus = Focus::Content;
+            }
         } else if (launch_tool(model.row))
             model.quit = true;
         dirty = true;
@@ -922,6 +1018,16 @@ void apply_nav_action(Action action, StatusWorker* worker) {
         return;
     }
     if (content && settings_action(action, worker)) {
+        dirty = true;
+        return;
+    }
+    if (content && model.screen == Screen::Storage && storage_action(action, worker)) {
+        dirty = true;
+        return;
+    }
+    if (settings_boot_dirty() && settings_leave_action_now(action)) {
+        settings_restart_ask = true;
+        settings_leave_action = action;
         dirty = true;
         return;
     }
@@ -1527,6 +1633,9 @@ void stop_library() {
     if (controller_action_thread.joinable())
         controller_action_thread.join();
     controller_action_state.reset();
+    if (storage_action_thread.joinable())
+        storage_action_thread.join();
+    storage_action_state.reset();
     settings_panel.stop();
     controller_panel.stop();
     scrape_panel.stop();
@@ -2050,6 +2159,45 @@ void request_controller_action(int row, StatusWorker* worker) {
         {
             std::lock_guard<std::mutex> lock(state->mu);
             state->message = message;
+        }
+        state->done.store(true);
+        wake_shell(event_type);
+    });
+}
+
+void take_storage_action() {
+    if (storage_action_state == nullptr || !storage_action_state->done.load())
+        return;
+    std::string message;
+    {
+        std::lock_guard<std::mutex> lock(storage_action_state->mu);
+        message = storage_action_state->message;
+    }
+    if (storage_action_thread.joinable())
+        storage_action_thread.join();
+    storage_action_state.reset();
+    if (model.screen == Screen::Storage)
+        storage_help = message;
+    dirty = true;
+}
+
+void request_storage_populate(const std::string& root, StatusWorker* worker) {
+    if (storage_action_state != nullptr)
+        return;
+    if (storage_action_thread.joinable())
+        storage_action_thread.join();
+    auto state = std::make_shared<StorageActionState>();
+    storage_action_state = state;
+    const Uint32 event_type = worker != nullptr ? worker->event_type() : 0;
+    storage_action_thread = std::thread([state, root, event_type] {
+        const std::string bin = status_tool("zlyme-library-populate");
+        const char* args[] = {bin.c_str(), root.c_str(), nullptr};
+        const CommandResult ran = run_bounded(args, 60000, 512);
+        const bool ok = ran.started && ran.finished && !ran.killed && !ran.truncated && !ran.io_error &&
+                        !ran.kill_failed && !ran.wait_failed && ran.status == 0;
+        {
+            std::lock_guard<std::mutex> lock(state->mu);
+            state->message = ok ? "Game folders created" : "Game folders were not created";
         }
         state->done.store(true);
         wake_shell(event_type);
@@ -3812,43 +3960,50 @@ void prefs_worker() {
         std::string error;
         PrefsFile written;
         if (fresh() && preference_key_ok(request.game.volume_id, request.game.relative)) {
-            const PrefsFile live = load_prefs(prefs_live_path());
-            if (!fresh()) {
-                published = PublishResult::Rejected;
-            } else if (live.status == PrefsStatus::Ready || live.status == PrefsStatus::Absent) {
-                prefs_host_wait("prepared");
+            int prefs_lock = -1;
+            if (!lock_prefs_table(prefs_live_path(), &prefs_lock)) {
+                published = PublishResult::IoError;
+            } else {
+                const PrefsFile live = load_prefs(prefs_live_path());
                 if (!fresh()) {
                     published = PublishResult::Rejected;
-                } else {
-                    std::vector<PrefsRow> rows = live.rows;
-                    bool found = false;
-                    for (PrefsRow& row : rows) {
-                        if (row.volume == request.game.volume_id && row.relative == request.game.relative) {
-                            row.emulator = request.emulator;
-                            if (request.touch_governor) {
-                                row.extra.erase(std::remove_if(row.extra.begin(), row.extra.end(),
-                                                               [](const std::string& field) {
-                                                                   return field.compare(0, 9, "governor=") == 0;
-                                                               }),
-                                                row.extra.end());
-                                if (governor_ok(request.governor))
-                                    row.extra.push_back("governor=" + request.governor);
+                } else if (live.status == PrefsStatus::Ready || live.status == PrefsStatus::Absent) {
+                    prefs_host_wait("prepared");
+                    if (!fresh()) {
+                        published = PublishResult::Rejected;
+                    } else {
+                        std::vector<PrefsRow> rows = live.rows;
+                        bool found = false;
+                        for (PrefsRow& row : rows) {
+                            if (row.volume == request.game.volume_id && row.relative == request.game.relative) {
+                                row.emulator = request.emulator;
+                                if (request.touch_governor) {
+                                    row.extra.erase(std::remove_if(row.extra.begin(), row.extra.end(),
+                                                                   [](const std::string& field) {
+                                                                       return field.compare(0, 9, "governor=") == 0;
+                                                                   }),
+                                                    row.extra.end());
+                                    if (governor_ok(request.governor))
+                                        row.extra.push_back("governor=" + request.governor);
+                                }
+                                found = true;
                             }
-                            found = true;
                         }
+                        if (!found) {
+                            PrefsRow added{request.game.volume_id, request.game.relative, request.emulator, {}};
+                            if (request.touch_governor && governor_ok(request.governor))
+                                added.extra.push_back("governor=" + request.governor);
+                            rows.push_back(std::move(added));
+                        }
+                        published = publish_prefs(prefs_live_path(), rows, &error);
+                        if (published == PublishResult::Published || published == PublishResult::Uncertain)
+                            written = load_prefs(prefs_live_path());
                     }
-                    if (!found) {
-                        PrefsRow added{request.game.volume_id, request.game.relative, request.emulator, {}};
-                        if (request.touch_governor && governor_ok(request.governor))
-                            added.extra.push_back("governor=" + request.governor);
-                        rows.push_back(std::move(added));
-                    }
-                    published = publish_prefs(prefs_live_path(), rows, &error);
-                    if (published == PublishResult::Published || published == PublishResult::Uncertain)
-                        written = load_prefs(prefs_live_path());
+                } else {
+                    published = live.status == PrefsStatus::Unreadable ? PublishResult::IoError
+                                                                      : PublishResult::Rejected;
                 }
-            } else {
-                published = live.status == PrefsStatus::Unreadable ? PublishResult::IoError : PublishResult::Rejected;
+                unlock_prefs_table(prefs_lock);
             }
         }
         prefs_host_wait("published");
@@ -5779,11 +5934,14 @@ void show_screen(Rml::ElementDocument* document) {
     page("controller-values", model.screen == Screen::ControllerValues || model.screen == Screen::ControllerTool);
     if (Rml::Element* error = document->GetElementById("session-error")) {
         const bool power = power_ask != PowerAsk::None;
-        error->SetClass("hidden", session_error_text.empty() && !power);
+        error->SetClass("hidden", session_error_text.empty() && !power && !settings_restart_ask);
         if (Rml::Element* body = document->GetElementById("session-error-body")) {
             if (!session_error_text.empty())
                 body->SetInnerRML("<div class=\"dialog-title\">" + rml_text(session_error_text) +
                                   "</div><div class=\"detail-hints\">A Close</div>");
+            else if (settings_restart_ask)
+                body->SetInnerRML("<div class=\"dialog-title\">Restart to apply changes?</div>"
+                                  "<div class=\"detail-hints\">A Restart  B Later</div>");
             else if (power)
                 body->SetInnerRML(std::string("<div class=\"dialog-title\">") +
                                   (power_ask == PowerAsk::Shutdown ? "Shut down?" : "Restart?") +
@@ -6003,8 +6161,10 @@ void show_screen(Rml::ElementDocument* document) {
         if (model.screen == Screen::About)
             body->SetInnerRML(about_rml());
     }
-    if (Rml::Element* body = document->GetElementById("storage-body"))
-        body->SetInnerRML(storage_rml());
+    if (Rml::Element* body = document->GetElementById("storage-body")) {
+        if (model.screen == Screen::Storage)
+            body->SetInnerRML(storage_rml());
+    }
     if (Rml::Element* body = document->GetElementById("controllers-body"))
         body->SetInnerRML(controller_menu_rml());
     if (Rml::Element* body = document->GetElementById("controller-values-body")) {
@@ -6345,53 +6505,216 @@ std::string controllers_rml() {
     return present_value_list(visible, help);
 }
 
+CommandResult storage_command(const char* tool, std::initializer_list<const char*> tokens, int timeout_ms,
+                             int cap) {
+    const std::string bin = status_tool(tool);
+    std::vector<const char*> args{bin.c_str()};
+    for (const char* token : tokens)
+        args.push_back(token);
+    args.push_back(nullptr);
+    return run_bounded(args.data(), timeout_ms, cap);
+}
+
+bool storage_ok(const CommandResult& ran) {
+    return ran.started && ran.finished && !ran.killed && !ran.truncated && !ran.io_error &&
+           !ran.kill_failed && !ran.wait_failed && ran.status == 0;
+}
+
+std::vector<std::string> storage_lines(const std::string& text) {
+    std::vector<std::string> lines;
+    std::istringstream in(text);
+    std::string line;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r')
+            line.pop_back();
+        if (!line.empty())
+            lines.push_back(line);
+    }
+    return lines;
+}
+
+void refresh_portmaster_location() {
+    storage_pm_roots.clear();
+    storage_pm_current.clear();
+    const auto listed = storage_command("zlyme-portmaster-root", {"list"}, 1500, 4096);
+    const auto current = storage_command("zlyme-portmaster-root", {"get"}, 1500, 512);
+    if (storage_ok(listed))
+        storage_pm_roots = storage_lines(listed.output);
+    if (storage_ok(current) && !storage_lines(current.output).empty())
+        storage_pm_current = storage_lines(current.output).front();
+    storage_pm_ready = true;
+}
+
 std::string storage_rml() {
-    std::vector<PresentItem> rows;
-    std::string help = "Published libraries only. Format and eject stay unavailable.";
-    std::lock_guard<std::mutex> lock(library_mu);
-    auto notice = [&](const char* text) {
+    storage_rows.clear();
+    if (!storage_pm_ready)
+        refresh_portmaster_location();
+    std::string help = storage_help.empty()
+                           ? "Library cards, game folders and PortMaster. Format and eject stay unavailable."
+                           : storage_help;
+    auto add = [&](PresentItem item, StorageKind kind, const std::string& path) {
+        StorageRow row;
+        row.item = std::move(item);
+        row.kind = kind;
+        row.path = path;
+        storage_rows.push_back(std::move(row));
+    };
+    {
+        std::lock_guard<std::mutex> lock(library_mu);
+        auto notice = [&](const char* text) {
+            PresentItem item;
+            item.title = "Libraries";
+            item.detail = text;
+            item.role = PresentRole::Status;
+            item.unavailable = true;
+            add(item, StorageKind::Status, {});
+        };
+        if (!library_ready || library_scanning.load())
+            notice("Reading libraries");
+        else if (!library_view.registry_ok)
+            notice("Library list unreadable");
+        else if (!library_view.catalog_ok)
+            notice("Libraries unavailable");
+        else if (library_view.roots.empty())
+            notice("No libraries");
+        else {
+            for (const RootReport& root : library_view.roots) {
+                std::string state = "Unreadable";
+                if (root.state == "ok" || root.state == "empty")
+                    state = "Available";
+                else if (root.state == "missing")
+                    state = "Missing";
+                const std::string id = volume_id_from(library_view.seen, root.path);
+                std::string identity = "Identity missing";
+                if (id == "-")
+                    identity = "Identity unreadable";
+                else if (id == "ambiguous")
+                    identity = "Identity ambiguous";
+                else if (durable_volume(id))
+                    identity = id;
+                PresentItem item;
+                item.title = root.path;
+                item.detail = state + " · " + identity;
+                item.role = PresentRole::Status;
+                add(item, StorageKind::Status, root.path);
+            }
+        }
+    }
+    if (!storage_pm_roots.empty()) {
         PresentItem item;
-        item.title = "Libraries";
-        item.detail = text;
+        item.title = "PortMaster location";
+        item.detail = storage_pm_current.empty() ? "Unavailable" : storage_pm_current;
+        item.role = PresentRole::Nav;
+        item.unavailable = storage_pm_current.empty();
+        add(item, StorageKind::Portmaster, item.detail);
+    }
+    {
+        std::lock_guard<std::mutex> lock(library_mu);
+        if (library_ready && !library_scanning.load() && library_view.registry_ok && library_view.catalog_ok) {
+            for (const RootReport& root : library_view.roots) {
+                PresentItem item;
+                item.title = "Create game folders";
+                item.detail = storage_ask_root == root.path ? "Confirm again to create folders"
+                                                            : root.path;
+                item.role = PresentRole::Nav;
+                add(item, StorageKind::Populate, root.path);
+            }
+        }
+    }
+    {
+        PresentItem item;
+        item.title = "Format removable storage";
+        item.detail = "Unavailable";
         item.role = PresentRole::Status;
         item.unavailable = true;
-        rows.push_back(item);
-        return present_value_list(rows, help);
-    };
-    if (!library_ready || library_scanning.load())
-        return notice("Reading libraries");
-    if (!library_view.registry_ok)
-        return notice("Library list unreadable");
-    if (!library_view.catalog_ok)
-        return notice("Libraries unavailable");
-    if (library_view.roots.empty())
-        return notice("No libraries");
-    const int total = static_cast<int>(library_view.roots.size());
-    const int shown = total < 5 ? total : 5;
-    for (int i = 0; i < shown; ++i) {
-        const RootReport& root = library_view.roots[static_cast<size_t>(i)];
-        std::string state = "Unreadable";
-        if (root.state == "ok" || root.state == "empty")
-            state = "Available";
-        else if (root.state == "missing")
-            state = "Missing";
-        const std::string id = volume_id_from(library_view.seen, root.path);
-        std::string identity = "Identity missing";
-        if (id == "-")
-            identity = "Identity unreadable";
-        else if (id == "ambiguous")
-            identity = "Identity ambiguous";
-        else if (durable_volume(id))
-            identity = id;
-        PresentItem item;
-        item.title = root.path;
-        item.detail = state + " · " + identity;
-        item.role = PresentRole::Status;
-        rows.push_back(item);
+        add(item, StorageKind::Blocked, {});
     }
-    if (total > shown)
-        help = "+" + std::to_string(total - shown) + " more. " + help;
-    return present_value_list(rows, help);
+    {
+        PresentItem item;
+        item.title = "Eject library card";
+        item.detail = "Unavailable";
+        item.role = PresentRole::Status;
+        item.unavailable = true;
+        add(item, StorageKind::Blocked, {});
+    }
+    if (model.screen == Screen::Storage) {
+        model.list_count = static_cast<int>(storage_rows.size());
+        if (model.row >= model.list_count)
+            model.row = model.list_count > 0 ? model.list_count - 1 : 0;
+        reveal_selection(&model);
+    }
+    std::vector<PresentItem> visible;
+    const int last = model.window + visible_rows(Screen::Storage);
+    for (int i = model.window; i < static_cast<int>(storage_rows.size()) && i < last; ++i) {
+        storage_rows[static_cast<std::size_t>(i)].item.selected = i == model.row;
+        visible.push_back(storage_rows[static_cast<std::size_t>(i)].item);
+    }
+    if (model.row >= 0 && static_cast<std::size_t>(model.row) < storage_rows.size() && storage_help.empty())
+        help = storage_rows[static_cast<std::size_t>(model.row)].item.title + ": " +
+               storage_rows[static_cast<std::size_t>(model.row)].item.detail;
+    return present_value_list(visible, help);
+}
+
+bool storage_action(Action action, StatusWorker* worker) {
+    if (storage_action_state != nullptr &&
+        (action == Action::Confirm || action == Action::Left || action == Action::Right)) {
+        storage_help = "Creating game folders";
+        return true;
+    }
+    if (action == Action::Back && !storage_ask_root.empty()) {
+        storage_ask_root.clear();
+        storage_help = "Cancelled";
+        return true;
+    }
+    if (model.row < 0 || static_cast<std::size_t>(model.row) >= storage_rows.size())
+        return action == Action::Confirm || action == Action::Left || action == Action::Right;
+    const StorageRow& row = storage_rows[static_cast<std::size_t>(model.row)];
+    if (row.kind == StorageKind::Portmaster && (action == Action::Left || action == Action::Right ||
+                                                action == Action::Confirm)) {
+        if (!storage_pm_ready)
+            refresh_portmaster_location();
+        if (storage_pm_roots.empty() || storage_pm_current.empty()) {
+            storage_help = "PortMaster location is unavailable";
+            return true;
+        }
+        const std::string now = storage_pm_current;
+        int index = 0;
+        for (int i = 0; i < static_cast<int>(storage_pm_roots.size()); ++i) {
+            if (storage_pm_roots[static_cast<std::size_t>(i)] == now)
+                index = i;
+        }
+        const int delta = action == Action::Left ? -1 : 1;
+        index = (index + delta + static_cast<int>(storage_pm_roots.size())) %
+                static_cast<int>(storage_pm_roots.size());
+        const std::string next = storage_pm_roots[static_cast<std::size_t>(index)];
+        const std::string bin = status_tool("zlyme-portmaster-root");
+        const char* args[] = {bin.c_str(), "set", next.c_str(), nullptr};
+        const CommandResult wrote = run_bounded(args, 1500, 256);
+        const auto after = storage_command("zlyme-portmaster-root", {"get"}, 1500, 512);
+        if (!storage_ok(wrote) || !storage_ok(after) || storage_lines(after.output).empty() ||
+            storage_lines(after.output).front() != next) {
+            storage_help = "PortMaster location was not saved";
+            return true;
+        }
+        storage_help = "PortMaster location saved";
+        storage_ask_root.clear();
+        storage_pm_ready = false;
+        return true;
+    }
+    if (row.kind == StorageKind::Populate && action == Action::Confirm) {
+        if (storage_ask_root != row.path) {
+            storage_ask_root = row.path;
+            storage_help = "Create missing game folders on this card? Confirm again to apply.";
+            return true;
+        }
+        storage_ask_root.clear();
+        storage_help = "Creating game folders";
+        request_storage_populate(row.path, worker);
+        return true;
+    }
+    if (action == Action::Left || action == Action::Right)
+        return true;
+    return false;
 }
 
 std::string about_rml() {
@@ -6617,6 +6940,8 @@ bool script_matches(const std::string& cond) {
             return value == "ask-reboot";
         return value == "none";
     }
+    if (key == "restart")
+        return (settings_restart_ask ? "ask" : "none") == value;
     if (key == "theme" && appearance_panel)
         return appearance_panel->theme_id() == value;
     if (key == "recents")
@@ -6761,6 +7086,8 @@ bool script_matches(const std::string& cond) {
         return (session_error_text.empty() ? "0" : "1") == value;
     if (key == "job")
         return (controller_action_state != nullptr ? "pending" : "idle") == value;
+    if (key == "storejob")
+        return (storage_action_state != nullptr ? "pending" : "idle") == value;
     if (key == "errmsg")
         return session_error_text == value;
     if (key == "focus")
@@ -7207,6 +7534,13 @@ std::string script_trace() {
 
 }  // namespace
 
+void reload_prefs_cache() {
+    const PrefsFile loaded = load_prefs(prefs_live_path());
+    std::lock_guard<std::mutex> lock(prefs_mu);
+    prefs_cache = loaded;
+    prefs_loaded = true;
+}
+
 // RmlUi treats a leading slash as a web root and removes it. Artwork and
 // other files on this system are absolute paths, so that slash has to stay.
 class FilesystemInterface : public Rml::SystemInterface {
@@ -7536,6 +7870,7 @@ int shell_main(int argc, char** argv) {
             take_controllers();
             take_about();
             take_controller_action();
+            take_storage_action();
             if (appearance.pump()) {
                 const std::string next_root = appearance.theme().root().empty() ? theme_dir() : appearance.theme().root();
                 if (next_root != loaded_theme_root) {
@@ -7741,6 +8076,14 @@ int shell_main(int argc, char** argv) {
             apply_idle_blank();
             if (model.screen != Screen::About)
                 leave_about();
+            if (in_settings_session())
+                capture_settings_boot();
+            else {
+                settings_boot_captured = false;
+                settings_restart_ask = false;
+            }
+            if (model.screen != Screen::Storage)
+                storage_pm_ready = false;
             const bool keep_settings =
                 model.screen == Screen::SettingsPage || model.screen == Screen::Controllers ||
                 model.screen == Screen::Storage || model.screen == Screen::ControllerValues ||
@@ -8020,7 +8363,8 @@ int shell_main(int argc, char** argv) {
             // hide that poll, or a scan that finished without an event.
             const bool playlist_ready_wait = playlist_state != nullptr || playlist_obsolete_state != nullptr;
             const bool controllers_wait = controllers_state != nullptr || controller_action_state != nullptr ||
-                                          about_state != nullptr || model.screen == Screen::ControllerTool;
+                                          storage_action_state != nullptr || about_state != nullptr ||
+                                          model.screen == Screen::ControllerTool;
             const bool poll = worker.event_type() == 0 || worker.busy() || library_scanning.load() ||
                               library_refresh.load() || scan_ready || playlist_ready_wait || controllers_wait ||
                               quick_expect.load() || pico_expect.load() ||
