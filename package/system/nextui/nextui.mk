@@ -184,8 +184,6 @@ define NEXTUI_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/share/nextui/paks \
 		$(TARGET_DIR)/usr/share/nextui/paks-version.txt
 	date -u +%Y-%m-%d > $(TARGET_DIR)/usr/share/nextui/build-date.txt
-	$(INSTALL) -D -m 0755 $(NEXTUI_PKGDIR)/zlyme/github-release.py \
-		$(TARGET_DIR)/usr/share/zlyme/github-release.py
 	$(INSTALL) -D -m 0755 $(NEXTUI_PKGDIR)/zlyme/wifi_init.sh \
 		$(TARGET_DIR)/usr/share/nextui/etc/wifi/wifi_init.sh
 	$(INSTALL) -D -m 0755 $(NEXTUI_PKGDIR)/zlyme/bt_init.sh \

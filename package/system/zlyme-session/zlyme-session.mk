@@ -75,6 +75,10 @@ define ZLYME_SESSION_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/sbin/zlyme-library
 	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_ZLYME_PATH)/package/system/nextui/zlyme/zlyme-game-cleanup.sh \
 		$(TARGET_DIR)/usr/sbin/zlyme-game-cleanup
+	# The same release resolver serves native Settings and retained NextUI.
+	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_ZLYME_PATH)/package/system/nextui/zlyme/github-release.py \
+		$(TARGET_DIR)/usr/share/zlyme/github-release.py
+	ln -sfn ../share/zlyme/github-release.py $(TARGET_DIR)/usr/sbin/zlyme-release-preview
 	ln -sf zlyme-session $(TARGET_DIR)/usr/sbin/nextui-session
 	ln -sf zlyme-session $(TARGET_DIR)/usr/sbin/minui-session
 	# Stock paks still source the NextUI bin directory. These links

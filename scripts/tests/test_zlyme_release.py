@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 import importlib.util
 import io
+import json
 import os
 import sys
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
@@ -186,6 +188,73 @@ class ManifestTests(unittest.TestCase):
                 "zlyme-my355-delta-zlyme43-0123456789ab.tar"
             )
         )
+
+
+class NativePreviewTests(unittest.TestCase):
+    def setUp(self):
+        self.gh = _load_github_release()
+        self.gh._UPDATE_PREFIX["v"] = "zlyme-my355-"
+        self.root = "a" * 64
+        self.tar = {"name": "zlyme-my355-test.tar", "size": 1048576}
+        self.sidecar = {"name": self.tar["name"] + ".sha256"}
+        self.rel = {"name": "zlyme45\nOK=0", "tag_name": "zlyme-test",
+                    "draft": False, "prerelease": False,
+                    "body": "Hello\nNOTE=fake\n" + "long " * 1200,
+                    "assets": [self.tar, self.sidecar]}
+
+    def test_records_are_bounded_and_not_a_queue(self):
+        out = self.gh.native_preview_records(self.rel, self.tar, self.sidecar, {},
+                                             "releases", "zlyme44.6", self.root)
+        self.assertEqual(out[0], "OK=1")
+        self.assertNotIn("OK=0", out)
+        self.assertIn("NAME=zlyme45 OK=0", out)
+        self.assertIn("NOTES_STATUS=truncated", out)
+        self.assertEqual(sum(s.startswith("NOTE=") for s in out), 120)
+        self.assertFalse(any("URL=" in s or "TOKEN=" in s for s in out))
+        with self.assertRaises(ValueError):
+            self.gh.native_preview_records(self.rel, self.tar, {"name": "wrong.sha256"}, {},
+                                           "releases", "zlyme44.6", self.root)
+        with self.assertRaises(ValueError):
+            self.gh.native_preview_records(dict(self.rel, prerelease=True), self.tar, self.sidecar, {},
+                                           "releases", "zlyme44.6", self.root)
+
+    def test_native_check_private_workspace(self):
+        old_stage = self.gh.STAGEDIR
+        paths = []
+
+        def fetch(url, dest, token=""):
+            self.assertTrue(url.startswith("https://api.github.com/"))
+            self.assertEqual(token, "")
+            self.assertNotEqual(os.path.dirname(dest), old_stage)
+            paths.append(dest)
+            with open(dest, "w", encoding="utf-8") as handle:
+                json.dump(self.rel, handle)
+            return "200", ""
+
+        with mock.patch.object(self.gh, "read_one", return_value="Zetarancio/zlyme"), \
+             mock.patch.object(self.gh, "http_get", side_effect=fetch), \
+             mock.patch.object(self.gh, "installed_root_sha", return_value=self.root), \
+             mock.patch.object(self.gh, "installed_version_text", return_value="zlyme44.6"):
+            records = self.gh.native_check("releases")
+        self.assertIn("OK=1", records)
+        self.assertIn("KIND=full", records)
+        self.assertEqual(self.gh.STAGEDIR, old_stage)
+        self.assertFalse(self.gh._NATIVE_PREVIEW)
+        self.assertTrue(paths)
+        self.assertFalse(any(os.path.exists(p) for p in paths))
+
+    def test_native_tls_and_failed_transfer(self):
+        self.gh._NATIVE_PREVIEW = True
+        with mock.patch.object(self.gh.os.path, "isfile", return_value=False), \
+             mock.patch.object(self.gh, "proxy_curl_args", return_value=["--noproxy", "*"]):
+            args = self.gh.curl_meta()
+        self.assertEqual(args[:2], ["curl", "--disable"])
+        self.assertNotIn("--insecure", args)
+        self.assertEqual(args[args.index("--proto-redir") + 1], "=https")
+        with mock.patch.object(self.gh, "curl_meta", return_value=["curl"]), \
+             mock.patch.object(self.gh.subprocess, "run",
+                               return_value=mock.Mock(returncode=63, stdout="200", stderr="too large")):
+            self.assertEqual(self.gh.http_get("https://example.invalid", "/tmp/unused")[0], "000")
 
 
 class DeltaRoundTripTests(unittest.TestCase):

@@ -20,7 +20,7 @@ enum class SettingsActionKind {
     ProxyEnable, ProxyDisable, ProxyProtocol, ProxySetHost, ProxySetPort, ProxyTest,
     SshSet, SshClear, SambaSet,
     SystemSetFlag, ConfigBackup, UpdateCancel, GamesSetFlag, RaSetFlag, RaSetUser, RaSetPassword,
-    GameCleanup, GameResetPortmaster
+    GameCleanup, GameResetPortmaster, UpdateSetChannel, UpdateCheck
 };
 
 struct SettingsAction {

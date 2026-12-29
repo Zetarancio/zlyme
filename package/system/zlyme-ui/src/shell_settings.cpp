@@ -1068,6 +1068,20 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         timezone_rows(result, cancel);
         break;
     case SettingsSection::Update: {
+        const auto channel = one_line(command(kCtl, {"get", "update_channel"}, cancel));
+        if (channel == "releases" || channel == "prereleases")
+            value_row(result, "Channel", "Left and Right choose. A saves.",
+                      {"Releases", "Prereleases"}, {"releases", "prereleases"},
+                      channel == "prereleases" ? 1 : 0, SettingsActionKind::UpdateSetChannel);
+        else
+            row(result, "Channel", "Unavailable");
+        auto version = read_regular("/usr/share/zlyme/version", 256);
+        version = std::string(no_final_newline(version));
+        row(result, "Installed", !version.empty() && display_record(version, 128) ? version : "Unavailable");
+        row(result, "Available", "Not checked in this visit");
+        if (channel == "releases" || channel == "prereleases")
+            row(result, "Check for update", "Check public release metadata and notes. No download or reboot.",
+                SettingsActionKind::UpdateCheck);
         const auto status = command("zlyme-update", {"status"}, cancel, kReadMs, 2048);
         const auto queued = field(status, "queued=");
         row(result, "Update queued", queued == "yes" ? "Yes" : queued == "no" ? "No" : "Unavailable");
@@ -1084,6 +1098,7 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
                 SettingsActionKind::UpdateCancel);
         else if (staged)
             row(result, "Cancel queued update", "Unavailable while a pending root is staged");
+        row(result, "Online download", "Not implemented in native Settings. Use an authorized SD-card OTA.");
         break;
     }
     case SettingsSection::Games: {
@@ -1535,9 +1550,87 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
             return finish(SettingsOutcome::Failed, "Configuration backup was not verified");
         }
         break;
+    case SettingsActionKind::UpdateSetChannel:
+        if (section == SettingsSection::Update && (value == "releases" || value == "prereleases")) {
+            const auto saved = command(kCtl, {"set", "update_channel", value}, cancel);
+            if (ok(saved) && one_line(command(kCtl, {"get", "update_channel"}, cancel)) == value)
+                return finish(SettingsOutcome::Verified, "Channel saved. Check again.");
+            return finish(SettingsOutcome::Failed, "Update channel was not verified");
+        }
+        break;
+    case SettingsActionKind::UpdateCheck:
+        if (section == SettingsSection::Update) {
+            const auto channel = one_line(command(kCtl, {"get", "update_channel"}, cancel));
+            if (channel != "releases" && channel != "prereleases")
+                return finish(SettingsOutcome::Failed, "Update channel unavailable");
+            const auto preview = command("zlyme-release-preview", {"--native-check", "--channel", channel},
+                                         cancel, 120000, 32768);
+            auto result = read_settings(section, cancel);
+            if (cancelled(cancel))
+                return result;
+            const auto name = field(preview, "NAME=");
+            const auto kind = field(preview, "KIND=");
+            const auto match = field(preview, "MATCH=");
+            const auto bytes = field(preview, "TAR_SIZE=");
+            const auto notes_status = field(preview, "NOTES_STATUS=");
+            long long size = 0;
+            const auto parsed = std::from_chars(bytes.data(), bytes.data() + bytes.size(), size);
+            const bool valid = field(preview, "OK=") == "1" &&
+                               field(preview, "CHANNEL=") == channel &&
+                               !name.empty() && display_record(name, 128) &&
+                               (kind == "full" || kind == "delta") &&
+                               (match == "exact-root" || match == "same-version" || match == "different") &&
+                               parsed.ec == std::errc{} && parsed.ptr == bytes.data() + bytes.size() &&
+                               size > 0 && size <= 8LL * 1024 * 1024 * 1024 &&
+                               (notes_status == "present" || notes_status == "empty" ||
+                                notes_status == "unavailable" || notes_status == "truncated") &&
+                               one_line(command(kCtl, {"get", "update_channel"}, cancel)) == channel;
+            if (!valid) {
+                const auto error = field(preview, "ERROR=");
+                result.outcome = SettingsOutcome::Failed;
+                result.message = !error.empty() && display_record(error, 128) ? error :
+                                 "Release check failed or returned invalid metadata";
+                return result;
+            }
+            std::vector<std::string> notes;
+            for (const auto line : split(no_final_newline(preview.output), '\n')) {
+                if (line.substr(0, 5) != "NOTE=")
+                    continue;
+                const auto note = line.substr(5);
+                if (note.empty() || !display_record(note, 128) || notes.size() >= 120) {
+                    result.outcome = SettingsOutcome::Failed;
+                    result.message = "Release notes returned invalid metadata";
+                    return result;
+                }
+                notes.emplace_back(note);
+            }
+            if ((notes_status == "present" && notes.empty()) ||
+                ((notes_status == "empty" || notes_status == "unavailable") && !notes.empty())) {
+                result.outcome = SettingsOutcome::Failed;
+                result.message = "Release notes returned invalid metadata";
+                return result;
+            }
+            for (auto& item : result.rows)
+                if (item.title == "Available")
+                    item.detail = name;
+            row(result, "Release comparison", match == "exact-root" ? "Installed root matches" :
+                match == "same-version" ? "Same version; root not matched" : "Different release");
+            row(result, "Transport", std::string(kind == "delta" ? "Delta · " : "Full OTA · ") +
+                std::to_string((size + 1048575) / 1048576) + " MiB");
+            row(result, "Release notes", notes_status == "truncated" ? "Preview truncated" :
+                notes_status == "empty" ? "No notes" : notes_status == "unavailable" ? "Unavailable" : "Scroll down");
+            for (size_t i = 0; i < notes.size(); ++i)
+                row(result, "Note " + std::to_string(i + 1), notes[i]);
+            result.outcome = SettingsOutcome::Verified;
+            result.message = "Release checked. Scroll down for details and notes.";
+            return result;
+        }
+        break;
     case SettingsActionKind::UpdateCancel:
         if (section == SettingsSection::Update) {
             const auto status = command("zlyme-update", {"status"}, cancel, kReadMs, 2048);
+            if (!ok(status) || field(status, "queued=") != "yes")
+                return finish(SettingsOutcome::Failed, "Queued update status is unavailable or changed");
             if (field(status, "pending/zlyme=") == "yes (reboot to commit)")
                 return finish(SettingsOutcome::Failed, "A staged pending root cannot be cancelled here");
             const auto cancelled_update = command("zlyme-update", {"cancel"}, cancel, 2500, 512);
@@ -1546,8 +1639,8 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
             const auto after = command("zlyme-update", {"status"}, cancel, kReadMs, 2048);
             if (field(after, "pending/zlyme=") == "yes (reboot to commit)")
                 return finish(SettingsOutcome::Failed, "Cancel left a staged pending root");
-            if (field(after, "queued=") == "yes")
-                return finish(SettingsOutcome::Failed, "Cancel left a queued update");
+            if (!ok(after) || field(after, "queued=") != "no")
+                return finish(SettingsOutcome::Failed, "Cancellation was not verified");
             return finish(SettingsOutcome::Verified, "Queued update cancelled");
         }
         break;

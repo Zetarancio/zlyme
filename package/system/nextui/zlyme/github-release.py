@@ -8,6 +8,8 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
+import textwrap
 
 REPO_FILE = "/usr/share/zlyme/github-repo"
 TOKEN_FILE = "/storage/.config/github-token"
@@ -20,6 +22,7 @@ MANIFEST_NAME = "release-manifest.json"
 # Download stays on /storage while the pending tree or reconstructed root is written.
 STAGING_SLACK_BYTES = 64 * 1024 * 1024
 _HEX64 = re.compile(r"^[0-9a-fA-F]{64}$")
+_NATIVE_PREVIEW = False
 
 
 def die(msg):
@@ -43,7 +46,8 @@ def ca_args():
     ):
         if os.path.isfile(p):
             return ["--cacert", p]
-    return ["--insecure"]
+    # Never turn a missing CA bundle into unauthenticated release metadata.
+    return []
 
 
 def proxy_curl_args():
@@ -53,8 +57,9 @@ def proxy_curl_args():
             ["zlyme-proxy", "curl-args"],
             capture_output=True,
             text=True,
+            timeout=5,
         )
-    except OSError:
+    except (OSError, subprocess.TimeoutExpired):
         return ["--noproxy", "*"]
     if proc.returncode != 0:
         return ["--noproxy", "*"]
@@ -63,8 +68,9 @@ def proxy_curl_args():
 
 
 def curl_meta():
-    return [
-        "curl",
+    native = ["--disable", "--proto", "=https", "--proto-redir", "=https",
+              "--max-filesize", "2097152"] if _NATIVE_PREVIEW else []
+    return ["curl"] + native + [
         "-sS",
         "-L",
         "--connect-timeout",
@@ -85,6 +91,8 @@ def http_get(url, dest, token=""):
         p = subprocess.run(cmd, capture_output=True, text=True)
     except OSError as e:
         return "000", str(e)
+    if p.returncode != 0:
+        return "000", p.stderr or ""
     code = (p.stdout or "").strip() or "000"
     return code, p.stderr or ""
 
@@ -360,7 +368,7 @@ def emit_rel(rel, use_auth, tar_a=None, sha_a=None, extra=None):
         sys.stdout.write("%s=%s\n" % (key, value))
 
 
-def select_release_transport(rel, use_auth):
+def select_release_transport(rel, use_auth, installed_sha=None):
     manifest_asset = asset_named(rel, MANIFEST_NAME)
     if not manifest_asset:
         tar_a, sha_a = find_assets(rel)
@@ -383,9 +391,9 @@ def select_release_transport(rel, use_auth):
     device = device_value("ZLYME_DEVICE_ID")
     if not manifest_ok(data, device):
         die("release manifest is not valid for this device")
-    installed = ""
-    if os.path.isfile("/boot/zlyme"):
-        installed = sha256_file("/boot/zlyme")
+    installed = installed_sha
+    if installed is None:
+        installed = sha256_file("/boot/zlyme") if os.path.isfile("/boot/zlyme") else ""
     kind, chosen = choose_transport(data, installed)
     tar_a = asset_named(rel, chosen.get("file") or "")
     if not tar_a:
@@ -404,6 +412,83 @@ def select_release_transport(rel, use_auth):
     return tar_a, sha_a, extra
 
 
+def preview_text(value, max_bytes=128):
+    # One physical output record; never allow a remote title to inject fields.
+    clean = " ".join("".join(c if c.isprintable() else " " for c in str(value or "")).split())
+    return clean.encode("utf-8")[:max_bytes].decode("utf-8", errors="ignore")
+
+
+def native_preview_records(rel, tar_a, sha_a, extra, channel, installed_ver, installed_sha):
+    """Bounded, display-only records. No URL, token or writable pathname crosses the UI."""
+    if rel.get("draft") or (channel == "releases" and rel.get("prerelease")):
+        raise ValueError("release does not match the selected channel")
+    name = preview_text(rel.get("name") or rel.get("tag_name"))
+    tar_name = str(tar_a.get("name") or "")
+    sha_name = str(sha_a.get("name") or "")
+    if (not name or not re.fullmatch(r"[A-Za-z0-9_.-]{1,200}", tar_name)
+            or not tar_name.startswith(update_prefix()) or not tar_name.endswith(".tar")
+            or sha_name not in (tar_name + ".sha256", tar_name[:-4] + ".sha256")):
+        raise ValueError("release asset names do not match")
+    size = tar_a.get("size")
+    if type(size) is not int or not 0 < size <= 8 * 1024**3:
+        raise ValueError("invalid release asset size")
+    kind = extra.get("KIND", "full")
+    if kind not in ("full", "delta"):
+        raise ValueError("unknown release transport")
+    match = install_match(name, rel.get("tag_name"), extra.get("TARGET_ROOT_SHA256"),
+                          installed_ver, installed_sha)
+    records = ["OK=1", "CHANNEL=" + channel, "NAME=" + name, "KIND=" + kind,
+               "MATCH=" + match, "TAR_SIZE=" + str(size)]
+    # Limit work and output independently of the remote markdown format.
+    status = notes_status(rel)
+    notes = []
+    if status == "present":
+        body = str(rel.get("body") or "")
+        clipped = len(body) > 32768
+        for line in body[:32768].splitlines():
+            notes.extend(textwrap.wrap(preview_text(line, 4096), width=28))
+            if len(notes) > 120:
+                clipped = True
+                break
+        if clipped:
+            status = "truncated"
+        elif not notes:
+            status = "empty"
+    records.append("NOTES_STATUS=" + status)
+    records.extend("NOTE=" + line for line in notes[:120])
+    return records
+
+
+def native_check(channel):
+    """Explicit native preview. No legacy staging files, token, queue or reboot."""
+    global STAGEDIR, _NATIVE_PREVIEW
+    repo = read_one(REPO_FILE)
+    if not re.fullmatch(r"[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+", repo) or repo.lower() == "owner/repo":
+        raise ValueError("invalid release repository")
+    old_stage, old_preview = STAGEDIR, _NATIVE_PREVIEW
+    try:
+        with tempfile.TemporaryDirectory(prefix="zlyme-release-") as directory:
+            STAGEDIR = directory
+            _NATIVE_PREVIEW = True
+            dest = os.path.join(directory, "release.json")
+            api = "https://api.github.com/repos/" + repo + "/releases"
+            url = api + ("/latest" if channel == "releases" else "?per_page=20")
+            code, _ = http_get(url, dest)
+            if code == "404" and channel == "releases":
+                code, _ = http_get(api + "?per_page=20", dest)
+            if code != "200":
+                raise ValueError("release check failed (HTTP %s)" % code)
+            rel = pick_release(load_json(dest), channel)
+            if not rel or rel.get("draft") or (channel == "releases" and rel.get("prerelease")):
+                raise ValueError("no release in the selected channel")
+            installed = installed_root_sha()
+            tar_a, sha_a, extra = select_release_transport(rel, False, installed)
+            return native_preview_records(rel, tar_a, sha_a, extra, channel,
+                                          installed_version_text(), installed)
+    finally:
+        STAGEDIR, _NATIVE_PREVIEW = old_stage, old_preview
+
+
 def main():
     ap = argparse.ArgumentParser(description="Zlyme GitHub OTA metadata")
     ap.add_argument(
@@ -411,8 +496,12 @@ def main():
         default="releases",
         choices=("releases", "prereleases"),
     )
+    ap.add_argument("--native-check", action="store_true", help="display-only release preview")
     args = ap.parse_args()
     channel = args.channel
+    if args.native_check:
+        print("\n".join(native_check(channel)))
+        return
 
     repo = read_one(REPO_FILE)
     if not repo or repo.lower() in ("owner/repo",):

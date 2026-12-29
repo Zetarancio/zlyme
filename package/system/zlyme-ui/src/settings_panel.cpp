@@ -57,7 +57,7 @@ void SettingsPanel::start(SettingsAction action, const std::function<void()>& wa
     auto job = std::make_shared<Job>();
     job->visit = visit_;
     job->writing = action.kind != SettingsActionKind::None && action.kind != SettingsActionKind::WifiScan &&
-                   action.kind != SettingsActionKind::BluetoothScan;
+                   action.kind != SettingsActionKind::BluetoothScan && action.kind != SettingsActionKind::UpdateCheck;
     job_ = job;
     cancel_.store(false);
     ready_ = false;
@@ -203,6 +203,8 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
     if (action == Action::Up || action == Action::Down) {
         row_ += action == Action::Up ? -1 : 1;
         confirm_ask_ = {};
+        if (section_ == SettingsSection::Update)
+            view_.message.clear();
         reveal();
         return true;
     }
@@ -330,6 +332,8 @@ const char* action_id(SettingsActionKind kind) {
     case SettingsActionKind::SystemSetFlag: return "system-flag";
     case SettingsActionKind::ConfigBackup: return "config-backup";
     case SettingsActionKind::UpdateCancel: return "update-cancel";
+    case SettingsActionKind::UpdateSetChannel: return "update-channel";
+    case SettingsActionKind::UpdateCheck: return "update-check";
     case SettingsActionKind::GamesSetFlag: return "games-flag";
     case SettingsActionKind::RaSetFlag: return "ra-flag";
     case SettingsActionKind::RaSetUser: return "ra-user";
