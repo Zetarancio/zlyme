@@ -1,7 +1,8 @@
 -- Saved playback gain for sinks that appear after the graph is up.
 -- main-embedded does not restore route volume. The route default is only
 -- the level used before this hook runs. A stored 0 stays silent.
--- The curve matches linear_gain() in zlyme-audio: (percent/100)^3.
+-- Props are raw linear gain: (percent/100)^3. The shell's wpctl
+-- uses cubic scaling internally, so it passes percent/100 instead.
 -- Sink choice is zlyme-policy.lua. This hook does not spawn a router.
 -- The percent is metadata zlyme.volume. The sandbox has no io library.
 

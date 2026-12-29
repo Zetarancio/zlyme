@@ -154,12 +154,12 @@ kill "$ppid" 2>/dev/null || true
 printf 'codec\t7\nhdmi\t8\nbt\t9\n' > "$work/nodes"
 : > "$WP_LOG"
 sh "$AUDIO" migrate-volume
-grep -q 'set-volume 7 0.064000' "$WP_LOG" || fail "first graph $(cat "$WP_LOG")"
-grep -q 'set-volume 8 0.064000' "$WP_LOG" || fail "hdmi missed the saved gain"
-grep -q 'set-volume 9 0.064000' "$WP_LOG" || fail "bt missed the saved gain"
+grep -q 'set-volume 7 0.400000' "$WP_LOG" || fail "first graph $(cat "$WP_LOG")"
+grep -q 'set-volume 8 0.400000' "$WP_LOG" || fail "hdmi missed the saved gain"
+grep -q 'set-volume 9 0.400000' "$WP_LOG" || fail "bt missed the saved gain"
 : > "$WP_LOG"
 sh "$AUDIO" migrate-volume
-grep -q 'set-volume 7 0.064000' "$WP_LOG" || fail "second graph skipped the saved gain"
+grep -q 'set-volume 7 0.400000' "$WP_LOG" || fail "second graph skipped the saved gain"
 printf 'ZLYME_VOLUME=0\nZLYME_VOLUME_SRC=pipewire-cubic\nZLYME_GAIN_STATE=applied\nZLYME_PREMUTE=15\n' > "$work/cfg/audio.conf"
 : > "$WP_LOG"
 sh "$AUDIO" migrate-volume
@@ -167,12 +167,13 @@ grep -q 'set-volume 7 0$' "$WP_LOG" || grep -q 'set-volume 7 0.000000' "$WP_LOG"
 if grep -q '^ZLYME_GAIN_STATE=' "$work/cfg/audio.conf"; then
 	fail "old applied marker survived"
 fi
-for spec in "1 0.000001" "10 0.001000" "50 0.125000" "100 1"; do
+# wpctl 0.5.19 uses SCALE_CUBIC. These are CLI inputs, not SPA gain.
+for spec in "1 0.010000" "10 0.100000" "20 0.200000" "40 0.400000" "50 0.500000" "95 0.950000" "100 1"; do
 	set -- $spec
 	printf 'ZLYME_VOLUME=%s\nZLYME_VOLUME_SRC=pipewire-cubic\nZLYME_SINK_PREF=auto\n' "$1" > "$work/cfg/audio.conf"
 	: > "$WP_LOG"
 	sh "$AUDIO" migrate-volume
-	grep -q "set-volume 7 $2" "$WP_LOG" || fail "percent $1 gain $(cat "$WP_LOG")"
+	grep -qx "set-volume 7 $2" "$WP_LOG" || fail "percent $1 gain $(cat "$WP_LOG")"
 done
 cat > "$work/bin/wpctl" << 'EOF'
 #!/bin/sh
@@ -365,7 +366,7 @@ rm -f "$work/rt/active"
 : > "$WP_LOG"
 sh "$AUDIO" hold 40 || fail "hold"
 grep -q '^ZLYME_VOLUME=0$' "$work/cfg/audio.conf" || fail "hold rewrote the saved volume"
-grep -q 'set-volume 33 0.064000' "$WP_LOG" || fail "hold did not apply $(cat "$WP_LOG")"
+grep -q 'set-volume 33 0.400000' "$WP_LOG" || fail "hold did not apply $(cat "$WP_LOG")"
 rm -f "$ZLYME_AUDIO_HOLD"
 # The old key, present or not, must not be what identifies the codec.
 cat > "$work/dump.json" << 'EOF'
@@ -539,7 +540,7 @@ if grep -q OVERLAP "$WP_LOG"; then
 	fail "two volume workers ran at once"
 fi
 last=$(grep 'set-volume 55' "$WP_LOG" | tail -n 1)
-printf '%s\n' "$last" | grep -q '0.125000' || fail "an older volume won: $last"
+printf '%s\n' "$last" | grep -q '0.500000' || fail "an older volume won: $last"
 # Many reversals still end on the last saved percent.
 : > "$WP_LOG"
 n=0
@@ -560,7 +561,7 @@ done
 flock -n "$ZLYME_PW_RUNTIME/volume.life" -c true || fail "rapid worker did not exit"
 grep -q '^ZLYME_VOLUME=90$' "$work/cfg/audio.conf" || fail "rapid presses lost the last value"
 last=$(grep 'set-volume 55' "$WP_LOG" | tail -n 1)
-printf '%s\n' "$last" | grep -q '0.729000' || fail "rapid presses applied an older gain: $last"
+printf '%s\n' "$last" | grep -q '0.900000' || fail "rapid presses applied an older gain: $last"
 if grep -q OVERLAP "$WP_LOG"; then
 	fail "rapid presses overlapped workers"
 fi
@@ -620,7 +621,7 @@ while [ "$i" -lt 40 ]; do
 	i=$((i + 1))
 	sleep 0.05
 done
-grep -q 'set-volume 55 0.006859' "$WP_LOG" || fail "a killed worker left the old gain $(cat "$WP_LOG")"
+grep -q 'set-volume 55 0.190000' "$WP_LOG" || fail "a killed worker left the old gain $(cat "$WP_LOG")"
 if ps -eo args | awk '/apply-saved/ && !/awk/ { found=1 } END { exit !found }'; then
 	fail "a volume worker was left behind"
 fi

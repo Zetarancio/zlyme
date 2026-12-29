@@ -4,6 +4,8 @@ One PipeWire daemon is the mixer, with one WirePlumber and one `pipewire-pulse`.
 
 For the Miyoo Flip, the codec is the RK817 and its stable ALSA card ID is `rk817ext`. HDMI is a separate card. `zlyme-audio` roles are `codec`, `hdmi`, and `bt`. `rcS` does not start PipeWire. After the first frame, `rc.late` starts `S33pipewire` beside InputPlumber. `/run/zlyme/pipewire/service` reaches `ready` only when a codec Audio/Sink exists. `zlyme-jackd` follows the headphone-jack switch and sets the RK817 `Playback Mux`; that mux change does not restart a game. Volume buttons call `zlyme-audio setSystemVolume`. The saved percent stays in `/storage/.config/audio.conf`. A program that opens `hw:` bypasses the mixer. The named diagnostic PCMs are `hw_codec` and `hw_hdmi`. The earlier PulseAudio server, BlueALSA, and `zlyme-btsink` are not installed. Their behavior is in [the Phase 14 audio record](https://github.com/Zetarancio/zlyme/blob/67a8245796b8c6ae80f70bcbf06f2febd88ab1ea/docs/research/phase-14-audio.md).
 
+Volume units at the mixer boundary: the saved integer is perceptual percent. WirePlumber 0.5.19 `wpctl` selects the cubic mixer scale, so `set-volume` takes the normalized percent (40% is `0.4`), and `get-volume` reports the cubic-scaled value, not raw linear gain. Direct SPA `Props` in `zlyme-volume.lua` take linear gain (`0.064` at 40%). The shell must not cube its `wpctl` argument; that would apply the curve twice. The saved format, route default and hold/restore ownership stay unchanged.
+
 RK817 mixer names must remain inside the `my355` implementation.
 
 A future board may expose the same `zlyme-audio` interface using completely different hardware.

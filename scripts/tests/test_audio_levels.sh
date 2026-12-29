@@ -249,6 +249,18 @@ registered.execute({
   get_source = function() return source end,
 })
 assert(got and got.volume == 1.0, "hook ignored a published gain")
+-- Unlike wpctl, Props carry linear gain, including intermediate levels.
+for _, test in ipairs({{20, 0.008}, {40, 0.064}, {50, 0.125}, {95, 0.857375}}) do
+  metadata = { find = function() return tostring(test[1]) end }
+  got = nil
+  registered.execute({
+    get_subject = function() return node end,
+    get_source = function() return source end,
+  })
+  assert(got and math.abs(got.volume - test[2]) < 0.000001, "wrong linear gain")
+  assert(math.abs(got.channelVolumes[2] - test[2]) < 0.000001, "wrong left gain")
+  assert(math.abs(got.channelVolumes[3] - test[2]) < 0.000001, "wrong right gain")
+end
 PY
 
 # A jack or route change during silence publishes the hold gain.

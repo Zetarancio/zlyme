@@ -423,14 +423,14 @@ hdmi_has_audio() {
 	[ "$(hdmi_audio_state)" = yes ]
 }
 
-# Displayed percent stays the stored integer. PipeWire's wpctl float is
-# linear gain. The old Pulse percent was cubic, so 40 there is gain
-# (0.40)^3. Apply that curve so the first PipeWire boot is not louder.
-linear_gain() {
+# The stored integer is perceptual percent. WirePlumber 0.5.19 wpctl
+# selects cubic mixer scaling, so 0.40 is converted to 0.064 internally.
+# Direct SPA channelVolumes in zlyme-volume.lua use raw linear gain.
+wpctl_volume() {
 	awk -v p="$1" 'BEGIN {
 		if (p+0 <= 0) { print "0"; exit }
 		if (p+0 >= 100) { print "1"; exit }
-		printf "%.6f", (p/100) * (p/100) * (p/100)
+		printf "%.6f", p/100
 	}'
 }
 
@@ -443,7 +443,7 @@ wp() {
 # 0 applied to every listed sink, 2 no sinks, 1 a command failed.
 apply_gain() {
 	v=$1
-	g=$(linear_gain "$v")
+	g=$(wpctl_volume "$v")
 	tab=$(printf '\t')
 	list=$(exec 8>&-; nodes 2>/dev/null) || return 1
 	[ -n "$list" ] || return 2
