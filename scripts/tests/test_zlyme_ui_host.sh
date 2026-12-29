@@ -1008,6 +1008,8 @@ wait settings-result=verified
 key down
 key down
 key down
+key down
+key down
 key confirm
 wait picker=keyboard
 key confirm
@@ -4158,6 +4160,27 @@ ZLYME_UI_SESSION=1 ZLYME_UI_ERROR="$work/ui-error" ZLYME_UI_RETURN="$work/ui-ret
 [ ! -e "$work/ui-error" ] || fail "the pak-failed record was left in place"
 assert_no_launch "session error dismiss on Games"
 
+printf '#!/bin/sh\nexit 0\n' > "$work/musicplayer.elf"
+chmod 0755 "$work/musicplayer.elf"
+printf 'zlyme-ui-error 1\nkind=pak-failed\nend\n' > "$work/ui-error"
+printf 'kind=tool\nexe=%s\n' "$work/parity-tools/Music Player.pak/launch.sh" > "$work/ui-return"
+mkdir -p "$work/parity-tools/Music Player.pak"
+printf '#!/bin/sh\nexit 0\n' > "$work/parity-tools/Music Player.pak/launch.sh"
+chmod 0755 "$work/parity-tools/Music Player.pak/launch.sh"
+cat > "$work/session-tool-error.txt" << 'EOF'
+wait ready=1 err=1
+wait errmsg=Tool could not start. Confirm opens the native page.
+key confirm
+wait screen=music
+quit
+EOF
+ZLYME_UI_SESSION=1 ZLYME_UI_ERROR="$work/ui-error" ZLYME_UI_RETURN="$work/ui-return" \
+	ZLYME_TOOLS_ROOT="$work/parity-tools" \
+	run_script session-tool-error "$work/err-card" "$work/err-libs" "$work/err-gen" "$work/err-vol" \
+	"$work/session-tool-error.txt" key
+[ ! -e "$work/ui-return" ] || fail "the tool return record was left in place"
+[ ! -e "$work/ui-error" ] || fail "the tool pak-failed record was left in place"
+
 # An m3u stays one row. Details lists only validated discs. Launch keeps
 # the playlist path unless a disc is selected. A cue does not list its tracks as discs.
 mkdir -p "$work/m3u-card/Roms/Sony PlayStation (PS)" "$work/paks/PS.pak"
@@ -6317,6 +6340,40 @@ rm -f "$work/zlyme-config-backup.hang"
 printf '%s\n' 60 > "$work/zlyme-ctl.refresh"
 : > "$work/zlyme-ctl.display_mode"
 : > "$work/zlyme-ctl.writes"
+cat > "$work/settings-display-empty.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key down
+key right
+wait screen=settings focus=content
+key down
+key down
+key down
+key confirm
+wait settings=System
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key confirm
+wait settings-result=verified
+key back
+wait screen=settings row=3
+quit
+EOF
+run_script settings-display-empty "$work/set-card" "$work/set-libs" "$work/set-gen" "$work/set-vol" "$work/settings-display-empty.txt" key
+grep -qx 1280x720 "$work/zlyme-ctl.display_mode" || fail "empty HDMI mode was not saved from the shown first mode"
+: > "$work/zlyme-ctl.display_mode"
 cat > "$work/settings-display.txt" << EOF
 wait screen=library ready=1
 key left

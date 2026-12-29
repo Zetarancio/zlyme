@@ -3,6 +3,9 @@
 #include "present.h"
 
 #include <algorithm>
+#include <cstdlib>
+#include <fstream>
+#include <string>
 
 namespace zlyme {
 namespace {
@@ -57,7 +60,8 @@ void SettingsPanel::start(SettingsAction action, const std::function<void()>& wa
     auto job = std::make_shared<Job>();
     job->visit = visit_;
     job->writing = action.kind != SettingsActionKind::None && action.kind != SettingsActionKind::WifiScan &&
-                   action.kind != SettingsActionKind::BluetoothScan && action.kind != SettingsActionKind::UpdateCheck;
+                   action.kind != SettingsActionKind::BluetoothScan && action.kind != SettingsActionKind::UpdateCheck &&
+                   action.kind != SettingsActionKind::UpdateDownload;
     job_ = job;
     cancel_.store(false);
     ready_ = false;
@@ -221,7 +225,10 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
             const bool overlay_retry = saved.compare(0, 5, "hdmi=") == 0 ||
                                        saved.compare(0, 10, "undervolt=") == 0 ||
                                        saved.compare(0, 4, "otg=") == 0 || saved.compare(0, 4, "sd2=") == 0;
-            if (!overlay_retry) {
+            // An empty saved HDMI mode is shown as the first listed mode.
+            // Confirm must still save that shown mode.
+            const bool display_mode_save = saved.compare(0, 13, "display_mode=") == 0;
+            if (!overlay_retry && !display_mode_save) {
                 view_.message = "Saved value unchanged";
                 return true;
             }
@@ -230,7 +237,8 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
     if (view_.rows[static_cast<std::size_t>(row_)].form == SettingsForm::Status)
         return true;
     if (selected.kind == SettingsActionKind::OpenControllers ||
-        selected.kind == SettingsActionKind::OpenStorage) {
+        selected.kind == SettingsActionKind::OpenStorage ||
+        selected.kind == SettingsActionKind::UpdateReboot) {
         jump_ = selected.kind;
         return true;
     }
@@ -263,14 +271,23 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
         pending_ = selected;
         keyboard_.open("RetroAchievements password", {}, true, false);
     } else if (selected.kind == SettingsActionKind::GameCleanup ||
-               selected.kind == SettingsActionKind::GameResetPortmaster) {
+               selected.kind == SettingsActionKind::GameResetPortmaster ||
+               selected.kind == SettingsActionKind::WifiForget ||
+               selected.kind == SettingsActionKind::BluetoothForget ||
+               selected.kind == SettingsActionKind::UpdateDownload ||
+               selected.kind == SettingsActionKind::GamesReset ||
+               selected.kind == SettingsActionKind::DisplayReset ||
+               selected.kind == SettingsActionKind::SystemReset ||
+               selected.kind == SettingsActionKind::RaReset) {
         if (confirm_ask_.kind == selected.kind && confirm_ask_.value == selected.value) {
-            selected.expected = "apply";
+            selected.expected = selected.kind == SettingsActionKind::WifiForget ? selected.expected : "apply";
+            selected.confirmed = true;
             confirm_ask_ = {};
             start(selected, wake);
         } else {
             confirm_ask_ = selected;
-            selected.expected.clear();
+            if (selected.kind != SettingsActionKind::WifiForget)
+                selected.expected.clear();
             start(selected, wake);
         }
     } else if (selected.kind != SettingsActionKind::None) {
@@ -314,6 +331,7 @@ const char* action_id(SettingsActionKind kind) {
     case SettingsActionKind::WifiSetCountry: return "wifi-country";
     case SettingsActionKind::WifiConnect: return "wifi-connect";
     case SettingsActionKind::WifiConnectSecret: return "wifi-connect-secret";
+    case SettingsActionKind::WifiSetLog: return "wifi-log";
     case SettingsActionKind::BluetoothScan: return "bluetooth-scan";
     case SettingsActionKind::BluetoothPair: return "bluetooth-pair";
     case SettingsActionKind::BluetoothConnect: return "bluetooth-connect";
@@ -334,6 +352,15 @@ const char* action_id(SettingsActionKind kind) {
     case SettingsActionKind::UpdateCancel: return "update-cancel";
     case SettingsActionKind::UpdateSetChannel: return "update-channel";
     case SettingsActionKind::UpdateCheck: return "update-check";
+    case SettingsActionKind::UpdateDownload: return "update-download";
+    case SettingsActionKind::UpdateReboot: return "update-reboot";
+    case SettingsActionKind::UpdateLater: return "update-later";
+    case SettingsActionKind::WifiForget: return "wifi-forget";
+    case SettingsActionKind::BluetoothForget: return "bluetooth-forget";
+    case SettingsActionKind::GamesReset: return "games-reset";
+    case SettingsActionKind::DisplayReset: return "display-reset";
+    case SettingsActionKind::SystemReset: return "system-reset";
+    case SettingsActionKind::RaReset: return "ra-reset";
     case SettingsActionKind::GamesSetFlag: return "games-flag";
     case SettingsActionKind::RaSetFlag: return "ra-flag";
     case SettingsActionKind::RaSetUser: return "ra-user";
@@ -345,8 +372,24 @@ const char* action_id(SettingsActionKind kind) {
 }
 
 std::string SettingsPanel::markup() const {
-    if (!ready_)
+    if (!ready_) {
+        if (section_ == SettingsSection::Update) {
+            const char* env = std::getenv("ZLYME_UPDATE_PROGRESS");
+            const std::string path = env && env[0] ? env : "/run/zlyme/update-progress";
+            std::ifstream in(path);
+            std::string line, percent, rate;
+            while (std::getline(in, line)) {
+                if (line.compare(0, 8, "PERCENT=") == 0)
+                    percent = line.substr(8);
+                else if (line.compare(0, 5, "RATE=") == 0)
+                    rate = line.substr(5);
+            }
+            if (!percent.empty())
+                return present_value_list({}, "Downloading " + percent + "% · " +
+                                              (rate.empty() ? "0" : rate) + " B/s. Back cancels.");
+        }
         return present_value_list({}, "Working");
+    }
     std::vector<PresentItem> rows;
     std::string help;
     for (int i = window_; i < static_cast<int>(view_.rows.size()) && i < window_ + 6; ++i) {

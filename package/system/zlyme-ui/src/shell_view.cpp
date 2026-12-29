@@ -258,6 +258,7 @@ bool host_dpad_present = false;
 zlyme::StickAction host_dpad = zlyme::StickAction::None;
 #endif
 std::string pending_tool_return;
+std::string pending_tool_fail_exe;
 std::string quick_lines[7] = {"unread", "unread", "unread", "unread", "unread", "unread", "unread"};
 std::string quick_saved[7] = {"unread", "unread", "unread", "unread", "unread", "unread", "unread"};
 std::string quick_effective[7] = {"unread", "unread", "unread", "unread", "unread", "unread", "unread"};
@@ -779,6 +780,40 @@ void apply_nav_action(Action action, StatusWorker* worker) {
     }
     const bool content = model.focus == Focus::Content;
     if (!session_error_text.empty()) {
+        if (action == Action::Confirm &&
+            session_error_text.compare(0, 20, "Tool could not start") == 0) {
+            const char* env = std::getenv("ZLYME_UI_RETURN");
+            const std::string path = (env != nullptr && env[0] != '\0') ? env : "/run/zlyme/ui-return";
+            std::ifstream in(path);
+            std::string line, kind, exe;
+            while (std::getline(in, line)) {
+                if (line.compare(0, 5, "kind=") == 0)
+                    kind = line.substr(5);
+                else if (line.compare(0, 4, "exe=") == 0)
+                    exe = line.substr(4);
+            }
+            session_error_text.clear();
+            if (exe.empty())
+                exe = pending_tool_fail_exe;
+            pending_tool_fail_exe.clear();
+            if (kind == "tool" || !exe.empty()) {
+                if (exe.find("ZcrapeGoat.pak/") != std::string::npos && tool_available(4)) {
+                    scrape_panel.enter();
+                    model.screen = Screen::Scrape;
+                    model.focus = Focus::Content;
+                } else if (exe.find("Moonlight.pak/") != std::string::npos && tool_available(5)) {
+                    moonlight_panel.enter();
+                    model.screen = Screen::Moonlight;
+                    model.focus = Focus::Content;
+                } else if (exe.find("Music Player.pak/") != std::string::npos && tool_available(6)) {
+                    music_panel.enter();
+                    model.screen = Screen::Music;
+                    model.focus = Focus::Content;
+                }
+            }
+            dirty = true;
+            return;
+        }
         if (action == Action::Confirm || action == Action::Back)
             session_error_text.clear();
         dirty = true;
@@ -1420,9 +1455,13 @@ void apply_return_record() {
     unlink(path.c_str());
     return_pending = false;
     if (kind == "tool") {
-        model.screen = Screen::Tools;
-        model.focus = Focus::Content;
         pending_tool_return = exe;
+        // Confirm may already have opened the native recovery page.
+        if (model.screen != Screen::Scrape && model.screen != Screen::Moonlight &&
+            model.screen != Screen::Music) {
+            model.screen = Screen::Tools;
+            model.focus = Focus::Content;
+        }
         dirty = true;
         return;
     }
@@ -5359,6 +5398,11 @@ bool settings_action(Action action, StatusWorker* worker) {
         model.screen = Screen::Storage;
         model.row = 0;
         model.list_count = 0;
+    } else if (jump == SettingsActionKind::UpdateReboot) {
+        if (arm_power_flag("reboot"))
+            model.quit = true;
+        else
+            session_error_text = "Reboot was not armed";
     }
     return true;
 }
@@ -6826,6 +6870,17 @@ bool script_matches(const std::string& cond) {
         const auto* state = settings_panel.settled();
         return state && settings_panel.title() == value;
     }
+    if (key == "settings-has") {
+        const auto* state = settings_panel.settled();
+        if (!state)
+            return false;
+        for (const auto& row : state->rows) {
+            if (row.title.find(value) != std::string::npos ||
+                row.detail.find(value) != std::string::npos)
+                return true;
+        }
+        return false;
+    }
     if (key == "settings-result") {
         const auto* state = settings_panel.settled();
         return state && ((value == "verified" && state->outcome == SettingsOutcome::Verified) ||
@@ -7852,6 +7907,22 @@ int shell_main(int argc, char** argv) {
             const std::string error_path =
                 (error_env != nullptr && error_env[0] != '\0') ? error_env : "/run/zlyme/ui-error";
             session_error_text = zlyme::take_session_error(error_path);
+            if (session_error_text == "Game could not start") {
+                std::ifstream returned(path);
+                std::string line;
+                std::string kind;
+                std::string exe;
+                while (std::getline(returned, line)) {
+                    if (line.compare(0, 5, "kind=") == 0)
+                        kind = line.substr(5);
+                    else if (line.compare(0, 4, "exe=") == 0)
+                        exe = line.substr(4);
+                }
+                if (kind == "tool") {
+                    session_error_text = "Tool could not start. Confirm opens the native page.";
+                    pending_tool_fail_exe = exe;
+                }
+            }
         }
     }
     std::uint64_t last_visual_change = 0;

@@ -105,6 +105,9 @@ struct RaPolicy {
     bool notify_save = true;
     bool notify_load = true;
     bool notify_shot = true;
+    bool progress = true;
+    bool challenge = true;
+    int notify_duration = 1;
     bool password_set = false;
     bool token_set = false;
     std::string user;
@@ -114,7 +117,8 @@ struct RaPolicy {
 bool ra_policy_key(const std::string& key) {
     return key == "raEnable" || key == "raUsername" || key == "raPassword" || key == "raToken" ||
            key == "raHardcoreMode" || key == "raShowNotifications" || key == "raNotificationDuration" ||
-           key == "raProgressNotificationDuration" || key == "notifyManualSave" || key == "notifyLoad" ||
+           key == "raProgressNotificationDuration" || key == "raChallengeIndicators" ||
+           key == "notifyManualSave" || key == "notifyLoad" ||
            key == "notifyScreenshot" || key == "notifyDuration";
 }
 
@@ -144,6 +148,16 @@ RaPolicy read_ra_policy() {
                 policy.notify_load = line.substr(11) != "0";
             else if (line.rfind("notifyScreenshot=", 0) == 0)
                 policy.notify_shot = line.substr(17) != "0";
+            else if (line.rfind("raProgressNotificationDuration=", 0) == 0)
+                policy.progress = line.substr(31) != "0";
+            else if (line.rfind("raChallengeIndicators=", 0) == 0)
+                policy.challenge = line.substr(22) != "0";
+            else if (line.rfind("notifyDuration=", 0) == 0) {
+                int value = 1;
+                const auto parsed = std::from_chars(line.data() + 15, line.data() + line.size(), value);
+                if (parsed.ec == std::errc{} && parsed.ptr == line.data() + line.size())
+                    policy.notify_duration = value;
+            }
         }
     }
     const char* shared = std::getenv("SHARED_USERDATA_PATH");
@@ -460,6 +474,8 @@ void wifi_profiles(SettingsResult& result, std::atomic<bool>* cancel) {
         row(result, name, std::string(current ? "Current profile · saved #" : "Reconnect · saved #") +
                           std::string(columns[0]),
             SettingsActionKind::WifiReconnect, std::string(columns[0]), std::string(columns[1]));
+        row(result, "Forget " + name, "Remove saved #" + std::string(columns[0]) + " after confirmation",
+            SettingsActionKind::WifiForget, std::string(columns[0]), std::string(columns[1]));
     }
     if (count == 0)
         row(result, "Saved networks", "No saved profiles reported");
@@ -570,6 +586,12 @@ void paired_rows(SettingsResult& result, std::atomic<bool>* cancel) {
                          result.section, address, {}, {}};
         device.form = SettingsForm::Command;
         devices.push_back(std::move(device));
+        SettingsRow forget;
+        forget.title = "Forget " + (columns[2].empty() ? address : std::string(columns[2]));
+        forget.detail = address + " · remove this pairing";
+        forget.action = {SettingsActionKind::BluetoothForget, result.section, address, {}, {}};
+        forget.form = SettingsForm::Command;
+        devices.push_back(std::move(forget));
     }
     if (devices.empty() && !more)
         row(result, "Paired devices", "No paired devices reported");
@@ -665,6 +687,19 @@ std::string read_regular(const std::string& path, size_t cap) {
     }
     close(fd);
     return result;
+}
+
+bool development_restricted() {
+    const char* allow = std::getenv("ZLYME_UPDATE_ALLOW_DEV");
+    if (allow != nullptr && allow[0] == '1' && allow[1] == '\0')
+        return false;
+    const auto version = read_regular("/usr/share/zlyme/version", 256);
+    if (version.find("zlyme21-dev") != std::string::npos)
+        return true;
+    const char* marker = std::getenv("ZLYME_COEXIST_MARKER");
+    const std::string path = marker && marker[0] ? marker : "/usr/share/zlyme/coexist-dev";
+    struct stat st {};
+    return lstat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode);
 }
 
 bool zone_name(std::string_view name) {
@@ -849,6 +884,13 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
             if (link == LinkState::Connected)
                 row(result, "Disconnect", "Keep saved profiles", SettingsActionKind::WifiDisconnect);
             wifi_profiles(result, cancel);
+            const auto diag = one_line(command(kWifi, {"log-level"}, cancel));
+            if (diag == "debug" || diag == "warning")
+                value_row(result, "Wi-Fi diagnostics", "Left and Right choose. A saves.",
+                          {"Off", "On"}, {"warning", "debug"}, diag == "debug" ? 1 : 0,
+                          SettingsActionKind::WifiSetLog);
+            else
+                row(result, "Wi-Fi diagnostics", "Unavailable");
         }
         break;
     }
@@ -933,21 +975,9 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
             }
             value_row(result, "Screen timeout", "Left and Right choose. A saves.", std::move(screen_choices),
                       std::move(screen_ids), screen_sel, SettingsActionKind::GamesSetFlag);
-            std::vector<std::string> suspend_choices{"0", "60", "120", "300", "600"};
-            std::vector<std::string> suspend_ids{"suspend_timeout=0", "suspend_timeout=60", "suspend_timeout=120",
-                                                 "suspend_timeout=300", "suspend_timeout=600"};
-            int suspend_sel = prefs.suspend_timeout == 60 ? 1 : prefs.suspend_timeout == 120 ? 2
-                                                            : prefs.suspend_timeout == 300 ? 3
-                                                            : prefs.suspend_timeout == 600 ? 4
-                                                            : prefs.suspend_timeout == 0   ? 0
-                                                                                           : -1;
-            if (suspend_sel < 0) {
-                suspend_choices.insert(suspend_choices.begin(), std::to_string(prefs.suspend_timeout));
-                suspend_ids.insert(suspend_ids.begin(), "suspend_timeout=" + std::to_string(prefs.suspend_timeout));
-                suspend_sel = 0;
-            }
-            value_row(result, "Suspend timeout", "Stored. Lid and power still own sleep.", std::move(suspend_choices),
-                      std::move(suspend_ids), suspend_sel, SettingsActionKind::GamesSetFlag);
+            row(result, "Suspend timeout",
+                prefs.suspend_timeout == 0 ? "Off · lid and power own sleep"
+                                           : std::to_string(prefs.suspend_timeout) + "s stored · lid and power own sleep");
         }
         nav_row(result, "Audio", "Output route. Volume stays in Quick Menu.", SettingsSection::Audio);
         row(result, "Controllers", "Built-in pad, deadzone and rumble.", SettingsActionKind::OpenControllers);
@@ -1019,6 +1049,10 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
             "Includes credentials. Not a full-card or ROM backup. Restore stays unavailable.",
             SettingsActionKind::ConfigBackup);
         nav_row(result, "Advanced", "GPU, undervolt, ports, boot logs and recovery.", SettingsSection::Advanced);
+        row(result, "Reset Display defaults", "Screen timeout and panel refresh. HDMI mode stays.",
+            SettingsActionKind::DisplayReset);
+        row(result, "Reset System defaults", "Clock, haptics, timeouts and LED. Volume and time zone stay.",
+            SettingsActionKind::SystemReset);
         break;
     }
     case SettingsSection::Advanced: {
@@ -1098,7 +1132,29 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
                 SettingsActionKind::UpdateCancel);
         else if (staged)
             row(result, "Cancel queued update", "Unavailable while a pending root is staged");
-        row(result, "Online download", "Not implemented in native Settings. Use an authorized SD-card OTA.");
+        if (queued == "yes" && !staged) {
+            row(result, "Reboot now", "Arm reboot so the queued update can apply.",
+                SettingsActionKind::UpdateReboot);
+            row(result, "Later", "Keep the queued update. Reboot when ready.",
+                SettingsActionKind::UpdateLater);
+        }
+        if (development_restricted())
+            row(result, "Online download", "Development image cannot queue an online update. Use an authorized SD-card OTA.");
+        else if (channel == "releases" || channel == "prereleases") {
+            const auto selected = command("zlyme-release-preview", {"--native-selection"}, cancel, kReadMs, 1024);
+            if (ok(selected) && field(selected, "OK=") == "1" && field(selected, "CHANNEL=") == channel) {
+                const auto name = field(selected, "NAME=");
+                const auto kind = field(selected, "KIND=");
+                if (!name.empty() && display_record(name, 128) && (kind == "full" || kind == "delta")) {
+                    row(result, "Selected release", name);
+                    row(result, "Download and queue",
+                        std::string(kind == "delta" ? "Delta" : "Full OTA") +
+                            ". Confirm, then verify size and SHA-256 before queue.",
+                        SettingsActionKind::UpdateDownload, channel);
+                }
+            }
+        }
+        row(result, "SD-card update", "Keep the authorized SD-card OTA path. NextUI recovery stays.");
         break;
     }
     case SettingsSection::Games: {
@@ -1145,6 +1201,8 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         row(result, "Orphan per-ROM RetroArch configs",
             "Remove per-ROM RetroArch configs whose ROM is missing.",
             SettingsActionKind::GameCleanup, "ra-rom-cfg");
+        row(result, "Reset Games defaults", "Empty systems and save, load and screenshot notices.",
+            SettingsActionKind::GamesReset);
         break;
     }
     case SettingsSection::RetroAchievements: {
@@ -1158,9 +1216,26 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         value_row(result, "Notifications", "Left and Right choose. A saves.", {"Off", "On"},
                   {"raShowNotifications=0", "raShowNotifications=1"}, policy.notify ? 1 : 0,
                   SettingsActionKind::RaSetFlag);
+        value_row(result, "Progress notifications", "Left and Right choose. A saves. RetroArch reads this as on or off.",
+                  {"Off", "On"}, {"raProgressNotificationDuration=0", "raProgressNotificationDuration=1"},
+                  policy.progress ? 1 : 0, SettingsActionKind::RaSetFlag);
+        value_row(result, "Challenge indicators", "Left and Right choose. A saves.", {"Off", "On"},
+                  {"raChallengeIndicators=0", "raChallengeIndicators=1"}, policy.challenge ? 1 : 0,
+                  SettingsActionKind::RaSetFlag);
+        {
+            std::vector<std::string> labels{"Short", "Medium", "Long"};
+            std::vector<std::string> ids{"notifyDuration=0", "notifyDuration=3", "notifyDuration=4"};
+            int selected = policy.notify_duration >= 4 ? 2 : policy.notify_duration == 3 ? 1 : 0;
+            value_row(result, "Game notification duration", "Left and Right choose. A saves.",
+                      std::move(labels), std::move(ids), selected, SettingsActionKind::GamesSetFlag);
+        }
+        row(result, "Achievement duration", "RetroArch owns unlock timing. This page does not write a duration.");
         row(result, "Authenticate", "Unavailable until a neutral account owner exists");
         row(result, "Offline ledger", policy.ledger);
         row(result, "Sync offline unlocks", "Unavailable. Pending unlocks are kept.");
+        row(result, "Reset RetroAchievements defaults",
+            "Enable, notices, challenge indicators and progress. Account credentials stay.",
+            SettingsActionKind::RaReset);
         break;
     }
     case SettingsSection::Recovery: {
@@ -1227,6 +1302,34 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
             if (ok(changed) && wifi_link(cancel) == LinkState::Connected)
                 return finish(SettingsOutcome::Verified, "Associated with the saved network");
             return finish(SettingsOutcome::Failed, "Saved network association was not confirmed");
+        }
+        break;
+    case SettingsActionKind::WifiSetLog:
+        if (section == SettingsSection::WifiNetworks && (value == "warning" || value == "debug")) {
+            const auto saved = command(kWifi, {"log-level", value}, cancel);
+            if (ok(saved) && one_line(command(kWifi, {"log-level"}, cancel)) == value)
+                return finish(SettingsOutcome::Verified, "Wi-Fi diagnostics saved");
+            return finish(SettingsOutcome::Failed, "Wi-Fi diagnostics were not verified");
+        }
+        break;
+    case SettingsActionKind::WifiForget:
+        if (section == SettingsSection::WifiNetworks && profile_id(value) &&
+            !action.expected.empty() && display_record(action.expected, 128)) {
+            if (!action.confirmed)
+                return finish(SettingsOutcome::Read, "Forget this saved network? Confirm again to apply.");
+            const auto changed = command(kWifi, {"forget-id", value, action.expected}, cancel, 3500);
+            if (!ok(changed))
+                return finish(SettingsOutcome::Failed, "Saved network was not forgotten");
+            const auto profiles = command(kWifi, {"profiles"}, cancel, kReadMs, kListCap);
+            const auto lines = split(no_final_newline(profiles.output), '\n');
+            if (!ok(profiles) || lines.empty() || lines[0] != "network id / ssid / bssid / flags")
+                return finish(SettingsOutcome::Failed, "Saved network removal was not verified");
+            for (size_t i = 1; i < lines.size(); ++i) {
+                const auto columns = split(lines[i], '\t');
+                if (columns.size() == 4 && columns[0] == value)
+                    return finish(SettingsOutcome::Failed, "Saved network removal was not verified");
+            }
+            return finish(SettingsOutcome::Verified, "Saved network forgotten");
         }
         break;
     case SettingsActionKind::WifiDisconnect:
@@ -1322,6 +1425,25 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
             if (ok(changed))
                 return finish(SettingsOutcome::Verified, "Disconnected; pairing retained");
             return finish(SettingsOutcome::Failed, "Disconnect was not confirmed");
+        }
+        break;
+    case SettingsActionKind::BluetoothForget:
+        if (section == SettingsSection::Bluetooth && bt_address(value)) {
+            if (!action.confirmed)
+                return finish(SettingsOutcome::Read, "Forget this paired device? Confirm again to apply.");
+            const auto changed = command(kBluetooth, {"forget", value}, cancel, 15000);
+            if (!ok(changed))
+                return finish(SettingsOutcome::Failed, "Paired device was not removed");
+            const auto paired = command(kBluetooth, {"paired"}, cancel, 5000, kListCap);
+            const auto lines = split(no_final_newline(paired.output), '\n');
+            if (!ok(paired) || lines.empty() || lines[0] != "address\tconnected\tname")
+                return finish(SettingsOutcome::Failed, "Paired device removal was not verified");
+            for (size_t i = 1; i < lines.size(); ++i) {
+                const auto columns = split(lines[i], '\t');
+                if (!columns.empty() && columns[0] == value)
+                    return finish(SettingsOutcome::Failed, "Paired device removal was not verified");
+            }
+            return finish(SettingsOutcome::Verified, "Paired device removed");
         }
         break;
     case SettingsActionKind::WifiSetCountry:
@@ -1645,12 +1767,24 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
         }
         break;
     case SettingsActionKind::GamesSetFlag:
-        if (section == SettingsSection::Games || section == SettingsSection::System) {
+        if (section == SettingsSection::Games || section == SettingsSection::System ||
+            section == SettingsSection::RetroAchievements) {
             const auto eq = value.find('=');
             if (eq == std::string::npos)
                 return finish(SettingsOutcome::Failed, "Game setting was not saved");
             const std::string key = value.substr(0, eq);
             const std::string next = value.substr(eq + 1);
+            if (section == SettingsSection::RetroAchievements && key != "notifyDuration")
+                return finish(SettingsOutcome::Failed, "Game setting was not saved");
+            if (key == "notifyDuration") {
+                if (next != "0" && next != "3" && next != "4")
+                    return finish(SettingsOutcome::Failed, "Game notification duration was not saved");
+                if (!write_ra_key("notifyDuration", next))
+                    return finish(SettingsOutcome::Failed, "Game notification duration was not written");
+                if (read_ra_policy().notify_duration != std::atoi(next.c_str()))
+                    return finish(SettingsOutcome::Failed, "Game notification duration was not verified");
+                return finish(SettingsOutcome::Verified, "Game notification duration saved");
+            }
             if (key == "notify_save") {
                 if (!write_ra_key("notifyManualSave", next))
                     return finish(SettingsOutcome::Failed, "Save notification was not written");
@@ -1768,6 +1902,129 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
             return finish(SettingsOutcome::Verified, "PortMaster reset");
         }
         break;
+    case SettingsActionKind::UpdateDownload:
+        if (section == SettingsSection::Update && (value == "releases" || value == "prereleases")) {
+            if (development_restricted())
+                return finish(SettingsOutcome::Failed, "Development image cannot queue an online update");
+            if (!action.confirmed)
+                return finish(SettingsOutcome::Read, "Download and queue this release? Confirm again to apply.");
+            const auto channel = one_line(command(kCtl, {"get", "update_channel"}, cancel));
+            if (channel != value)
+                return finish(SettingsOutcome::Failed, "Release channel changed. Check again.");
+            const auto downloaded = command("zlyme-release-preview", {"--native-download", "--channel", channel},
+                                            cancel, 3600000, 2048);
+            if (cancelled(cancel) || downloaded.killed)
+                return finish(SettingsOutcome::Cancelled, "Download cancelled. Partial file kept for resume.");
+            if (!ok(downloaded) || field(downloaded, "OK=") != "1" || field(downloaded, "QUEUED=") != "yes") {
+                const auto error = field(downloaded, "ERROR=");
+                return finish(SettingsOutcome::Failed,
+                              !error.empty() && display_record(error, 128) ? error.c_str() :
+                              "Update download or queue was not verified");
+            }
+            const auto status = command("zlyme-update", {"status"}, cancel, kReadMs, 2048);
+            if (!ok(status) || field(status, "queued=") != "yes")
+                return finish(SettingsOutcome::Failed, "Queued update status was not verified");
+            return finish(SettingsOutcome::Verified, "Update queued. Reboot now or later.");
+        }
+        break;
+    case SettingsActionKind::UpdateLater:
+        if (section == SettingsSection::Update)
+            return finish(SettingsOutcome::Verified, "Queued update kept. Reboot when ready.");
+        break;
+    case SettingsActionKind::GamesReset:
+        if (section == SettingsSection::Games) {
+            if (!action.confirmed)
+                return finish(SettingsOutcome::Read, "Reset Games defaults? Confirm again to apply.");
+            const ShellPrefsFile loaded = load_shell_prefs_file(shell_prefs_path());
+            if (loaded.status == ShellPrefsStatus::Invalid || loaded.status == ShellPrefsStatus::Newer ||
+                loaded.status == ShellPrefsStatus::Unreadable)
+                return finish(SettingsOutcome::Failed, "Saved Games settings could not be read");
+            ShellPrefs next = loaded.status == ShellPrefsStatus::Ready ? loaded.value : ShellPrefs{};
+            next.show_empty = false;
+            if (!save_shell_prefs(next, shell_prefs_path()) ||
+                !write_ra_key("notifyManualSave", "1") || !write_ra_key("notifyLoad", "1") ||
+                !write_ra_key("notifyScreenshot", "1") || !write_ra_key("notifyDuration", "1"))
+                return finish(SettingsOutcome::Failed, "Games defaults were not saved");
+            const ShellPrefsFile after = load_shell_prefs_file(shell_prefs_path());
+            const RaPolicy policy = read_ra_policy();
+            if (after.status != ShellPrefsStatus::Ready || after.value.show_empty ||
+                !policy.notify_save || !policy.notify_load || !policy.notify_shot ||
+                policy.notify_duration != 1)
+                return finish(SettingsOutcome::Failed, "Games defaults were not verified");
+            return finish(SettingsOutcome::Verified, "Games defaults saved");
+        }
+        break;
+    case SettingsActionKind::SystemReset:
+        if (section == SettingsSection::System) {
+            if (!action.confirmed)
+                return finish(SettingsOutcome::Read, "Reset System defaults? Confirm again to apply.");
+            const ShellPrefsFile loaded = load_shell_prefs_file(shell_prefs_path());
+            if (loaded.status == ShellPrefsStatus::Invalid || loaded.status == ShellPrefsStatus::Newer ||
+                loaded.status == ShellPrefsStatus::Unreadable)
+                return finish(SettingsOutcome::Failed, "Saved System settings could not be read");
+            ShellPrefs next = loaded.status == ShellPrefsStatus::Ready ? loaded.value : ShellPrefs{};
+            next.show_clock = true;
+            next.clock_24h = true;
+            next.haptics = true;
+            next.screen_timeout = 0;
+            next.suspend_timeout = 0;
+            if (!save_shell_prefs(next, shell_prefs_path()))
+                return finish(SettingsOutcome::Failed, "System defaults were not saved");
+            const ShellPrefsFile after = load_shell_prefs_file(shell_prefs_path());
+            if (after.status != ShellPrefsStatus::Ready || !after.value.show_clock || !after.value.clock_24h ||
+                !after.value.haptics || after.value.screen_timeout != 0 || after.value.suspend_timeout != 0)
+                return finish(SettingsOutcome::Failed, "System defaults were not verified");
+            const auto led = one_line(command(kCtl, {"get", "led"}, cancel));
+            if (led != "battery" && led != "off" && led != "green" && led != "red")
+                return finish(SettingsOutcome::Failed, "LED default was not reset");
+            if (led != "battery") {
+                const auto saved = command(kCtl, {"set", "led", "battery"}, cancel);
+                if (!ok(saved) || one_line(command(kCtl, {"get", "led"}, cancel)) != "battery")
+                    return finish(SettingsOutcome::Failed, "LED default was not verified");
+            }
+            const auto applied = command(kCtl, {"apply-led"}, cancel, 3500);
+            if (!ok(applied))
+                return finish(SettingsOutcome::Partial, "LED default is saved; apply was not confirmed");
+            return finish(SettingsOutcome::Verified, "System defaults saved");
+        }
+        break;
+    case SettingsActionKind::DisplayReset:
+        if (section == SettingsSection::System) {
+            if (!action.confirmed)
+                return finish(SettingsOutcome::Read, "Reset Display defaults? Confirm again to apply.");
+            if (!update_shell_pref("screen_timeout", "0", shell_prefs_path()))
+                return finish(SettingsOutcome::Failed, "Screen timeout was not reset");
+            const ShellPrefsFile after = load_shell_prefs_file(shell_prefs_path());
+            if (after.status != ShellPrefsStatus::Ready || after.value.screen_timeout != 0)
+                return finish(SettingsOutcome::Failed, "Screen timeout was not verified");
+            const auto saved = command(kCtl, {"set", "refresh", "60"}, cancel);
+            if (!ok(saved) || one_line(command(kCtl, {"get", "refresh"}, cancel)) != "60")
+                return finish(SettingsOutcome::Failed, "Panel refresh was not reset");
+            const auto applied = command(kCtl, {"apply-refresh"}, cancel, 3500);
+            if (!ok(applied))
+                return finish(SettingsOutcome::Partial, "Panel refresh is saved; apply was not confirmed");
+            return finish(SettingsOutcome::Verified, "Display defaults saved");
+        }
+        break;
+    case SettingsActionKind::RaReset:
+        if (section == SettingsSection::RetroAchievements) {
+            if (!action.confirmed)
+                return finish(SettingsOutcome::Read,
+                              "Reset RetroAchievements defaults? Confirm again to apply.");
+            if (!write_ra_key("raEnable", "0") || !write_ra_key("raShowNotifications", "1") ||
+                !write_ra_key("raChallengeIndicators", "1") ||
+                !write_ra_key("raProgressNotificationDuration", "1") ||
+                !write_ra_key("notifyDuration", "1"))
+                return finish(SettingsOutcome::Failed, "RetroAchievements defaults were not saved");
+            const RaPolicy policy = read_ra_policy();
+            if (policy.enable || !policy.notify || !policy.challenge || !policy.progress ||
+                policy.notify_duration != 1)
+                return finish(SettingsOutcome::Failed, "RetroAchievements defaults were not verified");
+            return finish(SettingsOutcome::Verified, "RetroAchievements defaults saved");
+        }
+        break;
+    case SettingsActionKind::UpdateReboot:
+        return read_settings(section, cancel);
     case SettingsActionKind::SystemSetTimezone:
         if (section == SettingsSection::Timezone && zone_name(value) &&
             (value == "UTC" || value == "Etc/UTC" || zones().count(value) != 0) && zone_exists(value)) {

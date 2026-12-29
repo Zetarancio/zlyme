@@ -15,12 +15,14 @@ enum class SettingsSection {
 
 enum class SettingsActionKind {
     None, Open, OpenControllers, OpenStorage, WifiScan, WifiReconnect, WifiDisconnect, WifiSetCountry,
-    WifiConnect, WifiConnectSecret, BluetoothScan, BluetoothPair, BluetoothConnect,
+    WifiConnect, WifiConnectSecret, WifiSetLog, BluetoothScan, BluetoothPair, BluetoothConnect,
     BluetoothDisconnect, AudioSetSink, SystemSetTimezone,
     ProxyEnable, ProxyDisable, ProxyProtocol, ProxySetHost, ProxySetPort, ProxyTest,
     SshSet, SshClear, SambaSet,
     SystemSetFlag, ConfigBackup, UpdateCancel, GamesSetFlag, RaSetFlag, RaSetUser, RaSetPassword,
-    GameCleanup, GameResetPortmaster, UpdateSetChannel, UpdateCheck
+    GameCleanup, GameResetPortmaster, UpdateSetChannel, UpdateCheck,
+    UpdateDownload, UpdateReboot, UpdateLater, WifiForget, BluetoothForget,
+    GamesReset, DisplayReset, SystemReset, RaReset
 };
 
 struct SettingsAction {
@@ -31,6 +33,8 @@ struct SettingsAction {
     std::string expected{};
     // Transient secret. Never copied into markup, logs or saved UI state.
     std::string secret{};
+    // Second Confirm on a destructive or download action.
+    bool confirmed = false;
 };
 
 enum class SettingsForm { Status, Submenu, Command, Value, Nav };
