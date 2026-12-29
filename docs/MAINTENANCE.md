@@ -161,6 +161,8 @@ The installer is a separate repository, `Zetarancio/zlymeOS-Installer`, branch `
 
 ## Open validation debt
 
+- Phase 21 per-action parity follow-up, 2026-12-29: the December 29 coexistence candidate from `a1235023` is built and uninstalled. The provisional `phase-21-chatgpt-parity` branch adds native Update channel and release preview/notes, verified queue cancellation readback, shared resolver packaging and Appearance defaults. The [capability record](research/phase-21-capability-record.md#december-29-per-action-parity-audit) identifies remaining ordinary actions, including the actual online download/verify/queue workflow, saved-network/device removal, diagnostics, achievement controls and scoped defaults. New fixtures, local build and independent review remain open; the previous post-review cleanup and display corrections also require review. No hardware acceptance is claimed. Native-only cutover, SD installation and destructive operations remain separately gated.
+
 This is the current index. Historical Phase 10 findings `(a)` through `(q)`, including the ones later accepted, are in the [Phase 10 audit](https://github.com/Zetarancio/zlyme/blob/07a7e80e24371117f2e709ce18054899ac24fffc/docs/research/phase-10-documentation-audit.md). When a finding is fixed, accepted, superseded, or deferred, update this index in the same change. `docs/WRITING.md` owns that rule.
 
 Accepted, with the limits recorded here:
