@@ -32,6 +32,13 @@ check_launcher "$ROOT/package/emulators/pico8/start_pico8.sh" 'zlyme_exec_emulat
 check_launcher "$ROOT/package/emulators/aethersx2/start_aethersx2.sh" 'zlyme_exec_emulator "$BIN"'
 grep -q 'exec pico8' "$ROOT/package/system/zlyme-emu-paks/paks/Emus/P8.pak/launch.sh" \
 	|| fail "P8 native no longer execs the pico8 wrapper"
+grep -q 'exec pico8' "$ROOT/package/system/zlyme-emu-paks/paks/Emus/PICO.pak/launch.sh" \
+	|| fail "PICO native no longer execs the pico8 wrapper"
+if grep -q 'zlyme-pico-bbs' "$ROOT/package/system/zlyme-emu-paks/paks/Emus/PICO.pak/launch.sh"; then
+	fail "PICO native still keeps the shell for BBS indexing"
+fi
+grep -q 'launch_is_pico' "$ROOT/package/system/zlyme-session/pak-launch.sh" \
+	|| fail "pak-launch no longer indexes PICO titles after the pak returns"
 if grep -q 'zlyme_exec_emulator pico8' "$ROOT/package/system/zlyme-emu-paks/paks/Emus/P8.pak/launch.sh"; then
 	fail "P8 native names the pico8 wrapper script"
 fi
@@ -110,6 +117,22 @@ PATH="$work/bin:$PATH" \
 	ZLYME_EXEC_CONFIRMED="$work/run/exec-confirmed" \
 	"$work/zlyme-pak-spawn" "$work/leader" "$work/p8-launch.sh" game.p8 || fail "P8 native spawn failed"
 [ -f "$work/run/exec-confirmed" ] || fail "P8 native wrapper did not confirm pico8_64"
+
+# Native PICO-8 uses the same wrapper exec. Recents can name pico8_64.
+cat > "$work/pico-launch.sh" << 'EOF'
+#!/bin/sh
+exec pico8 "$1"
+EOF
+chmod 0755 "$work/pico-launch.sh"
+rm -f "$work/run/exec-pending" "$work/run/exec-confirmed"
+sh -c 'printf "%s\n" "zlyme-exec 1" "attempt=0123456789abcdef0123456789abcdef" "volume=vol" "relative=Roms/PICO/game.p8" "tag=PICO" "emulator=-" "end" > "$1"' \
+	_ "$work/run/exec-pending"
+PATH="$work/bin:$PATH" \
+	ZLYME_EXEC_ACK=1 \
+	ZLYME_EXEC_PENDING="$work/run/exec-pending" \
+	ZLYME_EXEC_CONFIRMED="$work/run/exec-confirmed" \
+	"$work/zlyme-pak-spawn" "$work/leader" "$work/pico-launch.sh" game.p8 || fail "PICO native spawn failed"
+[ -f "$work/run/exec-confirmed" ] || fail "PICO native wrapper did not confirm pico8_64"
 
 # Naming the wrapper script must not confirm. The later binary name never
 # reaches the waiter after that first acknowledgement closes.

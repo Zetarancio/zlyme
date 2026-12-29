@@ -43,6 +43,13 @@ launch_is_psp() {
 	return 1
 }
 
+launch_is_pico() {
+	case "$1" in
+		*/PICO.pak/launch.sh) return 0 ;;
+	esac
+	return 1
+}
+
 launch_skip_bt() {
 	case "$1" in
 		*/Tools/*|*settings.elf*) return 0 ;;
@@ -696,6 +703,13 @@ run_pak_cmd() {
 	fi
 	if launch_is_wine "$_exe"; then
 		wine_prefix_cleanup
+	fi
+	# Native PICO-8 execs the wrapper so Recents can name pico8_64.
+	# Titles are indexed after PICO exits, not while the list is drawing.
+	if launch_is_pico "$_exe"; then
+		if [ -x /usr/sbin/zlyme-pico-bbs ]; then
+			/usr/sbin/zlyme-pico-bbs || true
+		fi
 	fi
 	if launch_is_flycast "$_exe" && pak_cleanup_failed "$st"; then
 		flycast_mark_unresolved
