@@ -879,11 +879,24 @@ def native_download(channel):
         _NATIVE_CANCEL = False
 
 
+def release_repo_ok(repo):
+    if not repo or repo.lower() == "owner/repo" or repo.count("/") != 1:
+        return False
+    owner, name = repo.split("/", 1)
+    if not (1 <= len(owner) <= 100 and 1 <= len(name) <= 100):
+        return False
+    if not all(("A" <= ch <= "Z") or ("a" <= ch <= "z") or ("0" <= ch <= "9") or ch in "_-"
+               for ch in owner):
+        return False
+    return all(("A" <= ch <= "Z") or ("a" <= ch <= "z") or ("0" <= ch <= "9") or ch in "_.-"
+               for ch in name)
+
+
 def native_check(channel):
     """Explicit native preview. No legacy staging files, token, queue or reboot."""
     global STAGEDIR, _NATIVE_PREVIEW
     repo = read_one(REPO_FILE)
-    if not re.fullmatch(r"[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+", repo) or repo.lower() == "owner/repo":
+    if not release_repo_ok(repo):
         raise ValueError("invalid release repository")
     old_stage, old_preview = STAGEDIR, _NATIVE_PREVIEW
     try:

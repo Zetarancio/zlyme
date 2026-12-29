@@ -255,6 +255,15 @@ class NativePreviewTests(unittest.TestCase):
         with open(self.gh.SELECTION_FILE, encoding="utf-8") as handle:
             self.assertNotIn("TOKEN", handle.read())
 
+    def test_release_repo_name_is_bounded(self):
+        self.assertTrue(self.gh.release_repo_ok("Zetarancio/zlyme"))
+        self.assertFalse(self.gh.release_repo_ok("owner/repo"))
+        self.assertFalse(self.gh.release_repo_ok("bad repo/zlyme"))
+        self.assertFalse(self.gh.release_repo_ok("Zetarancio/" + ("a" * 101)))
+        self.assertTrue(self.gh.release_repo_ok("-" * 80 + "/zlyme"))
+        self.assertFalse(self.gh.release_repo_ok("Zetarancio/zlyme/extra"))
+        self.assertFalse(self.gh.release_repo_ok("Zétarancio/zlyme"))
+
     def test_native_tls_and_failed_transfer(self):
         self.gh._NATIVE_PREVIEW = True
         with mock.patch.object(self.gh.os.path, "isfile", return_value=False), \
