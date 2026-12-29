@@ -6,10 +6,13 @@ import hashlib
 import json
 import os
 import re
+import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import textwrap
+import time
 
 REPO_FILE = "/usr/share/zlyme/github-repo"
 TOKEN_FILE = "/storage/.config/github-token"
@@ -23,6 +26,9 @@ MANIFEST_NAME = "release-manifest.json"
 STAGING_SLACK_BYTES = 64 * 1024 * 1024
 _HEX64 = re.compile(r"^[0-9a-fA-F]{64}$")
 _NATIVE_PREVIEW = False
+_NATIVE_CANCEL = False
+MIN_BATTERY_PCT = 20
+DOWNLOAD_SLACK_BYTES = 50 * 1024 * 1024
 
 
 def die(msg):
@@ -459,6 +465,390 @@ def native_preview_records(rel, tar_a, sha_a, extra, channel, installed_ver, ins
     return records
 
 
+def https_url_ok(url):
+    if not isinstance(url, str) or not url.startswith("https://"):
+        return False
+    rest = url[8:]
+    host = rest.split("/", 1)[0]
+    return bool(host) and "@" not in host and " " not in url and "\n" not in url
+
+
+def selection_path():
+    return os.environ.get("ZLYME_UPDATE_SELECTION") or "/run/zlyme/update-selection"
+
+
+def progress_path():
+    return os.environ.get("ZLYME_UPDATE_PROGRESS") or "/run/zlyme/update-progress"
+
+
+def stage_dir():
+    return os.environ.get("ZLYME_UPDATE_STAGE") or STAGEDIR
+
+
+def development_restricted():
+    if os.environ.get("ZLYME_UPDATE_ALLOW_DEV") == "1":
+        return False
+    version = installed_version_text()
+    if "zlyme21-dev" in version:
+        return True
+    marker = os.environ.get("ZLYME_COEXIST_MARKER") or "/usr/share/zlyme/coexist-dev"
+    try:
+        return os.path.isfile(marker) and not os.path.islink(marker)
+    except OSError:
+        return False
+
+
+def write_private(path, body):
+    directory = os.path.dirname(path) or "."
+    os.makedirs(directory, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".zlyme-upd-", dir=directory)
+    try:
+        os.write(fd, body.encode("utf-8"))
+        os.fchmod(fd, 0o600)
+        os.close(fd)
+        fd = -1
+        os.replace(tmp, path)
+    finally:
+        if fd >= 0:
+            os.close(fd)
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+
+def write_progress(done, total, rate):
+    pct = 0
+    if total > 0:
+        pct = min(100, int((done * 100) / total))
+    write_private(progress_path(),
+                  "PERCENT=%d\nBYTES=%d\nTOTAL=%d\nRATE=%d\n" % (pct, done, total, rate))
+
+
+def clear_progress():
+    try:
+        os.remove(progress_path())
+    except OSError:
+        pass
+
+
+def write_selection(rel, tar_a, sha_a, extra, channel, installed_sha):
+    tar_url = tar_a.get("browser_download_url") or ""
+    sha_url = sha_a.get("browser_download_url") or ""
+    if not https_url_ok(tar_url) or not https_url_ok(sha_url):
+        raise ValueError("release asset URL is not verified HTTPS")
+    body = "\n".join((
+        "CHANNEL=" + channel,
+        "TAG=" + preview_text(rel.get("tag_name") or "", 128),
+        "NAME=" + preview_text(rel.get("name") or rel.get("tag_name") or "", 128),
+        "TAR_NAME=" + str(tar_a.get("name") or ""),
+        "SHA_NAME=" + str(sha_a.get("name") or ""),
+        "TAR_SIZE=" + str(int(tar_a.get("size") or 0)),
+        "KIND=" + str(extra.get("KIND") or "full"),
+        "TARGET_ROOT=" + str(extra.get("TARGET_ROOT_SHA256") or ""),
+        "BASE_ROOT=" + str(extra.get("BASE_ROOT_SHA256") or ""),
+        "INSTALLED_ROOT=" + (installed_sha or ""),
+        "NEED_BYTES=" + str(int(extra.get("NEED_BYTES") or
+                               (int(tar_a.get("size") or 0) + DOWNLOAD_SLACK_BYTES))),
+        "TAR_URL=" + tar_url,
+        "SHA_URL=" + sha_url,
+        "",
+    ))
+    write_private(selection_path(), body)
+
+
+def read_selection():
+    path = selection_path()
+    if not os.path.isfile(path) or os.path.islink(path):
+        raise ValueError("no confirmed release selection")
+    data = {}
+    with open(path, "r", encoding="utf-8") as handle:
+        for raw in handle:
+            line = raw.rstrip("\n")
+            if not line or "=" not in line:
+                raise ValueError("release selection is invalid")
+            key, value = line.split("=", 1)
+            if key in data:
+                raise ValueError("release selection is invalid")
+            data[key] = value
+    needed = ("CHANNEL", "TAG", "NAME", "TAR_NAME", "SHA_NAME", "TAR_SIZE",
+              "KIND", "TARGET_ROOT", "BASE_ROOT", "INSTALLED_ROOT", "TAR_URL", "SHA_URL")
+    if any(key not in data for key in needed):
+        raise ValueError("release selection is incomplete")
+    if data["CHANNEL"] not in ("releases", "prereleases"):
+        raise ValueError("release selection channel is invalid")
+    if data["KIND"] not in ("full", "delta"):
+        raise ValueError("release selection transport is invalid")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,200}", data["TAR_NAME"]):
+        raise ValueError("release selection asset name is invalid")
+    if not data["TAR_NAME"].startswith(update_prefix()) or not data["TAR_NAME"].endswith(".tar"):
+        raise ValueError("release selection asset name is invalid")
+    if data["SHA_NAME"] not in (data["TAR_NAME"] + ".sha256", data["TAR_NAME"][:-4] + ".sha256"):
+        raise ValueError("release selection checksum name is invalid")
+    if not https_url_ok(data["TAR_URL"]) or not https_url_ok(data["SHA_URL"]):
+        raise ValueError("release selection URL is not verified HTTPS")
+    try:
+        size = int(data["TAR_SIZE"])
+    except ValueError as exc:
+        raise ValueError("release selection size is invalid") from exc
+    if not 0 < size <= 8 * 1024 ** 3:
+        raise ValueError("release selection size is invalid")
+    data["TAR_SIZE_INT"] = size
+    need = data.get("NEED_BYTES")
+    if need:
+        try:
+            data["NEED_BYTES_INT"] = int(need)
+        except ValueError as exc:
+            raise ValueError("release selection space requirement is invalid") from exc
+        if data["NEED_BYTES_INT"] < size:
+            raise ValueError("release selection space requirement is invalid")
+    else:
+        data["NEED_BYTES_INT"] = size + DOWNLOAD_SLACK_BYTES
+    return data
+
+
+def native_selection_records():
+    data = read_selection()
+    return ["OK=1", "CHANNEL=" + data["CHANNEL"], "NAME=" + data["NAME"],
+            "KIND=" + data["KIND"], "TAR_SIZE=" + data["TAR_SIZE"]]
+
+
+def battery_allows_download():
+    capfile = os.environ.get("ZLYME_BATTERY_CAPACITY") or "/sys/class/power_supply/battery/capacity"
+    proot = os.environ.get("ZLYME_POWER_ROOT") or "/sys/class/power_supply"
+    try:
+        with open(capfile, encoding="utf-8") as handle:
+            cap = int(handle.read().strip())
+    except (OSError, ValueError):
+        cap = 0
+    charging = False
+    try:
+        for name in os.listdir(proot):
+            online = os.path.join(proot, name, "online")
+            if not os.path.isfile(online):
+                continue
+            with open(online, encoding="utf-8") as handle:
+                if handle.read().strip() == "1":
+                    charging = True
+                    break
+    except OSError:
+        charging = False
+    if 0 < cap < MIN_BATTERY_PCT and not charging:
+        raise ValueError("Battery too low to download")
+    return cap, charging
+
+
+def free_bytes(path):
+    usage = shutil.disk_usage(path if os.path.isdir(path) else os.path.dirname(path) or ".")
+    return usage.free
+
+
+def download_need_bytes(data):
+    # Queue copies the verified archive, so peak staging is two tars.
+    copy_need = data["TAR_SIZE_INT"] * 2 + DOWNLOAD_SLACK_BYTES
+    return max(copy_need, data.get("NEED_BYTES_INT") or 0)
+
+
+def already_queued():
+    helper = os.environ.get("ZLYME_UPDATE_BIN") or "/usr/sbin/zlyme-update"
+    proc = subprocess.run([helper, "status"], capture_output=True, text=True)
+    return proc.returncode == 0 and "queued=yes" in proc.stdout.splitlines()
+
+
+def wifi_allows_download():
+    helper = os.environ.get("ZLYME_WIFI_BIN") or "/usr/sbin/zlyme-wifi"
+    if not os.path.isfile(helper) or not os.access(helper, os.X_OK):
+        return
+    proc = subprocess.run([helper, "link"], capture_output=True, text=True, timeout=5)
+    if proc.returncode != 0 or "wifi=connected" not in (proc.stdout or "").splitlines():
+        raise ValueError("Wi-Fi is down. Connect first.")
+
+
+def _curl_wrapper(cmd):
+    # Settings download runs on a worker thread. preexec_fn is unsafe there.
+    # The wrapper is single-threaded, asks the kernel to SIGTERM curl if this
+    # process dies, then execs curl so the process group stays the session.
+    return [sys.executable, "-c",
+            "import ctypes, os, signal, sys\n"
+            "ctypes.CDLL(None, use_errno=True).prctl(1, signal.SIGTERM)\n"
+            "os.execvp(sys.argv[1], sys.argv[1:])\n"] + cmd
+
+
+def _stop_download(proc):
+    if proc.poll() is not None:
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except OSError:
+        proc.terminate()
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            proc.kill()
+        proc.wait()
+
+
+def curl_download(url, dest, resume, expected_size):
+    if not https_url_ok(url):
+        raise ValueError("download URL is not verified HTTPS")
+    cmd = ["curl", "--disable", "--proto", "=https", "--proto-redir", "=https",
+           "--fail", "-sS", "-L", "--connect-timeout", "15", "--max-time", "7200",
+           "-A", "zlyme-update"] + proxy_curl_args() + ca_args()
+    if expected_size > 0:
+        cmd += ["--max-filesize", str(expected_size)]
+    if resume and os.path.isfile(dest) and os.path.getsize(dest) > 0:
+        cmd += ["-C", "-"]
+    cmd += ["-o", dest, url]
+    started = time.time()
+    last_bytes = os.path.getsize(dest) if os.path.isfile(dest) else 0
+    last_time = started
+    proc = subprocess.Popen(_curl_wrapper(cmd), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                            text=True, start_new_session=True)
+    try:
+        while proc.poll() is None:
+            if _NATIVE_CANCEL:
+                _stop_download(proc)
+                raise ValueError("Download cancelled. Partial file kept for resume.")
+            now_bytes = os.path.getsize(dest) if os.path.isfile(dest) else 0
+            now = time.time()
+            rate = 0
+            if now > last_time:
+                rate = int(max(0, now_bytes - last_bytes) / (now - last_time))
+            write_progress(now_bytes, expected_size, rate)
+            last_bytes, last_time = now_bytes, now
+            time.sleep(0.4)
+        err = proc.stderr.read() if proc.stderr else ""
+        if proc.returncode != 0:
+            raise ValueError(err.strip() or "download failed")
+    finally:
+        _stop_download(proc)
+
+
+def expected_hash(path):
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            token = handle.read().strip().split()[0]
+    except (OSError, IndexError):
+        return ""
+    return token.lower() if _HEX64.fullmatch(token) else ""
+
+
+def tar_version_token(path):
+    try:
+        proc = subprocess.run(["tar", "-xOf", path, "VERSION"], capture_output=True, text=True)
+    except OSError:
+        return ""
+    if proc.returncode != 0:
+        return ""
+    return version_token(proc.stdout.splitlines()[0] if proc.stdout else "")
+
+
+def version_tuple(token):
+    match = re.fullmatch(r"zlyme([0-9]+)(?:\.([0-9]+))?", token or "")
+    if not match:
+        return None
+    return int(match.group(1)), int(match.group(2) or 0)
+
+
+def refuse_unsupported_transition(tar_path):
+    if development_restricted():
+        raise ValueError("Development image cannot queue an online update")
+    installed = version_tuple(version_token(installed_version_text()))
+    available = version_tuple(tar_version_token(tar_path))
+    if installed and available and available < installed:
+        raise ValueError("Downgrade is not supported")
+    try:
+        listing = subprocess.run(["tar", "-tf", tar_path], capture_output=True, text=True)
+    except OSError as exc:
+        raise ValueError("queued archive listing failed") from exc
+    if listing.returncode != 0:
+        raise ValueError("queued archive listing failed")
+    members = set(listing.stdout.splitlines())
+    migrate = os.environ.get("ZLYME_UBOOT_MIGRATE_VERSION") or "zlyme44.6"
+    if tar_version_token(tar_path) == migrate and ("idbloader.img" in members or "u-boot.itb" in members):
+        if version_token(installed_version_text()) != migrate:
+            raise ValueError("Bootloader-writing release is not queued from this image")
+
+
+def queue_verified(tar_path):
+    helper = os.environ.get("ZLYME_UPDATE_BIN") or "/usr/sbin/zlyme-update"
+    proc = subprocess.run([helper, "queue", tar_path], capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise ValueError((proc.stderr or proc.stdout or "queue failed").strip().splitlines()[-1])
+    status = subprocess.run([helper, "status"], capture_output=True, text=True)
+    if status.returncode != 0 or "queued=yes" not in status.stdout.splitlines():
+        raise ValueError("Queued update status was not verified")
+
+
+def native_download(channel):
+    """Download the bound selection. A later latest release cannot replace it."""
+    global _NATIVE_PREVIEW, _NATIVE_CANCEL
+    if development_restricted():
+        raise ValueError("Development image cannot queue an online update")
+    data = read_selection()
+    if data["CHANNEL"] != channel:
+        raise ValueError("Release channel changed. Check again.")
+    installed = installed_root_sha()
+    if data["KIND"] == "delta" and data["BASE_ROOT"] and installed and data["BASE_ROOT"].lower() != installed:
+        raise ValueError("Installed root no longer matches the selected delta")
+    if already_queued():
+        raise ValueError("An update is already queued")
+    wifi_allows_download()
+    battery_allows_download()
+    directory = stage_dir()
+    os.makedirs(directory, exist_ok=True)
+    if free_bytes(directory) < download_need_bytes(data):
+        raise ValueError("Not enough space on ZLYME")
+    part = os.path.join(directory, data["TAR_NAME"] + ".part")
+    sha_part = os.path.join(directory, data["SHA_NAME"] + ".part")
+    old_preview = _NATIVE_PREVIEW
+    _NATIVE_PREVIEW = True
+    _NATIVE_CANCEL = False
+
+    def _cancel(_signum, _frame):
+        global _NATIVE_CANCEL
+        _NATIVE_CANCEL = True
+
+    previous = signal.signal(signal.SIGTERM, _cancel)
+    try:
+        write_progress(os.path.getsize(part) if os.path.isfile(part) else 0, data["TAR_SIZE_INT"], 0)
+        if not os.path.isfile(part) or os.path.getsize(part) != data["TAR_SIZE_INT"]:
+            curl_download(data["TAR_URL"], part, True, data["TAR_SIZE_INT"])
+        if not os.path.isfile(part) or os.path.getsize(part) != data["TAR_SIZE_INT"]:
+            raise ValueError("Downloaded archive size does not match")
+        curl_download(data["SHA_URL"], sha_part, False, 4096)
+        want = expected_hash(sha_part)
+        got = sha256_file(part)
+        if not want or want != got:
+            try:
+                os.remove(part)
+                os.remove(sha_part)
+            except OSError:
+                pass
+            raise ValueError("Hash mismatch. File deleted.")
+        try:
+            os.remove(sha_part)
+        except OSError:
+            pass
+        # Keep the verified bytes on the .part name until zlyme-update
+        # publishes the queued tar. A PREFIX-*.tar here would look queued.
+        refuse_unsupported_transition(part)
+        queue_verified(part)
+        try:
+            os.remove(part)
+        except OSError:
+            pass
+        clear_progress()
+        return ["OK=1", "QUEUED=yes", "NAME=" + data["NAME"], "KIND=" + data["KIND"]]
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+        _NATIVE_PREVIEW = old_preview
+        _NATIVE_CANCEL = False
+
+
 def native_check(channel):
     """Explicit native preview. No legacy staging files, token, queue or reboot."""
     global STAGEDIR, _NATIVE_PREVIEW
@@ -483,8 +873,10 @@ def native_check(channel):
                 raise ValueError("no release in the selected channel")
             installed = installed_root_sha()
             tar_a, sha_a, extra = select_release_transport(rel, False, installed)
-            return native_preview_records(rel, tar_a, sha_a, extra, channel,
-                                          installed_version_text(), installed)
+            records = native_preview_records(rel, tar_a, sha_a, extra, channel,
+                                             installed_version_text(), installed)
+            write_selection(rel, tar_a, sha_a, extra, channel, installed)
+            return records
     finally:
         STAGEDIR, _NATIVE_PREVIEW = old_stage, old_preview
 
@@ -497,10 +889,18 @@ def main():
         choices=("releases", "prereleases"),
     )
     ap.add_argument("--native-check", action="store_true", help="display-only release preview")
+    ap.add_argument("--native-selection", action="store_true", help="read the bound native selection")
+    ap.add_argument("--native-download", action="store_true", help="download and queue the bound selection")
     args = ap.parse_args()
     channel = args.channel
     if args.native_check:
         print("\n".join(native_check(channel)))
+        return
+    if args.native_selection:
+        print("\n".join(native_selection_records()))
+        return
+    if args.native_download:
+        print("\n".join(native_download(channel)))
         return
 
     repo = read_one(REPO_FILE)

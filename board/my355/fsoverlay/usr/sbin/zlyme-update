@@ -128,7 +128,7 @@ queued_tar() {
 		t=$(tr -d '\t\r\n' <"$WANT")
 		skip=0
 		case "$t" in
-			*.part|*.tmp|*.partial|*"/failed/"*) skip=1 ;;
+			*.part|*.tmp|*.partial|*.queueing|*"/failed/"*) skip=1 ;;
 		esac
 		if [ "$skip" = 0 ]; then
 			if [ -s "$t" ]; then
@@ -147,7 +147,7 @@ queued_tar() {
 		[ -f "$f" ] || continue
 		[ -s "$f" ] || continue
 		case "$f" in
-			*.sha256|*.part|*.tmp|*.partial) continue ;;
+			*.sha256|*.part|*.tmp|*.partial|*.queueing) continue ;;
 		esac
 		case "$f" in
 			*.tar) ;;
@@ -613,7 +613,13 @@ queue_tar() {
 	destabs=$(readlink -f "$QUEUED_TAR" 2>/dev/null || echo "$QUEUED_TAR")
 	if [ "$abs" != "$destabs" ]; then
 		log "copying to $QUEUED_TAR"
-		cp -f "$tarf" "$QUEUED_TAR"
+		# Publish only a complete copy. A partial destination must not
+		# appear as a queued .tar.
+		tmp=$QUEUED_TAR.queueing
+		rm -f "$tmp"
+		cp -f "$tarf" "$tmp"
+		sync
+		mv -f "$tmp" "$QUEUED_TAR"
 		sync
 	fi
 	printf '%s\n' "$QUEUED_TAR" >"$WANT"
