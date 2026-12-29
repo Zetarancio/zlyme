@@ -510,6 +510,23 @@ do_connect_device() {
 		string:org.bluez.Device1 string:Connected 2>/dev/null | grep -q 'boolean true'
 }
 
+do_forget_device() {
+	bt_address_ok "$1" || return 1
+	_path=$(device_path "$1")
+	_paired=$(timeout 1 "${ZLYME_BT_DBUS:-dbus-send}" --system --print-reply --dest=org.bluez "$_path" \
+		org.freedesktop.DBus.Properties.Get \
+		string:org.bluez.Device1 string:Paired 2>/dev/null |
+		sed -n 's/^ *variant *boolean \(true\|false\)$/\1/p')
+	[ "$_paired" = true ] || return 1
+	timeout 10 "${ZLYME_BT_CTL:-bluetoothctl}" remove "$1" >/dev/null 2>&1 || return 1
+	_after=$(timeout 1 "${ZLYME_BT_DBUS:-dbus-send}" --system --print-reply --dest=org.bluez "$_path" \
+		org.freedesktop.DBus.Properties.Get \
+		string:org.bluez.Device1 string:Paired 2>/dev/null |
+		sed -n 's/^ *variant *boolean \(true\|false\)$/\1/p')
+	# A removed device is absent or no longer paired.
+	[ "$_after" != true ]
+}
+
 do_disconnect_device() {
 	bt_address_ok "$1" || return 1
 	timeout 10 "${ZLYME_BT_CTL:-bluetoothctl}" disconnect "$1" >/dev/null 2>&1 || return 1
@@ -619,8 +636,12 @@ case "${1:-}" in
 		[ $# -eq 2 ] || exit 1
 		do_disconnect_device "$2"
 		;;
+	forget)
+		[ $# -eq 2 ] || exit 1
+		do_forget_device "$2"
+		;;
 	*)
-		echo "usage: $0 {save|restore|enable|disable|adapter-on|adapter-off|agent|agent-stop|status|paired|scan|scan-off|devices|pair|connect|disconnect}" >&2
+		echo "usage: $0 {save|restore|enable|disable|adapter-on|adapter-off|agent|agent-stop|status|paired|scan|scan-off|devices|pair|connect|disconnect|forget}" >&2
 		exit 1
 		;;
 esac
