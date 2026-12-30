@@ -1,4 +1,5 @@
 #include "ff_gain.h"
+#include "virtpad.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -10,8 +11,10 @@
 #include <unistd.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 
 #define PAD_NAME "Miyoo Flip Gamepad"
+#define MAX_VIRTPADS 8
 #define GAIN_FILE_DEFAULT "/storage/.config/zlyme/miyoo-flip-gamepad/rumble.config"
 
 static const char *gain_file(void)
@@ -60,6 +63,49 @@ static int open_pad(void)
 	}
 	closedir(dir);
 	return -1;
+}
+
+/*
+ * InputPlumber grabs the built-in pad and publishes virtual pads. The kernel
+ * then drops an EV_FF write from every other handle of the built-in pad, and
+ * write() still succeeds. A virtual pad forwards the effect through the handle
+ * that holds the grab.
+ */
+static int open_virtpads(int *fds, int max)
+{
+	DIR *dir = opendir("/dev/input");
+	struct dirent *de;
+	int n = 0;
+
+	if (!dir)
+		return 0;
+	while (n < max && (de = readdir(dir))) {
+		char path[64];
+		int fd;
+
+		if (strncmp(de->d_name, "event", 5) != 0)
+			continue;
+		snprintf(path, sizeof(path), "/dev/input/%s", de->d_name);
+		fd = open(path, O_RDWR | O_CLOEXEC);
+		if (fd < 0)
+			continue;
+		if (zlyme_is_virtpad(fd, de->d_name) && has_ff(fd, FF_RUMBLE))
+			fds[n++] = fd;
+		else
+			close(fd);
+	}
+	closedir(dir);
+	return n;
+}
+
+static int pad_is_held(void)
+{
+	int fd;
+
+	if (open_virtpads(&fd, 1) == 0)
+		return 0;
+	close(fd);
+	return 1;
 }
 
 static int set_gain(int fd, int pct)
@@ -125,6 +171,70 @@ static int do_rumble(int fd, unsigned magnitude, unsigned length_ms)
 	}
 	ioctl(fd, EVIOCRMFF, e.id);
 	return 0;
+}
+
+/*
+ * An external controller has a virtual pad too, and nothing here tells them
+ * apart, so every virtual pad gets the pulse. An upload waits for
+ * InputPlumber inside the kernel, where a signal cannot end it. A child makes
+ * it, so a stuck InputPlumber costs the caller a bounded wait.
+ */
+static int do_virtual_rumble(unsigned magnitude, unsigned length_ms)
+{
+	unsigned waited;
+	pid_t pid = fork();
+
+	if (pid < 0)
+		return -1;
+	if (pid == 0) {
+		int fds[MAX_VIRTPADS];
+		int n, i, played = 0;
+		pid_t kids[MAX_VIRTPADS];
+		int st;
+
+		/* The caller reads this process's output until it closes. */
+		if (!freopen("/dev/null", "w", stdout) || !freopen("/dev/null", "w", stderr))
+			_exit(1);
+		n = open_virtpads(fds, MAX_VIRTPADS);
+		for (i = 0; i < n; i++) {
+			kids[i] = fork();
+			if (kids[i] == 0)
+				_exit(do_rumble(fds[i], magnitude, length_ms) == 0 ? 0 : 1);
+		}
+		for (i = 0; i < n; i++) {
+			if (kids[i] > 0 && waitpid(kids[i], &st, 0) == kids[i] &&
+			    WIFEXITED(st) && WEXITSTATUS(st) == 0)
+				played = 1;
+		}
+		_exit(played ? 0 : 1);
+	}
+	for (waited = 0; waited < length_ms + 350; waited += 10) {
+		int st;
+		pid_t got = waitpid(pid, &st, WNOHANG);
+
+		if (got == pid)
+			return WIFEXITED(st) && WEXITSTATUS(st) == 0 ? 0 : -1;
+		if (got < 0 && errno != EINTR)
+			return -1;
+		usleep(10000);
+	}
+	return -1;
+}
+
+static int rumble(unsigned magnitude, unsigned length_ms)
+{
+	int fd, rc;
+
+	if (pad_is_held())
+		return do_virtual_rumble(magnitude, length_ms);
+	fd = open_pad();
+	if (fd < 0) {
+		fprintf(stderr, "Miyoo Flip Gamepad FF is unavailable\n");
+		return -1;
+	}
+	rc = do_rumble(fd, magnitude, length_ms);
+	close(fd);
+	return rc;
 }
 
 static int ensure_parent_dir(const char *path)
@@ -236,12 +346,21 @@ int main(int argc, char **argv)
 		}
 		rc = set_gain(fd, pct);
 		close(fd);
+		if (pad_is_held()) {
+			fprintf(stderr, "rumble saved; InputPlumber holds the pad, so the gain applies at the next boot\n");
+			return 3;
+		}
 		if (rc != 0) {
 			fprintf(stderr, "rumble saved; hardware gain was not applied\n");
 			return 2;
 		}
 		return 0;
 	}
+	if (strcmp(argv[1], "test") == 0)
+		return rumble(0xffff, 250) == 0 ? 0 : 1;
+	/* The frontend notice: half strength for 100 ms. */
+	if (strcmp(argv[1], "pulse") == 0)
+		return rumble(0x7fff, 100) == 0 ? 0 : 1;
 	fd = open_pad();
 	if (fd < 0) {
 		fprintf(stderr, "Miyoo Flip Gamepad FF is unavailable\n");
@@ -256,11 +375,6 @@ int main(int argc, char **argv)
 		rc = set_gain(fd, pct);
 	} else if (strcmp(argv[1], "restore") == 0) {
 		rc = do_restore(fd);
-	} else if (strcmp(argv[1], "test") == 0) {
-		rc = do_rumble(fd, 0xffff, 250);
-	} else if (strcmp(argv[1], "pulse") == 0) {
-		/* The frontend notice: half strength for 100 ms. */
-		rc = do_rumble(fd, 0x7fff, 100);
 	} else {
 		rc = 2;
 	}

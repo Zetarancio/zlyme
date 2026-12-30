@@ -57,7 +57,7 @@ started=$work/started
 donef=$work/done
 case "\${1:-}" in
 show)
-	printf '%s\n' 'gain=40'
+	printf 'gain=%s\n' "\$(cat "$work/gain" 2>/dev/null || echo 40)"
 	;;
 pulse)
 	# The frontend start pulse. It is not the action under test.
@@ -68,8 +68,9 @@ save|test)
 	while [ ! -f "\$hold" ]; do
 		sleep 0.05
 	done
-	printf '%s\n' 'gain=40'
+	printf '%s\n' "\${2:-40}" > "$work/gain"
 	: > "\$donef"
+	[ "\$1" != save ] || exit 3
 	;;
 *)
 	exit 1
@@ -107,7 +108,7 @@ key confirm
 wait job=pending
 key down
 wait screen=controllers row=7
-wait err=1
+wait errmsg=Rumble 50% saved. Takes effect on next boot.
 quit
 EOF
 

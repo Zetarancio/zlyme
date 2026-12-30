@@ -52,6 +52,12 @@
 #ifndef ZLYME_KEYLID_UDC
 #define ZLYME_KEYLID_UDC "/sys/class/udc"
 #endif
+#ifndef ZLYME_KEYLID_NEXTUI_CONF
+#define ZLYME_KEYLID_NEXTUI_CONF "/storage/.config/nextui/shared/minuisettings.txt"
+#endif
+#ifndef ZLYME_KEYLID_FF
+#define ZLYME_KEYLID_FF "/usr/sbin/zlyme-gamepad-ff"
+#endif
 
 #ifdef ZLYME_KEYLIDMON_LEGACY
 #define ZLYME_KEYLID_LEGACY 1
@@ -90,6 +96,9 @@ static void on_term(int sig)
 	quit = 1;
 }
 
+/* The frontend seen last. While a game runs, neither is alive. */
+static int legacy_last;
+
 /* One scan. A legacy frontend wins if both it and zlyme-ui are alive. */
 static int screen_event(void)
 {
@@ -123,6 +132,8 @@ static int screen_event(void)
 			break;
 	}
 	closedir(dir);
+	if (legacy || shell)
+		legacy_last = legacy;
 	if (legacy)
 		return ZLYME_LID_EV_MENU;
 	if (shell)
@@ -202,6 +213,45 @@ static void clear_idle_request(void)
 	unlink(ZLYME_KEYLID_IDLE_REQ);
 }
 
+/* One 0 or 1 of a key=value settings file. */
+static int conf_flag(const char *path, const char *key, int fallback)
+{
+	FILE *f = fopen(path, "r");
+	size_t len = strlen(key);
+	char line[128];
+
+	if (!f)
+		return fallback;
+	while (fgets(line, sizeof line, f)) {
+		if (strncmp(line, key, len) == 0)
+			fallback = line[len] != '0';
+	}
+	fclose(f);
+	return fallback;
+}
+
+static int shell_flag(const char *key, int fallback)
+{
+	return conf_flag(ZLYME_KEYLID_SHELL_CONF, key, fallback);
+}
+
+/* The shell runs the pulse in the background, so resume does not wait for
+ * it. There is no pulse on the way in: the upload and the erase wait for
+ * InputPlumber where the freezer cannot interrupt them, and suspend would
+ * fail or have to wait for the motor. */
+static void wake_pulse(void)
+{
+	int on = shell_flag("haptics=", 1);
+
+#ifdef ZLYME_KEYLIDMON_LEGACY
+	/* NextUI keeps the same setting in its own file. */
+	if (legacy_last)
+		on = conf_flag(ZLYME_KEYLID_NEXTUI_CONF, "haptics=", 1);
+#endif
+	if (on)
+		run_command(ZLYME_KEYLID_FF " pulse >/dev/null 2>&1 &");
+}
+
 /* Lid and power both use this. Radios run once on the way in and out. */
 static void do_mem_sleep(void)
 {
@@ -226,6 +276,7 @@ static void do_mem_sleep(void)
 		}
 		st = 0;
 		ok = 1;
+		wake_pulse();
 		zlyme_lid_suspend_done(&lid_policy, ok);
 		clear_idle_request();
 		return;
@@ -237,6 +288,7 @@ static void do_mem_sleep(void)
 		st = system("/usr/sbin/zlyme-suspend");
 	else
 		st = system("echo mem > /sys/power/state");
+	wake_pulse();
 	run_command("/usr/sbin/zlyme-governor resume >/dev/null 2>&1");
 	run_command("/usr/sbin/zlyme-radios resume >/dev/null 2>&1");
 	/*
@@ -314,22 +366,6 @@ static int usb_attached(void)
 	return attached;
 }
 
-static int keep_awake_usb(void)
-{
-	FILE *f = fopen(ZLYME_KEYLID_SHELL_CONF, "r");
-	char line[128];
-	int keep = 1;
-
-	if (!f)
-		return 1;
-	while (fgets(line, sizeof line, f)) {
-		if (strncmp(line, "keep_awake_usb=", 15) == 0)
-			keep = line[15] != '0';
-	}
-	fclose(f);
-	return keep;
-}
-
 static void maybe_idle_suspend(int screen)
 {
 	const char *req = ZLYME_KEYLID_IDLE_REQ;
@@ -342,7 +378,7 @@ static void maybe_idle_suspend(int screen)
 		return;
 	if (charger_online())
 		return;
-	if (keep_awake_usb() && usb_attached())
+	if (shell_flag("keep_awake_usb=", 1) && usb_attached())
 		return;
 	/* Unlink is the consume. A wake that already removed the request
 	 * makes this fail, and idle suspend does not start. */
@@ -702,6 +738,7 @@ int main(int argc, char **argv)
 	if (argc > 1 && strcmp(argv[1], "pak") == 0)
 		screen = ZLYME_LID_EV_PAK;
 	if (argc > 1 && strcmp(argv[1], "lid") == 0) {
+		legacy_last = argc > 2 && strcmp(argv[2], "nextui") == 0;
 		do_mem_sleep();
 		return 0;
 	}

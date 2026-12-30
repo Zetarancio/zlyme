@@ -2224,6 +2224,9 @@ std::string run_controller_action(int row, std::atomic<bool>* cancel) {
                            after.output.find("gain=" + gain_text) != std::string::npos;
         if (saved && command_complete(written) && written.status == 0)
             return "Rumble saved and applied: " + gain_text + "%";
+        // InputPlumber holds the pad and drops a gain change.
+        if (saved && command_complete(written) && written.status == 3)
+            return "Rumble " + gain_text + "% saved. Takes effect on next boot.";
         if (saved)
             return "Rumble " + gain_text + "% saved; hardware apply was not confirmed";
         return "Rumble was not verified";
