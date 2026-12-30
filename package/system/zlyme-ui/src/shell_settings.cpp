@@ -391,6 +391,31 @@ void value_row(SettingsResult& result, std::string title, std::string detail,
     result.rows.push_back(std::move(item));
 }
 
+void timeout_row(SettingsResult& result, const char* title, const char* key,
+                 const char* help, int saved) {
+    // The pinned my355 Settings choices, with the native disabled state.
+    const int seconds[] = {0, 5, 10, 15, 30, 45, 60, 90, 120, 240, 360, 600};
+    const char* names[] = {"Never", "5s", "10s", "15s", "30s", "45s",
+                           "60s", "90s", "2m", "4m", "6m", "10m"};
+    std::vector<std::string> labels;
+    std::vector<std::string> ids;
+    int selected = -1;
+    for (std::size_t i = 0; i < sizeof(seconds) / sizeof(seconds[0]); ++i) {
+        if (saved == seconds[i])
+            selected = static_cast<int>(labels.size());
+        labels.emplace_back(names[i]);
+        ids.push_back(std::string(key) + "=" + std::to_string(seconds[i]));
+    }
+    // A valid older saved value is not rewritten just by opening the page.
+    if (selected < 0) {
+        labels.insert(labels.begin(), std::to_string(saved) + "s");
+        ids.insert(ids.begin(), std::string(key) + "=" + std::to_string(saved));
+        selected = 0;
+    }
+    value_row(result, title, help, std::move(labels), std::move(ids), selected,
+              SettingsActionKind::GamesSetFlag);
+}
+
 const char* link_label(LinkState state) {
     switch (state) {
     case LinkState::Connected: return "Connected";
@@ -956,10 +981,10 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         nav_row(result, "Audio", "Output route. Volume stays in Quick Menu.", SettingsSection::Audio);
         const auto led = one_line(command(kCtl, {"get", "led"}, cancel));
         if (led == "battery" || led == "off" || led == "green" || led == "red") {
-            int selected = led == "off" ? 1 : led == "green" ? 2 : led == "red" ? 3 : 0;
+            int selected = led == "green" ? 1 : led == "red" ? 2 : led == "off" ? 3 : 0;
             value_row(result, "Status LED", "Left and Right choose. A saves.",
-                      {"Battery", "Off", "Green", "Red"},
-                      {"led=battery", "led=off", "led=green", "led=red"}, selected,
+                      {"Auto", "Green", "Red", "Off"},
+                      {"led=battery", "led=green", "led=red", "led=off"}, selected,
                       SettingsActionKind::SystemSetFlag);
         } else
             row(result, "Status LED", "Unavailable");
@@ -971,27 +996,9 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         if (!readable) {
             row(result, "System settings", "Saved file could not be read");
         } else {
-            {
-                std::vector<std::string> suspend_choices{"0", "30", "60", "120", "300"};
-                std::vector<std::string> suspend_ids{"suspend_timeout=0", "suspend_timeout=30",
-                                                     "suspend_timeout=60", "suspend_timeout=120",
-                                                     "suspend_timeout=300"};
-                int suspend_sel = prefs.suspend_timeout == 30 ? 1 : prefs.suspend_timeout == 60 ? 2
-                                                                : prefs.suspend_timeout == 120 ? 3
-                                                                : prefs.suspend_timeout == 300 ? 4
-                                                                : prefs.suspend_timeout == 0   ? 0
-                                                                                               : -1;
-                if (suspend_sel < 0) {
-                    suspend_choices.insert(suspend_choices.begin(), std::to_string(prefs.suspend_timeout));
-                    suspend_ids.insert(suspend_ids.begin(),
-                                       "suspend_timeout=" + std::to_string(prefs.suspend_timeout));
-                    suspend_sel = 0;
-                }
-                value_row(result, "Suspend timeout",
-                          "After the screen blanks. Charging and USB keep-awake skip mem.",
-                          std::move(suspend_choices), std::move(suspend_ids), suspend_sel,
-                          SettingsActionKind::GamesSetFlag);
-            }
+            timeout_row(result, "Suspend timeout", "suspend_timeout",
+                        "After the screen blanks. Charging and USB keep-awake skip mem.",
+                        prefs.suspend_timeout);
             value_row(result, "Show clock", "Left and Right choose. A saves.", {"Off", "On"},
                       {"clock=0", "clock=1"}, prefs.show_clock ? 1 : 0, SettingsActionKind::GamesSetFlag);
             value_row(result, "24-hour clock", "Left and Right choose. A saves.", {"12-hour", "24-hour"},
@@ -1030,21 +1037,8 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
             row(result, "Screen timeout", "Saved file could not be read");
         } else {
             const ShellPrefs prefs = loaded.value;
-            std::vector<std::string> screen_choices{"0", "30", "60", "120", "300"};
-            std::vector<std::string> screen_ids{"screen_timeout=0", "screen_timeout=30", "screen_timeout=60",
-                                                "screen_timeout=120", "screen_timeout=300"};
-            int screen_sel = prefs.screen_timeout == 30 ? 1 : prefs.screen_timeout == 60 ? 2
-                                                           : prefs.screen_timeout == 120 ? 3
-                                                           : prefs.screen_timeout == 300 ? 4
-                                                           : prefs.screen_timeout == 0   ? 0
-                                                                                         : -1;
-            if (screen_sel < 0) {
-                screen_choices.insert(screen_choices.begin(), std::to_string(prefs.screen_timeout));
-                screen_ids.insert(screen_ids.begin(), "screen_timeout=" + std::to_string(prefs.screen_timeout));
-                screen_sel = 0;
-            }
-            value_row(result, "Screen timeout", "Left and Right choose. A saves.", std::move(screen_choices),
-                      std::move(screen_ids), screen_sel, SettingsActionKind::GamesSetFlag);
+            timeout_row(result, "Screen timeout", "screen_timeout",
+                        "Period of inactivity before the screen turns off.", prefs.screen_timeout);
         }
         {
             const auto modes = command(kCtl, {"hdmi-modes"}, cancel, kReadMs, kListCap);
