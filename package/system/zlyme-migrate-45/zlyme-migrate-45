@@ -7,8 +7,9 @@ larger than the free space. A destination that exists is kept.
 
 Every file is written beside its destination and renamed, and every folder is
 one rename, so an interrupted run continues where it stopped. zlyme-ui/migration
-is written last. Rows of a card that is not inserted wait in
-zlyme-ui/prefs-legacy.txt and recents-legacy.txt until that card is seen.
+is written last. Game choices and Recents need the identity of a card. They wait
+in zlyme-ui/prefs-legacy.txt and recents-legacy.txt, and each card gets its rows
+once, when it is first seen. zlyme-ui/legacy-cards lists those cards.
 
 usage: zlyme-migrate-45 [--migrate|--resume-identity|--status]
 0 done, 1 failed or something was skipped, 3 the card is from a newer version.
@@ -29,6 +30,7 @@ RUN = os.environ.get("ZLYME_RUN_DIR", "/run/zlyme")
 LEGACY = os.path.join(CONFIG, "nextui")
 UI = os.path.join(CONFIG, "zlyme-ui")
 MANIFEST = os.path.join(UI, "migration")
+CARDS = os.path.join(UI, "legacy-cards")
 CHECK = os.environ.get("ZLYME_CONFIG_CHECK", "/usr/sbin/zlyme-config-check")
 LIBRARIES = os.environ.get("ZLYME_LIBRARIES_FILE", os.path.join(RUN, "libraries"))
 VOLUMES = os.environ.get("ZLYME_LIBRARY_VOLUMES", os.path.join(RUN, "library-volumes"))
@@ -243,7 +245,7 @@ def copy_files():
 # Game choices and Recents ----------------------------------------------------
 
 def publication():
-    """Root to volume id of the inserted cards. None while it is unknown."""
+    """Root to volume id of each inserted card that has an identity of its own."""
     try:
         with open(os.path.join(RUN, "generation.lock"), "a") as lock:
             fcntl.flock(lock, fcntl.LOCK_SH)
@@ -252,14 +254,13 @@ def publication():
             with open(VOLUMES, encoding="utf-8") as handle:
                 rows = [line.split("\t") for line in handle.read().split("\n") if line]
     except OSError:
-        return None
+        return {}
     if any(len(row) != 2 for row in rows):
-        return None
+        return {}
     ids = dict(rows)
     used = [row[1] for row in rows]
-    cards = {root: ids[root] for root in roots
-             if ids.get(root, "-") not in ("", "-", "ambiguous") and used.count(ids[root]) == 1}
-    return cards if roots and len(cards) == len(roots) else None
+    return {root: ids[root] for root in roots
+            if ids.get(root, "-") not in ("", "-", "ambiguous") and used.count(ids[root]) == 1}
 
 
 def escape(value):
@@ -350,8 +351,9 @@ def convert_choices(cards):
         governor, emulator = fields[3], fields[4] if len(fields) > 4 else ""
         if not governor and not emulator:
             continue
-        places = place_choice(kind, fields[1], fields[2], cards or {})
-        if not places:
+        places = place_choice(kind, fields[1], fields[2], cards)
+        # A folder or a system can be on a card that is inserted later.
+        if kind != "rom" or not places:
             waiting.append(line)
         for volume, path in places:
             if (volume, path) not in seen:
@@ -371,7 +373,7 @@ def convert_recents(cards):
             continue
         if path.startswith("/Roms/"):
             path = "/storage" + path
-        root = max((root for root in cards or {} if path.startswith(root + "/")), key=len, default=None)
+        root = max((root for root in cards if path.startswith(root + "/")), key=len, default=None)
         if root is None:
             waiting.append(line)
         elif len(rows) < 20:
@@ -391,8 +393,6 @@ def status():
         return "corrupt"
     if int(values["schema_version"]) > SCHEMA:
         return "higher-schema"
-    if any(os.path.exists(os.path.join(UI, name)) for name in ("prefs-legacy.txt", "recents-legacy.txt")):
-        return "committed-waiting-for-card"
     return "committed"
 
 
@@ -417,7 +417,7 @@ def main():
         if state == "higher-schema":
             note("this card was used with a newer version")
             return 3
-        if state == "committed" or (state == "pending" and action == "--resume-identity"):
+        if (state == "committed") != (action == "--resume-identity"):
             return 0
         first = state in ("pending", "corrupt")
         if first:
@@ -426,9 +426,12 @@ def main():
             if settings is not None:
                 convert_settings(settings)
             copy_files()
-        cards = publication()
+        known = (text(CARDS) or "").split()
+        cards = {root: volume for root, volume in publication().items() if volume not in known}
         convert_choices(cards)
         convert_recents(cards)
+        if cards:
+            write(CARDS, "".join(volume + "\n" for volume in known + list(cards.values())), replace=True)
         if first:
             write(MANIFEST, "schema_version=%d\nsource_version=%s\nstatus=committed\n%s" % (
                 SCHEMA, "zlyme44" if os.path.isdir(LEGACY) else "clean",

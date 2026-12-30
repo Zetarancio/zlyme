@@ -251,39 +251,84 @@ mkdir -p "$os/Roms/Game Boy Advance (GBA)/Hacks" "$sd2/Roms/Game Boy Advance (GB
 } > "$c/cfg/nextui/shared/zlyme-prefs.txt"
 printf '%s\n' "$sd2/Roms/Game Boy Advance (GBA)/Game.gba	Game" "$os/Roms/Game Boy Advance (GBA)/Game.gba" \
 	"$c/usb/CARD/Roms/Game Boy Advance (GBA)/Away.gba" > "$c/cfg/nextui/shared/.minui/recent.txt"
+gba='Roms/Game Boy Advance (GBA)'
 migrate
-[ "$(status)" = committed-waiting-for-card ] || fail "choices without a card list were dropped"
+[ "$(status)" = committed ] || fail "game choices kept the card pending"
 [ ! -e "$c/cfg/zlyme-ui/prefs.tsv" ] || fail "choices were written without a card"
 publish "$os" uuid-os "$sd2" uuid-os
 migrate --resume-identity
 [ ! -e "$c/cfg/zlyme-ui/prefs.tsv" ] || fail "a shared card id was used"
-publish "$os" uuid-os "$sd2" uuid-two
+
+# The first card is there. One without an identity does not hold it up.
+publish "$os" uuid-os "$sd2" -
 migrate --resume-identity
-gba='Roms/Game Boy Advance (GBA)'
-for line in "uuid-os	$gba/Game.gba	mgba	governor=play" "uuid-two	$gba/Game.gba	gpsp" \
-	"uuid-os	$gba/Hacks	inherit	governor=smart" "uuid-os	$gba	vba_next" "uuid-two	$gba	vba_next"; do
+for line in "uuid-os	$gba/Game.gba	mgba	governor=play" "uuid-os	$gba/Hacks	inherit	governor=smart" \
+	"uuid-os	$gba	vba_next"; do
 	has zlyme-ui/prefs.tsv "$line"
 done
-[ "$(sed -n 2,3p "$c/cfg/zlyme-ui/recents.tsv")" = "uuid-two	$gba/Game.gba	legacy
-uuid-os	$gba/Game.gba	legacy" ] || fail "Recents lost its order"
+has zlyme-ui/legacy-cards uuid-os
+
+# The person clears one choice, then the second card is seen.
+grep -v 'vba_next' "$c/cfg/zlyme-ui/prefs.tsv" > "$c/prefs"
+cp "$c/prefs" "$c/cfg/zlyme-ui/prefs.tsv"
+publish "$os" uuid-os "$sd2" uuid-two
+migrate --resume-identity
+for line in "uuid-two	$gba/Game.gba	gpsp" "uuid-two	$gba	vba_next"; do
+	has zlyme-ui/prefs.tsv "$line"
+done
+if grep -q "^uuid-os	$gba	" "$c/cfg/zlyme-ui/prefs.tsv"; then
+	fail "a cleared choice came back"
+fi
+has zlyme-ui/recents.tsv "uuid-os	$gba/Game.gba	legacy"
+has zlyme-ui/recents.tsv "uuid-two	$gba/Game.gba	legacy"
 "$ZLYME_CONFIG_CHECK" prefs "$c/cfg/zlyme-ui/prefs.tsv" || fail "prefs.tsv is not readable"
 "$ZLYME_CONFIG_CHECK" recents "$c/cfg/zlyme-ui/recents.tsv" || fail "recents.tsv is not readable"
-[ "$(cat "$c/cfg/zlyme-ui/prefs-legacy.txt")" = "rom	GBA	CARD/Away.gba	heavy	mgba" ] ||
-	fail "only the missing card's choice may wait"
 
-# The person clears one choice. The card that was away brings only its own rows.
-grep -v "uuid-two	$gba/Game.gba" "$c/cfg/zlyme-ui/prefs.tsv" > "$c/prefs"
-cp "$c/prefs" "$c/cfg/zlyme-ui/prefs.tsv"
+# A third card gets its own rows, and nothing else changes.
 mkdir -p "$c/usb/CARD/$gba"
 : > "$c/usb/CARD/$gba/Away.gba"
-publish "$os" uuid-os "$sd2" uuid-two "$c/usb/CARD" uuid-away
+publish "$os" uuid-os "$c/usb/CARD" uuid-away
 migrate --resume-identity
 has zlyme-ui/prefs.tsv "uuid-away	$gba/Away.gba	mgba	governor=heavy"
 has zlyme-ui/recents.tsv "uuid-away	$gba/Away.gba	legacy"
-if grep -q "uuid-two	$gba/Game.gba" "$c/cfg/zlyme-ui/prefs.tsv"; then
-	fail "a cleared choice came back"
-fi
-[ "$(status)" = committed ] || fail "nothing is waiting, but the card is not finished"
+[ ! -e "$c/cfg/zlyme-ui/recents-legacy.txt" ] || fail "every Recents row has its card, but some still wait"
+before=$(cat "$c/cfg/zlyme-ui/prefs.tsv" "$c/cfg/zlyme-ui/recents.tsv")
+migrate --resume-identity
+[ "$before" = "$(cat "$c/cfg/zlyme-ui/prefs.tsv" "$c/cfg/zlyme-ui/recents.tsv")" ] || fail "a known card was handled twice"
+
+# All cards at once: Recents keeps its order.
+card order
+printf '%s\n' "$sd2/$gba/Game.gba	Game" "$os/$gba/Game.gba" > "$c/cfg/nextui/shared/.minui/recent.txt"
+publish "$os" uuid-os "$sd2" uuid-two
+migrate
+[ "$(sed -n 2,3p "$c/cfg/zlyme-ui/recents.tsv")" = "uuid-two	$gba/Game.gba	legacy
+uuid-os	$gba/Game.gba	legacy" ] || fail "Recents lost its order"
+
+# The session asks for that only when a card is new, and does not wait for a
+# list that it has already seen once.
+mkdir -p "$work/session/.config/zlyme-ui"
+eval "$(sed -n '/^resume_migration() {/,/^}/p' "$ROOT/package/system/zlyme-session/zlyme-session")"
+card_root=$work/session
+ui=$card_root/.config/zlyme-ui
+SESSION_LOG=$work/session.log
+ZLYME_MIGRATE_BIN=$work/called
+ZLYME_LIBRARY_VOLUMES=$work/session/volumes
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s"\n' "$work/calls" > "$work/called"
+chmod +x "$work/called"
+calls() { wc -l < "$work/calls" | tr -d ' '; }
+: > "$work/calls"
+printf '/storage\tuuid-os\n/mnt/sd2\t-\n' > "$ZLYME_LIBRARY_VOLUMES"
+resume_migration
+[ "$(calls)" = 0 ] || fail "the session converted a card without waiting rows"
+: > "$ui/prefs-legacy.txt"
+resume_migration
+[ "$(cat "$work/calls")" = --resume-identity ] || fail "the session did not finish a new card"
+printf 'uuid-os\n' > "$ui/legacy-cards"
+resume_migration
+[ "$(calls)" = 1 ] || fail "the session handled a known card again"
+printf '/mnt/sd2\tuuid-two\n' >> "$ZLYME_LIBRARY_VOLUMES"
+resume_migration
+[ "$(calls)" = 2 ] || fail "the session missed the second card"
 
 # A newer native table is not rewritten, and nothing is lost.
 card table

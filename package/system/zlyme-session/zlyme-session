@@ -542,9 +542,9 @@ native_reject_restart() {
 	return 1
 }
 
-# Game choices and Recents from the older frontend wait until their card is
-# known. The frontend is not running here, so nothing else writes its tables.
-migrate_seen=
+# Game choices and Recents from the older frontend are given to each card
+# when it is first seen. The frontend is not running here, so nothing else
+# writes its tables.
 resume_migration() {
 	_mg_bin=${ZLYME_MIGRATE_BIN:-/usr/sbin/zlyme-migrate-45}
 	_mg_ui=$card_root/.config/zlyme-ui
@@ -553,14 +553,19 @@ resume_migration() {
 	_mg_vol=${ZLYME_LIBRARY_VOLUMES:-/run/zlyme/library-volumes}
 	# On the first start after an upgrade the card scan can still be running.
 	_mg_n=0
-	while [ -z "$migrate_seen" ] && [ ! -s "$_mg_vol" ] && [ "$_mg_n" -lt 30 ]; do
+	while [ ! -e "$_mg_ui/legacy-cards" ] && [ ! -s "$_mg_vol" ] && [ "$_mg_n" -lt 30 ]; do
 		sleep 0.1
 		_mg_n=$((_mg_n + 1))
 	done
-	_mg_now=$(cksum < "$_mg_vol" 2>/dev/null) || _mg_now=none
-	[ "$_mg_now" != "$migrate_seen" ] || return 0
-	migrate_seen=$_mg_now
-	"$_mg_bin" --resume-identity >> "$SESSION_LOG" 2>&1 || true
+	[ -r "$_mg_vol" ] || return 0
+	_mg_new=0
+	while IFS='	' read -r _mg_root _mg_id; do
+		case "$_mg_id" in
+			''|-|ambiguous) continue ;;
+		esac
+		grep -qxF -- "$_mg_id" "$_mg_ui/legacy-cards" 2>/dev/null || _mg_new=1
+	done < "$_mg_vol"
+	[ "$_mg_new" = 0 ] || "$_mg_bin" --resume-identity >> "$SESSION_LOG" 2>&1 || true
 }
 
 boot_loop=1
