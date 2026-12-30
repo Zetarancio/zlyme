@@ -344,9 +344,8 @@ static void maybe_idle_suspend(int screen)
 		return;
 	if (keep_awake_usb() && usb_attached())
 		return;
-	/* Wake may have unlinked the request while those checks ran. */
-	if (access(req, F_OK) != 0)
-		return;
+	/* Unlink is the consume. A wake that already removed the request
+	 * makes this fail, and idle suspend does not start. */
 	if (unlink(req) != 0)
 		return;
 	do_mem_sleep();
