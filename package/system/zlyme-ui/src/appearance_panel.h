@@ -43,7 +43,8 @@ private:
     ShellAppearance active_, candidate_, draft_;
     ShellTheme theme_, candidate_theme_;
     std::vector<ThemeInfo> choices_;
-    std::string message_, error_;
+    // A failed load stays visible until a later save succeeds.
+    std::string message_, load_notice_, error_;
     TextResult saved_ = TextResult::Rejected;
     bool atkinson_, dejavu_;
     std::string debug_font_;

@@ -719,6 +719,26 @@ is 'unread notification' "$(choices games-unread 'Save notification')" Unavailab
 is 'unread account order' "$(order ra-unread)" "$(order ra)"
 is 'unread account' "$(cut -f3 "$out/ra-unread.tsv" | sort -u | paste -sd'|' -)" Unavailable
 
+# Appearance starts clean on every visit.
+cat > "$work/again.txt" << EOF
+$enter
+goto Appearance
+key confirm
+wait screen=appearance at=Theme
+goto Font style
+key right
+shot $out/22-appearance-draft.png
+key back
+key back
+wait screen=settings at=Appearance
+key confirm
+wait screen=appearance at=Theme
+shot $out/22-appearance-again.png
+quit
+EOF
+run again
+cmp -s "$out/22-appearance-again.png" "$out/20-appearance.png" || fail "Appearance kept a message from an earlier visit"
+
 # Custom colors sit beside the palette. A discarded Custom palette leaves no
 # focus on a row that no longer exists.
 cat > "$work/colors.txt" << EOF

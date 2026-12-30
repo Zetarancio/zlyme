@@ -25,12 +25,15 @@ bool AppearancePanel::load() {
     theme_ = loader_.resolve(active_.theme_id, &message_);
     if (file.status != AppearanceStatus::Absent && file.status != AppearanceStatus::Ready)
         message_ = "Saved Appearance could not be loaded";
+    load_notice_ = message_;
     return true;
 }
 
 void AppearancePanel::start_visit() {
     row_ = AppearanceRow::Theme;
     draft_ = active_;
+    channel_ = 0;
+    message_ = load_notice_;
     // Theme discovery is bounded and on demand; it never runs while drawing.
     choices_ = loader_.themes();
 }
@@ -229,6 +232,7 @@ bool AppearancePanel::pump() {
             theme_ = candidate_theme_;
         active_ = candidate_;
         draft_ = active_;
+        load_notice_.clear();
         message_ = saved_ == TextResult::Published ? "Saved" : "Applied; save durability uncertain";
     } else {
         message_ = error_.empty() ? "Appearance was not saved" : error_;
