@@ -315,7 +315,9 @@ def scrape_html(repo):
     if code != "200":
         return None
     html = open(HTML_TMP, "r", encoding="utf-8", errors="replace").read()
-    hrefs = re.findall(r'href="([^"]+/releases/download/[^"]+)"', html)
+    # One pass over the page. A pattern with two open ends takes quadratic time
+    # on a long attribute without the text it looks for.
+    hrefs = [href for href in re.findall(r'href="([^"]*)"', html) if "/releases/download/" in href]
     assets = []
     for href in hrefs:
         url = ("https://github.com" + href) if href.startswith("/") else href

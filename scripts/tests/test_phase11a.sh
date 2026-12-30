@@ -82,6 +82,21 @@ assert m.notes_status({"body": "hello"}) == "present"
 assert m.notes_status({"body": ""}) == "empty"
 assert m.notes_status({"body": None}) == "empty"
 assert m.notes_status({"body": "", "body_status": "unavailable"}) == "unavailable"
+# The page of a release is read once, however long an attribute in it is.
+import tempfile, time
+with tempfile.TemporaryDirectory() as stage:
+    m.ATOM_TMP, m.HTML_TMP = stage + "/atom", stage + "/html"
+    page = '<a href="/o/r/releases/download/zlyme45/release-manifest.json"><a href="/other"><a href="' + \\
+        "!/releases/download/" * 30000
+    def http_get(url, dest, token=""):
+        with open(dest, "w") as out:
+            out.write('<link href="https://github.com/o/r/releases/tag/zlyme45"/>' if url.endswith(".atom") else page)
+        return "200", ""
+    m.http_get = http_get
+    begin = time.monotonic()
+    found = m.scrape_html("o/r")
+    assert time.monotonic() - begin < 5
+    assert "release-manifest.json" in [a["name"] for a in found["assets"]]
 root = "a" * 64
 assert m.install_match("zlyme44.2 (2026-10-06)", "zlyme44.2", root, "zlyme44.2 (2026-10-05)", root) == "exact-root"
 assert m.install_match("zlyme44.2 (2026-10-06)", "zlyme44.2", "", "zlyme44.2 (2026-10-05)", "b" * 64) == "same-version"
