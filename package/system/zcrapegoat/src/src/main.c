@@ -65,8 +65,6 @@ static void configure_desktop_nextui_preview(void) {
 #endif
 
 int main(int argc, char *argv[]) {
-    if (argc > 1 && strcmp(argv[1], "zlyme-paths") == 0)
-        return zlyme_dump_paths();
     if (argc > 1 && strcmp(argv[1], "--credential-status") == 0) {
         if (ss_check_dev_credentials() == 0) {
             puts("developer_credentials=present");
