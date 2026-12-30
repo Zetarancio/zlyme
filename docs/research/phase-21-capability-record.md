@@ -573,13 +573,13 @@ This closes the exceptions of the parity completion table above. It is the curre
 
 | Original function | Disposition | Boundary |
 | --- | --- | --- |
-| Eject library card | Native, `zlyme-storage eject`. | Names the card. Refuses while it is in use. Checks that it is gone. |
+| Eject library card | Native, `zlyme-storage eject`. | Ejects every library card, after one question. A card in use is reported and must not be removed. |
 | Format removable storage | Native, `zlyme-storage-format`. exFAT or ext4. | The question shows device, size and label. The helper refuses another card than the one shown. The OS card is never listed. |
-| Restore backup | Native, through the session. | `prepare` validates the archive before anything is replaced. An interrupted restore is finished by running it again. |
-| Reset Settings, Factory Reset | Native, through the session. | Two questions. The RetroAchievements account stays. A failed reset does not arm the PAK refresh. |
-| Preloader arm, disarm, stock restore | Native, `zlyme-preloader`. | Prepare before arm, readback, no interruption after the start, no second write in the same visit. |
+| Restore backup | Native, through the session. | The archive is checked and staged before anything is replaced. An interrupted restore is finished from its staged copy, and a new backup waits for that. |
+| Reset Settings, Factory Reset | Native, through the session. | One question. The RetroAchievements account stays. A failed reset does not arm the PAK refresh. |
+| Preloader arm, disarm, stock restore | Native, `zlyme-preloader`. | Prepare before arm, readback, no interruption after the start. After a verified or an unverified write there is no other write until the next boot. |
 | Calibration Save | Native, `zlyme-gamepad-cal set-calibration`. | The driver has to accept the values before they are saved. |
-| Delete game | Native, on the Options page. | Path and card UUID. Own saves, states, art, options and Recents row only. |
+| Delete game | Native, on the Options page. | Path and card UUID. One question. Own saves, states, art, options and Recents row only. |
 | Tools that a person installed | Listed and started like the stock ones. | A PAK that needs `show.elf` or `minui-list` has to bring it. |
 | Bluetooth diagnostics | Retired by the maintainer. | It changed NextUI's own log level only. |
 | Maximum sampling rate | Retired by the maintainer. | It set the rate of NextUI's SDL output only. |
