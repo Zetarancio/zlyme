@@ -573,15 +573,30 @@ body {
 	text-align: right;
 }
 
-/* Settings labels keep the ordinary navigation size. Values are secondary. */
+/* Settings labels keep the ordinary navigation size. The value is secondary
+   and takes the space its label leaves. */
+#settings-page-body.settings-list .value-row,
+#appearance-body .value-row,
+#about-body .value-row,
+#storage-body .value-row,
+#controllers-body .value-row,
+#controller-values-body .value-row {
+	display: flex;
+	padding: 0px 8px;
+}
+
 #settings-page-body.settings-list .value-label,
 #appearance-body .value-label,
 #about-body .value-label,
 #storage-body .value-label,
 #controllers-body .value-label,
 #controller-values-body .value-label {
+	position: relative;
+	left: 0px;
+	flex: 0 1 auto;
+	width: auto;
+	max-width: 420px;
 	font-size: 30px;
-	width: 320px;
 }
 
 #settings-page-body.settings-list .value-current,
@@ -590,7 +605,43 @@ body {
 #storage-body .value-current,
 #controllers-body .value-current,
 #controller-values-body .value-current {
-	width: 216px;
+	position: relative;
+	right: 0px;
+	flex: 1 1 0px;
+	width: auto;
+	margin-left: 12px;
+}
+
+/* Dimmed text does not read on the selection. The value still says why. */
+#settings-page-body.settings-list .value-row.selected.unavailable,
+#appearance-body .value-row.selected.unavailable,
+#about-body .value-row.selected.unavailable,
+#storage-body .value-row.selected.unavailable,
+#controllers-body .value-row.selected.unavailable,
+#controller-values-body .value-row.selected.unavailable {
+	color: var(--color-selected-text);
+}
+
+#stage.rail-focus #settings-page-body.settings-list .value-row.selected.unavailable,
+#stage.rail-focus #appearance-body .value-row.selected.unavailable,
+#stage.rail-focus #about-body .value-row.selected.unavailable,
+#stage.rail-focus #storage-body .value-row.selected.unavailable,
+#stage.rail-focus #controllers-body .value-row.selected.unavailable,
+#stage.rail-focus #controller-values-body .value-row.selected.unavailable {
+	color: var(--color-text);
+}
+
+.note-line {
+	display: block;
+	box-sizing: border-box;
+	width: 100%;
+	height: 27px;
+	padding: 0px 8px;
+	font-size: 22px;
+	line-height: 27px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 .value-row.selected .value-label,

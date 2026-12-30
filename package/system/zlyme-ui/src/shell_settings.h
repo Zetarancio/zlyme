@@ -9,7 +9,7 @@
 namespace zlyme {
 
 enum class SettingsSection {
-    Network, WifiNetworks, WifiCountry, Bluetooth, Proxy, SshAuth, SambaAuth, Syncthing,
+    Network, WifiNetworks, Bluetooth, Proxy, Syncthing,
     Audio, System, Advanced, Timezone, Update, Games, RetroAchievements, Recovery, Display
 };
 
@@ -17,7 +17,7 @@ enum class SettingsActionKind {
     None, Open, OpenControllers, OpenStorage, WifiScan, WifiReconnect, WifiDisconnect, WifiSetCountry,
     WifiConnect, WifiConnectSecret, WifiSetLog, BluetoothScan, BluetoothPair, BluetoothConnect,
     BluetoothDisconnect, AudioSetSink, SystemSetTimezone,
-    ProxyEnable, ProxyDisable, ProxyProtocol, ProxySetHost, ProxySetPort, ProxyTest,
+    ProxySetEnabled, ProxyProtocol, ProxySetHost, ProxySetPort, ProxyTest,
     SshSet, SshClear, SambaSet,
     SystemSetFlag, ConfigBackup, UpdateCancel, GamesSetFlag, RaSetFlag, RaSetUser, RaSetPassword,
     GameCleanup, GameResetPortmaster, UpdateSetChannel, UpdateCheck,
@@ -37,7 +37,8 @@ struct SettingsAction {
     bool confirmed = false;
 };
 
-enum class SettingsForm { Status, Submenu, Command, Value, Nav };
+// Text edits a value through the keyboard. Note is one line of a bounded page.
+enum class SettingsForm { Status, Submenu, Command, Value, Nav, Text, Note };
 
 struct SettingsRow {
     std::string title;
@@ -47,6 +48,11 @@ struct SettingsRow {
     std::vector<std::string> choices;
     std::vector<std::string> choice_ids;
     int choice = -1;
+    // Help line for the selected row. Empty uses the detail.
+    std::string help{};
+    // Contextual child page, filled when the parent was read. Its actions keep
+    // the parent section and the exact identity of the row that owns them.
+    std::vector<SettingsRow> options{};
 };
 
 enum class SettingsOutcome { Read, Verified, Failed, Partial, Cancelled };

@@ -14,6 +14,8 @@ void reload_prefs_cache();
 #include <cstdlib>
 #include <fcntl.h>
 #include <initializer_list>
+#include <iterator>
+#include <map>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -358,10 +360,47 @@ void row(SettingsResult& result, std::string title, std::string detail,
     result.rows.push_back(std::move(item));
 }
 
-void link_row(SettingsResult& result, const char* title, std::string detail, SettingsSection next) {
+// A row whose detail is its value, with separate help.
+void text_row(SettingsResult& result, std::string title, std::string value, std::string help,
+              SettingsActionKind kind) {
+    row(result, std::move(title), std::move(value), kind);
+    result.rows.back().form = SettingsForm::Text;
+    result.rows.back().help = std::move(help);
+}
+
+// The action stays in its original place and says why it cannot run here.
+void blocked_row(SettingsResult& result, const char* title, const char* help) {
+    row(result, title, "Unavailable");
+    result.rows.back().help = help;
+}
+
+void options_row(SettingsResult& result, std::string title, std::string value, std::string help,
+                 std::vector<SettingsRow> options) {
+    SettingsRow item;
+    item.title = std::move(title);
+    item.detail = std::move(value);
+    item.help = std::move(help);
+    item.form = SettingsForm::Submenu;
+    item.options = std::move(options);
+    result.rows.push_back(std::move(item));
+}
+
+SettingsRow option(SettingsSection section, const char* title, const char* help, SettingsActionKind kind,
+                   std::string value, std::string expected = {}) {
+    SettingsRow item;
+    item.title = title;
+    item.detail = help;
+    item.action = {kind, section, std::move(value), std::move(expected), {}};
+    item.form = SettingsForm::Command;
+    return item;
+}
+
+void link_row(SettingsResult& result, const char* title, std::string detail, SettingsSection next,
+              const char* help) {
     SettingsRow item;
     item.title = title;
     item.detail = std::move(detail);
+    item.help = help;
     item.action = {SettingsActionKind::Open, next, {}, {}, {}};
     item.form = SettingsForm::Submenu;
     result.rows.push_back(std::move(item));
@@ -450,11 +489,7 @@ bool profile_id(std::string_view value) {
     return read.ec == std::errc{} && read.ptr == value.data() + value.size() && number >= 0;
 }
 
-constexpr std::array<std::pair<std::string_view, const char*>, 6> kCountries{{
-    {"00", "World / default"}, {"US", "United States"}, {"IT", "Italy"},
-    {"GB", "United Kingdom"}, {"DE", "Germany"}, {"JP", "Japan"}
-}};
-
+// zlyme-wifi accepts 00 or a two-letter ISO domain. It refuses EU.
 bool country_code(std::string_view value) {
     return value == "00" || (value.size() == 2 && value[0] >= 'A' && value[0] <= 'Z' &&
                              value[1] >= 'A' && value[1] <= 'Z' && value != "EU");
@@ -465,10 +500,11 @@ std::string country(std::atomic<bool>* cancel) {
     return country_code(value) ? value : std::string{};
 }
 
-void wifi_profiles(SettingsResult& result, std::atomic<bool>* cancel) {
+void wifi_profiles(SettingsResult& result, LinkState link, std::atomic<bool>* cancel) {
     const auto response = command(kWifi, {"profiles"}, cancel, kReadMs, kListCap);
     const auto lines = split(no_final_newline(response.output), '\n');
     std::set<std::string_view> ids;
+    std::map<std::string_view, int> names;
     if (!ok(response) || lines[0] != "network id / ssid / bssid / flags") {
         row(result, "Saved networks", "Unavailable");
         return;
@@ -480,6 +516,7 @@ void wifi_profiles(SettingsResult& result, std::atomic<bool>* cancel) {
             row(result, "Saved networks", "Invalid response");
             return;
         }
+        ++names[columns[1]];
     }
     size_t count = 0;
     for (size_t i = 1; i < lines.size(); ++i) {
@@ -492,18 +529,30 @@ void wifi_profiles(SettingsResult& result, std::atomic<bool>* cancel) {
         }
         const bool current = columns[3].find("[CURRENT]") != columns[3].npos;
         if (columns[1].empty()) {
-            row(result, "Unnamed saved network", "Reconnect requires a saved SSID");
+            row(result, "Unnamed saved network", "Not shown");
+            result.rows.back().help = "Reconnect requires a saved SSID";
             continue;
         }
+        const std::string id(columns[0]);
         const std::string name(columns[1]);
-        row(result, name, std::string(current ? "Current profile · saved #" : "Reconnect · saved #") +
-                          std::string(columns[0]),
-            SettingsActionKind::WifiReconnect, std::string(columns[0]), std::string(columns[1]));
-        row(result, "Forget " + name, "Remove saved #" + std::string(columns[0]) + " after confirmation",
-            SettingsActionKind::WifiForget, std::string(columns[0]), std::string(columns[1]));
+        const bool connected = current && link == LinkState::Connected;
+        std::vector<SettingsRow> options;
+        if (connected)
+            options.push_back(option(result.section, "Disconnect", "Keep the saved profile.",
+                                     SettingsActionKind::WifiDisconnect, id, name));
+        else
+            options.push_back(option(result.section, "Connect", "Connect with the saved profile.",
+                                     SettingsActionKind::WifiReconnect, id, name));
+        options.push_back(option(result.section, "Forget", "Remove the saved profile after confirmation.",
+                                 SettingsActionKind::WifiForget, id, name));
+        // Two saved profiles can share an SSID. Only then is the ID needed to
+        // tell the rows apart.
+        options_row(result, name,
+                    std::string(connected ? "Connected" : "Saved") + (names[columns[1]] > 1 ? " · #" + id : ""),
+                    "Saved profile #" + id + ". Open for Connect, Disconnect and Forget.", std::move(options));
     }
     if (count == 0)
-        row(result, "Saved networks", "No saved profiles reported");
+        row(result, "Saved networks", "None");
 }
 
 const char* wifi_scan_failure(const CommandResult& response) {
@@ -537,6 +586,7 @@ bool wifi_scan_rows(SettingsResult& result, const CommandResult& response) {
     if (!ok(response) || lines.empty() || lines[0] != "bssid / frequency / signal level / flags / ssid")
         return false;
     std::set<std::string_view> names;
+    std::set<std::string> known;
     for (size_t i = 1; i < lines.size(); ++i) {
         const auto columns = split(lines[i], '\t');
         if (columns.size() != 5 || !display_record(columns[4], 128))
@@ -544,8 +594,21 @@ bool wifi_scan_rows(SettingsResult& result, const CommandResult& response) {
         if (!columns[4].empty())
             names.insert(columns[4]);
     }
-    row(result, "Nearby networks", names.empty() ? "No named networks in this snapshot" :
-                                                  "Select a network to connect");
+    // A saved network already has its row. Its passcode is not asked again.
+    for (auto& item : result.rows) {
+        if (item.options.empty())
+            continue;
+        const auto& saved = item.options.front().action.expected;
+        if (!names.count(saved))
+            continue;
+        if (item.detail.compare(0, 5, "Saved") == 0)
+            item.detail += " · nearby";
+        known.insert(saved);
+    }
+    for (const auto& saved : known)
+        names.erase(saved);
+    if (names.empty())
+        row(result, "Nearby networks", known.empty() ? "None found" : "No new networks");
     size_t count = 0;
     for (size_t i = 1; i < lines.size(); ++i) {
         const auto columns = split(lines[i], '\t');
@@ -559,9 +622,14 @@ bool wifi_scan_rows(SettingsResult& result, const CommandResult& response) {
         const bool secured = columns[3].find("WPA") != columns[3].npos ||
                              columns[3].find("WEP") != columns[3].npos ||
                              columns[3].find("PSK") != columns[3].npos;
-        row(result, std::string(columns[4]), secured ? "Secured · enter passphrase" : "Open network",
-            secured ? SettingsActionKind::WifiConnectSecret : SettingsActionKind::WifiConnect,
-            std::string(columns[4]));
+        const std::string name(columns[4]);
+        std::vector<SettingsRow> options;
+        options.push_back(secured ? option(result.section, "Enter Wi-Fi passcode", "Typed here. Not shown.",
+                                           SettingsActionKind::WifiConnectSecret, name)
+                                  : option(result.section, "Connect", "This network is open.",
+                                           SettingsActionKind::WifiConnect, name));
+        options_row(result, name, secured ? "Secured" : "Open", "Nearby network. Open it to connect.",
+                    std::move(options));
     }
     return true;
 }
@@ -587,7 +655,8 @@ void paired_rows(SettingsResult& result, std::atomic<bool>* cancel) {
 
     std::set<std::string_view> addresses;
     bool more = false;
-    std::vector<SettingsRow> devices;
+    SettingsResult devices;
+    devices.section = result.section;
     for (size_t i = 1; i < lines.size(); ++i) {
         if (i + 1 == lines.size() && lines[i] == "incomplete") {
             more = true;
@@ -601,26 +670,23 @@ void paired_rows(SettingsResult& result, std::atomic<bool>* cancel) {
             return;
         }
         const char* connection = columns[1] == "true" ? "Connected" :
-                                 columns[1] == "false" ? "Not connected" : "Connection unknown";
+                                 columns[1] == "false" ? "Paired" : "Status unknown";
         const std::string address(columns[0]);
-        const bool connected = columns[1] == "true";
-        SettingsRow device;
-        device.title = columns[2].empty() ? address : std::string(columns[2]);
-        device.detail = address + " · paired · " + connection;
-        device.action = {connected ? SettingsActionKind::BluetoothDisconnect : SettingsActionKind::BluetoothConnect,
-                         result.section, address, {}, {}};
-        device.form = SettingsForm::Command;
-        devices.push_back(std::move(device));
-        SettingsRow forget;
-        forget.title = "Forget " + (columns[2].empty() ? address : std::string(columns[2]));
-        forget.detail = address + " · remove this pairing";
-        forget.action = {SettingsActionKind::BluetoothForget, result.section, address, {}, {}};
-        forget.form = SettingsForm::Command;
-        devices.push_back(std::move(forget));
+        const std::string name = columns[2].empty() ? address : std::string(columns[2]);
+        std::vector<SettingsRow> options;
+        if (columns[1] == "true")
+            options.push_back(option(result.section, "Disconnect", "Keep the pairing.",
+                                     SettingsActionKind::BluetoothDisconnect, address));
+        else
+            options.push_back(option(result.section, "Connect", "Connect this paired device.",
+                                     SettingsActionKind::BluetoothConnect, address));
+        options.push_back(option(result.section, "Forget", "Remove this pairing after confirmation.",
+                                 SettingsActionKind::BluetoothForget, address));
+        options_row(devices, name, connection, address + " · paired", std::move(options));
     }
-    if (devices.empty() && !more)
-        row(result, "Paired devices", "No paired devices reported");
-    for (auto& device : devices)
+    if (devices.rows.empty() && !more)
+        row(result, "Paired devices", "None");
+    for (auto& device : devices.rows)
         result.rows.push_back(std::move(device));
     if (more)
         row(result, "Paired devices", "Some devices could not be listed");
@@ -782,24 +848,156 @@ bool zone_exists(std::string_view zone) {
 
 void timezone_rows(SettingsResult& result, std::atomic<bool>* cancel) {
     const auto current = timezone();
-    row(result, "Time zone", current.empty() ? "Current zone name unavailable" : current);
+    row(result, "Current time zone", current.empty() ? "Unknown" : current);
+    auto add = [&](const std::string& title, const std::string& zone, bool used) {
+        if (used)
+            text_row(result, title, "In use", "This time zone is in use.", SettingsActionKind::SystemSetTimezone);
+        else
+            row(result, title, "Set this time zone.", SettingsActionKind::SystemSetTimezone);
+        result.rows.back().action.value = zone;
+    };
     if (zone_exists("UTC"))
-        row(result, "UTC", current == "UTC" ? "In use" : "Set time zone",
-            SettingsActionKind::SystemSetTimezone, "UTC");
+        add("UTC", "UTC", current == "UTC");
     else if (zone_exists("Etc/UTC"))
-        row(result, "UTC", current == "Etc/UTC" || current == "UTC" ? "In use" : "Set time zone",
-            SettingsActionKind::SystemSetTimezone, "Etc/UTC");
+        add("UTC", "Etc/UTC", current == "Etc/UTC" || current == "UTC");
     const auto list = zones();
     for (const auto& zone : list) {
         if (cancelled(cancel))
             break;
         // A product fixture can list zones omitted by a tzdata build.
         if (access((kZoneRoot + zone).c_str(), R_OK) == 0)
-            row(result, zone, current == zone ? "In use" : "Set time zone",
-                SettingsActionKind::SystemSetTimezone, zone);
+            add(zone, zone, current == zone);
     }
     if (list.empty())
         row(result, "Regional time zones", "Catalog unavailable");
+}
+
+struct ReleaseView {
+    std::string name, kind, match, notes_status = "unavailable";
+    long long bytes = 0;
+    std::vector<std::string> notes;
+};
+
+constexpr int kReleaseCap = 32768;
+
+// The check and the saved selection use the same records. An older selection
+// can omit the comparison and the notes, but a check cannot.
+bool parse_release(const CommandResult& records, const std::string& channel, bool checked, ReleaseView* view) {
+    if (!ok(records) || field(records, "OK=") != "1" || field(records, "CHANNEL=") != channel)
+        return false;
+    view->name = field(records, "NAME=");
+    view->kind = field(records, "KIND=");
+    view->match = field(records, "MATCH=");
+    const auto bytes = field(records, "TAR_SIZE=");
+    const auto parsed = std::from_chars(bytes.data(), bytes.data() + bytes.size(), view->bytes);
+    const bool matched = view->match == "exact-root" || view->match == "same-version" || view->match == "different";
+    if (view->name.empty() || !display_record(view->name, 128) || (view->kind != "full" && view->kind != "delta") ||
+        parsed.ec != std::errc{} || parsed.ptr != bytes.data() + bytes.size() || view->bytes <= 0 ||
+        view->bytes > 8LL * 1024 * 1024 * 1024 || (!matched && (checked || !view->match.empty())))
+        return false;
+    const auto notes = field(records, "NOTES_STATUS=");
+    if (notes.empty() && !checked)
+        return true;
+    if (notes != "present" && notes != "empty" && notes != "unavailable" && notes != "truncated")
+        return false;
+    view->notes_status = notes;
+    for (const auto line : split(no_final_newline(records.output), '\n')) {
+        if (line.substr(0, 5) != "NOTE=")
+            continue;
+        const auto note = line.substr(5);
+        if (note.empty() || !display_record(note, 160) || view->notes.size() >= 120)
+            return false;
+        view->notes.emplace_back(note);
+    }
+    return view->notes.empty() == (notes == "empty" || notes == "unavailable");
+}
+
+void update_rows(SettingsResult& result, std::atomic<bool>* cancel) {
+    const auto channel = one_line(command(kCtl, {"get", "update_channel"}, cancel));
+    const bool channel_ok = channel == "releases" || channel == "prereleases";
+    if (channel_ok)
+        value_row(result, "Channel", "Left and Right choose. A saves.",
+                  {"Releases", "Prereleases"}, {"releases", "prereleases"},
+                  channel == "prereleases" ? 1 : 0, SettingsActionKind::UpdateSetChannel);
+    else
+        row(result, "Channel", "Unavailable");
+    auto version = read_regular("/usr/share/zlyme/version", 256);
+    version = std::string(no_final_newline(version));
+    row(result, "Installed", !version.empty() && display_record(version, 128) ? version : "Unavailable");
+
+    ReleaseView release;
+    const bool selected = channel_ok &&
+        parse_release(command("zlyme-release-preview", {"--native-selection"}, cancel, kReadMs, kReleaseCap),
+                      channel, false, &release);
+    if (selected) {
+        SettingsResult page;
+        row(page, "Release", release.name);
+        row(page, "Installed root", release.match == "exact-root" ? "Matches" :
+                                    release.match == "same-version" ? "Same version" :
+                                    release.match == "different" ? "Different" : "Not compared");
+        row(page, "Transport", release.kind == "delta" ? "Delta" : "Full OTA");
+        row(page, "Size", std::to_string((release.bytes + 1048575) / 1048576) + " MiB");
+        options_row(result, "Available", release.name, release.name, std::move(page.rows));
+    } else
+        row(result, "Available", "Not checked");
+    if (channel_ok)
+        row(result, "Check for update", "Reads public release metadata and notes. No download or reboot.",
+            SettingsActionKind::UpdateCheck);
+    else
+        blocked_row(result, "Check for update", "The update channel is unavailable.");
+    if (development_restricted())
+        blocked_row(result, "Download and queue",
+                    "A development image cannot queue an online update. Use an authorized SD-card OTA.");
+    else if (!selected)
+        blocked_row(result, "Download and queue", "Check for an update first.");
+    else
+        row(result, "Download and queue",
+            std::string(release.kind == "delta" ? "Delta" : "Full OTA") +
+                ". Size and SHA-256 are verified before the queue.",
+            SettingsActionKind::UpdateDownload, channel);
+    if (!selected)
+        row(result, "Notes", "Check for an update first.");
+    else if (release.notes.empty())
+        row(result, "Notes", release.notes_status == "empty" ? "No notes" : "Unavailable");
+    else {
+        std::vector<SettingsRow> lines;
+        for (auto& note : release.notes) {
+            SettingsRow line;
+            line.title = std::move(note);
+            line.form = SettingsForm::Note;
+            lines.push_back(std::move(line));
+        }
+        if (release.notes_status == "truncated") {
+            SettingsRow line;
+            line.title = "The rest of these notes is not shown.";
+            line.form = SettingsForm::Note;
+            lines.push_back(std::move(line));
+        }
+        options_row(result, "Notes", {}, "Release notes for " + release.name + ".", std::move(lines));
+        result.rows.back().form = SettingsForm::Nav;
+    }
+
+    // Queue state and its actions are native. They follow the original rows.
+    const auto status = command("zlyme-update", {"status"}, cancel, kReadMs, 2048);
+    const auto queued = field(status, "queued=");
+    row(result, "Update queued", queued == "yes" ? "Yes" : queued == "no" ? "No" : "Unavailable");
+    const auto pending = field(status, "pending=");
+    if (!pending.empty() && display_record(pending, 128))
+        row(result, "Pending version", pending);
+    const bool staged = field(status, "pending/zlyme=") == "yes (reboot to commit)";
+    if (staged)
+        row(result, "Staged update", "Restart to commit");
+    if (!field(status, "failed=").empty())
+        row(result, "Update status", "Last update failed");
+    if (queued == "yes" && !staged) {
+        row(result, "Reboot now", "Restart so the queued update can apply.", SettingsActionKind::UpdateReboot);
+        row(result, "Later", "Keep the queued update. Reboot when ready.", SettingsActionKind::UpdateLater);
+        row(result, "Cancel queued update", "Rename the queued tar so boot will not apply it.",
+            SettingsActionKind::UpdateCancel);
+    } else if (staged)
+        blocked_row(result, "Cancel queued update", "Unavailable while a pending root is staged.");
+    row(result, "SD-card update", "Available");
+    result.rows.back().help = "An authorized OTA can still be copied to the SD card. NextUI recovery stays.";
 }
 
 SettingsResult refreshed(SettingsSection section, SettingsOutcome outcome, const char* message,
@@ -823,60 +1021,54 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
     }
     switch (section) {
     case SettingsSection::Network:
-        link_row(result, "Wi-Fi", link_label(wifi_link(cancel)), SettingsSection::WifiNetworks);
-        link_row(result, "Bluetooth", link_label(bluetooth_link(cancel)), SettingsSection::Bluetooth);
+        link_row(result, "Wi-Fi", link_label(wifi_link(cancel)), SettingsSection::WifiNetworks,
+                 "Networks, country and diagnostics. Quick Menu turns Wi-Fi on or off.");
+        link_row(result, "Bluetooth", link_label(bluetooth_link(cancel)), SettingsSection::Bluetooth,
+                 "Pair and connect devices. Quick Menu turns Bluetooth on or off.");
         {
             const auto proxy = command("zlyme-proxy", {"get"}, cancel, kReadMs, 512);
             const auto enabled = field(proxy, "enabled=");
             link_row(result, "Proxy", enabled == "1" ? "On" : enabled == "0" ? "Off" : "Unavailable",
-                     SettingsSection::Proxy);
+                     SettingsSection::Proxy, "HTTP or SOCKS5 proxy for Zlyme downloads.");
         }
         {
             const auto ssh = command("zlyme-ssh-auth", {"status"}, cancel);
-            const auto state = ssh.output;
-            link_row(result, "SSH password",
-                     state.find("set") == 0 ? "Set" : state.find("empty") == 0 ? "Empty" : "Unavailable",
-                     SettingsSection::SshAuth);
+            const bool set = ssh.output.find("set") == 0;
+            const bool empty = ssh.output.find("empty") == 0;
+            text_row(result, "SSH password", set ? "Set" : empty ? "Empty" : "Unavailable",
+                     "Typed here. Not shown. SSH is turned on from Quick Menu.", SettingsActionKind::SshSet);
+            row(result, "Clear SSH password", "Restore the empty password.", SettingsActionKind::SshClear);
         }
         {
             const auto samba = command("zlyme-samba-auth", {"status"}, cancel);
-            const auto state = samba.output;
-            link_row(result, "Samba password",
-                     state.find("set") == 0 ? "Set" : state.find("default") == 0 ? "Default" : "Unavailable",
-                     SettingsSection::SambaAuth);
+            text_row(result, "Samba password",
+                     samba.output.find("set") == 0 ? "Set" :
+                     samba.output.find("default") == 0 ? "Default" : "Unavailable",
+                     "Typed here. Not shown. Samba is turned on from Quick Menu.", SettingsActionKind::SambaSet);
         }
         nav_row(result, "Syncthing", "Account details stay in Syncthing", SettingsSection::Syncthing);
         break;
     case SettingsSection::Proxy: {
         const auto proxy = command("zlyme-proxy", {"get"}, cancel, kReadMs, 512);
         const auto enabled = field(proxy, "enabled=");
-        row(result, "Enabled", enabled == "1" ? "Yes" : enabled == "0" ? "No" : "Unavailable",
-            enabled == "1" ? SettingsActionKind::ProxyDisable : SettingsActionKind::ProxyEnable);
+        if (enabled == "0" || enabled == "1")
+            value_row(result, "Proxy", "Left and Right choose. A saves.", {"Off", "On"}, {"0", "1"},
+                      enabled == "1" ? 1 : 0, SettingsActionKind::ProxySetEnabled);
+        else
+            row(result, "Proxy", "Unavailable");
         const auto protocol = field(proxy, "protocol=");
-        row(result, "Protocol", protocol.empty() ? "Unavailable" : protocol,
-            SettingsActionKind::ProxyProtocol, protocol == "socks5" ? "http" : "socks5");
+        if (protocol == "http" || protocol == "socks5")
+            value_row(result, "Protocol", "Left and Right choose. A saves.", {"HTTP", "SOCKS5"},
+                      {"http", "socks5"}, protocol == "socks5" ? 1 : 0, SettingsActionKind::ProxyProtocol);
+        else
+            row(result, "Protocol", "Unavailable");
         const auto host = field(proxy, "host=");
-        row(result, "Host", host.empty() ? "None" : host, SettingsActionKind::ProxySetHost);
+        text_row(result, "Host", host.empty() ? "Not set" : host, host.empty() ? "Name or address of the proxy." : host,
+                 SettingsActionKind::ProxySetHost);
         const auto port = field(proxy, "port=");
-        row(result, "Port", port.empty() ? "None" : port, SettingsActionKind::ProxySetPort);
-        row(result, "Test", "Check the saved proxy", SettingsActionKind::ProxyTest);
-        break;
-    }
-    case SettingsSection::SshAuth: {
-        const auto ssh = command("zlyme-ssh-auth", {"status"}, cancel);
-        row(result, "SSH password",
-            ssh.output.find("set") == 0 ? "Set" : ssh.output.find("empty") == 0 ? "Empty" : "Unavailable");
-        row(result, "Password value", "Not shown");
-        row(result, "Set password", "Typed on this page; not shown", SettingsActionKind::SshSet);
-        row(result, "Clear password", "Restore the empty password", SettingsActionKind::SshClear);
-        break;
-    }
-    case SettingsSection::SambaAuth: {
-        const auto samba = command("zlyme-samba-auth", {"status"}, cancel);
-        row(result, "Samba password",
-            samba.output.find("set") == 0 ? "Set" : samba.output.find("default") == 0 ? "Default" : "Unavailable");
-        row(result, "Password value", "Not shown");
-        row(result, "Set password", "Typed on this page; not shown", SettingsActionKind::SambaSet);
+        text_row(result, "Port", port.empty() ? "Not set" : port, "Port number of the proxy.",
+                 SettingsActionKind::ProxySetPort);
+        row(result, "Test proxy", "Check the saved proxy.", SettingsActionKind::ProxyTest);
         break;
     }
     case SettingsSection::Syncthing: {
@@ -902,50 +1094,21 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         const auto link = wifi_link(cancel);
         row(result, "Wi-Fi", link_label(link));
         const auto saved = country(cancel);
-        link_row(result, "Regulatory country", saved.empty() ? "Saved country unavailable" : saved,
-                 SettingsSection::WifiCountry);
-        if (radio_up(link)) {
-            row(result, "Scan networks", "Read nearby access points", SettingsActionKind::WifiScan);
-            if (link == LinkState::Connected)
-                row(result, "Disconnect", "Keep saved profiles", SettingsActionKind::WifiDisconnect);
-            wifi_profiles(result, cancel);
-            const auto diag = one_line(command(kWifi, {"log-level"}, cancel));
-            if (diag == "debug" || diag == "warning")
-                value_row(result, "Wi-Fi diagnostics", "Left and Right choose. A saves.",
-                          {"Off", "On"}, {"warning", "debug"}, diag == "debug" ? 1 : 0,
-                          SettingsActionKind::WifiSetLog);
-            else
-                row(result, "Wi-Fi diagnostics", "Unavailable");
+        text_row(result, "Country", saved.empty() ? "Unavailable" : saved == "00" ? "World (00)" : saved,
+                 "Two-letter regulatory domain, or 00 for World.", SettingsActionKind::WifiSetCountry);
+        if (!radio_up(link)) {
+            row(result, "Wi-Fi diagnostics", "Wi-Fi is off");
+            break;
         }
-        break;
-    }
-    case SettingsSection::WifiCountry: {
-        const auto saved = country(cancel);
-        std::vector<std::string> labels;
-        std::vector<std::string> ids;
-        int selected = 0;
-        for (std::size_t i = 0; i < kCountries.size(); ++i) {
-            labels.emplace_back(kCountries[i].second);
-            ids.emplace_back(kCountries[i].first);
-            if (kCountries[i].first == saved)
-                selected = static_cast<int>(i);
-        }
-        if (saved.empty())
-            row(result, "Regulatory country", "Saved country unavailable");
-        else {
-            bool known = false;
-            for (const auto& id : ids) {
-                if (id == saved)
-                    known = true;
-            }
-            if (!known) {
-                labels.insert(labels.begin(), saved + " · saved");
-                ids.insert(ids.begin(), saved);
-                selected = 0;
-            }
-            value_row(result, "Regulatory country", "Left and Right choose. A saves the shown code.",
-                      std::move(labels), std::move(ids), selected, SettingsActionKind::WifiSetCountry);
-        }
+        const auto diag = one_line(command(kWifi, {"log-level"}, cancel));
+        if (diag == "debug" || diag == "warning")
+            value_row(result, "Wi-Fi diagnostics", "Left and Right choose. A saves.",
+                      {"Off", "On"}, {"warning", "debug"}, diag == "debug" ? 1 : 0,
+                      SettingsActionKind::WifiSetLog);
+        else
+            row(result, "Wi-Fi diagnostics", "Unavailable");
+        row(result, "Scan networks", "Read nearby access points.", SettingsActionKind::WifiScan);
+        wifi_profiles(result, link, cancel);
         break;
     }
     case SettingsSection::Bluetooth: {
@@ -964,7 +1127,7 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
             const auto audio = command(kAudio, {"status"}, cancel);
             const auto sink = field(audio, "sink: ");
             row(result, "Audio route", sink == "bt" ? "Bluetooth" : sink.empty() ? "Unavailable" : sink);
-            row(result, "Scan devices", "Bounded discovery", SettingsActionKind::BluetoothScan);
+            row(result, "Scan devices", "Look for devices in pairing mode. Back cancels.", SettingsActionKind::BluetoothScan);
             paired_rows(result, cancel);
         }
         break;
@@ -1001,24 +1164,22 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
                         prefs.suspend_timeout);
             value_row(result, "Show clock", "Left and Right choose. A saves.", {"Off", "On"},
                       {"clock=0", "clock=1"}, prefs.show_clock ? 1 : 0, SettingsActionKind::GamesSetFlag);
-            value_row(result, "24-hour clock", "Left and Right choose. A saves.", {"12-hour", "24-hour"},
+            value_row(result, "Show 24h time format", "Left and Right choose. A saves.", {"Off", "On"},
                       {"clock_24h=0", "clock_24h=1"}, prefs.clock_24h ? 1 : 0, SettingsActionKind::GamesSetFlag);
         }
         const auto zone = timezone();
-        link_row(result, "Time zone", zone.empty() ? "Current zone name unavailable" : zone,
-                 SettingsSection::Timezone);
+        link_row(result, "Time zone", zone.empty() ? "Unknown" : zone, SettingsSection::Timezone,
+                 "Open the list of time zones.");
         if (readable) {
-            value_row(result, "Haptic feedback", "Stored. This shell has no haptic owner.", {"Off", "On"},
+            value_row(result, "Haptic feedback", "Pulse at start, restart and power off. There is no pulse at sleep or wake.", {"Off", "On"},
                       {"haptics=0", "haptics=1"}, prefs.haptics ? 1 : 0, SettingsActionKind::GamesSetFlag);
             value_row(result, "Keep awake on USB", "Left and Right choose. A saves.", {"Off", "On"},
                       {"keep_awake_usb=0", "keep_awake_usb=1"}, prefs.keep_awake_usb ? 1 : 0,
                       SettingsActionKind::GamesSetFlag);
         }
-        row(result, "Backup", backup_label(cancel));
-        row(result, "Backup now",
-            "Includes credentials. Not a full-card or ROM backup. Restore stays unavailable.",
-            SettingsActionKind::ConfigBackup);
-        row(result, "Restore backup", "Unavailable from this page");
+        text_row(result, "Backup now", backup_label(cancel),
+                 "Includes credentials. Not a full-card or ROM backup.", SettingsActionKind::ConfigBackup);
+        blocked_row(result, "Restore backup", "Restore stays in the NextUI recovery frontend.");
         row(result, "Reset to defaults", "Clock, haptics, suspend timeout, USB keep-awake and LED. Display, volume and time zone stay.",
             SettingsActionKind::SystemReset);
         break;
@@ -1027,7 +1188,7 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         const auto refresh = one_line(command(kCtl, {"get", "refresh"}, cancel));
         if (refresh == "60" || refresh == "50" || refresh == "40")
             value_row(result, "Panel refresh", "Left and Right choose. A saves.",
-                      {"60 Hz", "50 Hz", "40 Hz"}, {"refresh=60", "refresh=50", "refresh=40"},
+                      {"60 Hz", "50 Hz (PAL)", "40 Hz"}, {"refresh=60", "refresh=50", "refresh=40"},
                       refresh == "50" ? 1 : refresh == "40" ? 2 : 0, SettingsActionKind::SystemSetFlag);
         else
             row(result, "Panel refresh", "Unavailable");
@@ -1077,7 +1238,7 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         const auto gpu = one_line(command(kCtl, {"get", "gpu"}, cancel));
         if (gpu == "libmali" || gpu == "panfrost")
             value_row(result, "GPU", "Left and Right choose. A saves. Takes effect on next boot.",
-                      {"libmali", "Panfrost"}, {"gpu=libmali", "gpu=panfrost"}, gpu == "panfrost" ? 1 : 0,
+                      {"Panfrost", "libmali"}, {"gpu=panfrost", "gpu=libmali"}, gpu == "libmali" ? 1 : 0,
                       SettingsActionKind::SystemSetFlag);
         else
             row(result, "GPU", "Unavailable");
@@ -1115,79 +1276,28 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
                       {"Off", "On"}, {"sd2=off", "sd2=on"}, sd2 == "on" ? 1 : 0, SettingsActionKind::SystemSetFlag);
         else
             row(result, "Second SD slot", "Unavailable");
-        row(result, "Second SD", sd2_listed() ? "Listed" : "Not listed");
+        result.rows.back().help = std::string("Takes effect on next boot. Second card: ") +
+                                  (sd2_listed() ? "listed." : "not listed.");
         const auto saved = saved_logs(cancel);
         if (saved)
             value_row(result, "System logs", "Left and Right choose. A saves.", {"Off", "On"},
                       {"logs=off", "logs=on"}, *saved ? 1 : 0, SettingsActionKind::SystemSetFlag);
         else
             row(result, "System logs", "Unavailable");
-        row(result, "Logs this boot", log_label(effective_logs(cancel)));
-        nav_row(result, "Recovery", "Preloader status. Arm and restore stay unavailable.",
+        result.rows.back().help = std::string("Left and Right choose. A saves. This boot: ") +
+                                  log_label(effective_logs(cancel)) + ".";
+        nav_row(result, "Recovery", "Preloader status. Arm, disarm and restore stay unavailable.",
                  SettingsSection::Recovery);
-        row(result, "Reset Settings", "Unavailable from this page");
-        row(result, "Factory Reset", "Unavailable from this page");
+        blocked_row(result, "Reset Settings", "Stays in the NextUI recovery frontend.");
+        blocked_row(result, "Factory Reset", "Stays in the NextUI recovery frontend.");
         break;
     }
     case SettingsSection::Timezone:
         timezone_rows(result, cancel);
         break;
-    case SettingsSection::Update: {
-        const auto channel = one_line(command(kCtl, {"get", "update_channel"}, cancel));
-        if (channel == "releases" || channel == "prereleases")
-            value_row(result, "Channel", "Left and Right choose. A saves.",
-                      {"Releases", "Prereleases"}, {"releases", "prereleases"},
-                      channel == "prereleases" ? 1 : 0, SettingsActionKind::UpdateSetChannel);
-        else
-            row(result, "Channel", "Unavailable");
-        auto version = read_regular("/usr/share/zlyme/version", 256);
-        version = std::string(no_final_newline(version));
-        row(result, "Installed", !version.empty() && display_record(version, 128) ? version : "Unavailable");
-        row(result, "Available", "Not checked in this visit");
-        if (channel == "releases" || channel == "prereleases")
-            row(result, "Check for update", "Check public release metadata and notes. No download or reboot.",
-                SettingsActionKind::UpdateCheck);
-        const auto status = command("zlyme-update", {"status"}, cancel, kReadMs, 2048);
-        const auto queued = field(status, "queued=");
-        row(result, "Update queued", queued == "yes" ? "Yes" : queued == "no" ? "No" : "Unavailable");
-        const auto pending = field(status, "pending=");
-        if (!pending.empty() && display_record(pending, 128))
-            row(result, "Pending version", pending);
-        const bool staged = field(status, "pending/zlyme=") == "yes (reboot to commit)";
-        if (staged)
-            row(result, "Staged update", "Restart to commit");
-        if (!field(status, "failed=").empty())
-            row(result, "Update status", "Last update failed");
-        if (queued == "yes" && !staged)
-            row(result, "Cancel queued update", "Rename the queued tar so boot will not apply it.",
-                SettingsActionKind::UpdateCancel);
-        else if (staged)
-            row(result, "Cancel queued update", "Unavailable while a pending root is staged");
-        if (queued == "yes" && !staged) {
-            row(result, "Reboot now", "Arm reboot so the queued update can apply.",
-                SettingsActionKind::UpdateReboot);
-            row(result, "Later", "Keep the queued update. Reboot when ready.",
-                SettingsActionKind::UpdateLater);
-        }
-        if (development_restricted())
-            row(result, "Online download", "Development image cannot queue an online update. Use an authorized SD-card OTA.");
-        else if (channel == "releases" || channel == "prereleases") {
-            const auto selected = command("zlyme-release-preview", {"--native-selection"}, cancel, kReadMs, 1024);
-            if (ok(selected) && field(selected, "OK=") == "1" && field(selected, "CHANNEL=") == channel) {
-                const auto name = field(selected, "NAME=");
-                const auto kind = field(selected, "KIND=");
-                if (!name.empty() && display_record(name, 128) && (kind == "full" || kind == "delta")) {
-                    row(result, "Selected release", name);
-                    row(result, "Download and queue",
-                        std::string(kind == "delta" ? "Delta" : "Full OTA") +
-                            ". Confirm, then verify size and SHA-256 before queue.",
-                        SettingsActionKind::UpdateDownload, channel);
-                }
-            }
-        }
-        row(result, "SD-card update", "Keep the authorized SD-card OTA path. NextUI recovery stays.");
+    case SettingsSection::Update:
+        update_rows(result, cancel);
         break;
-    }
     case SettingsSection::Games: {
         const ShellPrefsFile loaded = load_shell_prefs_file(shell_prefs_path());
         if (loaded.status == ShellPrefsStatus::Invalid || loaded.status == ShellPrefsStatus::Newer ||
@@ -1245,8 +1355,10 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         const auto policy = read_ra_policy();
         value_row(result, "Enable Achievements", "Left and Right choose. A saves.", {"Off", "On"},
                   {"raEnable=0", "raEnable=1"}, policy.enable ? 1 : 0, SettingsActionKind::RaSetFlag);
-        row(result, "Username", policy.user.empty() ? "Not set" : policy.user, SettingsActionKind::RaSetUser);
-        row(result, "Password", policy.password_set ? "Set" : "Empty", SettingsActionKind::RaSetPassword);
+        text_row(result, "Username", policy.user.empty() ? "Not set" : policy.user,
+                 "Saving it clears the stored token.", SettingsActionKind::RaSetUser);
+        text_row(result, "Password", policy.password_set ? "Set" : "Empty", "Typed here. Not shown.",
+                 SettingsActionKind::RaSetPassword);
         row(result, "Authenticate", "Verify the stored account. The password is not shown.",
             SettingsActionKind::RaAuthenticate);
         row(result, "Status", policy.token_set ? "Token present; verify" : "Not authenticated");
@@ -1271,21 +1383,37 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
     }
     case SettingsSection::Recovery: {
         const auto status = command("zlyme-preloader", {"status-machine"}, cancel, 2500, 2048);
-        if (!ok(status))
-            row(result, "Preloader", "Status unavailable");
-        else {
-            std::string line;
-            std::istringstream in(status.output);
-            int shown = 0;
-            while (std::getline(in, line) && shown < 8) {
-                if (line.empty() || line.find('=') == std::string::npos)
-                    continue;
-                row(result, line.substr(0, line.find('=')), line.substr(line.find('=') + 1));
-                ++shown;
+        auto named = [&](const char* key, std::initializer_list<std::pair<const char*, const char*>> names,
+                         const char* unknown) {
+            const auto value = field(status, std::string(key) + "=");
+            for (const auto& name : names) {
+                if (value == name.first)
+                    return name.second;
             }
+            return unknown;
+        };
+        if (!ok(status))
+            row(result, "Preloader status", "Unavailable");
+        else {
+            const char* mode = named("mode", {{"normal", "Normal"}, {"recovery", "Recovery armed"}}, "Unknown");
+            const auto battery = field(status, "battery=");
+            const bool charging = field(status, "charger=") == "charging";
+            SettingsResult page;
+            row(page, "Preloader", mode);
+            row(page, "Recovery", named("recovery", {{"ready", "Ready"}, {"armed", "Armed"},
+                                                      {"not-prepared", "Not prepared"}, {"invalid", "Invalid"}}, "Unknown"));
+            row(page, "Source backup", named("source_backup", {{"available", "Available"},
+                                                                {"missing", "Missing"}}, "Unknown"));
+            row(page, "Stock restore", named("stock_restore", {{"available", "Available"},
+                                                                {"unavailable", "Unavailable"}}, "Unknown"));
+            row(page, "Battery", battery.empty() || !display_record(battery, 8) ? "Unknown" :
+                                 battery + "%" + (charging ? " · charging" : ""));
+            options_row(result, "Preloader status", mode, "Read only.", std::move(page.rows));
         }
-        row(result, "Arm recovery", "Unavailable from this page");
-        row(result, "Restore stock", "Unavailable from this page");
+        const char* held = "No preloader write runs from this screen.";
+        blocked_row(result, "Arm MASKROM recovery", held);
+        blocked_row(result, "Disarm MASKROM recovery", held);
+        blocked_row(result, "Restore stock preloader", held);
         break;
     }
     }
@@ -1419,6 +1547,9 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
                     result.outcome = SettingsOutcome::Verified;
                     result.message = lines.size() == 1 ? "Discovery finished; no devices found"
                                                        : "Discovery finished; pairing is a separate action";
+                    // Discovered devices come before the paired ones.
+                    SettingsResult found;
+                    found.section = section;
                     for (size_t i = 1; i < lines.size() && i <= 8; ++i) {
                         const auto columns = split(lines[i], '\t');
                         if (columns.size() != 5 || !bt_address(columns[0]) || !display_record(columns[4], 128))
@@ -1426,9 +1557,17 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
                         if (columns[1] == "true")
                             continue;
                         const std::string address(columns[0]);
-                        row(result, columns[4].empty() ? address : std::string(columns[4]),
-                            address + " · discovered", SettingsActionKind::BluetoothPair, address);
+                        options_row(found, columns[4].empty() ? address : std::string(columns[4]), "New",
+                                    address + " · discovered. Open it to pair.",
+                                    {option(section, "Pair", "Pair this device.",
+                                            SettingsActionKind::BluetoothPair, address)});
                     }
+                    const auto scan_row = std::find_if(result.rows.begin(), result.rows.end(), [](const auto& item) {
+                        return item.action.kind == SettingsActionKind::BluetoothScan;
+                    });
+                    if (scan_row != result.rows.end())
+                        result.rows.insert(scan_row + 1, std::make_move_iterator(found.rows.begin()),
+                                           std::make_move_iterator(found.rows.end()));
                 }
             }
             return result;
@@ -1478,7 +1617,9 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
         }
         break;
     case SettingsActionKind::WifiSetCountry:
-        if (section == SettingsSection::WifiCountry && country_code(value)) {
+        if (section == SettingsSection::WifiNetworks) {
+            if (!country_code(value))
+                return finish(SettingsOutcome::Failed, "Country was not accepted. Use two letters, or 00.");
             const auto saved = country(cancel);
             if (saved.empty())
                 return finish(SettingsOutcome::Failed, "Saved country is unreadable");
@@ -1509,8 +1650,7 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
             return finish(SettingsOutcome::Failed, "Saved audio preference was not verified");
         }
         break;
-    case SettingsActionKind::ProxyEnable:
-    case SettingsActionKind::ProxyDisable:
+    case SettingsActionKind::ProxySetEnabled:
     case SettingsActionKind::ProxyProtocol:
     case SettingsActionKind::ProxySetHost:
     case SettingsActionKind::ProxySetPort:
@@ -1522,11 +1662,11 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
             auto port = field(current, "port=");
             if (enabled != "0" && enabled != "1")
                 return finish(SettingsOutcome::Failed, "Current proxy state is unreadable");
-            if (action.kind == SettingsActionKind::ProxyEnable)
-                enabled = "1";
-            else if (action.kind == SettingsActionKind::ProxyDisable)
-                enabled = "0";
-            else if (action.kind == SettingsActionKind::ProxyProtocol) {
+            if (action.kind == SettingsActionKind::ProxySetEnabled) {
+                if (value != "0" && value != "1")
+                    return finish(SettingsOutcome::Failed, "Proxy state was not accepted");
+                enabled = value;
+            } else if (action.kind == SettingsActionKind::ProxyProtocol) {
                 if (value != "http" && value != "socks5")
                     return finish(SettingsOutcome::Failed, "Proxy protocol was not accepted");
                 protocol = value;
@@ -1559,7 +1699,7 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
         }
         break;
     case SettingsActionKind::SshSet:
-        if (section == SettingsSection::SshAuth) {
+        if (section == SettingsSection::Network) {
             if (action.secret.empty() || action.secret.size() > 256)
                 return finish(SettingsOutcome::Failed, "SSH password was not accepted");
             std::string secret = action.secret;
@@ -1573,7 +1713,7 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
         }
         break;
     case SettingsActionKind::SshClear:
-        if (section == SettingsSection::SshAuth) {
+        if (section == SettingsSection::Network) {
             const auto changed = command("zlyme-ssh-auth", {"clear"}, cancel, 3500);
             const auto status = command("zlyme-ssh-auth", {"status"}, cancel);
             if (ok(changed) && ok(status) && status.output.find("empty") == 0)
@@ -1582,7 +1722,7 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
         }
         break;
     case SettingsActionKind::SambaSet:
-        if (section == SettingsSection::SambaAuth) {
+        if (section == SettingsSection::Network) {
             if (action.secret.empty() || action.secret.size() > 256)
                 return finish(SettingsOutcome::Failed, "Samba password was not accepted");
             std::string secret = action.secret;
@@ -1718,26 +1858,14 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
             if (channel != "releases" && channel != "prereleases")
                 return finish(SettingsOutcome::Failed, "Update channel unavailable");
             const auto preview = command("zlyme-release-preview", {"--native-check", "--channel", channel},
-                                         cancel, 120000, 32768);
+                                         cancel, 120000, kReleaseCap);
+            // The check binds one selection. The page then reads that selection,
+            // so the shown release is the one Download would use.
             auto result = read_settings(section, cancel);
             if (cancelled(cancel))
                 return result;
-            const auto name = field(preview, "NAME=");
-            const auto kind = field(preview, "KIND=");
-            const auto match = field(preview, "MATCH=");
-            const auto bytes = field(preview, "TAR_SIZE=");
-            const auto notes_status = field(preview, "NOTES_STATUS=");
-            long long size = 0;
-            const auto parsed = std::from_chars(bytes.data(), bytes.data() + bytes.size(), size);
-            const bool valid = field(preview, "OK=") == "1" &&
-                               field(preview, "CHANNEL=") == channel &&
-                               !name.empty() && display_record(name, 128) &&
-                               (kind == "full" || kind == "delta") &&
-                               (match == "exact-root" || match == "same-version" || match == "different") &&
-                               parsed.ec == std::errc{} && parsed.ptr == bytes.data() + bytes.size() &&
-                               size > 0 && size <= 8LL * 1024 * 1024 * 1024 &&
-                               (notes_status == "present" || notes_status == "empty" ||
-                                notes_status == "unavailable" || notes_status == "truncated") &&
+            ReleaseView checked, bound;
+            const bool valid = parse_release(preview, channel, true, &checked) &&
                                one_line(command(kCtl, {"get", "update_channel"}, cancel)) == channel;
             if (!valid) {
                 const auto error = field(preview, "ERROR=");
@@ -1746,37 +1874,15 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
                                  "Release check failed or returned invalid metadata";
                 return result;
             }
-            std::vector<std::string> notes;
-            for (const auto line : split(no_final_newline(preview.output), '\n')) {
-                if (line.substr(0, 5) != "NOTE=")
-                    continue;
-                const auto note = line.substr(5);
-                if (note.empty() || !display_record(note, 128) || notes.size() >= 120) {
-                    result.outcome = SettingsOutcome::Failed;
-                    result.message = "Release notes returned invalid metadata";
-                    return result;
-                }
-                notes.emplace_back(note);
-            }
-            if ((notes_status == "present" && notes.empty()) ||
-                ((notes_status == "empty" || notes_status == "unavailable") && !notes.empty())) {
+            if (!parse_release(command("zlyme-release-preview", {"--native-selection"}, cancel, kReadMs, kReleaseCap),
+                               channel, false, &bound) ||
+                bound.name != checked.name || bound.kind != checked.kind || bound.bytes != checked.bytes) {
                 result.outcome = SettingsOutcome::Failed;
-                result.message = "Release notes returned invalid metadata";
+                result.message = "The checked release was not kept. Check again.";
                 return result;
             }
-            for (auto& item : result.rows)
-                if (item.title == "Available")
-                    item.detail = name;
-            row(result, "Release comparison", match == "exact-root" ? "Installed root matches" :
-                match == "same-version" ? "Same version; root not matched" : "Different release");
-            row(result, "Transport", std::string(kind == "delta" ? "Delta · " : "Full OTA · ") +
-                std::to_string((size + 1048575) / 1048576) + " MiB");
-            row(result, "Release notes", notes_status == "truncated" ? "Preview truncated" :
-                notes_status == "empty" ? "No notes" : notes_status == "unavailable" ? "Unavailable" : "Scroll down");
-            for (size_t i = 0; i < notes.size(); ++i)
-                row(result, "Note " + std::to_string(i + 1), notes[i]);
             result.outcome = SettingsOutcome::Verified;
-            result.message = "Release checked. Scroll down for details and notes.";
+            result.message = "Release checked. Open Notes to read them.";
             return result;
         }
         break;

@@ -431,10 +431,9 @@ bool ControllerPanel::input(Action action, const std::function<void()>& wake) {
     if (tool_ == ControllerTool::Deadzone) {
         if (!dead_ready_)
             return true;
-        if (action == Action::Up || action == Action::Down) {
-            right_ = action == Action::Down;
+        // Each side has its own entry, as in the original menu.
+        if (action == Action::Up || action == Action::Down)
             return true;
-        }
         if (job_ && job_->writing)
             return true;
         if (action == Action::Left || action == Action::Right) {
@@ -469,7 +468,9 @@ std::string ControllerPanel::title() const {
     switch (tool_) {
     case ControllerTool::Sticks: return "Test sticks";
     case ControllerTool::Calibrate: return right_ ? "Calibrate right" : "Calibrate left";
-    case ControllerTool::Deadzone: return "Deadzone";
+    case ControllerTool::Deadzone:
+        return std::string(right_ ? "Tune right deadzone" : "Tune left deadzone") +
+               (dead_ready_ ? ": " + std::to_string(right_ ? draft_right_ : draft_left_) + "%" : "");
     case ControllerTool::None: break;
     }
     return "Controllers";
@@ -486,8 +487,8 @@ std::string ControllerPanel::markup() const {
     if (tool_ == ControllerTool::Calibrate) {
         body += plot_markup("stick-plot-focus", right_ ? rx : lx, right_ ? ry : ly, 0, live);
     } else if (tool_ == ControllerTool::Deadzone) {
-        body += plot_markup("stick-plot-left", lx, ly, draft_left_, live);
-        body += plot_markup("stick-plot-right", rx, ry, draft_right_, live);
+        body += plot_markup("stick-plot-focus", right_ ? rx : lx, right_ ? ry : ly,
+                            right_ ? draft_right_ : draft_left_, live);
     } else {
         body += plot_markup("stick-plot-left", lx, ly, 0, live);
         body += plot_markup("stick-plot-right", rx, ry, 0, live);
@@ -503,8 +504,7 @@ std::string ControllerPanel::markup() const {
                                    : "Release the stick. Leave it untouched.";
         help += " Calibration does not write.";
     } else if (tool_ == ControllerTool::Deadzone) {
-        help = "Left " + std::to_string(draft_left_) + "% · Right " + std::to_string(draft_right_) +
-               "%. Left and Right change the focused stick.";
+        help = "Left and Right change it. Confirm saves. Back restores.";
         if (draft_left_ != saved_left_ || draft_right_ != saved_right_)
             help += " Unsaved.";
     }

@@ -39,6 +39,10 @@ std::string present_value_list(const std::vector<PresentItem>& rows, const std::
             body += "<div class=\"" + cls + "\">" + rml_text(item.title) + "</div>";
             continue;
         }
+        if (item.role == PresentRole::Notice) {
+            body += "<div class=\"note-line\">" + rml_text(item.title) + "</div>";
+            continue;
+        }
         std::string value = item.detail;
         if (item.role == PresentRole::Choice)
             value = item.pending ? "< " + item.detail + " · unsaved >" : "< " + item.detail + " >";

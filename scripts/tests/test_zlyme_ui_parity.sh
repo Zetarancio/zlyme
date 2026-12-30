@@ -92,7 +92,7 @@ mode=\$(cat "$work/preview-mode" 2>/dev/null || printf ok)
 if [ "\$1" = --native-selection ]; then
 	if [ -f "\$sel" ]; then
 		printf 'OK=1\n'
-		grep -E '^(CHANNEL|NAME|KIND|TAR_SIZE)=' "\$sel"
+		grep -E '^(CHANNEL|NAME|KIND|TAR_SIZE|MATCH|NOTES_STATUS|NOTE)=' "\$sel"
 		exit 0
 	fi
 	printf 'OK=0\nERROR=no confirmed release selection\n'
@@ -120,7 +120,14 @@ if [ "\$1" = --native-check ]; then
 			printf 'OK=1\nCHANNEL=releases\nNAME=zlyme45\nKIND=full\nMATCH=different\nTAR_SIZE=1048576\nNOTES_STATUS=present\nNOTE=First note\nNOTE=Second note\n'
 			;;
 	esac
-	printf 'CHANNEL=releases\nNAME=zlyme45\nKIND=full\nTAR_SIZE=1048576\n' > "\$sel"
+	{
+		printf 'CHANNEL=releases\nNAME=zlyme45\nKIND=full\nMATCH=different\nTAR_SIZE=1048576\nNOTES_STATUS=present\n'
+		i=1
+		while [ "\$i" -le 12 ]; do
+			printf 'NOTE=Release note line %s\n' "\$i"
+			i=\$((i + 1))
+		done
+	} > "\$sel"
 	exit 0
 fi
 if [ "\$1" = --native-download ]; then
@@ -204,15 +211,10 @@ wait screen=settings focus=content'
 # Update check failure, wrong metadata, notes, download, cancel, queue readback.
 cat > "$work/update-fail.txt" << EOF
 $open_settings
-key down
-key down
-key down
-key down
+goto Update
 key confirm
 wait screen=settings-page settings=Update
-key down
-key down
-key down
+goto Check for update
 key confirm
 wait screen=settings-page settings=Update settings-result=failed
 quit
@@ -228,26 +230,19 @@ run_ui update-wrong "$work/update-fail.txt"
 printf 'notes\n' > "$work/preview-mode"
 cat > "$work/update-notes.txt" << EOF
 $open_settings
-key down
-key down
-key down
-key down
+goto Update
 key confirm
 wait screen=settings-page settings=Update
-key down
-key down
-key down
+goto Check for update
 key confirm
 wait screen=settings-page settings=Update settings-result=verified
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-wait screen=settings-page settings=Update
+goto Notes
+key confirm
+wait settings-has=Release note line 1
+key right
+wait settings-has=Release note line 12
+key back
+wait settings=Update at=Notes
 quit
 EOF
 run_ui update-notes "$work/update-notes.txt"
@@ -255,20 +250,13 @@ run_ui update-notes "$work/update-notes.txt"
 printf 'ok\n' > "$work/preview-mode"
 cat > "$work/update-download.txt" << EOF
 $open_settings
-key down
-key down
-key down
-key down
+goto Update
 key confirm
 wait screen=settings-page settings=Update
-key down
-key down
-key down
+goto Check for update
 key confirm
 wait screen=settings-page settings=Update settings-result=verified
-key down
-key down
-key down
+goto Download and queue
 key confirm
 wait screen=settings-page settings=Update settings-result=read
 key confirm
@@ -282,20 +270,13 @@ rm -f "$work/queued"
 printf 'no\n' > "$work/queue-mode"
 cat > "$work/update-queue-fail.txt" << EOF
 $open_settings
-key down
-key down
-key down
-key down
+goto Update
 key confirm
 wait screen=settings-page settings=Update
-key down
-key down
-key down
+goto Check for update
 key confirm
 wait screen=settings-page settings=Update settings-result=verified
-key down
-key down
-key down
+goto Download and queue
 key confirm
 wait screen=settings-page settings=Update settings-result=read
 key confirm
@@ -309,20 +290,13 @@ printf 'yes\n' > "$work/queue-mode"
 printf 'slow\n' > "$work/preview-mode"
 cat > "$work/update-cancel.txt" << EOF
 $open_settings
-key down
-key down
-key down
-key down
+goto Update
 key confirm
 wait screen=settings-page settings=Update
-key down
-key down
-key down
+goto Check for update
 key confirm
 wait screen=settings-page settings=Update settings-result=verified
-key down
-key down
-key down
+goto Download and queue
 key confirm
 wait screen=settings-page settings=Update settings-result=read
 key confirm
@@ -337,20 +311,13 @@ printf 'ok\n' > "$work/preview-mode"
 printf 'releases\n' > "$work/ctl/update_channel"
 cat > "$work/update-stale.txt" << EOF
 $open_settings
-key down
-key down
-key down
-key down
+goto Update
 key confirm
 wait screen=settings-page settings=Update
-key down
-key down
-key down
+goto Check for update
 key confirm
 wait screen=settings-page settings=Update settings-result=verified
-key down
-key down
-key down
+goto Download and queue
 key confirm
 wait screen=settings-page settings=Update settings-result=read
 shell sh -c 'printf "prereleases\n" > "\$1"' sh "$work/ctl/update_channel"
@@ -367,12 +334,9 @@ marker=$work/coexist-dev
 printf 'mode=dev-coexist-zlyme-ui\n' > "$marker"
 cat > "$work/update-dev.txt" << EOF
 $open_settings
-key down
-key down
-key down
-key down
+goto Update
 key confirm
-wait screen=settings-page settings=Update settings-has=Development image cannot queue
+wait screen=settings-page settings=Update settings-has=development image cannot queue
 quit
 EOF
 ZLYME_COEXIST_MARKER="$marker" run_ui update-dev "$work/update-dev.txt"
@@ -406,17 +370,10 @@ write_appearance() {
 write_appearance night
 cat > "$work/appearance-reset.txt" << EOF
 $open_settings
-key down
-key down
+goto Appearance
 key confirm
 wait screen=appearance
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Reset to defaults
 key confirm
 wait screen=appearance
 key confirm
@@ -432,17 +389,10 @@ grep -q 'recents	on' "$work/appear/appearance.tsv" || fail "Appearance reset lef
 write_appearance night
 cat > "$work/appearance-cancel.txt" << EOF
 $open_settings
-key down
-key down
+goto Appearance
 key confirm
 wait screen=appearance
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Reset to defaults
 key confirm
 wait screen=appearance
 key back
@@ -457,24 +407,10 @@ grep -q 'palette	night' "$work/appear/appearance.tsv" || fail "cancelled Appeara
 write_appearance custom
 cat > "$work/appearance-custom.txt" << EOF
 $open_settings
-key down
-key down
+goto Appearance
 key confirm
 wait screen=appearance
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Reset to defaults
 key confirm
 wait screen=appearance
 key confirm
@@ -511,17 +447,10 @@ write_appearance night
 chmod 0555 "$work/appear"
 cat > "$work/appearance-save-fail.txt" << EOF
 $open_settings
-key down
-key down
+goto Appearance
 key confirm
 wait screen=appearance
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Reset to defaults
 key confirm
 wait screen=appearance
 key confirm
@@ -539,17 +468,10 @@ chmod 0755 "$work/appear"
 printf 'not-appearance\n' > "$work/appear/appearance.tsv"
 cat > "$work/appearance-invalid.txt" << EOF
 $open_settings
-key down
-key down
+goto Appearance
 key confirm
 wait screen=appearance
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Reset to defaults
 key confirm
 wait screen=appearance
 key confirm
@@ -590,24 +512,10 @@ printf 'off\n' > "$work/ctl/led"
 
 cat > "$work/games-reset.txt" << EOF
 $open_settings
-key down
+goto Games
 key confirm
 wait screen=settings-page settings=Games
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Reset Games defaults
 key confirm
 wait screen=settings-page settings=Games settings-result=read
 key confirm
@@ -619,30 +527,17 @@ grep -q 'show_empty=0' "$work/shell.conf" || fail "Games reset left empty system
 grep -q 'notifyManualSave=1' "$work/ra-policy" || fail "Games reset did not restore save notices"
 grep -q 'raPassword=secret' "$work/ra-policy" || fail "Games reset cleared the account password"
 
+# The duration belongs to the Games page. The account page must leave it alone.
+sed -i 's/^notifyDuration=.*/notifyDuration=4/' "$work/ra-policy"
 cat > "$work/ra-reset.txt" << EOF
 $open_settings
-key down
+goto Games
 key confirm
 wait screen=settings-page settings=Games
-key down
-key down
-key down
-key down
+goto RetroAchievements
 key confirm
 wait screen=settings-page settings=RetroAchievements
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Reset to defaults
 key confirm
 wait screen=settings-page settings=RetroAchievements settings-result=read
 key confirm
@@ -654,67 +549,59 @@ grep -q 'raEnable=0' "$work/ra-policy" || fail "RetroAchievements reset left ach
 grep -q 'raPassword=secret' "$work/ra-policy" || fail "RetroAchievements reset cleared the password"
 grep -q 'raToken=token' "$work/ra-policy" || fail "RetroAchievements reset cleared the token"
 
-cat > "$work/display-reset.txt" << EOF
+grep -q 'notifyDuration=4' "$work/ra-policy" || fail "RetroAchievements reset changed the game notification duration"
+
+# 25 s is not in the list now. Opening the page shows it and does not rewrite it.
+sed -i 's/^screen_timeout=.*/screen_timeout=25/' "$work/shell.conf"
+cp "$work/shell.conf" "$work/shell.before"
+cat > "$work/display-old-timeout.txt" << EOF
 $open_settings
-key down
-key down
-key down
+goto System
 key confirm
 wait screen=settings-page settings=System
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Display
 key confirm
-wait screen=settings-page settings=System settings-result=read
+wait screen=settings-page settings=Display
+goto Screen timeout
+dump $work/display-old.dump
+key back
+wait screen=settings-page settings=System
+quit
+EOF
+run_ui display-old-timeout "$work/display-old-timeout.txt"
+cmp -s "$work/shell.before" "$work/shell.conf" || fail "opening Display rewrote an older screen timeout"
+grep -q '^Screen timeout.*25' "$work/display-old.dump" || fail "the older screen timeout is not selectable"
+
+cat > "$work/display-reset.txt" << EOF
+$open_settings
+goto System
 key confirm
-wait screen=settings-page settings=System settings-result=verified
+wait screen=settings-page settings=System
+goto Display
+key confirm
+wait screen=settings-page settings=Display
+goto Reset to defaults
+key confirm
+wait screen=settings-page settings=Display settings-result=read
+key confirm
+wait screen=settings-page settings=Display settings-result=verified
 quit
 EOF
 run_ui display-reset "$work/display-reset.txt"
 grep -q 'screen_timeout=0' "$work/shell.conf" || fail "Display reset left the screen timeout"
 grep -qx 60 "$work/ctl/refresh" || fail "Display reset did not restore panel refresh"
 
+grep -q 'clock=0' "$work/shell.conf" || fail "Display reset changed the clock"
+
+# System reset covers its own rows, not the Display page below it.
+sed -i 's/^screen_timeout=.*/screen_timeout=60/' "$work/shell.conf"
+printf '50\n' > "$work/ctl/refresh"
 cat > "$work/system-reset.txt" << EOF
 $open_settings
-key down
-key down
-key down
+goto System
 key confirm
 wait screen=settings-page settings=System
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Reset to defaults
 key confirm
 wait screen=settings-page settings=System settings-result=read
 key confirm
@@ -726,12 +613,14 @@ grep -q 'clock=1' "$work/shell.conf" || fail "System reset did not restore the c
 grep -q 'haptics=1' "$work/shell.conf" || fail "System reset did not restore haptics"
 grep -q 'suspend_timeout=0' "$work/shell.conf" || fail "System reset did not restore suspend timeout"
 grep -q 'keep_awake_usb=1' "$work/shell.conf" || fail "System reset did not restore USB keep-awake"
+grep -q 'screen_timeout=60' "$work/shell.conf" || fail "System reset changed the screen timeout"
+grep -qx 50 "$work/ctl/refresh" || fail "System reset changed the panel refresh"
 grep -qx battery "$work/ctl/led" || fail "System reset did not restore the LED default"
 
 printf 'broken\n' > "$work/shell.conf"
 cat > "$work/games-invalid.txt" << EOF
 $open_settings
-key down
+goto Games
 key confirm
 wait screen=settings-page settings=Games
 quit

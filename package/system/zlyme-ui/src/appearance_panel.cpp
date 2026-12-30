@@ -29,7 +29,7 @@ bool AppearancePanel::load() {
 }
 
 void AppearancePanel::start_visit() {
-    row_ = 0;
+    row_ = AppearanceRow::Theme;
     draft_ = active_;
     // Theme discovery is bounded and on demand; it never runs while drawing.
     choices_ = loader_.themes();
@@ -76,12 +76,34 @@ const char* palette_label(AppearancePalette palette) {
     }
     return "Theme";
 }
+
+bool color_row(AppearanceRow row) {
+    return row >= AppearanceRow::MainColor && row <= AppearanceRow::Background;
+}
+
+ThemeColor row_color(AppearanceRow row) {
+    return static_cast<ThemeColor>(static_cast<int>(row) - static_cast<int>(AppearanceRow::MainColor));
+}
 } // namespace
 
+std::vector<AppearanceRow> AppearancePanel::rows() const {
+    std::vector<AppearanceRow> list;
+    for (int i = 0; i <= static_cast<int>(AppearanceRow::Reset); ++i) {
+        const auto row = static_cast<AppearanceRow>(i);
+        if (!color_row(row) || draft_.palette == AppearancePalette::Custom)
+            list.push_back(row);
+    }
+    return list;
+}
+
 bool AppearancePanel::input(Action action, const std::function<void()>& wake) {
-    const int last = draft_.palette == AppearancePalette::Custom ? 14 : 7;
     if (action == Action::Up || action == Action::Down) {
-        row_ = std::clamp(row_ + (action == Action::Up ? -1 : 1), 0, last);
+        if (same_appearance(draft_, active_) && !thread_.joinable())
+            message_.clear();
+        const auto list = rows();
+        const int at = static_cast<int>(std::find(list.begin(), list.end(), row_) - list.begin());
+        row_ = list[static_cast<std::size_t>(
+            std::clamp(at + (action == Action::Up ? -1 : 1), 0, static_cast<int>(list.size()) - 1))];
         return true;
     }
     if (action == Action::Back) {
@@ -89,7 +111,9 @@ bool AppearancePanel::input(Action action, const std::function<void()>& wake) {
             return true;
         if (!same_appearance(draft_, active_)) {
             draft_ = active_;
-            row_ = std::min(row_, active_.palette == AppearancePalette::Custom ? 14 : 7);
+            // The color rows leave with a discarded Custom palette.
+            if (color_row(row_) && draft_.palette != AppearancePalette::Custom)
+                row_ = AppearanceRow::Palette;
             message_ = "Unsaved change discarded";
             return true;
         }
@@ -100,16 +124,16 @@ bool AppearancePanel::input(Action action, const std::function<void()>& wake) {
     if (thread_.joinable())
         return true;
     if (action == Action::Confirm) {
-        if (row_ == last) {
+        if (row_ == AppearanceRow::Reset) {
             draft_ = ShellAppearance{};
-            row_ = 0;
+            row_ = AppearanceRow::Theme;
             channel_ = 0;
             message_ = same_appearance(draft_, active_) ? "Appearance already at defaults" :
                 "Defaults staged. Confirm saves. Back restores.";
             return true;
         }
         if (same_appearance(draft_, active_)) {
-            if (draft_.palette == AppearancePalette::Custom && row_ >= 7 && row_ <= 13)
+            if (color_row(row_))
                 channel_ = (channel_ + 1) % 3;
             return true;
         }
@@ -130,7 +154,7 @@ bool AppearancePanel::input(Action action, const std::function<void()>& wake) {
     candidate_ = draft_;
     const int direction = action == Action::Left ? -1 : 1;
     switch (row_) {
-    case 0: {
+    case AppearanceRow::Theme: {
         if (choices_.size() < 2)
             return true;
         const auto it = std::find_if(choices_.begin(), choices_.end(), [this](const ThemeInfo& info) {
@@ -141,7 +165,7 @@ bool AppearancePanel::input(Action action, const std::function<void()>& wake) {
         candidate_.theme_id = choices_[static_cast<std::size_t>((row + direction + count) % count)].id;
         break;
     }
-    case 1:
+    case AppearanceRow::Font:
         candidate_.font = draft_.font == AppearanceFont::Atkinson ? AppearanceFont::DejaVu : AppearanceFont::Atkinson;
         if ((candidate_.font == AppearanceFont::Atkinson && !atkinson_) ||
             (candidate_.font == AppearanceFont::DejaVu && !dejavu_) || !debug_font_.empty()) {
@@ -149,10 +173,10 @@ bool AppearancePanel::input(Action action, const std::function<void()>& wake) {
             return true;
         }
         break;
-    case 2:
+    case AppearanceRow::FontStyle:
         candidate_.weight = draft_.weight == AppearanceWeight::Bold ? AppearanceWeight::Normal : AppearanceWeight::Bold;
         break;
-    case 3:
+    case AppearanceRow::Palette:
         candidate_.palette = static_cast<AppearancePalette>((static_cast<int>(draft_.palette) + direction + 5) % 5);
         if (candidate_.palette == AppearancePalette::Custom) {
             const auto colors = theme_.colors();
@@ -162,19 +186,21 @@ bool AppearancePanel::input(Action action, const std::function<void()>& wake) {
             }
         }
         break;
-    case 4:
+    case AppearanceRow::ShowRecents:
         candidate_.show_recents = !draft_.show_recents;
         break;
-    case 5:
+    case AppearanceRow::FolderBackgrounds:
         candidate_.folder_backgrounds = !draft_.folder_backgrounds;
         break;
-    case 6:
+    case AppearanceRow::PromptStyle:
         candidate_.prompts = static_cast<PromptStyle>((static_cast<int>(draft_.prompts) + direction + 4) % 4);
         break;
+    case AppearanceRow::Reset:
+        return true;
     default: {
-        if (draft_.palette != AppearancePalette::Custom || row_ < 7 || row_ > 13)
+        if (draft_.palette != AppearancePalette::Custom)
             return true;
-        const auto role = static_cast<ThemeColor>(row_ - 7);
+        const auto role = row_color(row_);
         auto& color = candidate_.custom_colors[static_cast<std::size_t>(role)];
         if (color.empty())
             color = theme_.colors()[static_cast<std::size_t>(role)];
@@ -227,48 +253,84 @@ void AppearancePanel::paint(Rml::Element& body) const {
 std::string AppearancePanel::markup() const {
     const char* prompts[] = {"Text", "ABXY", "Cardinals", "Shapes"};
     const char* channels[] = {"R", "G", "B"};
-    std::vector<PresentItem> rows;
-    const bool dirty = !same_appearance(draft_, active_);
-    auto add_choice = [&](const char* title, const std::string& value) {
-        PresentItem item;
-        item.title = title;
-        item.detail = value;
-        item.role = PresentRole::Choice;
-        item.pending = dirty;
-        item.selected = static_cast<int>(rows.size()) == row_;
-        rows.push_back(std::move(item));
-    };
     std::string theme_name = theme_.info().name;
     for (const auto& info : choices_) {
         if (info.id == draft_.theme_id)
             theme_name = info.name;
     }
-    add_choice("Theme", theme_name + (theme_.info().id != draft_.theme_id && draft_.theme_id == active_.theme_id ? " (fallback)" : ""));
-    add_choice("Font", debug_font_.empty() ? appearance_font_family(draft_.font) : debug_font_);
-    add_choice("Font style", draft_.weight == AppearanceWeight::Bold ? "Bold" : "Normal");
-    add_choice("Color Palette", palette_label(draft_.palette));
-    add_choice("Show Recents", draft_.show_recents ? "On" : "Off");
-    add_choice("Folder backgrounds", draft_.folder_backgrounds ? "On" : "Off");
-    add_choice("Input prompt style", prompts[static_cast<std::size_t>(draft_.prompts)]);
-    if (draft_.palette == AppearancePalette::Custom) {
-        const char* names[] = {"Selected", "Secondary", "Glyph", "Text", "Selected text", "Hint", "Background"};
-        const auto fallback = theme_.colors();
-        for (std::size_t i = 0; i < draft_.custom_colors.size(); ++i) {
-            const auto& color = draft_.custom_colors[i].empty() ? fallback[i] : draft_.custom_colors[i];
-            add_choice(names[i], color + " · " + channels[channel_]);
-        }
-    }
-    PresentItem reset;
-    reset.title = "Reset to defaults";
-    reset.detail = "Stage Appearance defaults";
-    reset.role = PresentRole::Option;
-    reset.selected = static_cast<int>(rows.size()) == row_;
-    rows.push_back(std::move(reset));
-    const int first = std::max(0, row_ - 5);
+    const auto list = rows();
+    const int at = static_cast<int>(std::find(list.begin(), list.end(), row_) - list.begin());
+    const int first = present_window(at, static_cast<int>(list.size()), visible_rows(Screen::Appearance));
+    std::string help = "Left and Right change a draft. Confirm saves. Back restores.";
     std::vector<PresentItem> visible;
-    for (int i = first; i < first + 6 && i < static_cast<int>(rows.size()); ++i)
-        visible.push_back(rows[static_cast<std::size_t>(i)]);
-    return present_value_list(visible, message_.empty() ? "Left and Right change a draft. Confirm saves. Back restores." : message_);
+    for (int i = first; i < static_cast<int>(list.size()) && i < first + visible_rows(Screen::Appearance); ++i) {
+        const auto row = list[static_cast<std::size_t>(i)];
+        PresentItem item;
+        item.role = PresentRole::Choice;
+        item.selected = row == row_;
+        switch (row) {
+        case AppearanceRow::Theme:
+            item.title = "Theme";
+            item.detail = theme_name + (theme_.info().id != draft_.theme_id && draft_.theme_id == active_.theme_id
+                                            ? " (fallback)" : "");
+            item.pending = draft_.theme_id != active_.theme_id;
+            break;
+        case AppearanceRow::Font:
+            item.title = "Font";
+            item.detail = debug_font_.empty() ? appearance_font_family(draft_.font) : debug_font_;
+            item.pending = draft_.font != active_.font;
+            break;
+        case AppearanceRow::FontStyle:
+            item.title = "Font style";
+            item.detail = draft_.weight == AppearanceWeight::Bold ? "Bold" : "Normal";
+            item.pending = draft_.weight != active_.weight;
+            break;
+        case AppearanceRow::Palette:
+            item.title = "Color palette";
+            item.detail = palette_label(draft_.palette);
+            item.pending = draft_.palette != active_.palette;
+            break;
+        case AppearanceRow::ShowRecents:
+            item.title = "Show Recents";
+            item.detail = draft_.show_recents ? "On" : "Off";
+            item.pending = draft_.show_recents != active_.show_recents;
+            break;
+        case AppearanceRow::FolderBackgrounds:
+            item.title = "Folder backgrounds";
+            item.detail = draft_.folder_backgrounds ? "On" : "Off";
+            item.pending = draft_.folder_backgrounds != active_.folder_backgrounds;
+            break;
+        case AppearanceRow::PromptStyle:
+            item.title = "Input prompt style";
+            item.detail = prompts[static_cast<std::size_t>(draft_.prompts)];
+            item.pending = draft_.prompts != active_.prompts;
+            break;
+        case AppearanceRow::Reset:
+            item.title = "Reset to defaults";
+            item.role = PresentRole::Option;
+            if (item.selected)
+                help = "Stages the Appearance defaults. Confirm then saves them.";
+            break;
+        default: {
+            // The original labels. The help names the native role they color.
+            const char* names[] = {"Main color", "Primary accent", "Secondary accent", "List text",
+                                   "List text selected", "Hint info", "Background"};
+            const char* uses[] = {"Selected row.", "Raised and secondary surfaces.", "Icons.", "Text.",
+                                  "Text of the selected row.", "Button hints.", "Background."};
+            const auto role = static_cast<std::size_t>(row_color(row));
+            const auto& own = draft_.custom_colors[role];
+            const auto& saved = active_.custom_colors[role];
+            item.title = names[role];
+            item.detail = (own.empty() ? theme_.colors()[role] : own) + " · " + channels[channel_];
+            item.pending = own != saved;
+            if (item.selected)
+                help = std::string(uses[role]) + " Left and Right change the shown channel. A saves, then picks the next.";
+            break;
+        }
+        }
+        visible.push_back(std::move(item));
+    }
+    return present_value_list(visible, message_.empty() ? help : message_);
 }
 
 } // namespace zlyme

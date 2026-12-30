@@ -543,7 +543,7 @@ Action settings_leave_action = Action::Back;
 std::string storage_help;
 std::string storage_ask_root;
 
-enum class StorageKind { Status, Portmaster, Populate, Blocked };
+enum class StorageKind { Status, Portmaster, Folders, Populate, Blocked };
 struct StorageRow {
     PresentItem item;
     StorageKind kind = StorageKind::Status;
@@ -553,6 +553,9 @@ std::vector<StorageRow> storage_rows;
 std::vector<std::string> storage_pm_roots;
 std::string storage_pm_current;
 bool storage_pm_ready = false;
+// Create game folders lists one row per library on its own page.
+bool storage_folders_open = false;
+int storage_folders_row = 0;
 void refresh_portmaster_location();
 
 bool in_settings_session() {
@@ -642,6 +645,28 @@ bool arm_power_flag(const char* name) {
     }
     return true;
 }
+
+// The pad helper owns the motor and the saved gain. A missing helper or a
+// failed pulse never changes a power action or the start.
+void haptic_pulse() {
+    const ShellPrefsFile prefs = load_shell_prefs_file();
+    if ((prefs.status != ShellPrefsStatus::Ready && prefs.status != ShellPrefsStatus::Absent) || !prefs.value.haptics)
+        return;
+    const std::string bin = status_tool("zlyme-gamepad-ff");
+    const char* args[] = {bin.c_str(), "pulse", nullptr};
+    run_bounded(args, 600, 128);
+}
+
+// The start pulse runs beside the first frame, never before it.
+std::thread haptic_thread;
+
+bool request_power(const char* name) {
+    if (!arm_power_flag(name))
+        return false;
+    haptic_pulse();
+    return true;
+}
+
 UsbPanel* usb_panel = nullptr;
 AppearancePanel* appearance_panel = nullptr;
 
@@ -865,7 +890,7 @@ void apply_nav_action(Action action, StatusWorker* worker) {
     }
     if (settings_restart_ask) {
         if (action == Action::Confirm) {
-            if (arm_power_flag("reboot"))
+            if (request_power("reboot"))
                 model.quit = true;
             else
                 session_error_text = "Reboot was not armed";
@@ -921,12 +946,13 @@ void apply_nav_action(Action action, StatusWorker* worker) {
         dirty = true;
         return;
     }
-    if (content && model.screen == Screen::Controllers && action == Action::Confirm && model.row != 8) {
+    if (content && model.screen == Screen::Controllers && action == Action::Confirm &&
+        model.row != static_cast<int>(ControllerRow::Values)) {
         if (open_controller_tool(model.row)) {
             dirty = true;
             return;
         }
-        if (model.row == 6) {
+        if (model.row == static_cast<int>(ControllerRow::Release)) {
             session_error_text = "Release is unavailable";
         } else if (controller_action_state != nullptr) {
             session_error_text = "Controller action pending";
@@ -1052,7 +1078,7 @@ void apply_nav_action(Action action, StatusWorker* worker) {
         if (action == Action::Confirm) {
             selection_held = false;
             const bool shutdown = power_ask == PowerAsk::Shutdown;
-            if (arm_power_flag(shutdown ? "poweroff" : "reboot"))
+            if (request_power(shutdown ? "poweroff" : "reboot"))
                 model.quit = true;
             else
                 session_error_text = shutdown ? "Shutdown was not armed" : "Reboot was not armed";
@@ -1719,6 +1745,8 @@ void stop_library() {
     if (storage_action_thread.joinable())
         storage_action_thread.join();
     storage_action_state.reset();
+    if (haptic_thread.joinable())
+        haptic_thread.join();
     settings_panel.stop();
     controller_panel.stop();
     scrape_panel.stop();
@@ -2149,17 +2177,10 @@ void request_controllers(StatusWorker* worker) {
 }
 
 std::string run_controller_action(int row, std::atomic<bool>* cancel) {
-    const std::string helper = status_tool("zlyme-gamepad-cal");
     const std::string input = status_tool("zlyme-input");
     const std::string rumble = status_tool("zlyme-gamepad-ff");
-    if (row == 0) {
-        const char* args[] = {helper.c_str(), "sticks", nullptr};
-        const CommandResult result = run_bounded(args, 1500, 256, cancel);
-        if (command_complete(result) && result.status == 0 && !result.output.empty())
-            return rml_text(result.output);
-        return "Stick test unavailable";
-    }
-    if (row == 4) {
+    const auto action = static_cast<ControllerRow>(row);
+    if (action == ControllerRow::RumbleStrength) {
         const char* read[] = {rumble.c_str(), "show", nullptr};
         const CommandResult current = run_bounded(read, 1500, 64, cancel);
         int gain = -1;
@@ -2176,21 +2197,19 @@ std::string run_controller_action(int row, std::atomic<bool>* cancel) {
         const bool saved = command_complete(after) && after.status == 0 &&
                            after.output.find("gain=" + gain_text) != std::string::npos;
         if (saved && command_complete(written) && written.status == 0)
-            return "Rumble saved and applied";
-        if (saved && command_complete(written) && written.status == 2)
-            return "Rumble saved; hardware apply was not confirmed";
+            return "Rumble saved and applied: " + gain_text + "%";
         if (saved)
-            return "Rumble saved; hardware apply was not confirmed";
+            return "Rumble " + gain_text + "% saved; hardware apply was not confirmed";
         return "Rumble was not verified";
     }
-    if (row == 5) {
+    if (action == ControllerRow::TestRumble) {
         const char* args[] = {rumble.c_str(), "test", nullptr};
         const CommandResult pulsed = run_bounded(args, 1500, 128, cancel);
         if (command_complete(pulsed) && pulsed.status == 0)
             return "Rumble test finished";
         return "Rumble test was not confirmed";
     }
-    if (row == 7) {
+    if (action == ControllerRow::Reclaim) {
         const char* args[] = {input.c_str(), "reclaim", nullptr};
         const CommandResult result = run_bounded(args, 3500, 128, cancel);
         const char* status[] = {input.c_str(), "status", nullptr};
@@ -2234,7 +2253,9 @@ void request_controller_action(int row, StatusWorker* worker) {
     controller_action_cancel.store(false);
     auto state = std::make_shared<ControllerActionState>();
     state->visit = controller_action_visit;
-    state->writing = row == 4 || row == 5 || row == 7;
+    const auto action = static_cast<ControllerRow>(row);
+    state->writing = action == ControllerRow::RumbleStrength || action == ControllerRow::TestRumble ||
+                     action == ControllerRow::Reclaim;
     controller_action_state = state;
     const Uint32 event_type = worker != nullptr ? worker->event_type() : 0;
     controller_action_thread = std::thread([state, row, event_type] {
@@ -5403,11 +5424,11 @@ std::string settings_rml() {
     const char* names[] = {"Network", "Games", "Appearance", "System", "Update", "About"};
     const char* help[] = {
         "Saved networks, Bluetooth devices and service details. Radios stay in Quick Menu.",
-        "Empty systems, save notifications and RetroAchievements.",
-        "Theme, font and palette.",
-        "Display, sleep, audio, controllers, storage and advanced.",
-        "Queued update. Cancel refuses a staged pending root.",
-        "Installed identity. No credentials are shown."
+        "RetroAchievements, cleanup, resets and game notifications.",
+        "Theme, font, colors, Recents and button prompts.",
+        "Display, joysticks, storage, advanced, audio, clock and backup.",
+        "Channel, release check, notes and the queued update.",
+        "Installed identity. No password is shown."
     };
     std::vector<PresentItem> rows;
     // Hidden Settings markup is rebuilt with the rest of the document.
@@ -5443,7 +5464,7 @@ bool settings_action(Action action, StatusWorker* worker) {
         model.row = 0;
         model.list_count = 0;
     } else if (jump == SettingsActionKind::UpdateReboot) {
-        if (arm_power_flag("reboot"))
+        if (request_power("reboot"))
             model.quit = true;
         else
             session_error_text = "Reboot was not armed";
@@ -5452,16 +5473,14 @@ bool settings_action(Action action, StatusWorker* worker) {
 }
 
 bool open_controller_tool(int row) {
-    if (row == 0)
-        controller_panel.enter(ControllerTool::Sticks);
-    else if (row == 1)
-        controller_panel.enter(ControllerTool::Calibrate, false);
-    else if (row == 2)
-        controller_panel.enter(ControllerTool::Calibrate, true);
-    else if (row == 3)
-        controller_panel.enter(ControllerTool::Deadzone);
-    else
-        return false;
+    switch (static_cast<ControllerRow>(row)) {
+    case ControllerRow::TestSticks: controller_panel.enter(ControllerTool::Sticks); break;
+    case ControllerRow::CalibrateLeft: controller_panel.enter(ControllerTool::Calibrate, false); break;
+    case ControllerRow::CalibrateRight: controller_panel.enter(ControllerTool::Calibrate, true); break;
+    case ControllerRow::TuneLeft: controller_panel.enter(ControllerTool::Deadzone, false); break;
+    case ControllerRow::TuneRight: controller_panel.enter(ControllerTool::Deadzone, true); break;
+    default: return false;
+    }
     model.screen = Screen::ControllerTool;
     model.list_count = 0;
     return true;
@@ -6128,7 +6147,7 @@ void show_screen(Rml::ElementDocument* document) {
     else if (model.screen == Screen::About)
         heading = "About";
     else if (model.screen == Screen::Storage)
-        heading = "Storage";
+        heading = storage_folders_open ? "Create game folders" : "Storage";
     else if (model.screen == Screen::Controllers)
         heading = "Joysticks";
     else if (model.screen == Screen::ControllerValues)
@@ -6461,31 +6480,36 @@ const char* screen_name() {
 }
 
 std::string controller_menu_rml() {
-    const char* names[] = {"Test sticks", "Calibrate left", "Calibrate right", "Deadzone",
-                           "Rumble strength", "Test rumble", "Release", "Reclaim built-in", "Values"};
-    const char* help[] = {
-        "Live left and right stick plots from the driver.",
-        "Range, then center. Save stays unavailable.",
-        "Range, then center. Save stays unavailable.",
-        "Deadzone preview. Confirm saves. Back restores.",
-        "Saved strength. Confirm steps the saved gain.",
-        "Short motor pulse.",
-        "Unavailable until reclaim can recover the shell pad.",
-        "Return the built-in pad to the shell.",
-        "Saved file and active calibration."
+    struct Entry { ControllerRow row; const char* title; const char* action; const char* help; };
+    const Entry entries[] = {
+        {ControllerRow::TestSticks, "Test sticks", "controller", "Live left and right stick plots."},
+        {ControllerRow::CalibrateLeft, "Calibrate left", "calibration-preview",
+         "Range, then center. Save stays unavailable."},
+        {ControllerRow::CalibrateRight, "Calibrate right", "calibration-preview",
+         "Range, then center. Save stays unavailable."},
+        {ControllerRow::TuneLeft, "Tune left deadzone", "controller", "Preview it, then Confirm saves. Back restores."},
+        {ControllerRow::TuneRight, "Tune right deadzone", "controller", "Preview it, then Confirm saves. Back restores."},
+        {ControllerRow::Values, "Values", "controller", "Saved file and active calibration."},
+        {ControllerRow::RumbleStrength, "Rumble strength", "controller", "Confirm steps the saved strength by 10%."},
+        {ControllerRow::TestRumble, "Test rumble", "controller", "Short motor pulse at the saved strength."},
+        {ControllerRow::Reclaim, "Reclaim built-in pad", "controller", "Return the built-in pad to the shell."},
+        {ControllerRow::Release, "Release built-in pad", "release-blocked",
+         "Unavailable until reclaim can recover the shell pad."},
     };
+    static_assert(sizeof(entries) / sizeof(entries[0]) == kControllerCount);
     std::vector<PresentItem> rows;
-    for (int i = 0; i < kControllerCount; ++i) {
+    for (const Entry& entry : entries) {
+        const bool blocked = entry.row == ControllerRow::Release;
         PresentItem item;
-        item.title = names[i];
-        item.detail = i == 6 ? "Unavailable" : "";
-        item.role = i == 6 ? PresentRole::Status : PresentRole::Nav;
-        item.selected = model.row == i;
-        item.unavailable = i == 6;
-        item.action = (i == 1 || i == 2) ? "calibration-preview" : i == 6 ? "release-blocked" : "controller";
+        item.title = entry.title;
+        item.detail = blocked ? "Unavailable" : "";
+        item.role = blocked ? PresentRole::Status : PresentRole::Nav;
+        item.selected = model.row == static_cast<int>(entry.row);
+        item.unavailable = blocked;
+        item.action = entry.action;
         rows.push_back(item);
     }
-    const std::string hint = model.row >= 0 && model.row < kControllerCount ? help[model.row] : "";
+    const std::string hint = model.row >= 0 && model.row < kControllerCount ? entries[model.row].help : "";
     // Hidden controller markup is rebuilt with the rest of the document.
     // Do not rewrite the active list count or window from that paint.
     if (model.screen != Screen::Controllers)
@@ -6636,97 +6660,87 @@ void refresh_portmaster_location() {
     storage_pm_ready = true;
 }
 
+// The names of the original Create game folders page.
+std::string library_label(const std::string& path) {
+    if (path == "/storage")
+        return "SD card 1";
+    if (path == "/mnt/sd2")
+        return "SD card 2";
+    const auto slash = path.find_last_of('/');
+    return "USB: " + (slash == std::string::npos ? path : path.substr(slash + 1));
+}
+
 std::string storage_rml() {
     storage_rows.clear();
     if (!storage_pm_ready)
         refresh_portmaster_location();
-    std::string help = storage_help.empty()
-                           ? "Library cards, game folders and PortMaster. Format and eject stay unavailable."
-                           : storage_help;
-    auto add = [&](PresentItem item, StorageKind kind, const std::string& path) {
+    std::vector<std::string> helps;
+    auto add = [&](const std::string& title, const std::string& detail, PresentRole role, StorageKind kind,
+                   const std::string& path, const std::string& help) {
         StorageRow row;
-        row.item = std::move(item);
+        row.item.title = title;
+        row.item.detail = detail;
+        row.item.role = role;
+        row.item.unavailable = detail == "Unavailable";
         row.kind = kind;
         row.path = path;
         storage_rows.push_back(std::move(row));
+        helps.push_back(help);
     };
+    std::vector<RootReport> roots;
+    std::vector<std::string> identities;
+    std::string notice;
     {
         std::lock_guard<std::mutex> lock(library_mu);
-        auto notice = [&](const char* text) {
-            PresentItem item;
-            item.title = "Libraries";
-            item.detail = text;
-            item.role = PresentRole::Status;
-            item.unavailable = true;
-            add(item, StorageKind::Status, {});
-        };
         if (!library_ready || library_scanning.load())
-            notice("Reading libraries");
+            notice = "Reading";
         else if (!library_view.registry_ok)
-            notice("Library list unreadable");
+            notice = "List unreadable";
         else if (!library_view.catalog_ok)
-            notice("Libraries unavailable");
+            notice = "Unavailable";
         else if (library_view.roots.empty())
-            notice("No libraries");
+            notice = "None";
         else {
-            for (const RootReport& root : library_view.roots) {
-                std::string state = "Unreadable";
-                if (root.state == "ok" || root.state == "empty")
-                    state = "Available";
-                else if (root.state == "missing")
-                    state = "Missing";
+            roots = library_view.roots;
+            for (const RootReport& root : roots) {
                 const std::string id = volume_id_from(library_view.seen, root.path);
-                std::string identity = "Identity missing";
-                if (id == "-")
-                    identity = "Identity unreadable";
-                else if (id == "ambiguous")
-                    identity = "Identity ambiguous";
-                else if (durable_volume(id))
-                    identity = id;
-                PresentItem item;
-                item.title = root.path;
-                item.detail = state + " · " + identity;
-                item.role = PresentRole::Status;
-                add(item, StorageKind::Status, root.path);
+                identities.push_back(id == "-" ? "identity unreadable" : id == "ambiguous" ? "identity ambiguous" :
+                                     durable_volume(id) ? id : "identity missing");
             }
         }
     }
-    if (!storage_pm_roots.empty()) {
-        PresentItem item;
-        item.title = "PortMaster location";
-        item.detail = storage_pm_current.empty() ? "Unavailable" : storage_pm_current;
-        item.role = PresentRole::Nav;
-        item.unavailable = storage_pm_current.empty();
-        add(item, StorageKind::Portmaster, item.detail);
-    }
-    {
-        std::lock_guard<std::mutex> lock(library_mu);
-        if (library_ready && !library_scanning.load() && library_view.registry_ok && library_view.catalog_ok) {
-            for (const RootReport& root : library_view.roots) {
-                PresentItem item;
-                item.title = "Create game folders";
-                item.detail = storage_ask_root == root.path ? "Confirm again to create folders"
-                                                            : root.path;
-                item.role = PresentRole::Nav;
-                add(item, StorageKind::Populate, root.path);
-            }
+    if (roots.empty())
+        storage_folders_open = false;
+    if (storage_folders_open) {
+        for (const RootReport& root : roots)
+            add(library_label(root.path), storage_ask_root == root.path ? "Confirm again" : "", PresentRole::Nav,
+                StorageKind::Populate, root.path, "Create missing system folders in " + root.path + "/Roms.");
+    } else {
+        const bool extra = std::any_of(roots.begin(), roots.end(),
+                                       [](const RootReport& root) { return root.path != "/storage"; });
+        if (extra)
+            add("Eject library card", "Unavailable", PresentRole::Status, StorageKind::Blocked, {},
+                "Eject stays in the NextUI recovery frontend.");
+        if (!storage_pm_roots.empty())
+            add("PortMaster location",
+                storage_pm_current.empty() ? "Unavailable" : library_label(storage_pm_current),
+                storage_pm_current.empty() ? PresentRole::Status : PresentRole::Choice, StorageKind::Portmaster,
+                storage_pm_current,
+                "Left and Right choose where new ports are installed. Nothing is moved. " + storage_pm_current);
+        if (!roots.empty())
+            add("Create game folders", {}, PresentRole::Nav, StorageKind::Folders, {},
+                "Add the missing system folders to one card.");
+        add("Format removable storage", "Unavailable", PresentRole::Status, StorageKind::Blocked, {},
+            "Format stays in the NextUI recovery frontend.");
+        if (!notice.empty())
+            add("Libraries", notice, PresentRole::Status, StorageKind::Status, {}, "Library cards that Zlyme reads.");
+        for (std::size_t i = 0; i < roots.size(); ++i) {
+            const RootReport& root = roots[i];
+            const char* state = root.state == "ok" || root.state == "empty" ? "Available" :
+                                root.state == "missing" ? "Missing" : "Unreadable";
+            add(library_label(root.path), state, PresentRole::Status, StorageKind::Status, root.path,
+                root.path + " · " + identities[i]);
         }
-    }
-    {
-        PresentItem item;
-        item.title = "Format removable storage";
-        item.detail = "Unavailable";
-        item.role = PresentRole::Status;
-        item.unavailable = true;
-        add(item, StorageKind::Blocked, {});
-    }
-    {
-        PresentItem item;
-        item.title = "Eject library card";
-        item.detail = "Unavailable";
-        item.role = PresentRole::Status;
-        item.unavailable = true;
-        add(item, StorageKind::Blocked, {});
     }
     if (model.screen == Screen::Storage) {
         model.list_count = static_cast<int>(storage_rows.size());
@@ -6740,9 +6754,9 @@ std::string storage_rml() {
         storage_rows[static_cast<std::size_t>(i)].item.selected = i == model.row;
         visible.push_back(storage_rows[static_cast<std::size_t>(i)].item);
     }
-    if (model.row >= 0 && static_cast<std::size_t>(model.row) < storage_rows.size() && storage_help.empty())
-        help = storage_rows[static_cast<std::size_t>(model.row)].item.title + ": " +
-               storage_rows[static_cast<std::size_t>(model.row)].item.detail;
+    std::string help = storage_help;
+    if (help.empty() && model.row >= 0 && static_cast<std::size_t>(model.row) < helps.size())
+        help = helps[static_cast<std::size_t>(model.row)];
     return present_value_list(visible, help);
 }
 
@@ -6757,6 +6771,19 @@ bool storage_action(Action action, StatusWorker* worker) {
         storage_help = "Cancelled";
         return true;
     }
+    if (action == Action::Back && storage_folders_open) {
+        storage_folders_open = false;
+        storage_help.clear();
+        model.row = storage_folders_row;
+        return true;
+    }
+    if (action == Action::Up || action == Action::Down) {
+        // A question or a result belongs to the row that produced it.
+        if (storage_action_state == nullptr)
+            storage_help.clear();
+        storage_ask_root.clear();
+        return false;
+    }
     if (model.row < 0 || static_cast<std::size_t>(model.row) >= storage_rows.size())
         return action == Action::Confirm || action == Action::Left || action == Action::Right;
     const StorageRow& row = storage_rows[static_cast<std::size_t>(model.row)];
@@ -6766,6 +6793,11 @@ bool storage_action(Action action, StatusWorker* worker) {
             refresh_portmaster_location();
         if (storage_pm_roots.empty() || storage_pm_current.empty()) {
             storage_help = "PortMaster location is unavailable";
+            return true;
+        }
+        // Left and Right already saved. Confirm must not move to the next card.
+        if (action == Action::Confirm) {
+            storage_help = "PortMaster location: " + library_label(storage_pm_current) + ". Left and Right change it.";
             return true;
         }
         const std::string now = storage_pm_current;
@@ -6790,6 +6822,13 @@ bool storage_action(Action action, StatusWorker* worker) {
         storage_help = "PortMaster location saved";
         storage_ask_root.clear();
         storage_pm_ready = false;
+        return true;
+    }
+    if (row.kind == StorageKind::Folders && action == Action::Confirm) {
+        storage_folders_open = true;
+        storage_folders_row = model.row;
+        storage_help.clear();
+        model.row = 0;
         return true;
     }
     if (row.kind == StorageKind::Populate && action == Action::Confirm) {
@@ -6893,6 +6932,51 @@ std::string about_rml() {
 
 // Host interaction driver. The product recipe does not define ZLYME_UI_HOST_TEST.
 #ifdef ZLYME_UI_HOST_TEST
+// The label of the painted selection. Fixtures name a row instead of counting
+// keys, and the keys they send stay ordinary navigation.
+std::string selected_label() {
+    const char* id = model.screen == Screen::Settings ? "settings-body" :
+                     model.screen == Screen::SettingsPage ? "settings-page-body" :
+                     model.screen == Screen::Appearance ? "appearance-body" :
+                     model.screen == Screen::About ? "about-body" :
+                     model.screen == Screen::Storage ? "storage-body" :
+                     model.screen == Screen::Controllers ? "controllers-body" :
+                     model.screen == Screen::ControllerValues ? "controller-values-body" : nullptr;
+    Rml::Element* body = id && host_document ? host_document->GetElementById(id) : nullptr;
+    for (int i = 0; body != nullptr && i < body->GetNumChildren(); ++i) {
+        Rml::Element* row = body->GetChild(i);
+        if (!row->IsClassSet("selected"))
+            continue;
+        Rml::Element* label = row->IsClassSet("value-row") ? row->GetChild(0) : row;
+        return label != nullptr ? label->GetInnerRML() : std::string();
+    }
+    return {};
+}
+
+// Every row of the settled Settings page, with its choices and child rows.
+bool dump_settings(const std::string& path) {
+    const SettingsResult* state = settings_panel.settled();
+    std::ofstream out(path);
+    if (state == nullptr || !out)
+        return false;
+    const char* forms[] = {"status", "submenu", "command", "value", "nav", "text", "note"};
+    const auto line = [&](const SettingsRow& row, const char* indent) {
+        out << indent << row.title << '\t' << forms[static_cast<std::size_t>(row.form)] << '\t';
+        if (row.form == SettingsForm::Value) {
+            for (std::size_t i = 0; i < row.choices.size(); ++i)
+                out << (i ? "|" : "") << (static_cast<int>(i) == row.choice ? "*" : "") << row.choices[i];
+        } else
+            out << row.detail;
+        out << '\n';
+    };
+    for (const SettingsRow& row : state->rows) {
+        line(row, "");
+        for (const SettingsRow& child : row.options)
+            line(child, "  ");
+    }
+    return out.good();
+}
+
 bool script_matches(const std::string& cond) {
     if (cond.compare(0, 8, "serial>=") == 0)
         return library_serial >= static_cast<std::uint64_t>(std::strtoull(cond.c_str() + 8, nullptr, 10));
@@ -6927,10 +7011,17 @@ bool script_matches(const std::string& cond) {
             return false;
         for (const auto& row : state->rows) {
             if (row.title.find(value) != std::string::npos ||
-                row.detail.find(value) != std::string::npos)
+                row.detail.find(value) != std::string::npos ||
+                row.help.find(value) != std::string::npos)
                 return true;
         }
         return false;
+    }
+    if (key == "at")
+        return selected_label() == value;
+    if (key == "settings-message") {
+        const auto* state = settings_panel.settled();
+        return state && state->message.find(value) != std::string::npos;
     }
     if (key == "settings-result") {
         const auto* state = settings_panel.settled();
@@ -7505,6 +7596,28 @@ bool drive_script() {
             pending.clear();
             return true;
         }
+        if (pending.compare(0, 5, "goto ") == 0) {
+            // Down keys only, so a sequence of these also checks the order.
+            if (dirty || selected_label() == pending.substr(5)) {
+                if (dirty)
+                    return true;
+                pending.clear();
+                continue;
+            }
+            spins += 1;
+            if (spins > 200) {
+                std::cerr << "zlyme-ui: script did not reach: " << pending.substr(5) << " from "
+                          << selected_label() << " observed " << script_trace() << '\n';
+                return false;
+            }
+            return push_named("key", "down");
+        }
+        if (pending.compare(0, 5, "dump ") == 0) {
+            if (!dump_settings(pending.substr(5)))
+                return false;
+            pending.clear();
+            continue;
+        }
         if (pending.compare(0, 13, "check-absent ") == 0) {
             const std::string file = pending.substr(13);
             std::string meta;
@@ -7874,6 +7987,9 @@ int shell_main(int argc, char** argv) {
                 std::cerr << "zlyme-ui: Atkinson Hyperlegible was not loaded\n";
             // Atkinson does not cover every Shapes prompt.
             dejavu_family = Rml::LoadFontFace(theme_dir() + "/DejaVuSans.ttf", true);
+            // RmlUi does not synthesize a weight. Font style needs the bold face.
+            if (!Rml::LoadFontFace(theme_dir() + "/DejaVuSans-Bold.ttf"))
+                std::cerr << "zlyme-ui: DejaVu Sans Bold was not loaded\n";
         }
     }
     Rml::Context* context = nullptr;
@@ -7987,9 +8103,6 @@ int shell_main(int argc, char** argv) {
     }
     if (status == 0 && !usb) {
         while (!model.quit) {
-            // RmlUi does not synthesize a weight. Font style needs the bold face.
-            if (!Rml::LoadFontFace(theme_dir() + "/DejaVuSans-Bold.ttf"))
-                std::cerr << "zlyme-ui: DejaVu Sans Bold was not loaded\n";
             frame_painted = false;
             take_library();
             take_playlist();
@@ -8211,6 +8324,12 @@ int shell_main(int argc, char** argv) {
             }
             if (model.screen != Screen::Storage)
                 storage_pm_ready = false;
+            if (!in_settings_session() || model.screen == Screen::SettingsPage) {
+                storage_folders_open = false;
+                storage_ask_root.clear();
+                if (storage_action_state == nullptr)
+                    storage_help.clear();
+            }
             const bool keep_settings =
                 model.screen == Screen::SettingsPage || model.screen == Screen::Controllers ||
                 model.screen == Screen::Storage || model.screen == Screen::ControllerValues ||
@@ -8423,6 +8542,8 @@ int shell_main(int argc, char** argv) {
             if (!presented) {
                 presented = true;
                 accept_pad.store(true);
+                if (!demo)
+                    haptic_thread = std::thread(haptic_pulse);
             }
 #ifdef ZLYME_UI_HOST_TEST
             if (!drive_script()) {

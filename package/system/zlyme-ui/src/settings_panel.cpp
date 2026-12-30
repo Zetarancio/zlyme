@@ -18,6 +18,22 @@ SettingsSection category(int index) {
     default: return SettingsSection::Network;
     }
 }
+
+void restore_drafts(SettingsResult* view, std::vector<int>* drafts) {
+    if (view == nullptr || drafts == nullptr)
+        return;
+    for (std::size_t i = 0; i < view->rows.size(); ++i) {
+        auto& row = view->rows[i];
+        if (row.form != SettingsForm::Value)
+            continue;
+        if (row.choice >= 0 && static_cast<std::size_t>(row.choice) < row.choice_ids.size())
+            row.action.value = row.choice_ids[static_cast<std::size_t>(row.choice)];
+    }
+    drafts->assign(view->rows.size(), -1);
+}
+
+constexpr int kVisibleRows = 6;
+constexpr int kVisibleNotes = 12;
 } // namespace
 
 SettingsPanel::~SettingsPanel() { stop(); }
@@ -45,6 +61,9 @@ void SettingsPanel::leave() {
     jump_ = SettingsActionKind::None;
     drafts_.clear();
     parents_.clear();
+    child_ = false;
+    parent_view_ = {};
+    anchor_.clear();
     ready_ = false;
 }
 
@@ -57,6 +76,10 @@ void SettingsPanel::stop() {
 }
 
 void SettingsPanel::start(SettingsAction action, const std::function<void()>& wake) {
+    if (child_) {
+        anchor_ = child_title_;
+        close_child();
+    }
     auto job = std::make_shared<Job>();
     job->visit = visit_;
     job->writing = action.kind != SettingsActionKind::None && action.kind != SettingsActionKind::WifiScan &&
@@ -89,6 +112,16 @@ bool SettingsPanel::pump(const std::function<void()>& wake) {
             if (confirm_ask_.kind != SettingsActionKind::None &&
                 view_.message.find("Confirm again") == std::string::npos)
                 confirm_ask_ = {};
+            if (!anchor_.empty()) {
+                const auto named = [this](const SettingsRow& row) { return row.title == anchor_; };
+                const auto at = static_cast<std::size_t>(row_);
+                if (at >= view_.rows.size() || !named(view_.rows[at])) {
+                    const auto found = std::find_if(view_.rows.begin(), view_.rows.end(), named);
+                    if (found != view_.rows.end())
+                        row_ = static_cast<int>(found - view_.rows.begin());
+                }
+                anchor_.clear();
+            }
             reveal();
         }
         job_.reset();
@@ -100,7 +133,37 @@ bool SettingsPanel::pump(const std::function<void()>& wake) {
 
 void SettingsPanel::reveal() {
     row_ = std::clamp(row_, 0, std::max(0, static_cast<int>(view_.rows.size()) - 1));
-    window_ = std::clamp(window_, std::max(0, row_ - 4), row_);
+    window_ = std::clamp(window_, std::max(0, row_ - kVisibleRows + 1), row_);
+}
+
+void SettingsPanel::open_child() {
+    auto& owner = view_.rows[static_cast<std::size_t>(row_)];
+    child_title_ = owner.title;
+    SettingsResult child;
+    child.section = view_.section;
+    child.rows = owner.options;
+    restore_drafts(&view_, &drafts_);
+    view_.message.clear();
+    parent_view_ = std::move(view_);
+    parent_row_ = row_;
+    parent_window_ = window_;
+    view_ = std::move(child);
+    drafts_.assign(view_.rows.size(), -1);
+    row_ = window_ = 0;
+    child_ = true;
+}
+
+void SettingsPanel::close_child() {
+    view_ = std::move(parent_view_);
+    parent_view_ = {};
+    drafts_.assign(view_.rows.size(), -1);
+    row_ = parent_row_;
+    window_ = parent_window_;
+    child_ = false;
+}
+
+bool SettingsPanel::reading_notes() const {
+    return child_ && !view_.rows.empty() && view_.rows.front().form == SettingsForm::Note;
 }
 
 SettingsActionKind SettingsPanel::take_jump() {
@@ -119,19 +182,6 @@ bool SettingsPanel::has_draft() const {
     return false;
 }
 
-void restore_drafts(SettingsResult* view, std::vector<int>* drafts) {
-    if (view == nullptr || drafts == nullptr)
-        return;
-    for (std::size_t i = 0; i < view->rows.size(); ++i) {
-        auto& row = view->rows[i];
-        if (row.form != SettingsForm::Value)
-            continue;
-        if (row.choice >= 0 && static_cast<std::size_t>(row.choice) < row.choice_ids.size())
-            row.action.value = row.choice_ids[static_cast<std::size_t>(row.choice)];
-    }
-    drafts->assign(view->rows.size(), -1);
-}
-
 bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
     if (category_ < 0)
         return false;
@@ -148,6 +198,13 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
             pending_.kind == SettingsActionKind::ProxySetPort ||
             pending_.kind == SettingsActionKind::RaSetUser)
             pending_.value = typed;
+        else if (pending_.kind == SettingsActionKind::WifiSetCountry) {
+            pending_.value = typed;
+            for (char& ch : pending_.value) {
+                if (ch >= 'a' && ch <= 'z')
+                    ch = static_cast<char>(ch - 'a' + 'A');
+            }
+        }
         else
             pending_.secret = typed;
         typed.assign(typed.size(), '\0');
@@ -167,6 +224,10 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
         view_.message = "Cancelled";
         return true;
     }
+    if (action == Action::Back && child_) {
+        close_child();
+        return true;
+    }
     if (action == Action::Back && !parents_.empty()) {
         if (job_ && !job_->writing)
             cancel_.store(true);
@@ -183,6 +244,13 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
         return false;
     if (!ready_ || view_.rows.empty())
         return true;
+    if (reading_notes()) {
+        const int last = std::max(0, static_cast<int>(view_.rows.size()) - kVisibleNotes);
+        const int step = action == Action::Up ? -1 : action == Action::Down ? 1 :
+                         action == Action::Left ? -kVisibleNotes : action == Action::Right ? kVisibleNotes : 0;
+        window_ = std::clamp(window_ + step, 0, last);
+        return true;
+    }
     if (action == Action::Left || action == Action::Right) {
         if (row_ < 0 || static_cast<std::size_t>(row_) >= view_.rows.size())
             return true;
@@ -208,10 +276,15 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
     }
     if (action == Action::Up || action == Action::Down) {
         row_ += action == Action::Up ? -1 : 1;
+        // A question or a result belongs to its row. The next row has its own help.
+        view_.message.clear();
         confirm_ask_ = {};
-        if (section_ == SettingsSection::Update)
-            view_.message.clear();
         reveal();
+        return true;
+    }
+    if (!view_.rows[static_cast<std::size_t>(row_)].options.empty()) {
+        confirm_ask_ = {};
+        open_child();
         return true;
     }
     auto selected = view_.rows[static_cast<std::size_t>(row_)].action;
@@ -253,7 +326,10 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
         ready_ = false;
     } else if (selected.kind == SettingsActionKind::WifiConnectSecret) {
         pending_ = selected;
-        keyboard_.open("Wi-Fi passphrase", {}, true, false);
+        keyboard_.open("Wi-Fi passcode", {}, true, false);
+    } else if (selected.kind == SettingsActionKind::WifiSetCountry) {
+        pending_ = selected;
+        keyboard_.open("Country code", {}, false, false);
     } else if (selected.kind == SettingsActionKind::SshSet) {
         pending_ = selected;
         keyboard_.open("SSH password", {}, true, false);
@@ -287,6 +363,10 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
             selected.confirmed = true;
             confirm_ask_ = {};
             start(selected, wake);
+        } else if (child_) {
+            // The contextual page stays open while it asks.
+            confirm_ask_ = selected;
+            view_.message = "Forget " + child_title_ + "? Confirm again to apply.";
         } else {
             confirm_ask_ = selected;
             if (selected.kind != SettingsActionKind::WifiForget)
@@ -301,20 +381,19 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
 }
 
 std::string SettingsPanel::title() const {
+    if (child_)
+        return child_title_;
     switch (section_) {
     case SettingsSection::Network: return "Network";
-    case SettingsSection::WifiNetworks: return "Wi-Fi networks";
-    case SettingsSection::WifiCountry: return "Wi-Fi country";
+    case SettingsSection::WifiNetworks: return "Wi-Fi";
     case SettingsSection::Bluetooth: return "Bluetooth";
     case SettingsSection::Proxy: return "Proxy";
-    case SettingsSection::SshAuth: return "SSH password";
-    case SettingsSection::SambaAuth: return "Samba password";
     case SettingsSection::Syncthing: return "Syncthing";
     case SettingsSection::Audio: return "Audio";
     case SettingsSection::System: return "System";
     case SettingsSection::Display: return "Display";
     case SettingsSection::Advanced: return "Advanced";
-    case SettingsSection::Timezone: return "Timezone";
+    case SettingsSection::Timezone: return "Time zone";
     case SettingsSection::Update: return "Update";
     case SettingsSection::Games: return "Games";
     case SettingsSection::RetroAchievements: return "RetroAchievements";
@@ -342,8 +421,7 @@ const char* action_id(SettingsActionKind kind) {
     case SettingsActionKind::BluetoothDisconnect: return "bluetooth-disconnect";
     case SettingsActionKind::AudioSetSink: return "audio-sink";
     case SettingsActionKind::SystemSetTimezone: return "timezone";
-    case SettingsActionKind::ProxyEnable: return "proxy-enable";
-    case SettingsActionKind::ProxyDisable: return "proxy-disable";
+    case SettingsActionKind::ProxySetEnabled: return "proxy-enabled";
     case SettingsActionKind::ProxyProtocol: return "proxy-protocol";
     case SettingsActionKind::ProxySetHost: return "proxy-host";
     case SettingsActionKind::ProxySetPort: return "proxy-port";
@@ -398,7 +476,19 @@ std::string SettingsPanel::markup() const {
     }
     std::vector<PresentItem> rows;
     std::string help;
-    for (int i = window_; i < static_cast<int>(view_.rows.size()) && i < window_ + 6; ++i) {
+    if (reading_notes()) {
+        const int total = static_cast<int>(view_.rows.size());
+        const int last = std::min(total, window_ + kVisibleNotes);
+        for (int i = window_; i < last; ++i) {
+            PresentItem item;
+            item.title = view_.rows[static_cast<std::size_t>(i)].title;
+            item.role = PresentRole::Notice;
+            rows.push_back(std::move(item));
+        }
+        return present_value_list(rows, "Lines " + std::to_string(window_ + 1) + "–" + std::to_string(last) + " of " +
+                                            std::to_string(total) + ". Up and Down scroll. Left and Right turn pages.");
+    }
+    for (int i = window_; i < static_cast<int>(view_.rows.size()) && i < window_ + kVisibleRows; ++i) {
         const auto& row = view_.rows[static_cast<std::size_t>(i)];
         PresentItem item;
         item.title = row.title;
@@ -419,28 +509,19 @@ std::string SettingsPanel::markup() const {
             item.detail = row.detail;
             item.role = PresentRole::Status;
         } else if (row.form == SettingsForm::Command) {
-            switch (row.action.kind) {
-            case SettingsActionKind::RaSetUser:
-            case SettingsActionKind::RaSetPassword:
-            case SettingsActionKind::WifiConnect:
-            case SettingsActionKind::WifiConnectSecret:
-            case SettingsActionKind::BluetoothConnect:
-            case SettingsActionKind::BluetoothDisconnect:
-                item.detail = row.detail;
-                item.role = PresentRole::Status;
-                break;
-            default:
-                item.detail = row.detail;
-                item.role = PresentRole::Nav;
-                break;
-            }
+            item.role = PresentRole::Nav;
         } else {
             item.detail = row.detail;
             item.role = PresentRole::Status;
-            item.unavailable = row.action.kind == SettingsActionKind::None;
+            // Read-only facts stay readable. Only a refused row is dimmed.
+            item.unavailable = row.form == SettingsForm::Status && row.detail == "Unavailable";
         }
-        if (i == row_)
-            help = row.detail;
+        if (i == row_) {
+            help = row.help.empty() ? row.detail : row.help;
+            // A network or device name can be longer than its label.
+            if (!row.options.empty() && row.title.size() > 20)
+                help = row.title + ". " + help;
+        }
         rows.push_back(std::move(item));
     }
     if (has_draft())

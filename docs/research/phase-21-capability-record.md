@@ -471,3 +471,66 @@ Board-conditional options, retired MinArch paths and approved removals are not a
 ### December 30 Settings hierarchy correction (provisional)
 
 The maintainer identified a presentation and information-architecture regression independently of ordinary action availability. Compare the complete ordered my355 menu tree at NextUI `f0aef33555d64f9ddd3be0e00c1f64a55978d219`, including `zlymemenu.cpp`, `zlymejoystick.cpp`, `zlymeupdate.cpp`, `wifimenu.cpp` and `btmenu.cpp`. Provisional source on the hierarchy branch restores System → Display and the System/Advanced group order, Games → RetroAchievements first, original cleanup order, account action order and About order; the Settings primary label uses 30 px, secondary value 22 px. Restore backup stays unavailable. Display and Games own their own reset scopes. Screen and suspend timeout choices restore the original 5–600 s values, preserving the native Never choice and valid older saved values; Status LED restores Auto, Green, Red, Off order. Network Options, Appearance and other specialist menu order, option domains, visual clipping and all actual interactions still require verification. The existing dated capability rows retain their historical scope. No new hardware evidence, accepted review or build is claimed.
+
+### December 30 ordered Settings comparison
+
+Original: `workspace/all/settings/` at NextUI `f0aef33555d64f9ddd3be0e00c1f64a55978d219`, my355 rows only. FN switch and Assignments belong to other devices. Rows are in original order. Native: source after `df24166aacfda2c641127b57b008b79863cb824f`. "Same" means the same position, choices and purpose. Host results only.
+
+| Original page | Original rows, in order | Native result |
+| --- | --- | --- |
+| Settings | Network, Game, Appearance, System, Update, About | Same. "Game" is "Games". |
+| Network | WiFi | Opens Wi-Fi. The switch is in Quick Menu. |
+| Network | Bluetooth | Opens Bluetooth. The switch is in Quick Menu. |
+| Network | Proxy | Same. |
+| Network | SSH (Off, On) | Quick Menu only. |
+| Network | SSH Password | Same. An empty entry is refused; Clear SSH password clears it. |
+| Network | Clear SSH password | Same. |
+| Network | Samba (Off, On) | Quick Menu only. |
+| Network | Samba Password | Same. An empty entry changes nothing. |
+| Network | Syncthing (Off, On) | The switch is in Quick Menu. The row opens the account details. |
+| Network → WiFi | WiFi (Off, On) | Quick Menu only. The row shows the link. |
+| Network → WiFi | Country, two letters, default World (00) | Same. Typed, then checked by `zlyme-wifi country`. |
+| Network → WiFi | WiFi diagnostics (Off, On) | Same. |
+| Network → WiFi | One row per network | Same, after a native Scan networks row. Saved networks come first. Duplicate SSIDs show the saved ID. |
+| Network → WiFi → network | Connected: Disconnect, Forget. Known: Connect, Forget. Open: Connect. Secured: Enter WiFi passcode | Same. Forget asks first. |
+| Network → Bluetooth | Bluetooth (Off, On) | Quick Menu only. The row shows the link. Audio route is a native row. |
+| Network → Bluetooth | Bluetooth diagnostics (Off, On) | Proposed retirement. It only changed NextUI's own log level. |
+| Network → Bluetooth | Maximum sampling rate (44100 Hz, 48000 Hz) | Proposed retirement. Only MinArch read it, and MinArch is not built. |
+| Network → Bluetooth | Discovered devices, then paired devices | Same, after a native Scan devices row. |
+| Network → Bluetooth → device | New: Pair. Connected: Disconnect, Forget. Paired: Connect, Forget | Same. Forget asks first. |
+| Network → Proxy | Proxy, Protocol (HTTP, SOCKS5), Host, Port, Test proxy | Same. |
+| Game | RetroAchievements, Clean junk, Orphan saves / states, Orphan boxart, Orphan game preferences, Clear Recents, Reset RetroArch core options, Reset RetroArch configuration, Reset standalone settings, Reset PortMaster, Orphan per-ROM RetroArch configs | Same. Native empty-system, game-notification and Reset Games defaults rows follow. |
+| Game → RetroAchievements | Enable Achievements, Username, Password, Authenticate, Status, Show Notifications, Show Challenge Indicators | Same. |
+| Game → RetroAchievements | Notification Duration (1–5 s) | Status row. RetroArch owns unlock timing. |
+| Game → RetroAchievements | Progress Duration (Off, 1–5 s) | Off or On. RetroArch reads only on or off. |
+| Game → RetroAchievements | Sync Offline Unlocks, Reset to defaults | Same, after a native Offline ledger row. Sync sends inherited unlocks; it does not create new ones. |
+| Appearance | Font, Font style (Normal, Bold), Color palette | Same, after a native Theme row. |
+| Appearance | Seven colors | Same order, next to the palette. Shown only with the Custom palette. |
+| Appearance | Battery percentage, menu animations, transitions, art radius, art width, folder names at root, Default view, Show game art | Approved removals, with text size. |
+| Appearance | Show Recents | Same. |
+| Appearance | Show Tools | Retired. The rail always shows Tools. |
+| Appearance | Use folder background for ROMs, Input prompt style, Reset to defaults | Same. Reset asks for a second Confirm. |
+| System | Display, Joysticks, Storage, Advanced | Same. |
+| System | Volume | Quick Menu only. Native Audio, the output choice, takes this place. |
+| System | Status LED (Auto, Green, Red, Off) | Same. |
+| System | Suspend timeout (5 s to 10 m) | Same choices, plus native Never, which is the default. |
+| System | Show clock, Show 24h time format | Same. |
+| System | Time zone, Left and Right over representative zones | Opens the full zone list. |
+| System | Haptic feedback | Same row. Pulses at start, restart and power off. No pulse at sleep or wake. |
+| System | Backup now, Restore backup, Reset to defaults | Same order, after a native Keep awake on USB row. Restore is a safety gate. |
+| System → Display | Brightness | Quick Menu only. |
+| System → Display | Panel refresh (60 Hz, 50 Hz (PAL), 40 Hz), Screen timeout (Never, 5 s to 10 m), Display resolution, Reset to defaults | Same. |
+| System → Joysticks | Test Sticks, Calibrate Left, Calibrate Right, Tune Left Deadzone, Tune Right Deadzone, Values, Rumble Strength, Test Rumble | Same. Calibration does not save (safety gate). Native Reclaim and an unavailable Release follow. |
+| System → Storage | Eject library card, when a second library is mounted | Same place and condition. Safety gate. |
+| System → Storage | PortMaster location | Same. Cards use the names SD card 1, SD card 2 and USB. |
+| System → Storage | Create game folders → library | Same. Asks first. |
+| System → Storage | Format removable storage → device → exFAT, ext4 | Safety gate, so the device page does not open. Native library status rows follow. |
+| System → Advanced | GPU (Panfrost, mali_kbase) | Same. The second choice is labelled libmali. |
+| System → Advanced | CPU undervolt (Off, L1, L2, L3), ZRAM swap, USB OTG (top), HDMI port, Second SD slot, System logs, Recovery | Same. |
+| System → Advanced | Reset Settings, Factory Reset | Safety gate. |
+| System → Advanced → Recovery | Preloader status, Arm MASKROM recovery, Disarm MASKROM recovery, Restore stock preloader | Status is read only. The three writes are a safety gate. |
+| Update | Channel (Releases, Prereleases), Installed, Available, Check for update, Download and queue, Notes | Same. Native queue, restart and SD-card rows follow. Development images do not queue. |
+| Update → Notes | Scrollable text, a line or a page at a time | Same. Left and Right turn pages; the original used L1 and R1. |
+| About | Version, Hardware, OS, Kernel, SSH Account, SSH Password, Samba Account, Samba Password, Syncthing Account, Syncthing Password, IP, BusyBox | Same order. Passwords are shown as set or not set, never as text. |
+
+Open for the maintainer: accept or refuse the two Bluetooth retirements. Neither has a PipeWire or BlueZ setting that the current OS exposes, so a restored row would do nothing. Remaining host-visible limit: with DejaVu Sans and Bold, the selected `Orphan per-ROM RetroArch configs` label ends in an ellipsis. Its help line names the action.

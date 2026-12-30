@@ -59,6 +59,10 @@ case "\${1:-}" in
 show)
 	printf '%s\n' 'gain=40'
 	;;
+pulse)
+	# The frontend start pulse. It is not the action under test.
+	printf '%s\n' 'gain=40'
+	;;
 save|test)
 	: > "\$started"
 	while [ ! -f "\$hold" ]; do
@@ -94,24 +98,15 @@ key down
 key down
 key confirm
 wait screen=settings-page settings=System
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Joysticks
 key confirm
 wait screen=controllers
-key down
-key down
-key down
-key down
-wait screen=controllers row=4
+goto Rumble strength
+wait screen=controllers row=6
 key confirm
 wait job=pending
 key down
-wait screen=controllers row=5
+wait screen=controllers row=7
 wait err=1
 quit
 EOF
@@ -139,14 +134,14 @@ pid=$!
 
 waited=0
 while [ "$waited" -lt 80 ]; do
-	if [ -f "$work/started" ] && [ -f "$work/probe" ] && grep -q 'row=5' "$work/probe"; then
+	if [ -f "$work/started" ] && [ -f "$work/probe" ] && grep -q 'row=7' "$work/probe"; then
 		break
 	fi
 	waited=$((waited + 1))
 	sleep 0.05
 done
 [ -f "$work/started" ] || fail "delayed rumble helper did not start"
-[ -f "$work/probe" ] && grep -q 'row=5' "$work/probe" ||
+[ -f "$work/probe" ] && grep -q 'row=7' "$work/probe" ||
 	fail "navigation did not continue while the helper was blocked"
 [ ! -f "$work/done" ] || fail "helper finished before navigation continued"
 [ ! -f "$work/hold" ] || fail "hold file appeared before the test released it"

@@ -363,7 +363,7 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
             model->row -= 1;
         else if (action == Action::Down && model->row + 1 < model->list_count)
             model->row += 1;
-        else if (action == Action::Confirm && model->row == 8) {
+        else if (action == Action::Confirm && model->row == static_cast<int>(ControllerRow::Values)) {
             model->screen = Screen::ControllerValues;
             model->row = 0;
             model->list_count = 0;
@@ -390,7 +390,7 @@ void apply_action(Model* model, Action action, ReadStatus read, void* ctx) {
         }
         if (action == Action::Back) {
             if (model->screen == Screen::ControllerValues || model->screen == Screen::ControllerTool) {
-                const int row = model->screen == Screen::ControllerValues ? 8 : model->row;
+                const int row = model->screen == Screen::ControllerValues ? static_cast<int>(ControllerRow::Values) : model->row;
                 model->screen = Screen::Controllers;
                 model->row = row;
                 model->list_count = kControllerCount;

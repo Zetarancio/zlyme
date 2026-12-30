@@ -653,10 +653,11 @@ wait screen=settings row=0
 key confirm
 wait settings=Network
 key confirm
-wait settings=Wi-Fi networks
-key down
-key down
-key down
+wait settings=Wi-Fi
+wait settings-result=read
+goto Home
+key confirm
+wait at=Connect
 key confirm
 wait settings-result=verified
 key back
@@ -668,12 +669,7 @@ key down
 key down
 key confirm
 wait settings=System
-key down
-key down
-key down
-key down
-key down
-key down
+goto Audio
 key confirm
 wait settings=Audio
 key down
@@ -1000,17 +996,14 @@ wait screen=settings row=0
 key confirm
 wait settings=Network
 key confirm
-wait settings=Wi-Fi networks
+wait settings=Wi-Fi
 wait settings-result=read
-key down
-key down
+goto Scan networks
 key confirm
 wait settings-result=verified
-key down
-key down
-key down
-key down
-key down
+goto Local
+key confirm
+wait at=Enter Wi-Fi passcode
 key confirm
 wait picker=keyboard
 key confirm
@@ -1039,10 +1032,13 @@ wait settings=Network
 key down
 key confirm
 wait settings=Bluetooth
-key down
-key down
+wait settings-result=read
+goto Scan devices
 key confirm
 wait settings-result=verified
+goto Headset
+key confirm
+wait at=Pair
 quit
 EOF
 	run_script features-join "$f/SD1" "$f/libs" "$f/gen" "$f/vol" "$f/join" key
@@ -4453,14 +4449,7 @@ key down
 key down
 key confirm
 wait screen=settings-page settings=System
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Storage
 key confirm
 wait screen=storage ready=1 storage=$work/store-card:ok:uuid-store
 shot $visual_dir/storage-present.png
@@ -4490,14 +4479,7 @@ key down
 key down
 key confirm
 wait screen=settings-page settings=System
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Storage
 key confirm
 wait screen=storage ready=1 storage=$work/store-card:ok:uuid-store|$work/store-gone:missing:uuid-gone
 shot $visual_dir/storage-missing.png
@@ -4522,14 +4504,7 @@ key down
 key down
 key confirm
 wait screen=settings-page settings=System
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Storage
 key confirm
 wait screen=storage ready=1 storage=$work/store-card:ok:ambiguous|$work/store-other:ok:ambiguous
 shot $visual_dir/storage-ambiguous.png
@@ -4554,14 +4529,7 @@ key down
 key down
 key confirm
 wait screen=settings-page settings=System
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Storage
 key confirm
 wait screen=storage ready=1 storage=$work/store-card:ok:uuid-store
 shell printf '%s\n' "\$CARD" "$work/store-other" > "\$LIBS" && printf '%s\t%s\n%s\t%s\n' "\$CARD" uuid-store "$work/store-other" uuid-other > "\$VOL" && printf '%s\n' 2 > "\$GEN"
@@ -4586,14 +4554,7 @@ key down
 key down
 key confirm
 wait screen=settings-page settings=System
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Storage
 key confirm
 wait screen=storage ready=1 storage=-
 shot $visual_dir/storage-catalog.png
@@ -4624,24 +4585,11 @@ key down
 key down
 key confirm
 wait screen=settings-page settings=System
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Joysticks
 key confirm
 wait screen=controllers
 shot $visual_dir/controllers-list.png
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Values
 key confirm
 wait screen=values controllers=on:virtual:composite0:cal cal=left-valid
 shot $visual_dir/controllers-present.png
@@ -4674,23 +4622,10 @@ key down
 key down
 key confirm
 wait screen=settings-page settings=System
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Joysticks
 key confirm
 wait screen=controllers
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Values
 key confirm
 wait screen=values controllers=unavailable:cal
 shot $visual_dir/controllers-unavailable.png
@@ -4718,23 +4653,10 @@ key down
 key down
 key confirm
 wait screen=settings-page settings=System
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Joysticks
 key confirm
 wait screen=controllers
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Values
 key confirm
 wait screen=values controllers=off:released:-:cal
 shot $visual_dir/controllers-released.png
@@ -4763,23 +4685,10 @@ key down
 key down
 key confirm
 wait screen=settings-page settings=System
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Joysticks
 key confirm
 wait screen=controllers
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Values
 key confirm
 wait screen=values controllers=unreadable:cal
 shot $visual_dir/controllers-multiline.png
@@ -4807,23 +4716,10 @@ key down
 key down
 key confirm
 wait screen=settings-page settings=System
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Joysticks
 key confirm
 wait screen=controllers
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Values
 key confirm
 wait screen=values controllers=unreadable:cal
 shot $visual_dir/controllers-malformed.png
@@ -4851,23 +4747,10 @@ key down
 key down
 key confirm
 wait screen=settings-page settings=System
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Joysticks
 key confirm
 wait screen=controllers
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Values
 key confirm
 wait screen=values controllers=unreadable:cal
 shot $visual_dir/controllers-failed.png
@@ -4895,23 +4778,10 @@ key down
 key down
 key confirm
 wait screen=settings-page settings=System
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Joysticks
 key confirm
 wait screen=controllers
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Values
 key confirm
 wait screen=values controllers=unreadable:cal
 key back
@@ -5003,23 +4873,10 @@ key down
 key down
 key confirm
 wait screen=settings-page settings=System
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Joysticks
 key confirm
 wait screen=controllers
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Values
 key confirm
 wait screen=values controllers=on:virtual:composite0:cal cal=left-invalid
 shot $visual_dir/controllers-badcal.png
@@ -5078,23 +4935,10 @@ key down
 key down
 key confirm
 wait screen=settings-page settings=System
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Joysticks
 key confirm
 wait screen=controllers
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Values
 key confirm
 wait screen=values controllers=on:virtual:composite0:cal cal=left-invalid
 key back
@@ -5161,23 +5005,10 @@ key down
 key down
 key confirm
 wait screen=settings-page settings=System
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Joysticks
 key confirm
 wait screen=controllers
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Values
 key confirm
 wait screen=values controllers=on:virtual:composite0:cal cal=left-invalid
 shot $visual_dir/controllers-crlf.png
@@ -5370,23 +5201,10 @@ key down
 key down
 key confirm
 wait screen=settings-page settings=System
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Joysticks
 key confirm
 wait screen=controllers
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Values
 key confirm
 wait screen=values
 key back
@@ -5714,23 +5532,15 @@ key left
 key down
 key down
 key right
-key down
-key down
-key down
-wait screen=settings row=3
+goto System
 key confirm
 wait settings=System
+goto Advanced
+key confirm
+wait settings=Advanced
+wait settings-result=read
+goto HDMI port
 shot $visual_dir/settings-hdmi-saved.png
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
 key right
 wait settings-draft=1
 shot $visual_dir/settings-hdmi-draft.png
@@ -5746,6 +5556,8 @@ key back
 wait settings-draft=0
 shot $visual_dir/settings-hdmi-cancelled.png
 key back
+wait settings=System
+key back
 wait screen=settings row=3
 key down
 key confirm
@@ -5759,52 +5571,30 @@ key up
 key confirm
 wait settings=Network
 key confirm
-wait settings=Wi-Fi networks
-key down
-key confirm
-wait settings=Wi-Fi country
+wait settings=Wi-Fi
+goto Country
 shot $visual_dir/settings-country-fr.png
 key confirm
-wait settings-draft=0
-key right
-key right
-wait settings-draft=1
-key confirm
-wait settings-result=verified
+shot $visual_dir/settings-country-keyboard.png
 key back
-wait settings=Wi-Fi networks
 key back
 wait settings=Network
 key back
 wait screen=settings row=0
-key down
-key down
-key down
+goto System
 key confirm
 wait settings=System
-key back
-wait screen=settings row=3
 shell touch "$work/zlyme-ctl.fail-hdmi"
+goto Advanced
 key confirm
-wait settings=System
+wait settings=Advanced
+wait settings-result=read
 shot $visual_dir/settings-hdmi-unavailable.png
 key back
-wait screen=settings row=3
-shell rm -f "$work/zlyme-ctl.fail-hdmi"
-key confirm
 wait settings=System
+shell rm -f "$work/zlyme-ctl.fail-hdmi"
 shell touch "$work/zlyme-ctl.fail-apply-led"
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Status LED
 key right
 key confirm
 wait settings-result=partial
@@ -5816,8 +5606,8 @@ run_script settings-draft "$work/set-card" "$work/set-libs" "$work/set-gen" "$wo
 grep -qx on "$work/zlyme-ctl.hdmi" || fail "HDMI draft was not committed"
 [ "$(grep -c '^apply-overlays$' "$work/zlyme-ctl.overlays")" -eq 2 ] || fail "HDMI save and unchanged retry did not prepare overlays"
 grep -q '^capture ' "$work/zlyme-bootcfg.calls" || fail "Settings entry did not capture boot state"
-[ ! -f "$work/zlyme-wifi.writes" ] || [ "$(wc -l < "$work/zlyme-wifi.writes")" -eq 1 ] || fail "country Confirm wrote more than the changed code"
-grep -qx US "$work/zlyme-wifi.code" || fail "saved FR country was not preserved until a listed code was chosen"
+[ ! -f "$work/zlyme-wifi.writes" ] || fail "opening and leaving the country keyboard wrote a code"
+grep -qx FR "$work/zlyme-wifi.code" || fail "the saved FR country was not preserved"
 [ -s "$visual_dir/settings-hdmi-saved.png" ] || fail "HDMI saved screenshot missing"
 [ -s "$visual_dir/settings-hdmi-draft.png" ] || fail "HDMI draft screenshot missing"
 [ -s "$visual_dir/settings-country-fr.png" ] || fail "saved FR country screenshot missing"
@@ -5882,26 +5672,15 @@ key down
 key confirm
 wait screen=settings-page settings=System
 shot $visual_dir/settings-system.png
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Backup now
 key confirm
 wait settings-result=verified
 shot $visual_dir/settings-backup.png
-key down
+key back
+wait screen=settings row=3
+key confirm
+wait settings=System
+goto Advanced
 key confirm
 wait settings=Advanced
 wait settings-result=read
@@ -5945,23 +5724,7 @@ key down
 key down
 key confirm
 wait settings=System
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Advanced
 key confirm
 wait settings=Advanced
 wait settings-result=read
@@ -5998,19 +5761,16 @@ key down
 key down
 key confirm
 wait settings=System
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Advanced
+key confirm
+wait settings=Advanced
+wait settings-result=read
+goto HDMI port
 key right
 key confirm
 wait settings-result=failed
+key back
+wait settings=System
 key back
 wait screen=settings row=3
 quit
@@ -6043,23 +5803,7 @@ key down
 key down
 key confirm
 wait settings=System
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Advanced
 key confirm
 wait settings=Advanced
 wait settings-result=read
@@ -6101,23 +5845,7 @@ key down
 key down
 key confirm
 wait settings=System
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Advanced
 key confirm
 wait settings=Advanced
 wait settings-result=read
@@ -6158,23 +5886,7 @@ key down
 key down
 key confirm
 wait settings=System
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Advanced
 key confirm
 wait settings=Advanced
 wait settings-result=read
@@ -6197,23 +5909,7 @@ key right
 wait screen=settings focus=content
 key confirm
 wait settings=System
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Advanced
 key confirm
 wait settings=Advanced
 wait settings-result=read
@@ -6241,31 +5937,11 @@ key down
 key down
 key confirm
 wait settings=System
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Advanced
 key confirm
 wait settings=Advanced
 wait settings-result=read
-key down
-key down
-key down
-key down
-key down
+goto System logs
 key right
 key confirm
 shell sh -c 'i=0; while [ ! -f "\$1.apply-logs.started" ] && [ "\$i" -lt 40 ]; do sleep 0.05; i=\$((i+1)); done; test -f "\$1.apply-logs.started" && test ! -f "\$1.apply-logs.done"' sh "$work/zlyme-ctl"
@@ -6298,22 +5974,7 @@ key down
 key down
 key confirm
 wait settings=System
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Backup now
 key confirm
 wait settings-result=failed
 shot $visual_dir/settings-backup-failed.png
@@ -6337,22 +5998,7 @@ key down
 key down
 key confirm
 wait settings=System
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Backup now
 key confirm
 wait settings-result=failed
 quit
@@ -6381,22 +6027,15 @@ key down
 key down
 key confirm
 wait settings=System
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Display
+key confirm
+wait settings=Display
+wait settings-result=read
+goto Display resolution
 key confirm
 wait settings-result=verified
+key back
+wait settings=System
 key back
 wait screen=settings row=3
 quit
@@ -6416,26 +6055,20 @@ key down
 key down
 key confirm
 wait settings=System
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Display
+key confirm
+wait settings=Display
+wait settings-result=read
+goto Panel refresh
 key right
 key confirm
 wait settings-result=verified
-key down
+goto Display resolution
 key right
 key confirm
 wait settings-result=verified
+key back
+wait settings=System
 key back
 wait screen=settings row=3
 quit
@@ -6542,24 +6175,11 @@ key down
 key down
 key confirm
 wait screen=settings-page settings=System
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Joysticks
 key confirm
 wait screen=controllers
 shot $visual_dir/controllers-graphics-list.png
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Values
 key confirm
 wait screen=values
 shot $visual_dir/controllers-graphics-values.png
@@ -6578,9 +6198,7 @@ key up
 key up
 key up
 key up
-key up
-key up
-key up
+wait at=Test sticks
 key confirm
 wait screen=controller-tool sticks=live
 shot $visual_dir/controllers-sticks.png
@@ -6600,8 +6218,7 @@ shot $visual_dir/controllers-calibrate-center.png
 key confirm
 key back
 wait screen=controllers
-key down
-key down
+goto Tune left deadzone
 key confirm
 wait screen=controller-tool sticks=live
 shot $visual_dir/controllers-deadzone.png
@@ -6613,6 +6230,7 @@ shell printf '%s\n' 'not-a-stick-sample' > "$work/stick-out"
 key up
 key up
 key up
+wait at=Test sticks
 key confirm
 wait screen=controller-tool sticks=malformed
 shot $visual_dir/controllers-sticks-malformed.png
@@ -6864,24 +6482,13 @@ wait screen=settings focus=content
 key down
 key confirm
 wait settings=Games
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Clear Recents
 wait settings=Games
 key confirm
 wait settings-result=read
 key confirm
 wait settings-result=verified
-key down
-key down
-key down
-key down
+goto Reset PortMaster
 key confirm
 wait settings-result=read
 key confirm
@@ -6927,31 +6534,25 @@ key down
 key down
 key right
 wait screen=settings focus=content
-key down
-key down
-key down
+goto System
 key confirm
 wait settings=System
-key down
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+goto Storage
 key confirm
 wait screen=storage ready=1 storage=$work/parity-card:ok:uuid-parity
-key down
+goto PortMaster location
+key right
+key confirm
+wait screen=storage storejob=idle
+goto Create game folders
 key confirm
 wait screen=storage
-key down
 key confirm
-wait screen=storage
 key confirm
 wait storejob=pending
 wait storejob=idle
-wait screen=storage
+key back
+wait screen=storage at=Create game folders
 key back
 wait screen=settings-page settings=System
 quit

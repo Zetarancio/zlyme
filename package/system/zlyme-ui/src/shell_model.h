@@ -36,7 +36,13 @@ enum class Screen {
 
 constexpr int kHomeCount = 4;
 constexpr int kSettingsCount = 6;
-constexpr int kControllerCount = 9;
+
+// The original Joysticks order, then the native ownership rows.
+enum class ControllerRow {
+    TestSticks, CalibrateLeft, CalibrateRight, TuneLeft, TuneRight, Values,
+    RumbleStrength, TestRumble, Reclaim, Release, Count
+};
+constexpr int kControllerCount = static_cast<int>(ControllerRow::Count);
 
 enum class Action { Up, Down, Left, Right, Confirm, Back, Menu, Search, Aux, Quit, Tick };
 

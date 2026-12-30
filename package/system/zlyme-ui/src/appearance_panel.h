@@ -7,8 +7,17 @@
 #include <atomic>
 #include <functional>
 #include <thread>
+#include <vector>
 
 namespace zlyme {
+
+// The original Appearance order. A draft is keyed by the action, not by its
+// position, because the seven color rows exist only for a Custom palette.
+enum class AppearanceRow {
+    Theme, Font, FontStyle, Palette,
+    MainColor, PrimaryAccent, SecondaryAccent, ListText, ListTextSelected, HintInfo, Background,
+    ShowRecents, FolderBackgrounds, PromptStyle, Reset
+};
 
 class AppearancePanel {
 public:
@@ -38,7 +47,8 @@ private:
     TextResult saved_ = TextResult::Rejected;
     bool atkinson_, dejavu_;
     std::string debug_font_;
-    int row_ = 0;
+    std::vector<AppearanceRow> rows() const;
+    AppearanceRow row_ = AppearanceRow::Theme;
     int channel_ = 0;
     std::thread thread_;
     std::atomic<bool> done_{false};

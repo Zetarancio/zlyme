@@ -41,9 +41,20 @@ private:
     };
     void start(SettingsAction action, const std::function<void()>& wake);
     void reveal();
+    void open_child();
+    void close_child();
+    bool reading_notes() const;
     SettingsSection section_ = SettingsSection::Network;
     SettingsResult view_;
     std::vector<std::pair<SettingsSection, int>> parents_;
+    // One contextual page over view_. It uses the rows read with its parent, so
+    // Back shows the same scan result and does not read the OS again.
+    bool child_ = false;
+    std::string child_title_;
+    SettingsResult parent_view_;
+    int parent_row_ = 0, parent_window_ = 0;
+    // The row that owned a started child action, found again by name.
+    std::string anchor_;
     unsigned visit_ = 0;
     int category_ = -1, row_ = 0, window_ = 0;
     std::vector<int> drafts_;

@@ -258,12 +258,13 @@ int main() {
     expect(settings.screen == zlyme::Screen::Settings && settings.row == 5 && settings.window == 0,
            "about did not return to its row");
     settings.screen = zlyme::Screen::Controllers;
-    settings.row = 8;
+    settings.row = static_cast<int>(zlyme::ControllerRow::Values);
     settings.list_count = zlyme::kControllerCount;
     zlyme::apply_action(&settings, zlyme::Action::Confirm, fake_status, &reads);
     expect(settings.screen == zlyme::Screen::ControllerValues, "controller values did not open");
     zlyme::apply_action(&settings, zlyme::Action::Back, fake_status, &reads);
-    expect(settings.screen == zlyme::Screen::Controllers && settings.row == 8, "values did not return to controllers");
+    expect(settings.screen == zlyme::Screen::Controllers &&
+               settings.row == static_cast<int>(zlyme::ControllerRow::Values), "values did not return to controllers");
     zlyme::apply_action(&settings, zlyme::Action::Back, fake_status, &reads);
     expect(settings.screen == zlyme::Screen::SettingsPage && settings.settings_page == 3,
            "controllers did not return to System");

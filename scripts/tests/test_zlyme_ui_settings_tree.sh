@@ -1,0 +1,561 @@
+#!/bin/sh
+# Ordered Settings tree, option domains and focus restoration on the host.
+# Every OS command is a mock in a scratch directory. Not Flip acceptance.
+# ZLYME_UI_TREE_OUT keeps the page captures and dumps for a visual review.
+# ZLYME_UI_TREE_APPEARANCE renders the same tour with another appearance file.
+set -eu
+ROOT=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)
+fail() { echo "zlyme-ui settings tree: $*" >&2; exit 1; }
+# shellcheck disable=SC1091
+. "$ROOT/scripts/dev/zlyme-ui-host-libs.sh"
+zlyme_ui_host_apply_runtime_path || fail "host SDL3_image runtime path is unavailable"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+if [ -n "${ZLYME_UI_TREE_BIN:-}" ]; then
+	cp "$ZLYME_UI_TREE_BIN" "$work/zlyme-ui"
+else
+	sh "$ROOT/scripts/dev/build-zlyme-ui-host.sh" --host-test "$work/zlyme-ui"
+fi
+out=${ZLYME_UI_TREE_OUT:-$work/out}
+bin=$work/bin
+mkdir -p "$out" "$bin" "$work/ctl" "$work/card/Roms/Game Boy (GB)" "$work/usb/Roms" "$work/themes" "$work/appear"
+: > "$work/card/Roms/Game Boy (GB)/Super Mario Land.gb"
+printf '%s\n' "$work/card" "$work/usb" > "$work/libs"
+printf '1\n' > "$work/gen"
+printf '%s\tuuid-tree-card\n%s\tuuid-tree-usb\n' "$work/card" "$work/usb" > "$work/vol"
+: > "$work/calls"
+[ -z "${ZLYME_UI_TREE_APPEARANCE:-}" ] || cp "$ZLYME_UI_TREE_APPEARANCE" "$work/appear/appearance.tsv"
+
+tool() { cat > "$bin/$1"; chmod 0755 "$bin/$1"; }
+tool zlyme-wifi << EOF
+#!/bin/sh
+printf 'wifi %s\n' "\$*" >> "$work/calls"
+case "\$1" in
+	link) printf 'wifi=connected\n' ;;
+	status) printf 'ssid=Home\n' ;;
+	country) if [ -n "\${2:-}" ]; then printf '%s\n' "\$2" > "$work/country"; else cat "$work/country"; fi ;;
+	log-level) printf 'warning\n' ;;
+	profiles)
+		printf 'network id / ssid / bssid / flags\n0\tHome\tany\t[CURRENT]\n'
+		[ -f "$work/forgot" ] || printf '3\tCafe\tany\t\n'
+		printf '7\tCafe\tany\t\n8\tA very long saved network 32 ch.\tany\t\n' ;;
+	forget-id) [ "\$2 \$3" = '3 Cafe' ] && : > "$work/forgot" ;;
+	scan-details)
+		printf 'bssid / frequency / signal level / flags / ssid\n'
+		printf '02:00:00:00:00:01\t2412\t-40\t[WPA2-PSK-CCMP][ESS]\tCafe\n'
+		printf '02:00:00:00:00:02\t2412\t-50\t[WPA2-PSK-CCMP][ESS]\tNeighbour\n'
+		printf '02:00:00:00:00:03\t2412\t-60\t[ESS]\tLibrary guest\n' ;;
+esac
+EOF
+printf '00\n' > "$work/country"
+tool zlyme-bluetooth << EOF
+#!/bin/sh
+printf 'bluetooth %s\n' "\$*" >> "$work/calls"
+case "\$1" in
+	status) printf 'bluetooth=connected\n' ;;
+	paired) printf 'address\tconnected\tname\nAA:BB:CC:DD:EE:01\ttrue\tHeadphones\nAA:BB:CC:DD:EE:02\tfalse\tSpeaker\n' ;;
+	scan) printf 'address\tpaired\ttrusted\tconnected\tname\nAA:BB:CC:DD:EE:03\tfalse\tfalse\tfalse\tNew pad\n' ;;
+esac
+EOF
+tool zlyme-audio << 'EOF'
+#!/bin/sh
+case "$1" in
+	status) printf 'sink: bt\nstate: available\n' ;;
+	get) if [ "$#" -gt 1 ]; then printf '40\n'; else printf 'auto\n'; fi ;;
+	*) printf '40\n' ;;
+esac
+EOF
+tool zlyme-brightness << 'EOF'
+#!/bin/sh
+printf '5\n'
+EOF
+tool zlyme-ctl << EOF
+#!/bin/sh
+s="$work/ctl"
+case "\$1" in
+	get)
+		if [ -f "\$s/\$2" ]; then cat "\$s/\$2"; exit 0; fi
+		case "\$2" in
+			update_channel) printf 'releases\n' ;; refresh) printf '60\n' ;; led) printf 'battery\n' ;;
+			gpu) printf 'libmali\n' ;; display_mode) printf '1280x720\n' ;; *) printf 'off\n' ;;
+		esac ;;
+	set) printf '%s\n' "\$3" > "\$s/\$2" ;;
+	want) exit 1 ;;
+	hdmi-modes) printf '1280x720\n1920x1080\n' ;;
+esac
+EOF
+tool zlyme-proxy << 'EOF'
+#!/bin/sh
+printf 'enabled=0\nprotocol=http\nhost=\nport=\n'
+EOF
+tool zlyme-ssh-auth << 'EOF'
+#!/bin/sh
+printf 'set\n'
+EOF
+tool zlyme-samba-auth << 'EOF'
+#!/bin/sh
+printf 'default\n'
+EOF
+tool zlyme-syncthing-gui << 'EOF'
+#!/bin/sh
+printf 'zlyme\nSet in Syncthing\n'
+EOF
+tool zlyme-config-backup << 'EOF'
+#!/bin/sh
+printf 'backup=present\n'
+EOF
+tool zlyme-preloader << 'EOF'
+#!/bin/sh
+printf 'preloader=ok\nmode=normal\nrecovery=ready\nsource_backup=available\nstock_restore=available\nbattery=82\ncharger=charging\n'
+EOF
+tool zlyme-update << 'EOF'
+#!/bin/sh
+printf 'queued=no\npending=\npending/zlyme=no\n'
+EOF
+tool zlyme-portmaster-root << EOF
+#!/bin/sh
+case "\$1" in list) printf '%s\n' "$work/card" "$work/usb" ;; get) printf '%s\n' "$work/card" ;; esac
+EOF
+tool zlyme-input << 'EOF'
+#!/bin/sh
+printf 'manage=1 builtin=virtual devices=composite0\n'
+EOF
+tool zlyme-gamepad-cal << 'EOF'
+#!/bin/sh
+case "$1" in
+	sticks) printf 'YL=128 XL=128 YR=128 XR=128\n' ;;
+	deadzone) printf '5 9\n' ;;
+	*) printf 'left\nx_min=2\nx_max=223\ny_min=25\ny_max=239\n' ;;
+esac
+EOF
+tool zlyme-gamepad-ff << EOF
+#!/bin/sh
+printf 'ff %s\n' "\$*" >> "$work/calls"
+printf 'gain=70\n'
+EOF
+tool zlyme-timezone << 'EOF'
+#!/bin/sh
+exit 0
+EOF
+tool zlyme-release-preview << EOF
+#!/bin/sh
+body() {
+	printf 'OK=1\nCHANNEL=releases\nNAME=Zlyme 45\nKIND=full\nMATCH=different\nTAR_SIZE=734658560\nNOTES_STATUS=present\n'
+	i=1
+	while [ "\$i" -le 30 ]; do printf 'NOTE=Line %s keeps forty columns of text.\n' "\$i"; i=\$((i + 1)); done
+}
+case "\$1" in
+	--native-selection) [ -f "$work/selection" ] && body && exit 0; printf 'OK=0\nERROR=none\n' ;;
+	--native-check) : > "$work/selection"; body ;;
+esac
+EOF
+printf 'LX=0 LY=0 RX=0 RY=0\n' > "$work/sticks"
+printf '%s\n' 'raEnable=1' 'raUsername=player' 'raPassword=fixture' 'raToken=' > "$work/ra-policy"
+
+run() {
+	name=$1
+	shift
+	env "$@" PATH="$bin:$PATH" ZLYME_UI_TOOL_ROOT="$bin" \
+		ZLYME_SYSTEMS_DIR="$ROOT/package/system/zlyme-systems" \
+		ZLYME_UI_THEME="$ROOT/package/system/zlyme-ui/theme" \
+		ZLYME_UI_APPEARANCE="$work/appear/appearance.tsv" ZLYME_UI_INSTALLED_THEMES="$work/themes" \
+		ZLYME_UI_PREFS="$work/prefs.tsv" ZLYME_UI_RECENTS="$work/recents.tsv" \
+		ZLYME_EXEC_CONFIRMED="$work/no-receipt" ZLYME_UI_SHELL_PREFS="$work/shell.conf" \
+		ZLYME_RA_POLICY_FILE="$work/ra-policy" ZLYME_UPDATE_PROGRESS="$work/progress" \
+		ZLYME_STICK_OUT="$work/sticks" ZLYME_UI_RENDER_DRIVER="${ZLYME_UI_TREE_RENDERER:-software}" ZLYME_UI_INPUT=key \
+		ZLYME_UI_SCRIPT="$work/$name.txt" ZLYME_LIBRARIES_FILE="$work/libs" \
+		ZLYME_BIOS_GENERATION="$work/gen" ZLYME_LIBRARY_VOLUMES="$work/vol" ZLYME_UI_CLOCK=14:37 \
+		SHARED_USERDATA_PATH="$work/shared" \
+		timeout --foreground 120 "$work/zlyme-ui" --shell > "$work/$name.out" 2> "$work/$name.err" ||
+		fail "$name failed ($(tail -n 8 "$work/$name.err"))"
+}
+
+# Titles of one dumped page, joined in order. Child rows are indented.
+order() { grep -v '^  ' "$out/$1.tsv" | cut -f1 | paste -sd'|' -; }
+child() { awk -v p="$2" -F'\t' '/^  /{if(on)print substr($1,3);next}{on=($1==p)}' "$out/$1.tsv" | paste -sd'|' -; }
+choices() { awk -v p="$2" -F'\t' '$1==p{print $3}' "$out/$1.tsv"; }
+is() { [ "$2" = "$3" ] || fail "$1: got '$2', expected '$3'"; }
+
+enter='wait screen=library ready=1
+key left
+key down
+key down
+wait screen=settings focus=rail
+key right
+wait screen=settings focus=content'
+
+cat > "$work/tree.txt" << EOF
+$enter
+wait at=Network
+shot $out/00-settings.png
+key confirm
+wait settings=Network
+dump $out/network.tsv
+shot $out/01-network.png
+key confirm
+wait settings=Wi-Fi
+goto Scan networks
+key confirm
+wait settings=Wi-Fi settings-result=verified
+dump $out/wifi.tsv
+shot $out/02-wifi-scanned.png
+goto A very long saved network 32 ch.
+shot $out/02-wifi-long-name.png
+goto Library guest
+shot $out/02-wifi-end.png
+goto Library guest
+key confirm
+wait settings=Library guest at=Connect
+key back
+wait settings=Wi-Fi at=Library guest
+key back
+wait settings=Network at=Wi-Fi
+goto Bluetooth
+key confirm
+wait settings=Bluetooth
+goto Scan devices
+key confirm
+wait settings=Bluetooth settings-result=verified
+dump $out/bluetooth.tsv
+shot $out/03-bluetooth.png
+goto Headphones
+key confirm
+wait settings=Headphones at=Disconnect
+shot $out/03-bluetooth-options.png
+key back
+wait settings=Bluetooth at=Headphones
+key back
+wait settings=Network at=Bluetooth
+goto Proxy
+key confirm
+wait settings=Proxy
+dump $out/proxy.tsv
+shot $out/04-proxy.png
+key back
+goto SSH password
+key confirm
+wait picker=keyboard
+shot $out/05-ssh-keyboard.png
+key back
+wait picker=none settings=Network
+goto Syncthing
+shot $out/01-network-end.png
+key confirm
+wait settings=Syncthing
+shot $out/06-syncthing.png
+key back
+wait settings=Network at=Syncthing
+key back
+wait screen=settings at=Network
+goto Games
+key confirm
+wait settings=Games
+dump $out/games.tsv
+shot $out/10-games.png
+key confirm
+wait settings=RetroAchievements
+dump $out/ra.tsv
+shot $out/11-ra.png
+goto Progress notifications
+shot $out/11-ra-middle.png
+goto Reset to defaults
+shot $out/11-ra-end.png
+key back
+wait settings=Games at=RetroAchievements
+goto Orphan per-ROM RetroArch configs
+shot $out/10-games-middle.png
+goto Reset Games defaults
+shot $out/10-games-end.png
+key back
+wait screen=settings at=Games
+goto Appearance
+key confirm
+wait screen=appearance at=Theme
+shot $out/20-appearance.png
+key down
+wait at=Font
+key down
+wait at=Font style
+key down
+wait at=Color palette
+goto Show Recents
+key down
+wait at=Folder backgrounds
+key down
+wait at=Input prompt style
+key down
+wait at=Reset to defaults
+shot $out/20-appearance-end.png
+key back
+wait screen=settings at=Appearance
+goto System
+key confirm
+wait settings=System
+dump $out/system.tsv
+shot $out/30-system.png
+key confirm
+wait settings=Display
+dump $out/display.tsv
+shot $out/31-display.png
+key back
+wait settings=System at=Display
+goto Joysticks
+key confirm
+wait screen=controllers at=Test sticks
+shot $out/32-joysticks.png
+key down
+wait at=Calibrate left
+key down
+wait at=Calibrate right
+key down
+wait at=Tune left deadzone
+key confirm
+wait screen=controller-tool sticks=live
+shot $out/33-tune-left.png
+key back
+wait screen=controllers at=Tune left deadzone
+key down
+wait at=Tune right deadzone
+key confirm
+wait screen=controller-tool sticks=live
+shot $out/33-tune-right.png
+key back
+wait screen=controllers at=Tune right deadzone
+key down
+wait at=Values
+key confirm
+wait screen=values controllers=on:virtual:composite0:nocal
+shot $out/34-values.png
+key back
+wait screen=controllers at=Values
+key down
+wait at=Rumble strength
+key down
+wait at=Test rumble
+key down
+wait at=Reclaim built-in pad
+key down
+wait at=Release built-in pad
+shot $out/32-joysticks-end.png
+key back
+wait settings=System at=Joysticks
+goto Storage
+key confirm
+wait screen=storage at=Eject library card
+shot $out/35-storage.png
+key down
+wait at=PortMaster location
+key down
+wait at=Create game folders
+key confirm
+wait at=USB: card
+shot $out/36-folders.png
+key down
+wait at=USB: usb
+key back
+wait screen=storage at=Create game folders
+key down
+wait at=Format removable storage
+key down
+wait at=USB: card
+key down
+wait at=USB: usb
+shot $out/35-storage-end.png
+key back
+wait settings=System at=Storage
+goto Advanced
+key confirm
+wait settings=Advanced
+dump $out/advanced.tsv
+shot $out/37-advanced.png
+goto Recovery
+key confirm
+wait settings=Recovery
+dump $out/recovery.tsv
+shot $out/38-recovery.png
+key confirm
+wait settings=Preloader status
+shot $out/39-preloader.png
+key back
+wait settings=Recovery at=Preloader status
+key back
+wait settings=Advanced at=Recovery
+goto Factory Reset
+shot $out/37-advanced-end.png
+key back
+wait settings=System at=Advanced
+goto Audio
+key confirm
+wait settings=Audio
+shot $out/40-audio.png
+key back
+wait settings=System at=Audio
+goto Time zone
+key confirm
+wait settings=Time zone
+shot $out/41-timezone.png
+key back
+wait settings=System at=Time zone
+shot $out/30-system-middle.png
+goto Reset to defaults
+shot $out/30-system-end.png
+key menu
+wait screen=quick
+key back
+wait settings=System at=Reset to defaults
+key back
+wait screen=settings at=System
+goto Update
+key confirm
+wait settings=Update
+dump $out/update-unchecked.tsv
+shot $out/50-update-unchecked.png
+goto Check for update
+key confirm
+wait settings=Update settings-result=verified at=Check for update
+dump $out/update.tsv
+shot $out/51-update-checked.png
+goto Download and queue
+key confirm
+wait settings=Update settings-result=read settings-message=Confirm again
+key down
+wait at=Notes
+key confirm
+wait settings=Notes
+shot $out/52-notes.png
+key right
+shot $out/52-notes-page.png
+key right
+key right
+shot $out/52-notes-end.png
+key back
+wait settings=Update at=Notes
+goto SD-card update
+shot $out/51-update-end.png
+key back
+wait screen=settings at=Update
+goto About
+key confirm
+wait screen=about about=ready
+shot $out/60-about.png
+goto BusyBox
+shot $out/60-about-end.png
+key back
+wait screen=settings at=About
+quit
+EOF
+run tree
+
+is Network "$(order network)" 'Wi-Fi|Bluetooth|Proxy|SSH password|Clear SSH password|Samba password|Syncthing'
+is Wi-Fi "$(order wifi)" 'Wi-Fi|Country|Wi-Fi diagnostics|Scan networks|Home|Cafe|Cafe|A very long saved network 32 ch.|Neighbour|Library guest'
+is 'connected network' "$(child wifi Home)" 'Disconnect|Forget'
+is 'secured network' "$(child wifi Neighbour)" 'Enter Wi-Fi passcode'
+is 'open network' "$(child wifi 'Library guest')" 'Connect'
+is 'duplicate SSID' "$(choices wifi Cafe | paste -sd'|' -)" 'Saved · #3 · nearby|Saved · #7 · nearby'
+is Bluetooth "$(order bluetooth)" 'Bluetooth|Audio route|Scan devices|New pad|Headphones|Speaker'
+is 'connected device' "$(child bluetooth Headphones)" 'Disconnect|Forget'
+is 'paired device' "$(child bluetooth Speaker)" 'Connect|Forget'
+is 'new device' "$(child bluetooth 'New pad')" 'Pair'
+is Proxy "$(order proxy)" 'Proxy|Protocol|Host|Port|Test proxy'
+is 'proxy protocol' "$(choices proxy Protocol)" '*HTTP|SOCKS5'
+is Games "$(order games)" 'RetroAchievements|Clean junk|Orphan saves / states|Orphan boxart|Orphan game preferences|Clear Recents|Reset RetroArch core options|Reset RetroArch configuration|Reset standalone settings|Reset PortMaster|Orphan per-ROM RetroArch configs|Show empty systems|Save notification|Load notification|Screenshot notification|Game notification duration|Reset Games defaults'
+is RetroAchievements "$(order ra)" 'Enable Achievements|Username|Password|Authenticate|Status|Show notifications|Show challenge indicators|Notification duration|Progress notifications|Offline ledger|Sync offline unlocks|Reset to defaults'
+is System "$(order system)" 'Display|Joysticks|Storage|Advanced|Audio|Status LED|Suspend timeout|Show clock|Show 24h time format|Time zone|Haptic feedback|Keep awake on USB|Backup now|Restore backup|Reset to defaults'
+is 'status LED' "$(choices system 'Status LED')" '*Auto|Green|Red|Off'
+is 'suspend timeout' "$(choices system 'Suspend timeout')" '*Never|5s|10s|15s|30s|45s|60s|90s|2m|4m|6m|10m'
+is 'account name' "$(choices ra Username)" player
+is Display "$(order display)" 'Panel refresh|Screen timeout|Display resolution|Reset to defaults'
+is 'panel refresh' "$(choices display 'Panel refresh')" '*60 Hz|50 Hz (PAL)|40 Hz'
+is Advanced "$(order advanced)" 'GPU|CPU undervolt|ZRAM swap|USB OTG (top)|HDMI port|Second SD slot|System logs|Recovery|Reset Settings|Factory Reset'
+is GPU "$(choices advanced GPU)" 'Panfrost|*libmali'
+is 'CPU undervolt' "$(choices advanced 'CPU undervolt')" '*Off|L1|L2|L3'
+is Recovery "$(order recovery)" 'Preloader status|Arm MASKROM recovery|Disarm MASKROM recovery|Restore stock preloader'
+is 'preloader page' "$(child recovery 'Preloader status')" 'Preloader|Recovery|Source backup|Stock restore|Battery'
+is 'update before a check' "$(order update-unchecked)" 'Channel|Installed|Available|Check for update|Download and queue|Notes|Update queued|SD-card update'
+is 'update after a check' "$(order update)" "$(order update-unchecked)"
+is 'download before a check' "$(choices update-unchecked 'Download and queue')" Unavailable
+is 'release page' "$(child update Available)" 'Release|Installed root|Transport|Size'
+is 'notes' "$(child update Notes | tr '|' '\n' | wc -l | tr -d ' ')" 30
+! grep -Fq fixture "$out/ra.tsv" || fail "a stored account password was shown"
+! grep -Eq '^(wifi (reconnect|connect|disconnect|forget)|bluetooth (pair |connect|disconnect|forget))' "$work/calls" ||
+	fail "browsing the tree ran a connection action"
+is 'start pulse' "$(grep -c '^ff ' "$work/calls")" 1
+grep -qx 'ff pulse' "$work/calls" || fail "the start pulse did not use the pad helper"
+
+# Forget asks inside Options, keeps the exact ID and SSID, and Back cancels.
+cat > "$work/forget.txt" << EOF
+$enter
+key confirm
+wait settings=Network
+key confirm
+wait settings=Wi-Fi
+goto Cafe
+key confirm
+wait settings=Cafe at=Connect
+key down
+wait at=Forget
+key confirm
+wait settings=Cafe settings-message=Confirm again
+shot $out/02-wifi-forget-ask.png
+key back
+wait settings=Cafe settings-message=Cancelled
+key confirm
+wait settings=Cafe settings-message=Confirm again
+key up
+key down
+wait at=Forget
+key confirm
+wait settings=Cafe settings-message=Confirm again
+key confirm
+wait settings=Wi-Fi settings-result=verified at=Cafe
+dump $out/wifi-forgot.tsv
+quit
+EOF
+run forget
+is 'forget call' "$(grep -c '^wifi forget-id 3 Cafe$' "$work/calls")" 1
+is 'after forget' "$(order wifi-forgot)" 'Wi-Fi|Country|Wi-Fi diagnostics|Scan networks|Home|Cafe|A very long saved network 32 ch.'
+
+# Custom colors sit beside the palette. A discarded Custom palette leaves no
+# focus on a row that no longer exists.
+cat > "$work/colors.txt" << EOF
+$enter
+goto Appearance
+key confirm
+wait screen=appearance
+goto Color palette
+key left
+wait at=Color palette
+key down
+wait at=Main color
+key down
+wait at=Primary accent
+key down
+wait at=Secondary accent
+key down
+wait at=List text
+key down
+wait at=List text selected
+key down
+wait at=Hint info
+key down
+wait at=Background
+shot $out/21-appearance-custom.png
+key down
+wait at=Show Recents
+key up
+wait at=Background
+key back
+wait at=Color palette
+key back
+wait screen=settings at=Appearance
+quit
+EOF
+[ -n "${ZLYME_UI_TREE_APPEARANCE:-}" ] || run colors
+
+# The Haptic preference turns the pulse off.
+printf 'zlyme-shell 1\nhaptics=0\nend\n' > "$work/shell.conf"
+: > "$work/calls"
+printf '%s\nquit\n' "$enter" > "$work/quiet.txt"
+run quiet
+! grep -q '^ff ' "$work/calls" || fail "a pulse ran with Haptic feedback off"
+echo "zlyme-ui settings tree ok"
