@@ -5,6 +5,7 @@ BIN="$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-storage-format"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export ZLYME_FMT_MOUNTS="$work/mounts"
+export ZLYME_MOUNTS_LIB="$ROOT/board/my355/fsoverlay/usr/share/zlyme/mounts.sh"
 export ZLYME_FMT_BLKID="$work/blkid"
 export ZLYME_FMT_BLOCKS="$work/blocks"
 export ZLYME_FMT_LOG="$work/log"
@@ -96,6 +97,10 @@ fi
 "$BIN" format /dev/mmcblk1p1 exfat ZLYME-LIB 9-1000
 grep -q '^MKFS exfat ZLYME-LIB /dev/mmcblk1p1$' "$work/log"
 unset ZLYME_FMT_IDS
+printf '/dev/sda1 /mnt/media/My\\040Disk exfat rw 0 0\n' >> "$work/mounts"
+: > "$work/log"
+"$BIN" format /dev/sda1 exfat
+grep -q '^UMOUNT /mnt/media/My Disk$' "$work/log" || { echo "a label with a space was not unmounted" >&2; exit 1; }
 # The kernel's sequence number names the medium, also on a card without a
 # partition table.
 export ZLYME_FMT_SYS="$work/sys"

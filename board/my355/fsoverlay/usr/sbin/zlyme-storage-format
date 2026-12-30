@@ -227,7 +227,11 @@ format_dev() {
 	# Re-check immediately before the destructive call.
 	validate "$dev" || return 1
 	same_card "$dev" "$want" || return 1
-	mp=$(awk -v d="$dev" '$1 == d { print $2; exit }' "$MOUNTS")
+	# A label with a space is escaped in the mount table.
+	lib=${ZLYME_MOUNTS_LIB:-/usr/share/zlyme/mounts.sh}
+	# shellcheck disable=SC1090
+	[ -r "$lib" ] && . "$lib" || { reject "mount table helper is missing"; return 1; }
+	mp=$(mounts_target_of "$MOUNTS" "$dev" || true)
 	if [ -n "$mp" ]; then
 		if ! do_umount "$mp"; then
 			echo "zlyme-storage-format: media busy" >&2
