@@ -520,6 +520,21 @@ def preview_text(value, max_bytes=128):
     return clean.encode("utf-8")[:max_bytes].decode("utf-8", errors="ignore")
 
 
+NOTE_COLUMNS = 40
+NOTE_LINES = 120
+NOTE_STATES = ("present", "empty", "unavailable", "truncated")
+
+
+def note_plain(line):
+    """Drop the markdown markers NextUI's Notes screen also drops."""
+    line = line.lstrip()
+    if line.startswith("#"):
+        line = line.lstrip("#").lstrip()
+    for mark in ("**", "__", "`"):
+        line = line.replace(mark, "")
+    return line
+
+
 def native_preview_records(rel, tar_a, sha_a, extra, channel, installed_ver, installed_sha):
     """Bounded, display-only records. No URL, token or writable pathname crosses the UI."""
     if rel.get("draft") or (channel == "releases" and rel.get("prerelease")):
@@ -548,8 +563,8 @@ def native_preview_records(rel, tar_a, sha_a, extra, channel, installed_ver, ins
         body = str(rel.get("body") or "")
         clipped = len(body) > 32768
         for line in body[:32768].splitlines():
-            notes.extend(textwrap.wrap(preview_text(line, 131072), width=28))
-            if len(notes) > 120:
+            notes.extend(textwrap.wrap(preview_text(note_plain(line), 131072), width=NOTE_COLUMNS))
+            if len(notes) > NOTE_LINES:
                 clipped = True
                 break
         if clipped:
@@ -557,7 +572,7 @@ def native_preview_records(rel, tar_a, sha_a, extra, channel, installed_ver, ins
         elif not notes:
             status = "empty"
     records.append("NOTES_STATUS=" + status)
-    records.extend("NOTE=" + line for line in notes[:120])
+    records.extend("NOTE=" + line for line in notes[:NOTE_LINES])
     return records
 
 
@@ -628,7 +643,16 @@ def clear_progress():
         pass
 
 
-def write_selection(rel, tar_a, sha_a, extra, channel, installed_sha):
+def write_selection(rel, tar_a, sha_a, extra, channel, installed_sha, records=()):
+    """Bind one checked release. records are its display lines from the same check."""
+    shown = {"MATCH": "", "NOTES_STATUS": "unavailable"}
+    notes = []
+    for record in records:
+        key, _, value = record.partition("=")
+        if key == "NOTE":
+            notes.append(value)
+        elif key in shown:
+            shown[key] = value
     tar_url = tar_a.get("browser_download_url") or ""
     sha_url = sha_a.get("browser_download_url") or ""
     if not https_url_ok(tar_url) or not https_url_ok(sha_url):
@@ -649,6 +673,9 @@ def write_selection(rel, tar_a, sha_a, extra, channel, installed_sha):
         "TAR_URL=" + tar_url,
         "SHA_URL=" + sha_url,
         "TAR_SHA256=" + str(extra.get("TAR_SHA256") or ""),
+        "MATCH=" + shown["MATCH"],
+        "NOTES_STATUS=" + shown["NOTES_STATUS"],
+        "NOTES=" + json.dumps(notes),
         "",
     ))
     digest = str(extra.get("TAR_SHA256") or "")
@@ -711,10 +738,31 @@ def read_selection():
     return data
 
 
+def selection_notes(data):
+    """Display-only notes. A damaged notes field never blocks the selection."""
+    status = data.get("NOTES_STATUS")
+    try:
+        notes = json.loads(data.get("NOTES") or "[]")
+    except ValueError:
+        return "unavailable", []
+    if (status not in NOTE_STATES or not isinstance(notes, list) or len(notes) > NOTE_LINES
+            or any(not isinstance(line, str) or not line or preview_text(line, NOTE_COLUMNS * 4) != line
+                   for line in notes)
+            or bool(notes) != (status in ("present", "truncated"))):
+        return "unavailable", []
+    return status, notes
+
+
 def native_selection_records():
     data = read_selection()
-    return ["OK=1", "CHANNEL=" + data["CHANNEL"], "NAME=" + data["NAME"],
-            "KIND=" + data["KIND"], "TAR_SIZE=" + data["TAR_SIZE"]]
+    records = ["OK=1", "CHANNEL=" + data["CHANNEL"], "NAME=" + data["NAME"],
+               "KIND=" + data["KIND"], "TAR_SIZE=" + data["TAR_SIZE"]]
+    if data.get("MATCH") in ("exact-root", "same-version", "different"):
+        records.append("MATCH=" + data["MATCH"])
+    status, notes = selection_notes(data)
+    records.append("NOTES_STATUS=" + status)
+    records.extend("NOTE=" + line for line in notes)
+    return records
 
 
 def battery_allows_download():
@@ -1088,7 +1136,7 @@ def native_check(channel):
             records = native_preview_records(rel, tar_a, sha_a, extra, channel,
                                              installed_version_text(), installed)
             with SelectionLock():
-                write_selection(rel, tar_a, sha_a, extra, channel, installed)
+                write_selection(rel, tar_a, sha_a, extra, channel, installed, records)
             return records
     finally:
         STAGEDIR, _NATIVE_PREVIEW = old_stage, old_preview

@@ -265,6 +265,47 @@ class NativePreviewTests(unittest.TestCase):
         with open(self.gh.SELECTION_FILE, encoding="utf-8") as handle:
             self.assertNotIn("TOKEN", handle.read())
 
+    def bind_notes(self, body):
+        """Write a selection for one release body and return its display records."""
+        self.gh.SELECTION_FILE = os.path.join(tempfile.mkdtemp(), "selection")
+        rel = dict(self.rel, body=body)
+        extra = {"TAR_SHA256": "c" * 64}
+        records = self.gh.native_preview_records(rel, self.tar, self.sidecar, extra,
+                                                 "releases", "zlyme44.6", self.root)
+        self.gh.write_selection(rel, self.tar, self.sidecar, extra, "releases", self.root, records)
+        return records
+
+    def test_selection_keeps_the_checked_notes(self):
+        body = "# Title\n\n**Bold** and `code`.\n" + "word " * 40 + "\nÉlan \U0001f3ae\n"
+        checked = [line for line in self.bind_notes(body) if line.startswith("NOTE=")]
+        shown = self.gh.native_selection_records()
+        self.assertEqual([line for line in shown if line.startswith("NOTE=")], checked)
+        self.assertIn("NOTES_STATUS=present", shown)
+        self.assertIn("NOTE=Title", shown)
+        self.assertIn("NOTE=Bold and code.", shown)
+        self.assertTrue(all(len(line) <= len("NOTE=") + self.gh.NOTE_COLUMNS for line in checked))
+
+    def test_selection_notes_are_bounded(self):
+        # Every character is escaped in the file, which is its largest form.
+        self.bind_notes(("\U0001f3ae" * 39 + "\n") * 400)
+        shown = self.gh.native_selection_records()
+        self.assertIn("NOTES_STATUS=truncated", shown)
+        self.assertEqual(sum(line.startswith("NOTE=") for line in shown), self.gh.NOTE_LINES)
+        self.bind_notes("")
+        self.assertIn("NOTES_STATUS=empty", self.gh.native_selection_records())
+
+    def test_damaged_notes_do_not_block_the_selection(self):
+        for damage in ("NOTES=[1]", "NOTES={", 'NOTES=["bad\\u0007"]', "NOTES=[]", 'NOTES=["' + "x" * 200 + '"]'):
+            self.bind_notes("One line")
+            with open(self.gh.SELECTION_FILE, encoding="utf-8") as handle:
+                lines = handle.read().splitlines()
+            with open(self.gh.SELECTION_FILE, "w", encoding="utf-8") as handle:
+                handle.write("\n".join(damage if line.startswith("NOTES=") else line for line in lines) + "\n")
+            shown = self.gh.native_selection_records()
+            self.assertIn("OK=1", shown, damage)
+            self.assertIn("NOTES_STATUS=unavailable", shown, damage)
+            self.assertFalse(any(line.startswith("NOTE=") for line in shown), damage)
+
     def test_release_repo_name_is_bounded(self):
         self.assertTrue(self.gh.release_repo_ok("Zetarancio/zlyme"))
         self.assertFalse(self.gh.release_repo_ok("owner/repo"))
