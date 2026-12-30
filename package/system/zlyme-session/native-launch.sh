@@ -409,6 +409,44 @@ native_launch_ok() {
 	native_identity_ok "$nt_exe" "$nt_rom" "$nt_volume" "$nt_generation" "$nt_library" "$nt_relative" "$nt_emulator"
 }
 
+# Settings work that cannot run beside the shell: a restore refuses to, and a
+# reset would be overwritten. The shell names it and exits. 0 when one ran. A
+# restart is asked for through /tmp/reboot, like any other.
+frontend_task() {
+	_task_file=${ZLYME_FRONTEND_TASK:-/run/zlyme/frontend-task}
+	_task_log=${SESSION_LOG:-/dev/null}
+	_task_reboot=${ZLYME_REBOOT_FLAG:-/tmp/reboot}
+	_task_bin=${ZLYME_TASK_BIN:-/usr/sbin}
+	[ -f "$_task_file" ] && [ ! -L "$_task_file" ] || return 1
+	_task=$(cat "$_task_file")
+	rm -f "$_task_file"
+	case "$_task" in
+		restore)
+			if "$_task_bin/zlyme-config-backup" commit-restore >> "$_task_log" 2>&1; then
+				: > "$_task_reboot"
+			else
+				write_ui_error restore-failed || true
+			fi
+			;;
+		reset)
+			if "$_task_bin/zlyme-reset" settings >> "$_task_log" 2>&1; then
+				write_ui_error reset-done || true
+			else
+				write_ui_error reset-failed || true
+			fi
+			;;
+		factory)
+			if "$_task_bin/zlyme-reset" factory >> "$_task_log" 2>&1; then
+				: > "$_task_reboot"
+			else
+				write_ui_error reset-failed || true
+			fi
+			;;
+		*) return 1 ;;
+	esac
+	return 0
+}
+
 native_tool_ok() {
 	_exe=$1
 	_root=${ZLYME_TOOLS_ROOT:-/storage/Tools/my355}

@@ -102,6 +102,12 @@ std::string message_for(const std::string& body) {
         return "Launch rejected";
     if (kind == "kind=pak-failed")
         return "Game could not start";
+    if (kind == "kind=reset-done")
+        return "Settings were reset";
+    if (kind == "kind=reset-failed")
+        return "The reset did not finish. Some settings may have changed.";
+    if (kind == "kind=restore-failed")
+        return "The backup was not fully restored. Try again or restart.";
     return {};
 }
 

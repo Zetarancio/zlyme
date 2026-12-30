@@ -107,11 +107,31 @@ tool zlyme-config-backup << EOF
 #!/bin/sh
 printf 'backup %s\n' "\$*" >> "$work/calls"
 [ ! -f "$work/damage" ] || printf 'damaged\n' > "$work/shell.conf"
-printf 'backup=present\n'
+case "\$1" in
+	stage-restore) [ ! -e "$work/bad-backup" ] || exit 1; printf 'restore=staged\n' ;;
+	*) printf 'backup=present\n' ;;
+esac
 EOF
-tool zlyme-preloader << 'EOF'
+tool zlyme-storage << EOF
 #!/bin/sh
-printf 'preloader=ok\nmode=normal\nrecovery=ready\nsource_backup=available\nstock_restore=available\nbattery=82\ncharger=charging\n'
+printf 'storage %s\n' "\$1" >> "$work/calls"
+[ ! -e "$work/busy" ]
+EOF
+printf '/dev/sda1\tGAMES\t7-100\n/dev/mmcblk1p1\tCARD\t8-100\n' > "$work/media"
+tool zlyme-storage-format << EOF
+#!/bin/sh
+if [ "\$1" = list ]; then cat "$work/media"; exit 0; fi
+printf 'format %s\n' "\$*" >> "$work/calls"
+grep -q "^\$2	.*	\$5\$" "$work/media" || { echo "zlyme-storage-format: another card is in the slot"; exit 1; }
+EOF
+tool zlyme-preloader << EOF
+#!/bin/sh
+printf 'preloader %s\n' "\$1" >> "$work/calls"
+if [ "\$1" != status-machine ]; then
+	[ ! -s "$work/preloader-says" ] || { cat "$work/preloader-says"; exit 3; }
+	exit 0
+fi
+printf 'preloader=ok\nmode=normal\nrecovery=ready\nsource_backup=available\nstock_restore=available\nbattery=82\ncharger=charging\n' | sed "s/^mode=.*/mode=\$(cat "$work/preloader-mode" 2>/dev/null || echo normal)/"
 EOF
 tool zlyme-update << 'EOF'
 #!/bin/sh
@@ -136,11 +156,17 @@ tool zlyme-input << 'EOF'
 #!/bin/sh
 printf 'manage=1 builtin=virtual devices=composite0\n'
 EOF
-tool zlyme-gamepad-cal << 'EOF'
+tool zlyme-gamepad-cal << EOF
 #!/bin/sh
-case "$1" in
-	sticks) printf 'YL=128 XL=128 YR=128 XR=128\n' ;;
+case "\$1" in
+	sticks) cat "$work/raw" 2>/dev/null || printf 'YL=128 XL=128 YR=128 XR=128\n' ;;
+	set-calibration)
+		printf 'cal %s\n' "\$*" >> "$work/calls"
+		[ ! -e "$work/cal-refused" ] || exit 1
+		printf 'persistent-left /cal\nx_min=%s\nx_zero=%s\nx_max=%s\ny_min=%s\ny_zero=%s\ny_max=%s\nactive-left\n' \
+			"\$3" "\$4" "\$5" "\$6" "\$7" "\$8" > "$work/cal" ;;
 	deadzone) printf '5 9\n' ;;
+	show) [ ! -e "$work/cal" ] || { cat "$work/cal"; exit 0; } ; printf 'left\nx_min=2\nx_max=223\ny_min=25\ny_max=239\n' ;;
 	*) printf 'left\nx_min=2\nx_max=223\ny_min=25\ny_max=239\n' ;;
 esac
 EOF
@@ -181,7 +207,8 @@ run() {
 		ZLYME_STICK_OUT="$work/sticks" ZLYME_UI_RENDER_DRIVER="${ZLYME_UI_TREE_RENDERER:-software}" ZLYME_UI_INPUT=key \
 		ZLYME_UI_SCRIPT="$work/$name.txt" ZLYME_LIBRARIES_FILE="$work/libs" \
 		ZLYME_BIOS_GENERATION="$work/gen" ZLYME_LIBRARY_VOLUMES="$work/vol" ZLYME_UI_CLOCK=14:37 \
-		SHARED_USERDATA_PATH="$work/shared" \
+		SHARED_USERDATA_PATH="$work/shared" ZLYME_UI_SESSION_TASK="$work/task" \
+		ZLYME_UI_POWER_DIR="$work/power" \
 		timeout --foreground 120 "$work/zlyme-ui" --shell > "$work/$name.out" 2> "$work/$name.err" ||
 		fail "$name failed ($(tail -n 8 "$work/$name.err"))"
 }
@@ -254,13 +281,8 @@ wait picker=keyboard
 shot $out/05-ssh-keyboard.png
 key back
 wait picker=none settings=Network
-goto Syncthing
+goto Samba password
 shot $out/01-network-end.png
-key confirm
-wait settings=Syncthing
-shot $out/06-syncthing.png
-key back
-wait settings=Network at=Syncthing
 key back
 wait screen=settings at=Network
 goto Games
@@ -348,10 +370,6 @@ key down
 wait at=Rumble strength
 key down
 wait at=Test rumble
-key down
-wait at=Reclaim built-in pad
-key down
-wait at=Release built-in pad
 shot $out/32-joysticks-end.png
 key back
 wait settings=System at=Joysticks
@@ -372,10 +390,6 @@ key back
 wait screen=storage at=Create game folders
 key down
 wait at=Format removable storage
-key down
-wait at=USB: card
-key down
-wait at=USB: usb
 shot $out/35-storage-end.png
 key back
 wait settings=System at=Storage
@@ -446,7 +460,6 @@ key right
 shot $out/52-notes-end.png
 key back
 wait settings=Update at=Notes
-goto SD-card update
 shot $out/51-update-end.png
 key back
 wait screen=settings at=Update
@@ -462,20 +475,20 @@ quit
 EOF
 run tree
 
-is Network "$(order network)" 'Wi-Fi|Bluetooth|Proxy|SSH password|Clear SSH password|Samba password|Syncthing'
+is Network "$(order network)" 'Wi-Fi|Bluetooth|Proxy|SSH password|Clear SSH password|Samba password'
 is Wi-Fi "$(order wifi)" 'Wi-Fi|Country|Wi-Fi diagnostics|Scan networks|Home|Cafe|Cafe|A very long saved network 32 ch.|Neighbour|Library guest'
 is 'connected network' "$(child wifi Home)" 'Disconnect|Forget'
 is 'secured network' "$(child wifi Neighbour)" 'Enter Wi-Fi passcode'
 is 'open network' "$(child wifi 'Library guest')" 'Connect'
 is 'duplicate SSID' "$(choices wifi Cafe | paste -sd'|' -)" 'Saved · #3 · nearby|Saved · #7 · nearby'
-is Bluetooth "$(order bluetooth)" 'Bluetooth|Audio route|Scan devices|New pad|Headphones|Speaker'
+is Bluetooth "$(order bluetooth)" 'Bluetooth|Scan devices|New pad|Headphones|Speaker'
 is 'connected device' "$(child bluetooth Headphones)" 'Disconnect|Forget'
 is 'paired device' "$(child bluetooth Speaker)" 'Connect|Forget'
 is 'new device' "$(child bluetooth 'New pad')" 'Pair'
 is Proxy "$(order proxy)" 'Proxy|Protocol|Host|Port|Test proxy'
 is 'proxy protocol' "$(choices proxy Protocol)" '*HTTP|SOCKS5'
-is Games "$(order games)" 'RetroAchievements|Clean junk|Orphan saves / states|Orphan boxart|Orphan game preferences|Clear Recents|Reset RetroArch core options|Reset RetroArch configuration|Reset standalone settings|Reset PortMaster|Orphan per-ROM RetroArch configs|Show empty systems|Save notification|Load notification|Screenshot notification|Game notification duration|Reset Games defaults'
-is RetroAchievements "$(order ra)" 'Enable Achievements|Username|Password|Authenticate|Status|Show notifications|Show challenge indicators|Notification duration|Progress notifications|Offline ledger|Sync offline unlocks|Reset to defaults'
+is Games "$(order games)" 'RetroAchievements|Clean junk|Orphan saves / states|Orphan boxart|Orphan game preferences|Clear Recents|Reset RetroArch core options|Reset RetroArch configuration|Reset standalone settings|Reset PortMaster|Orphan per-ROM RetroArch configs|Show empty systems|Save state notification|Screenshot notification|Screenshot notification duration|Reset Games defaults'
+is RetroAchievements "$(order ra)" 'Enable Achievements|Username|Password|Authenticate|Status|Show notifications|Show challenge indicators|Progress notifications|Reset to defaults'
 is System "$(order system)" 'Display|Joysticks|Storage|Advanced|Audio|Status LED|Suspend timeout|Show clock|Show 24h time format|Time zone|Haptic feedback|Keep awake on USB|Backup now|Restore backup|Reset to defaults'
 is 'status LED' "$(choices system 'Status LED')" '*Auto|Green|Red|Off'
 is 'suspend timeout' "$(choices system 'Suspend timeout')" 'Never|5s|10s|15s|30s|45s|60s|90s|2m|4m|6m|*10m'
@@ -487,7 +500,7 @@ is GPU "$(choices advanced GPU)" 'Panfrost|*libmali'
 is 'CPU undervolt' "$(choices advanced 'CPU undervolt')" '*Off|L1|L2|L3'
 is Recovery "$(order recovery)" 'Preloader status|Arm MASKROM recovery|Disarm MASKROM recovery|Restore stock preloader'
 is 'preloader page' "$(child recovery 'Preloader status')" 'Preloader|Recovery|Source backup|Stock restore|Battery'
-is 'update before a check' "$(order update-unchecked)" 'Channel|Installed|Available|Check for update|Download and queue|Notes|Update queued|SD-card update'
+is 'update before a check' "$(order update-unchecked)" 'Channel|Installed|Available|Check for update|Download and queue|Notes'
 is 'update after a check' "$(order update)" "$(order update-unchecked)"
 is 'download before a check' "$(choices update-unchecked 'Download and queue')" Unavailable
 is 'release page' "$(child update Available)" 'Release|Installed root|Transport|Size'
@@ -633,7 +646,7 @@ goto Storage
 key confirm
 wait screen=storage at=Eject library card
 shell : > "$work/libs"; printf '1.5\n' > "$work/gen"
-wait at=Format removable storage
+wait at=Libraries
 key right
 shell printf '%s\n' "$work/none" > "$work/libs"; printf '2\n' > "$work/gen"
 wait storage=$work/none:missing:uuid-none at=Eject library card
@@ -771,7 +784,7 @@ mv "$work/ra.keep" "$work/ra-policy" 2>/dev/null || :
 is 'unread Wi-Fi diagnostics' "$(choices wifi-unread 'Wi-Fi diagnostics')" Unavailable
 is 'unread proxy host' "$(choices proxy-unread Host)" Unavailable
 is 'unread proxy port' "$(choices proxy-unread Port)" Unavailable
-is 'unread notification' "$(choices games-unread 'Save notification')" Unavailable
+is 'unread notification' "$(choices games-unread 'Save state notification')" Unavailable
 is 'unread account order' "$(order ra-unread)" "$(order ra)"
 is 'unread HDMI mode' "$(grep '^Display resolution' "$out/display-unread.tsv" | cut -f3)" Unavailable
 is 'unread account' "$(cut -f3 "$out/ra-unread.tsv" | sort -u | paste -sd'|' -)" Unavailable
@@ -839,4 +852,215 @@ printf 'zlyme-shell 1\nhaptics=0\nend\n' > "$work/shell.conf"
 printf '%s\nquit\n' "$enter" > "$work/quiet.txt"
 run quiet
 ! grep -q '^ff ' "$work/calls" || fail "a pulse ran with Haptic feedback off"
+
+# Actions that need a question. Nothing runs before the last Confirm.
+open() {
+	printf '%s\n' "$enter"
+	for page in "$@"; do
+		printf 'goto %s\nkey confirm\n' "$page"
+	done
+}
+called() { grep -v ' status' "$work/calls" | grep "^$1" | paste -sd'|' - || true; }
+
+: > "$work/calls"
+{ open System Storage; cat << EOF
+wait screen=storage at=Eject library card
+key confirm
+wait storage-message=Confirm again
+key back
+wait storage-message=Cancelled
+shell : > "$work/busy"
+key confirm
+wait storage-message=Confirm again
+key confirm
+wait storage-message=was not ejected
+shell rm "$work/busy"
+key confirm
+wait storage-message=Confirm again
+key confirm
+wait storage-message=can be removed
+goto Format removable storage
+key confirm
+wait at=GAMES storage-detail=exFAT
+shot $out/70-format.png
+key right
+wait storage-detail=ext4
+key confirm
+wait storage-message=Erase GAMES as ext4? ALL DATA WILL BE LOST
+shot $out/71-format-ask.png
+key back
+wait storage-message=Cancelled
+key confirm
+wait storage-message=Confirm again
+key left
+wait storage-detail=exFAT storage-message=none
+key confirm
+wait storage-message=Erase GAMES as exFAT
+shell printf '/dev/sda1\\tOTHER\\t9-100\\n' > "$work/media"
+key confirm
+wait storage-message=Another card is in the slot
+wait at=OTHER
+key confirm
+wait storage-message=Erase OTHER
+key confirm
+wait storage-message=Format finished
+key back
+wait at=Format removable storage
+quit
+EOF
+} > "$work/media.txt"
+run media
+is 'eject calls' "$(called storage)" 'storage eject|storage eject'
+is 'format calls' "$(called format)" \
+	'format format /dev/sda1 exfat ZLYME-LIB 7-100|format format /dev/sda1 exfat ZLYME-LIB 9-100'
+
+# Reset, Factory Reset and Restore end the shell and leave the work to the session.
+for item in 'reset|Advanced|Reset Settings|Reset all settings?' 'factory|Advanced|Factory Reset|Reset Zlyme and restart?' \
+	'restore||Restore backup|Replace the current settings'; do
+	IFS='|' read -r task page title ask << EOF
+$item
+EOF
+	rm -f "$work/task"
+	{
+		if [ -n "$page" ]; then open System "$page"; else open System; fi
+		cat << EOF
+goto $title
+key confirm
+wait settings-message=$ask
+shell [ ! -e "$work/task" ]
+shot $out/72-$task-ask.png
+key back
+wait settings-message=Cancelled
+key confirm
+wait settings-message=$ask
+key confirm
+wait closed=never
+EOF
+	} > "$work/$task.txt"
+	run "$task"
+	is "$task task" "$(cat "$work/task" 2>/dev/null)" "$task"
+done
+is 'restore checks the backup' "$(called backup)" 'backup stage-restore'
+: > "$work/bad-backup"
+rm -f "$work/task"
+{ open System; printf 'goto Restore backup\nkey confirm\nwait settings-message=Replace\nkey confirm\nwait settings-message=Nothing was changed\nquit\n'; } > "$work/restore-bad.txt"
+run restore-bad
+[ ! -e "$work/task" ] || fail "a damaged backup was handed to the session"
+rm -f "$work/bad-backup"
+
+# Recovery: Cancel is first, each write asks twice, and one verified write
+# leaves only Shut down and Restart.
+recovery() { open System Advanced Recovery; cat; }
+: > "$work/calls"
+recovery << EOF > "$work/arm.txt"
+goto Arm MASKROM recovery
+key confirm
+wait settings=Arm MASKROM recovery at=Cancel
+shot $out/73-arm.png
+key confirm
+wait settings=Recovery at=Arm MASKROM recovery
+key confirm
+wait at=Cancel
+key down
+key confirm
+wait settings-message=Final confirmation
+shot $out/73-arm-final.png
+key back
+wait settings-message=Cancelled
+key confirm
+wait settings-message=Final confirmation
+key confirm
+wait settings=Recovery settings-result=verified at=Shut down settings-message=To enter MASKROM
+shot $out/73-armed.png
+key back
+wait settings=Advanced
+goto Recovery
+key confirm
+wait settings=Recovery
+dump $out/recovery-armed.tsv
+quit
+EOF
+run arm
+is 'arm calls' "$(called preloader)" 'preloader prepare-recovery|preloader arm-recovery'
+is 'after a write' "$(cut -f3 "$out/recovery-armed.tsv" | grep -c Unavailable)" 3
+printf 'recovery\n' > "$work/preloader-mode"
+for item in 'disarm|Disarm MASKROM recovery|disarm-recovery' 'stock|Restore stock preloader|restore'; do
+	IFS='|' read -r name title verb << EOF
+$item
+EOF
+	: > "$work/calls"
+	printf 'write failed\nprevious preloader restored and verified.\n' > "$work/preloader-says"
+	recovery << EOF > "$work/$name.txt"
+goto $title
+key confirm
+wait at=Cancel
+key down
+key confirm
+wait settings-message=Final confirmation
+key confirm
+wait settings=Recovery settings-result=failed settings-message=was restored and verified
+shell printf 'CRITICAL: rollback could not be verified.\\n' > "$work/preloader-says"
+goto $title
+key confirm
+wait at=Cancel
+key down
+key confirm
+wait settings-message=Final confirmation
+key confirm
+wait settings-result=failed settings-message=CRITICAL
+dump $out/recovery-$name.tsv
+quit
+EOF
+	run "$name"
+	is "$name calls" "$(called preloader)" "preloader $verb|preloader $verb"
+	is "$name after a critical failure" "$(cut -f3 "$out/recovery-$name.tsv" | grep -c Unavailable)" 3
+done
+rm -f "$work/preloader-says"
+recovery << EOF > "$work/off.txt"
+goto Disarm MASKROM recovery
+key confirm
+wait at=Cancel
+key down
+key confirm
+wait settings-message=Final confirmation
+key confirm
+wait at=Shut down
+key confirm
+wait closed=never
+EOF
+mkdir -p "$work/power"
+run off
+[ -e "$work/power/poweroff" ] || fail "Shut down after a write was not asked for"
+rm -rf "$work/power" "$work/preloader-mode"
+
+# Calibration saves the captured range and a stable center of that stick.
+: > "$work/calls"
+printf 'YL=%s XL=%s YR=128 XR=128\n' 20 128 128 20 230 128 128 230 128 128 60 60 200 200 128 40 > "$work/raw"
+for n in 1 2 3 4; do printf 'YL=126 XL=129 YR=0 XR=0\nYL=127 XL=130 YR=0 XR=0\n'; done > "$work/raw-center"
+{ open System Joysticks; cat << EOF
+wait screen=controllers
+goto Calibrate left
+key confirm
+wait screen=controller-tool sticks=live
+sleep 900
+shot $out/74-calibrate.png
+key confirm
+sleep 100
+shell mv "$work/raw-center" "$work/raw"
+sleep 1200
+shot $out/74-calibrate-center.png
+shell : > "$work/cal-refused"
+key confirm
+wait stick-message=Calibration was not saved
+shell rm "$work/cal-refused"
+key confirm
+wait stick-message=Calibration saved
+key confirm
+wait screen=controllers at=Calibrate left
+quit
+EOF
+} > "$work/calibrate.txt"
+run calibrate
+is 'calibration calls' "$(called cal)" \
+	'cal set-calibration left 20 129 230 20 126 230|cal set-calibration left 20 129 230 20 126 230'
 echo "zlyme-ui settings tree ok"

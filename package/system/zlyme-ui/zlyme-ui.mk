@@ -15,9 +15,10 @@ ZLYME_UI_SITE = $(BR2_EXTERNAL_ZLYME_PATH)/package/system/zlyme-ui
 ZLYME_UI_SITE_METHOD = local
 # Original frontend code is MIT. DejaVu Sans keeps its Bitstream Vera
 # notice. Atkinson Hyperlegible is SIL OFL 1.1 (theme/ATKINSON-PROVENANCE).
+# The calibration capture follows Joe's Calibrage, MIT (src/joystick-cal).
 # Tabler Icons v3.59.0 are MIT (theme/icons/tabler/LICENSE).
 ZLYME_UI_LICENSE = MIT, Bitstream-Vera, OFL-1.1
-ZLYME_UI_LICENSE_FILES = LICENSE theme/DejaVu-LICENSE theme/Atkinson-OFL.txt theme/icons/tabler/LICENSE theme/TOKYO-NIGHT-LICENSE
+ZLYME_UI_LICENSE_FILES = LICENSE theme/DejaVu-LICENSE theme/Atkinson-OFL.txt theme/icons/tabler/LICENSE theme/TOKYO-NIGHT-LICENSE src/joystick-cal/LICENSE
 ZLYME_UI_DEPENDENCIES = rmlui sdl3 sdl3_image freetype libglib2 host-pkgconf zlyme-systems
 ZLYME_UI_MODULES = shell_art shell_games shell_settings settings_panel present \
 	shell_tools usb_panel tool_menu theme_ids theme_loader shell_appearance \
@@ -74,6 +75,8 @@ define ZLYME_UI_BUILD_CMDS
 			-I$(@D)/src $$($(PKG_CONFIG_HOST_BINARY) --cflags glib-2.0) \
 			-c -o $(@D)/$$module.o $(@D)/src/$$module.cpp; \
 	done
+	$(TARGET_CC) $(TARGET_CFLAGS) -Wall -Wextra -Werror -std=gnu11 \
+		-c -o $(@D)/cal-logic.o $(@D)/src/joystick-cal/cal_logic.c
 	$(TARGET_CXX) $(TARGET_CXXFLAGS) -Wall -Wextra -Werror -std=c++17 \
 		-I$(@D)/src -I$(RMLUI_DIR)/Backends \
 		-c -o $(@D)/tracer.o $(@D)/src/tracer.cpp
@@ -92,7 +95,7 @@ define ZLYME_UI_BUILD_CMDS
 	$(TARGET_CXX) -o $(@D)/zlyme-ui $(@D)/tracer.o $(@D)/screenshot.o \
 		$(@D)/shell-model.o $(@D)/shell-view.o $(@D)/session-error.o $(@D)/os-status.o $(@D)/tool-parse.o \
 		$(@D)/library.o $(@D)/launch-record.o $(@D)/text-store.o $(@D)/prefs.o $(@D)/recents.o \
-		$(@D)/probe-result.o $(@D)/probe-notify.o $(@D)/frontend-ready.o \
+		$(@D)/probe-result.o $(@D)/probe-notify.o $(@D)/frontend-ready.o $(@D)/cal-logic.o \
 		$(@D)/platform.o $(@D)/renderer.o $(@D)/backend.o \
 		$(addprefix $(@D)/,$(addsuffix .o,$(ZLYME_UI_MODULES))) \
 		$(TARGET_LDFLAGS) -lrmlui -lSDL3_image -lSDL3 -lfreetype -lglib-2.0 -pthread
@@ -130,6 +133,7 @@ define ZLYME_UI_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0644 $(@D)/theme/AtkinsonHyperlegible-Bold.ttf $(TARGET_DIR)/usr/share/zlyme/ui/AtkinsonHyperlegible-Bold.ttf
 	$(INSTALL) -D -m 0644 $(@D)/theme/Atkinson-OFL.txt $(TARGET_DIR)/usr/share/zlyme/ui/Atkinson-OFL.txt
 	$(INSTALL) -D -m 0644 $(@D)/theme/icons/tabler/LICENSE $(TARGET_DIR)/usr/share/zlyme/ui/Tabler-LICENSE
+	$(INSTALL) -D -m 0644 $(@D)/src/joystick-cal/LICENSE $(TARGET_DIR)/usr/share/zlyme/ui/Joystick-calibration-LICENSE
 	$(INSTALL) -D -m 0644 $(@D)/theme/TOKYO-NIGHT-LICENSE $(TARGET_DIR)/usr/share/zlyme/ui/TOKYO-NIGHT-LICENSE
 endef
 

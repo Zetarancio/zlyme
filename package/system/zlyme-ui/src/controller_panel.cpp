@@ -108,6 +108,27 @@ bool parse_stick_sample(const std::string& text, int* yl, int* xl, int* yr, int*
            parse_u8_token(d, "XR", xr);
 }
 
+namespace {
+
+// One read holds several samples, so a quick turn does not skip the edge.
+constexpr char kSamples[] = "8";
+
+bool read_samples(const std::string& text, bool right, int* yl, int* xl, int* yr, int* xr,
+                  std::vector<std::pair<int, int>>* capture) {
+    std::istringstream in(text);
+    std::string line;
+    while (std::getline(in, line)) {
+        int x = 0, y = 0;
+        if (!parse_stick_sample(line, yl, xl, yr, xr))
+            return false;
+        cal_map_stick(right ? 1 : 0, *yl, *xl, *yr, *xr, &x, &y);
+        capture->emplace_back(x, y);
+    }
+    return !capture->empty();
+}
+
+}  // namespace
+
 ControllerPanel::~ControllerPanel() { stop(); }
 
 void ControllerPanel::enter(ControllerTool tool, bool right) {
@@ -117,12 +138,9 @@ void ControllerPanel::enter(ControllerTool tool, bool right) {
     tool_ = tool;
     ++visit_;
     right_ = right;
-    cal_step_ = 0;
-    x_min_ = 255;
-    x_max_ = 0;
-    y_min_ = 255;
-    y_max_ = 0;
-    center_hits_ = 0;
+    cal_step_ = CalStep::Range;
+    cal_cap_reset(&cap_);
+    center_stable_ = false;
     dead_ready_ = false;
     message_.clear();
     sample_ = {};
@@ -189,7 +207,8 @@ void ControllerPanel::start_read(const std::function<void()>& wake) {
     job_ = job;
     cancel_.store(false);
     const ControllerTool tool = tool_;
-    thread_ = std::thread([job, tool, cancel = &cancel_, wake] {
+    const bool right = right_;
+    thread_ = std::thread([job, tool, right, cancel = &cancel_, wake] {
         const std::string helper = status_tool("zlyme-gamepad-cal");
         if (tool == ControllerTool::Deadzone && job->dead_left < 0) {
             const char* args[] = {helper.c_str(), "deadzone", nullptr};
@@ -210,8 +229,8 @@ void ControllerPanel::start_read(const std::function<void()>& wake) {
             }
         }
         if (tool == ControllerTool::Calibrate) {
-            const char* sticks[] = {helper.c_str(), "sticks", nullptr};
-            const CommandResult read = run_bounded(sticks, kStickMs, 128, cancel);
+            const char* sticks[] = {helper.c_str(), "sticks", kSamples, nullptr};
+            const CommandResult read = run_bounded(sticks, kStickMs, 1024, cancel);
             job->sample.at_ms = now_ms();
             if (!command_complete(read)) {
                 job->sample.state = read.started ? ControllerPanel::StickRead::Failed : ControllerPanel::StickRead::Missing;
@@ -219,7 +238,8 @@ void ControllerPanel::start_read(const std::function<void()>& wake) {
             } else if (read.status != 0 || read.output.empty()) {
                 job->sample.state = ControllerPanel::StickRead::Missing;
                 job->sample.message = "Stick test unavailable";
-            } else if (!parse_stick_sample(read.output, &job->sample.yl, &job->sample.xl, &job->sample.yr, &job->sample.xr)) {
+            } else if (!read_samples(read.output, right, &job->sample.yl, &job->sample.xl, &job->sample.yr,
+                                     &job->sample.xr, &job->capture)) {
                 job->sample.state = ControllerPanel::StickRead::Malformed;
                 job->sample.message = "Stick reading is malformed";
             } else {
@@ -227,6 +247,56 @@ void ControllerPanel::start_read(const std::function<void()>& wake) {
                 job->sample.message = "Raw calibration sample";
             }
         }
+        job->done.store(true);
+        wake();
+    });
+}
+
+void ControllerPanel::start_calibration_write(const cal_cfg& cfg, const std::function<void()>& wake) {
+    auto job = std::make_shared<Job>();
+    job->visit = visit_;
+    job->writing = true;
+    job->calibrating = true;
+    job->calibration = cfg;
+    job_ = job;
+    cancel_.store(false);
+    const bool right = right_;
+    thread_ = std::thread([job, right, wake] {
+        const cal_cfg& want = job->calibration;
+        const std::string helper = status_tool("zlyme-gamepad-cal");
+        std::vector<std::string> text{helper, "set-calibration", right ? "right" : "left"};
+        for (const int value : {want.x_min, want.x_zero, want.x_max, want.y_min, want.y_zero, want.y_max})
+            text.push_back(std::to_string(value));
+        std::vector<const char*> args;
+        for (const auto& token : text)
+            args.push_back(token.c_str());
+        args.push_back(nullptr);
+        const CommandResult written = run_to_completion(args.data(), 1024);
+        const char* show[] = {helper.c_str(), "show", nullptr};
+        const CommandResult shown = run_bounded(show, kStickMs, 2048);
+        // "persistent-left <file>" is followed by the saved lines.
+        const std::string head = right ? "persistent-right " : "persistent-left ";
+        std::string saved;
+        std::istringstream in(command_complete(shown) && shown.status == 0 ? shown.output : std::string());
+        std::string line;
+        bool inside = false;
+        while (std::getline(in, line)) {
+            if (line.compare(0, head.size(), head) == 0)
+                inside = true;
+            else if (inside && line.find('=') == std::string::npos)
+                break;
+            else if (inside)
+                saved += line + "\n";
+        }
+        cal_cfg got{};
+        const char* err = nullptr;
+        job->calibrated = command_complete(written) && written.status == 0 &&
+                          cal_parse(saved.c_str(), &got, &err) == 0 && got.x_min == want.x_min &&
+                          got.x_zero == want.x_zero && got.x_max == want.x_max && got.y_min == want.y_min &&
+                          got.y_zero == want.y_zero && got.y_max == want.y_max;
+        job->message = job->calibrated ? "Calibration saved" :
+                       written.status == 3 ? "Applied until the next start, but not saved" :
+                       written.status == 0 ? "Calibration could not be checked" : "Calibration was not saved";
         job->done.store(true);
         wake();
     });
@@ -302,6 +372,8 @@ bool ControllerPanel::pump(const std::function<void()>& wake) {
         if (job_->visit == visit_ && tool_ != ControllerTool::None) {
             if (job_->writing) {
                 message_ = job_->message;
+                if (job_->calibrated)
+                    cal_step_ = CalStep::Done;
                 if (job_->dead_ok) {
                     saved_left_ = job_->dead_left;
                     saved_right_ = job_->dead_right;
@@ -309,8 +381,8 @@ bool ControllerPanel::pump(const std::function<void()>& wake) {
                 changed = true;
             } else {
                 const Sample previous = sample_;
-                const int previous_hits = center_hits_;
-                const int previous_xmin = x_min_;
+                const bool previous_ready = cal_range_ready(&cap_) != 0;
+                const bool previous_stable = center_stable_;
                 if (tool_ == ControllerTool::Calibrate)
                     sample_ = job_->sample;
                 if (tool_ == ControllerTool::Deadzone && !dead_ready_) {
@@ -323,23 +395,11 @@ bool ControllerPanel::pump(const std::function<void()>& wake) {
                     }
                     changed = true;
                 }
-                if (sample_.state == ControllerPanel::StickRead::Live && tool_ == ControllerTool::Calibrate) {
-                    const int x = right_ ? sample_.xr : sample_.xl;
-                    const int y = right_ ? sample_.yr : sample_.yl;
-                    if (cal_step_ == 0)
-                        note_range(x, y);
-                    else {
-                        const int cx = (x_min_ + x_max_) / 2;
-                        const int cy = (y_min_ + y_max_) / 2;
-                        if (std::abs(x - cx) <= 8 && std::abs(y - cy) <= 8)
-                            center_hits_ = std::min(center_hits_ + 1, 8);
-                        else
-                            center_hits_ = 0;
-                    }
-                }
+                if (sample_.state == StickRead::Live && tool_ == ControllerTool::Calibrate)
+                    capture(job_->capture);
                 if (previous.state != sample_.state || previous.xl != sample_.xl || previous.yl != sample_.yl ||
                     previous.xr != sample_.xr || previous.yr != sample_.yr || previous.message != sample_.message ||
-                    previous_hits != center_hits_ || previous_xmin != x_min_)
+                    previous_ready != (cal_range_ready(&cap_) != 0) || previous_stable != center_stable_)
                     changed = true;
             }
         } else if (job_->writing && job_->dead_ok) {
@@ -364,29 +424,34 @@ bool ControllerPanel::pump(const std::function<void()>& wake) {
             sample_.message = "Final stick output is stale";
             changed = true;
         }
-    } else if (sample_.state == ControllerPanel::StickRead::Live && now_ms() > sample_.at_ms + kStaleMs) {
+    } else if (cal_step_ != CalStep::Done && !(job_ && job_->writing) &&
+               sample_.state == ControllerPanel::StickRead::Live && now_ms() > sample_.at_ms + kStaleMs) {
         sample_.state = ControllerPanel::StickRead::Stale;
         sample_.message = "Stick reading is stale";
         changed = true;
     }
     if (!job_ && !thread_.joinable() && tool_ == ControllerTool::Calibrate &&
-        (sample_.at_ms == 0 || now_ms() >= sample_.at_ms + 80))
+        cal_step_ != CalStep::Done && (sample_.at_ms == 0 || now_ms() >= sample_.at_ms + 80))
         start_read(wake);
     if (!job_ && !thread_.joinable() && tool_ == ControllerTool::Deadzone && !dead_ready_)
         start_read(wake);
     return changed;
 }
 
-void ControllerPanel::note_range(int x, int y) {
-    x_min_ = std::min(x_min_, x);
-    x_max_ = std::max(x_max_, x);
-    y_min_ = std::min(y_min_, y);
-    y_max_ = std::max(y_max_, y);
+void ControllerPanel::capture(const std::vector<std::pair<int, int>>& samples) {
+    for (const auto& [x, y] : samples) {
+        if (cal_step_ == CalStep::Range) {
+            cal_cap_add_range(&cap_, x, y);
+        } else if (cal_step_ == CalStep::Center && !center_stable_) {
+            cal_cap_add_center(&cap_, x, y);
+            if (cap_.zero_n >= CAL_CENTER_SAMPLES) {
+                center_stable_ = cal_center_window_stable(&cap_) != 0;
+                if (!center_stable_)
+                    cal_center_window_reset(&cap_);
+            }
+        }
+    }
 }
-
-bool ControllerPanel::range_ready() const { return (x_max_ - x_min_) >= 80 && (y_max_ - y_min_) >= 80; }
-
-bool ControllerPanel::center_stable() const { return center_hits_ >= 4; }
 
 bool ControllerPanel::input(Action action, const std::function<void()>& wake) {
     if (tool_ == ControllerTool::None)
@@ -401,32 +466,40 @@ bool ControllerPanel::input(Action action, const std::function<void()>& wake) {
         return action == Action::Up || action == Action::Down || action == Action::Left || action == Action::Right ||
                action == Action::Confirm;
     if (tool_ == ControllerTool::Calibrate) {
-        if (action == Action::Left || action == Action::Right) {
-            right_ = action == Action::Right;
-            cal_step_ = 0;
-            x_min_ = 255;
-            x_max_ = 0;
-            y_min_ = 255;
-            y_max_ = 0;
-            center_hits_ = 0;
-            message_ = right_ ? "Right stick. Capture is a preview only." : "Left stick. Capture is a preview only.";
+        // The stick that is being turned also sends directions.
+        if (action != Action::Confirm)
             return true;
-        }
-        if (action == Action::Confirm) {
-            if (cal_step_ == 0) {
-                if (!range_ready()) {
-                    message_ = "Move the stick farther around the edge.";
-                    return true;
-                }
-                cal_step_ = 1;
-                center_hits_ = 0;
-                message_ = "Release the stick and leave it untouched.";
+        if (job_ && job_->writing)
+            return true;
+        message_.clear();
+        if (cal_step_ == CalStep::Done) {
+            leave();
+        } else if (cal_step_ == CalStep::Range) {
+            if (!cal_range_ready(&cap_)) {
+                message_ = "Move the stick farther.";
                 return true;
             }
-            message_ = "Calibration stays off until release and reclaim fail closed";
-            return true;
+            cal_step_ = CalStep::Center;
+            center_stable_ = false;
+            cal_center_window_reset(&cap_);
+        } else if (center_stable_) {
+            cal_cfg cfg{};
+            const char* err = nullptr;
+            if (thread_.joinable()) {
+                cancel_.store(true);
+                thread_.join();
+                job_.reset();
+            }
+            if (cal_cap_finish(&cap_, &cfg, &err) != 0) {
+                message_ = err != nullptr ? err : "Calibration is not valid";
+                center_stable_ = false;
+                cal_center_window_reset(&cap_);
+                return true;
+            }
+            message_ = "Saving";
+            start_calibration_write(cfg, wake);
         }
-        return action == Action::Up || action == Action::Down;
+        return true;
     }
     if (tool_ == ControllerTool::Deadzone) {
         if (!dead_ready_)
@@ -496,13 +569,11 @@ std::string ControllerPanel::markup() const {
     body += "</div>";
     std::string help = sample_.message.empty() ? "Reading sticks" : sample_.message;
     if (tool_ == ControllerTool::Calibrate) {
-        if (cal_step_ == 0)
-            help = range_ready() ? "Range captured. Confirm continues to center."
-                                 : "Rotate the stick fully around the edge.";
+        if (cal_step_ == CalStep::Range)
+            help = cal_range_ready(&cap_) ? "Range captured. A continues." : "Turn the stick fully around the edge.";
         else
-            help = center_stable() ? "Center stable. Save stays unavailable."
-                                   : "Release the stick. Leave it untouched.";
-        help += " Calibration does not write.";
+            help = center_stable_ ? "Center is stable. A saves. B cancels."
+                                  : "Let go of the stick and leave it untouched.";
     } else if (tool_ == ControllerTool::Deadzone) {
         help = "Left and Right change it. Confirm saves. Back restores.";
         if (draft_left_ != saved_left_ || draft_right_ != saved_right_)

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "joystick-cal/cal_logic.h"
 #include "shell_model.h"
 
 #include <atomic>
@@ -9,13 +10,15 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
+#include <vector>
 
 namespace zlyme {
 
 enum class ControllerTool { None, Sticks, Calibrate, Deadzone };
 
 // Live controller maintenance. Reads stay on the existing Zlyme commands.
-// Calibration Save never writes. Host samples are fixtures, not a pad capture.
+// Host samples are fixtures, not a pad capture.
 class ControllerPanel {
 public:
     ~ControllerPanel();
@@ -33,6 +36,7 @@ public:
     bool done() const { return tool_ == ControllerTool::None; }
 #ifdef ZLYME_UI_HOST_TEST
     std::string host_state() const;
+    const std::string& host_message() const { return message_; }
 #endif
 
 private:
@@ -50,24 +54,29 @@ private:
         int dead_left = -1;
         int dead_right = -1;
         bool dead_ok = false;
+        // Every sample of one calibration read, as x and y of that stick.
+        std::vector<std::pair<int, int>> capture;
+        cal_cfg calibration{};
+        bool calibrating = false;
+        bool calibrated = false;
         std::string message;
         bool writing = false;
     };
     bool reap();
     void start_read(const std::function<void()>& wake);
     void start_deadzone_write(const std::function<void()>& wake);
-    void note_range(int x, int y);
-    bool range_ready() const;
-    bool center_stable() const;
+    void start_calibration_write(const cal_cfg& cfg, const std::function<void()>& wake);
+    void capture(const std::vector<std::pair<int, int>>& samples);
     ControllerTool tool_ = ControllerTool::None;
     unsigned visit_ = 0;
     Sample sample_;
     Sample output_;
     bool output_set_ = false;
     bool right_ = false;
-    int cal_step_ = 0;
-    int x_min_ = 255, x_max_ = 0, y_min_ = 255, y_max_ = 0;
-    int center_hits_ = 0;
+    enum class CalStep { Range, Center, Done };
+    CalStep cal_step_ = CalStep::Range;
+    cal_cap cap_{};
+    bool center_stable_ = false;
     int saved_left_ = 0, saved_right_ = 0;
     int draft_left_ = 0, draft_right_ = 0;
     bool dead_ready_ = false;

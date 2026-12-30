@@ -9,7 +9,7 @@
 namespace zlyme {
 
 enum class SettingsSection {
-    Network, WifiNetworks, Bluetooth, Proxy, Syncthing,
+    Network, WifiNetworks, Bluetooth, Proxy,
     Audio, System, Advanced, Timezone, Update, Games, RetroAchievements, Recovery, Display
 };
 
@@ -22,7 +22,9 @@ enum class SettingsActionKind {
     SystemSetFlag, ConfigBackup, UpdateCancel, GamesSetFlag, RaSetFlag, RaSetUser, RaSetPassword,
     GameCleanup, GameResetPortmaster, UpdateSetChannel, UpdateCheck,
     UpdateDownload, UpdateReboot, UpdateLater, WifiForget, BluetoothForget,
-    GamesReset, DisplayReset, SystemReset, RaReset, RaAuthenticate, RaSync
+    GamesReset, DisplayReset, SystemReset, RaReset, RaAuthenticate, RaSync,
+    ConfigRestore, ResetSettings, FactoryReset, RecoveryArm, RecoveryDisarm, RecoveryStock,
+    PowerOff, Restart, Dismiss, SessionTask
 };
 
 struct SettingsAction {
@@ -62,6 +64,8 @@ struct SettingsResult {
     std::vector<SettingsRow> rows;
     SettingsOutcome outcome = SettingsOutcome::Read;
     std::string message;
+    // Work that needs the shell to be gone. The session runs it.
+    std::string session_task{};
 };
 
 // Synchronous, worker-only. Open is navigation and needs only read_settings

@@ -114,7 +114,7 @@ struct RaPolicy {
     bool token_set = false;
     bool unread = false;
     std::string user;
-    std::string ledger = "Absent";
+    bool ledger = false;
 };
 
 bool ra_policy_key(const std::string& key) {
@@ -169,7 +169,7 @@ RaPolicy read_ra_policy() {
                                "/.ra/offline/ledger.bin";
     struct stat st;
     if (lstat(ledger.c_str(), &st) == 0 && S_ISREG(st.st_mode) && !S_ISLNK(st.st_mode))
-        policy.ledger = "Present. Pending unlocks are kept.";
+        policy.ledger = true;
     return policy;
 }
 
@@ -914,6 +914,62 @@ bool parse_release(const CommandResult& records, const std::string& channel, boo
     return view->notes.empty() == (notes == "empty" || notes == "unavailable");
 }
 
+SettingsResult refreshed(SettingsSection section, SettingsOutcome outcome, const char* message,
+                         std::atomic<bool>* cancel);
+
+// One verified preloader write per start. The next one needs a new reading.
+std::atomic<bool> preloader_written{false};
+
+// These write the internal boot memory. Nothing may cut one off.
+CommandResult preloader_command(const char* verb) {
+    const std::string bin = status_tool("zlyme-preloader");
+    const char* args[] = {bin.c_str(), verb, nullptr};
+    return run_to_completion(args, 16384);
+}
+
+SettingsResult preloader_action(SettingsActionKind kind, std::atomic<bool>* cancel) {
+    const auto section = SettingsSection::Recovery;
+    const bool arm = kind == SettingsActionKind::RecoveryArm;
+    const bool disarm = kind == SettingsActionKind::RecoveryDisarm;
+    const std::string name = arm ? "Arm" : disarm ? "Disarm" : "Restore";
+    const auto brief = [](const CommandResult& ran, const std::string& fallback) {
+        const std::string line(split(ran.output, '\n').front());
+        return line.empty() || !display_record(line, 180) ? fallback : line;
+    };
+    const auto failed = [&](const std::string& message) {
+        return refreshed(section, SettingsOutcome::Failed, message.c_str(), cancel);
+    };
+    if (preloader_written)
+        return failed("The preloader was changed. Restart first.");
+    if (arm) {
+        const auto prepared = preloader_command("prepare-recovery");
+        if (!ok(prepared))
+            return failed(brief(prepared, "Prepare failed. Recovery was not armed."));
+    }
+    const auto ran = preloader_command(arm ? "arm-recovery" : disarm ? "disarm-recovery" : "restore");
+    if (!ok(ran)) {
+        if (ran.output.find("CRITICAL:") != std::string::npos) {
+            preloader_written = true;
+            return failed("CRITICAL: " + name + " failed and the old preloader could not be verified. "
+                          "MASKROM recovery may be needed.");
+        }
+        if (ran.output.find("restored and verified") != std::string::npos)
+            return failed(name + " failed. The previous preloader was restored and verified.");
+        return failed(brief(ran, name + " failed."));
+    }
+    preloader_written = true;
+    SettingsResult result;
+    result.section = section;
+    result.outcome = SettingsOutcome::Verified;
+    row(result, "Shut down", arm ? "To enter MASKROM: shut down, remove the right-hand card, then power on." :
+                                   "The write was verified.", SettingsActionKind::PowerOff);
+    row(result, "Restart", "A normal restart.", SettingsActionKind::Restart);
+    result.message = arm ? "Recovery is armed. To enter MASKROM: shut down, remove the right-hand card, then power on." :
+                     disarm ? "The normal preloader was restored and verified." :
+                              "The original preloader was restored and verified.";
+    return result;
+}
+
 void update_rows(SettingsResult& result, std::atomic<bool>* cancel) {
     const auto channel = one_line(command(kCtl, {"get", "update_channel"}, cancel));
     const bool channel_ok = channel == "releases" || channel == "prereleases";
@@ -926,6 +982,7 @@ void update_rows(SettingsResult& result, std::atomic<bool>* cancel) {
     auto version = read_regular("/usr/share/zlyme/version", 256);
     version = std::string(no_final_newline(version));
     row(result, "Installed", !version.empty() && display_record(version, 128) ? version : "Unavailable");
+    result.rows.back().help = "An update can also be copied to the SD card.";
 
     ReleaseView release;
     const bool selected = channel_ok &&
@@ -982,13 +1039,10 @@ void update_rows(SettingsResult& result, std::atomic<bool>* cancel) {
     // Queue state and its actions are native. They follow the original rows.
     const auto status = command("zlyme-update", {"status"}, cancel, kReadMs, 2048);
     const auto queued = field(status, "queued=");
-    row(result, "Update queued", queued == "yes" ? "Yes" : queued == "no" ? "No" : "Unavailable");
     const auto pending = field(status, "pending=");
-    if (!pending.empty() && display_record(pending, 128))
-        row(result, "Pending version", pending);
     const bool staged = field(status, "pending/zlyme=") == "yes (reboot to commit)";
-    if (staged)
-        row(result, "Staged update", "Restart to commit");
+    if (!pending.empty() && display_record(pending, 128))
+        row(result, staged ? "Ready to install" : "Queued update", pending);
     if (!field(status, "failed=").empty())
         row(result, "Update status", "Last update failed");
     if (queued == "yes" && !staged) {
@@ -998,8 +1052,6 @@ void update_rows(SettingsResult& result, std::atomic<bool>* cancel) {
             SettingsActionKind::UpdateCancel);
     } else if (staged)
         blocked_row(result, "Cancel queued update", "Too late to cancel. Restart to finish.");
-    row(result, "SD-card update", "Available");
-    result.rows.back().help = "You can also copy an update to the SD card.";
 }
 
 SettingsResult refreshed(SettingsSection section, SettingsOutcome outcome, const char* message,
@@ -1048,7 +1100,6 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
                      samba.output.find("default") == 0 ? "Default" : "Unavailable",
                      "Password for the storage share.", SettingsActionKind::SambaSet);
         }
-        nav_row(result, "Syncthing", "Web interface account.", SettingsSection::Syncthing);
         break;
     case SettingsSection::Proxy: {
         const auto proxy = command("zlyme-proxy", {"get"}, cancel, kReadMs, 512);
@@ -1071,25 +1122,6 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         text_row(result, "Port", !ok(proxy) ? "Unavailable" : port.empty() ? "Not set" : port, "Port of the proxy, 1 to 65535.",
                  SettingsActionKind::ProxySetPort);
         row(result, "Test proxy", "Try a short download through the proxy.", SettingsActionKind::ProxyTest);
-        break;
-    }
-    case SettingsSection::Syncthing: {
-        const char* conf = std::getenv("ZLYME_SYNCTHING_CONFIG");
-        const std::string path = (conf != nullptr && conf[0] != '\0')
-                                     ? conf
-                                     : "/storage/.config/syncthing/config.xml";
-        const auto about = command("zlyme-syncthing-gui", {"about", path}, cancel, kReadMs, 256);
-        std::string user = "Unavailable";
-        std::string password = "Unavailable";
-        if (ok(about)) {
-            const auto lines = split(no_final_newline(about.output), '\n');
-            if (lines.size() == 2 && display_record(lines[0], 128) && display_record(lines[1], 32)) {
-                user = std::string(lines[0]);
-                password = std::string(lines[1]);
-            }
-        }
-        row(result, "GUI user", user);
-        row(result, "GUI password", password);
         break;
     }
     case SettingsSection::WifiNetworks: {
@@ -1126,9 +1158,6 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
             bluetooth = "Adapter not present";
         row(result, "Bluetooth", bluetooth);
         if (radio_up(link)) {
-            const auto audio = command(kAudio, {"status"}, cancel);
-            const auto sink = field(audio, "sink: ");
-            row(result, "Audio route", sink == "bt" ? "Bluetooth" : sink.empty() ? "Unavailable" : sink);
             row(result, "Scan devices", "Look for devices in pairing mode. B cancels.", SettingsActionKind::BluetoothScan);
             paired_rows(result, cancel);
         }
@@ -1181,7 +1210,10 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         }
         text_row(result, "Backup now", backup_label(cancel),
                  "Saves settings, including passwords. Not games or the whole card.", SettingsActionKind::ConfigBackup);
-        blocked_row(result, "Restore backup", "Available in NextUI Settings for now.");
+        if (backup_label(cancel) == "Present")
+            row(result, "Restore backup", "Put the saved settings back. Zlyme restarts.", SettingsActionKind::ConfigRestore);
+        else
+            blocked_row(result, "Restore backup", "There is no backup yet.");
         row(result, "Reset to defaults", "Clock, haptics, sleep, USB and LED. Time zone stays.",
             SettingsActionKind::SystemReset);
         break;
@@ -1293,8 +1325,10 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
                                   log_label(effective_logs(cancel)) + ".";
         nav_row(result, "Recovery", "Preloader status and MASKROM recovery.",
                  SettingsSection::Recovery);
-        blocked_row(result, "Reset Settings", "Available in NextUI Settings for now.");
-        blocked_row(result, "Factory Reset", "Available in NextUI Settings for now.");
+        row(result, "Reset Settings", "Put settings back to defaults. Games, saves, Wi-Fi and paired devices stay.",
+            SettingsActionKind::ResetSettings);
+        row(result, "Factory Reset", "Also restores the bundled Tools and Emus. Games, saves and Wi-Fi stay. Zlyme restarts.",
+            SettingsActionKind::FactoryReset);
         break;
     }
     case SettingsSection::Timezone:
@@ -1341,20 +1375,20 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         {
             const RaPolicy policy = read_ra_policy();
             if (policy.unread) {
-                for (const char* title : {"Save notification", "Load notification", "Screenshot notification",
-                                          "Game notification duration"})
+                for (const char* title : {"Save state notification", "Screenshot notification",
+                                          "Screenshot notification duration"})
                     blocked_row(result, title, "The saved notification settings could not be read.");
             } else {
-                value_row(result, "Save notification", "Message when a state is saved.", {"Off", "On"},
-                          {"notify_save=0", "notify_save=1"}, policy.notify_save ? 1 : 0, SettingsActionKind::GamesSetFlag);
-                value_row(result, "Load notification", "Message when a state is loaded.", {"Off", "On"},
-                          {"notify_load=0", "notify_load=1"}, policy.notify_load ? 1 : 0, SettingsActionKind::GamesSetFlag);
+                // RetroArch has one switch for both.
+                value_row(result, "Save state notification", "Message when a state is saved or loaded.", {"Off", "On"},
+                          {"notify_state=0", "notify_state=1"}, policy.notify_save || policy.notify_load ? 1 : 0,
+                          SettingsActionKind::GamesSetFlag);
                 value_row(result, "Screenshot notification", "Message when a screenshot is taken.", {"Off", "On"},
                           {"notify_shot=0", "notify_shot=1"}, policy.notify_shot ? 1 : 0, SettingsActionKind::GamesSetFlag);
                 std::vector<std::string> labels{"Short", "Medium", "Long"};
                 std::vector<std::string> ids{"notifyDuration=0", "notifyDuration=3", "notifyDuration=4"};
                 int selected = policy.notify_duration >= 4 ? 2 : policy.notify_duration == 3 ? 1 : 0;
-                value_row(result, "Game notification duration", "How long game messages stay on screen.",
+                value_row(result, "Screenshot notification duration", "How long that message stays on screen.",
                           std::move(labels), std::move(ids), selected, SettingsActionKind::GamesSetFlag);
             }
         }
@@ -1366,9 +1400,8 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         const auto policy = read_ra_policy();
         if (policy.unread) {
             for (const char* title : {"Enable Achievements", "Username", "Password", "Authenticate", "Status",
-                                      "Show notifications", "Show challenge indicators", "Notification duration",
-                                      "Progress notifications", "Offline ledger", "Sync offline unlocks",
-                                      "Reset to defaults"})
+                                      "Show notifications", "Show challenge indicators",
+                                      "Progress notifications", "Reset to defaults"})
                 blocked_row(result, title, "The saved RetroAchievements settings could not be read.");
             break;
         }
@@ -1387,14 +1420,12 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         value_row(result, "Show challenge indicators", "Icon while a challenge is active.", {"Off", "On"},
                   {"raChallengeIndicators=0", "raChallengeIndicators=1"}, policy.challenge ? 1 : 0,
                   SettingsActionKind::RaSetFlag);
-        row(result, "Notification duration", "RetroArch managed");
         value_row(result, "Progress notifications", "Show progress toward an achievement.",
                   {"Off", "On"}, {"raProgressNotificationDuration=0", "raProgressNotificationDuration=1"},
                   policy.progress ? 1 : 0, SettingsActionKind::RaSetFlag);
-        row(result, "Offline ledger", policy.ledger);
-        row(result, "Sync offline unlocks",
-            "Send older unlocks saved offline.",
-            SettingsActionKind::RaSync);
+        // Only the previous frontend kept unlocks like this.
+        if (policy.ledger)
+            row(result, "Sync offline unlocks", "Send older unlocks saved offline.", SettingsActionKind::RaSync);
         row(result, "Reset to defaults",
             "Achievement options only. The account stays.",
             SettingsActionKind::RaReset);
@@ -1429,10 +1460,29 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
                                  battery + "%" + (charging ? " · charging" : ""));
             options_row(result, "Preloader status", mode, "Internal boot memory state.", std::move(page.rows));
         }
-        const char* held = "Turned off: this would write the internal boot memory.";
-        blocked_row(result, "Arm MASKROM recovery", held);
-        blocked_row(result, "Disarm MASKROM recovery", held);
-        blocked_row(result, "Restore stock preloader", held);
+        const auto recovery = [&](const char* title, const char* help, const char* warning, SettingsActionKind kind,
+                                  bool available, const char* reason) {
+            if (preloader_written)
+                return blocked_row(result, title, "The preloader was changed. Restart first.");
+            if (!available)
+                return blocked_row(result, title, reason);
+            std::vector<SettingsRow> page;
+            page.push_back(option(result.section, "Cancel", warning, SettingsActionKind::Dismiss, {}));
+            page.push_back(option(result.section, title, warning, kind, {}));
+            options_row(result, title, {}, help, std::move(page));
+            result.rows.back().form = SettingsForm::Nav;
+        };
+        const auto mode = field(status, "mode=");
+        recovery("Arm MASKROM recovery", "A bootable card in the right slot still boots. Without one, startup enters MASKROM.",
+                 "Installs a recovery preloader in internal memory. Internal stock boot stays off until it is disarmed.",
+                 SettingsActionKind::RecoveryArm, mode == "normal", "Only for a normal preloader.");
+        recovery("Disarm MASKROM recovery", "Restores the exact image from before recovery.",
+                 "Writes that saved image back. It does not restore the original Miyoo preloader.",
+                 SettingsActionKind::RecoveryDisarm, mode == "recovery", "Recovery is not armed.");
+        recovery("Restore stock preloader", "Restores the original Miyoo preloader.",
+                 "This is not how you leave MASKROM recovery.",
+                 SettingsActionKind::RecoveryStock, field(status, "stock_restore=") == "available",
+                 "No original preloader is available.");
         break;
     }
     }
@@ -1942,8 +1992,8 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
             if ((section == SettingsSection::Display && key != "screen_timeout") ||
                 (section == SettingsSection::System && key != "clock" && key != "clock_24h" &&
                  key != "haptics" && key != "suspend_timeout" && key != "keep_awake_usb") ||
-                (section == SettingsSection::Games && key != "show_empty" && key != "notify_save" &&
-                 key != "notify_load" && key != "notify_shot" && key != "notifyDuration"))
+                (section == SettingsSection::Games && key != "show_empty" && key != "notify_state" &&
+                 key != "notify_shot" && key != "notifyDuration"))
                 return finish(SettingsOutcome::Failed, "Game setting was not saved");
             if (key == "notifyDuration") {
                 if (next != "0" && next != "3" && next != "4")
@@ -1954,15 +2004,10 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
                     return finish(SettingsOutcome::Failed, "Game notification duration was not verified");
                 return finish(SettingsOutcome::Verified, "Game notification duration saved");
             }
-            if (key == "notify_save") {
-                if (!write_ra_key("notifyManualSave", next))
-                    return finish(SettingsOutcome::Failed, "Save notification was not written");
-                return finish(SettingsOutcome::Verified, "Save notification saved");
-            }
-            if (key == "notify_load") {
-                if (!write_ra_key("notifyLoad", next))
-                    return finish(SettingsOutcome::Failed, "Load notification was not written");
-                return finish(SettingsOutcome::Verified, "Load notification saved");
+            if (key == "notify_state") {
+                if (!write_ra_key("notifyManualSave", next) || !write_ra_key("notifyLoad", next))
+                    return finish(SettingsOutcome::Failed, "Save state notification was not written");
+                return finish(SettingsOutcome::Verified, "Save state notification saved");
             }
             if (key == "notify_shot") {
                 if (!write_ra_key("notifyScreenshot", next))
@@ -2235,7 +2280,43 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
         }
         break;
     case SettingsActionKind::UpdateReboot:
+    case SettingsActionKind::PowerOff:
+    case SettingsActionKind::Restart:
+    case SettingsActionKind::Dismiss:
+    case SettingsActionKind::SessionTask:
         return read_settings(section, cancel);
+    case SettingsActionKind::ConfigRestore:
+        if (section == SettingsSection::System) {
+            if (!action.confirmed)
+                return finish(SettingsOutcome::Read,
+                              "Replace the current settings with the backup and restart? Confirm again to apply.");
+            const auto staged = command(kBackup, {"stage-restore"}, cancel, backup_timeout_ms(), 4096);
+            if (!ok(staged) || field(staged, "restore=") != "staged")
+                return finish(SettingsOutcome::Failed, "The backup could not be checked. Nothing was changed.");
+            auto result = finish(SettingsOutcome::Verified, "Restoring");
+            result.session_task = "restore";
+            return result;
+        }
+        break;
+    case SettingsActionKind::ResetSettings:
+    case SettingsActionKind::FactoryReset:
+        if (section == SettingsSection::Advanced) {
+            const bool factory = action.kind == SettingsActionKind::FactoryReset;
+            if (!action.confirmed)
+                return finish(SettingsOutcome::Read,
+                              factory ? "Reset Zlyme and restart? Confirm again to apply."
+                                      : "Reset all settings? Confirm again to apply.");
+            auto result = finish(SettingsOutcome::Verified, "Resetting");
+            result.session_task = factory ? "factory" : "reset";
+            return result;
+        }
+        break;
+    case SettingsActionKind::RecoveryArm:
+    case SettingsActionKind::RecoveryDisarm:
+    case SettingsActionKind::RecoveryStock:
+        if (section == SettingsSection::Recovery && action.confirmed)
+            return preloader_action(action.kind, cancel);
+        break;
     case SettingsActionKind::SystemSetTimezone:
         if (section == SettingsSection::Timezone && zone_name(value) &&
             (value == "UTC" || value == "Etc/UTC" || zones().count(value) != 0) && zone_exists(value)) {

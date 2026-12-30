@@ -692,6 +692,11 @@ while [ -f "$EXEC_PATH" ]; do
 	fi
 	clear_ui_token
 	snapshot_logs
+	if [ -f "$NEXT_PATH" ] || [ "$front_st" -ne 0 ]; then
+		rm -f /run/zlyme/frontend-task
+	elif frontend_task && [ ! -f /tmp/reboot ]; then
+		continue
+	fi
 	if [ -f "$NEXT_PATH" ]; then
 		rm -f /tmp/poweroff /tmp/reboot
 		if ! read_launch "$NEXT_PATH" 2>>"$SESSION_LOG"; then

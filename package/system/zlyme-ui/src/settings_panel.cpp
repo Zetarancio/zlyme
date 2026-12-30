@@ -128,6 +128,10 @@ bool SettingsPanel::pump(const std::function<void()>& wake) {
                 confirm_ask_ = {};
             find_anchor();
             reveal();
+            if (!view_.session_task.empty()) {
+                session_task_ = view_.session_task;
+                jump_ = SettingsActionKind::SessionTask;
+            }
         }
         job_.reset();
     }
@@ -346,8 +350,15 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
         return true;
     if (selected.kind == SettingsActionKind::OpenControllers ||
         selected.kind == SettingsActionKind::OpenStorage ||
-        selected.kind == SettingsActionKind::UpdateReboot) {
+        selected.kind == SettingsActionKind::UpdateReboot ||
+        selected.kind == SettingsActionKind::PowerOff ||
+        selected.kind == SettingsActionKind::Restart) {
         jump_ = selected.kind;
+        return true;
+    }
+    if (selected.kind == SettingsActionKind::Dismiss) {
+        confirm_ask_ = {};
+        close_child();
         return true;
     }
     if (selected.kind == SettingsActionKind::Open) {
@@ -392,7 +403,13 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
                selected.kind == SettingsActionKind::DisplayReset ||
                selected.kind == SettingsActionKind::SystemReset ||
                selected.kind == SettingsActionKind::RaReset ||
-               selected.kind == SettingsActionKind::RaSync) {
+               selected.kind == SettingsActionKind::RaSync ||
+               selected.kind == SettingsActionKind::ConfigRestore ||
+               selected.kind == SettingsActionKind::ResetSettings ||
+               selected.kind == SettingsActionKind::FactoryReset ||
+               selected.kind == SettingsActionKind::RecoveryArm ||
+               selected.kind == SettingsActionKind::RecoveryDisarm ||
+               selected.kind == SettingsActionKind::RecoveryStock) {
         if (confirm_ask_.kind == selected.kind && confirm_ask_.value == selected.value) {
             selected.expected = selected.kind == SettingsActionKind::WifiForget ? selected.expected : "apply";
             selected.confirmed = true;
@@ -401,7 +418,10 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
         } else if (child_) {
             // The contextual page stays open while it asks.
             confirm_ask_ = selected;
-            view_.message = "Forget " + child_title_ + "? Confirm again to apply.";
+            view_.message = selected.kind == SettingsActionKind::WifiForget ||
+                                    selected.kind == SettingsActionKind::BluetoothForget
+                                ? "Forget " + child_title_ + "? Confirm again to apply."
+                                : "Final confirmation: " + child_title_ + "? A writes. B cancels.";
         } else {
             confirm_ask_ = selected;
             if (selected.kind != SettingsActionKind::WifiForget)
@@ -423,7 +443,6 @@ std::string SettingsPanel::title() const {
     case SettingsSection::WifiNetworks: return "Wi-Fi";
     case SettingsSection::Bluetooth: return "Bluetooth";
     case SettingsSection::Proxy: return "Proxy";
-    case SettingsSection::Syncthing: return "Syncthing";
     case SettingsSection::Audio: return "Audio";
     case SettingsSection::System: return "System";
     case SettingsSection::Display: return "Display";
@@ -480,6 +499,16 @@ const char* action_id(SettingsActionKind kind) {
     case SettingsActionKind::RaReset: return "ra-reset";
     case SettingsActionKind::RaAuthenticate: return "ra-auth";
     case SettingsActionKind::RaSync: return "ra-sync";
+    case SettingsActionKind::ConfigRestore: return "config-restore";
+    case SettingsActionKind::ResetSettings: return "reset-settings";
+    case SettingsActionKind::FactoryReset: return "factory-reset";
+    case SettingsActionKind::RecoveryArm: return "recovery-arm";
+    case SettingsActionKind::RecoveryDisarm: return "recovery-disarm";
+    case SettingsActionKind::RecoveryStock: return "recovery-stock";
+    case SettingsActionKind::PowerOff: return "power-off";
+    case SettingsActionKind::Restart: return "restart";
+    case SettingsActionKind::Dismiss: return "cancel";
+    case SettingsActionKind::SessionTask: return "";
     case SettingsActionKind::GamesSetFlag: return "games-flag";
     case SettingsActionKind::RaSetFlag: return "ra-flag";
     case SettingsActionKind::RaSetUser: return "ra-user";

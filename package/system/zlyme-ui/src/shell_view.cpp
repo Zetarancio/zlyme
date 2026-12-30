@@ -362,13 +362,34 @@ std::thread controller_action_thread;
 std::shared_ptr<ControllerActionState> controller_action_state;
 std::atomic<bool> controller_action_cancel{false};
 std::uint64_t controller_action_visit = 1;
+// A removable medium. The id names the card itself, not its device path.
+struct FormatDevice {
+    std::string dev;
+    std::string label;
+    std::string id;
+    bool ext4 = false;
+};
+
 struct StorageActionState {
     std::mutex mu;
     std::atomic<bool> done{false};
     std::string message;
+    std::string working;
+    bool listing = false;
+    std::vector<FormatDevice> devices;
 };
 std::thread storage_action_thread;
 std::shared_ptr<StorageActionState> storage_action_state;
+
+// Deletes one ROM with its saves, artwork, choices and Recents row. The owner
+// checks the card and the file again before it removes anything.
+struct GameDelete {
+    std::atomic<bool> done{false};
+    bool ok = false;
+    bool other_card = false;
+};
+std::thread game_delete_thread;
+std::shared_ptr<GameDelete> game_delete;
 
 enum class PadNote { Up, Down, Left, Right, Confirm, Back, Menu, Search, Aux, Added, Removed };
 
@@ -381,16 +402,6 @@ std::mutex pad_mu;
 std::vector<Note> pad_notes;
 
 struct OpenPad {
-// Deletes one ROM with its saves, artwork, choices and Recents row. The owner
-// checks the card and the file again before it removes anything.
-struct GameDelete {
-    std::atomic<bool> done{false};
-    bool ok = false;
-    bool other_card = false;
-};
-std::thread game_delete_thread;
-std::shared_ptr<GameDelete> game_delete;
-
     SDL_JoystickID id;
     SDL_Gamepad* pad;
 };
@@ -568,7 +579,7 @@ Action settings_leave_action = Action::Back;
 std::string storage_help;
 std::string storage_ask_root;
 
-enum class StorageKind { Status, Portmaster, Folders, Populate, Blocked };
+enum class StorageKind { Status, Portmaster, Folders, Populate, Eject, Format, FormatDevice };
 struct StorageRow {
     PresentItem item;
     StorageKind kind = StorageKind::Status;
@@ -581,6 +592,13 @@ bool storage_pm_ready = false;
 bool storage_pm_listed = false;
 // Create game folders lists one row per library on its own page.
 bool storage_folders_open = false;
+// Format lists one row per removable medium. The list is read again after a
+// card comes or goes.
+bool storage_format_open = false;
+bool storage_format_ready = false;
+std::vector<FormatDevice> storage_format;
+// The row and target of an Eject or Format question.
+std::string storage_ask;
 // Cards come and go while the page is open. The selection follows the row that
 // was chosen, not its position. storage_shown is the row last drawn as selected.
 std::string storage_anchor;
@@ -590,6 +608,10 @@ bool storage_live = false;
 std::string storage_key(const StorageRow& row) {
     const bool by_path = !row.path.empty() && row.kind != StorageKind::Portmaster;
     return std::to_string(static_cast<int>(row.kind)) + '\t' + (by_path ? row.path : row.item.title);
+}
+
+std::string storage_format_key() {
+    return std::to_string(static_cast<int>(StorageKind::Format)) + "\tFormat removable storage";
 }
 
 std::string storage_folders_key() {
@@ -895,6 +917,8 @@ void apply_nav_action(Action action, StatusWorker* worker) {
         return;
     }
     const bool content = model.focus == Focus::Content;
+    if (game_delete != nullptr)
+        return;
     if (!session_error_text.empty()) {
         if (action == Action::Confirm || action == Action::Back)
             session_error_text.clear();
@@ -917,8 +941,6 @@ void apply_nav_action(Action action, StatusWorker* worker) {
     }
     if (games_action(action)) {
         dirty = true;
-    if (game_delete != nullptr)
-        return;
         return;
     }
     if (model.screen == Screen::Appearance && content && appearance_panel) {
@@ -967,9 +989,7 @@ void apply_nav_action(Action action, StatusWorker* worker) {
             dirty = true;
             return;
         }
-        if (model.row == static_cast<int>(ControllerRow::Release)) {
-            session_error_text = "Release is unavailable";
-        } else if (controller_action_state != nullptr) {
+        if (controller_action_state != nullptr) {
             session_error_text = "Controller action pending";
         } else {
             request_controller_action(model.row, worker);
@@ -1671,6 +1691,8 @@ void stop_library() {
     if (controller_action_thread.joinable())
         controller_action_thread.join();
     controller_action_state.reset();
+    if (game_delete_thread.joinable())
+        game_delete_thread.join();
     if (storage_action_thread.joinable())
         storage_action_thread.join();
     storage_action_state.reset();
@@ -1691,8 +1713,6 @@ bool parse_u8(const std::string& text, int* value) {
     int parsed = 0;
     for (char ch : text) {
         if (ch < '0' || ch > '9')
-    if (game_delete_thread.joinable())
-        game_delete_thread.join();
             return false;
         parsed = parsed * 10 + (ch - '0');
     }
@@ -2140,20 +2160,6 @@ std::string run_controller_action(int row, std::atomic<bool>* cancel) {
             return "Rumble test finished";
         return "Rumble test was not confirmed";
     }
-    if (action == ControllerRow::Reclaim) {
-        const char* args[] = {input.c_str(), "reclaim", nullptr};
-        const CommandResult result = run_bounded(args, 3500, 128, cancel);
-        const char* status[] = {input.c_str(), "status", nullptr};
-        const CommandResult after = run_bounded(status, 1500, 256, cancel);
-        if (!command_complete(after) || after.status != 0)
-            return "Controller ownership was not verified";
-        if (after.output.find("builtin=virtual") != std::string::npos && command_complete(result) &&
-            result.status == 0)
-            return "Built-in pad reclaimed";
-        if (after.output.find("builtin=released") != std::string::npos)
-            return "Built-in pad is released";
-        return "Controller ownership was not verified";
-    }
     return "Controller action was not accepted";
 }
 
@@ -2185,8 +2191,7 @@ void request_controller_action(int row, StatusWorker* worker) {
     auto state = std::make_shared<ControllerActionState>();
     state->visit = controller_action_visit;
     const auto action = static_cast<ControllerRow>(row);
-    state->writing = action == ControllerRow::RumbleStrength || action == ControllerRow::TestRumble ||
-                     action == ControllerRow::Reclaim;
+    state->writing = action == ControllerRow::RumbleStrength || action == ControllerRow::TestRumble;
     controller_action_state = state;
     const Uint32 event_type = worker != nullptr ? worker->event_type() : 0;
     controller_action_thread = std::thread([state, row, event_type] {
@@ -2207,37 +2212,108 @@ void take_storage_action() {
     {
         std::lock_guard<std::mutex> lock(storage_action_state->mu);
         message = storage_action_state->message;
+        if (storage_action_state->listing) {
+            storage_format = std::move(storage_action_state->devices);
+            storage_format_ready = true;
+        }
     }
     if (storage_action_thread.joinable())
         storage_action_thread.join();
     storage_action_state.reset();
     // Quick Menu may cover the page. Leaving Storage clears this line.
-    storage_help = message;
+    if (!message.empty())
+        storage_help = message;
     dirty = true;
 }
 
 std::string library_label(const std::string& path);
 
-void request_storage_populate(const std::string& root, StatusWorker* worker) {
+constexpr char kReadingMedia[] = "Reading";
+
+template <typename Work>
+void start_storage_action(const std::string& working, StatusWorker* worker, Work work) {
     if (storage_action_state != nullptr)
         return;
     if (storage_action_thread.joinable())
         storage_action_thread.join();
     auto state = std::make_shared<StorageActionState>();
+    state->working = working;
     storage_action_state = state;
+    if (working != kReadingMedia)
+        storage_help = working;
     const Uint32 event_type = worker != nullptr ? worker->event_type() : 0;
-    storage_action_thread = std::thread([state, root, event_type] {
+    storage_action_thread = std::thread([state, work, event_type] {
+        work(*state);
+        state->done.store(true);
+        wake_shell(event_type);
+    });
+}
+
+void finish_storage_action(StorageActionState& state, const std::string& message) {
+    std::lock_guard<std::mutex> lock(state.mu);
+    state.message = message;
+}
+
+void request_storage_populate(const std::string& root, StatusWorker* worker) {
+    start_storage_action("Creating game folders", worker, [root](StorageActionState& state) {
         const std::string bin = status_tool("zlyme-library-populate");
         const char* args[] = {bin.c_str(), root.c_str(), nullptr};
         const CommandResult ran = run_bounded(args, 60000, 512);
-        const bool ok = ran.started && ran.finished && !ran.killed && !ran.truncated && !ran.io_error &&
-                        !ran.kill_failed && !ran.wait_failed && ran.status == 0;
-        {
-            std::lock_guard<std::mutex> lock(state->mu);
-            state->message = (ok ? "Game folders created on " : "Game folders were not created on ") + library_label(root);
+        finish_storage_action(state, (command_complete(ran) && ran.status == 0
+                                          ? "Game folders created on " : "Game folders were not created on ") +
+                                         library_label(root));
+    });
+}
+
+// The owner decides when an unmount or a format is over. Nothing cuts it off.
+void request_storage_eject(StatusWorker* worker) {
+    start_storage_action("Ejecting", worker, [](StorageActionState& state) {
+        const std::string bin = status_tool("zlyme-storage");
+        const char* args[] = {bin.c_str(), "eject", nullptr};
+        const CommandResult ran = run_to_completion(args, 4096);
+        finish_storage_action(state, command_complete(ran) && ran.status == 0
+                                         ? "Ejected. The card can be removed."
+                                         : "A card is in use and was not ejected. Do not remove it.");
+    });
+}
+
+void request_format_list(StatusWorker* worker) {
+    start_storage_action(kReadingMedia, worker, [](StorageActionState& state) {
+        const std::string bin = status_tool("zlyme-storage-format");
+        const char* args[] = {bin.c_str(), "list", nullptr};
+        const CommandResult ran = run_bounded(args, 10000, 4096);
+        std::vector<FormatDevice> devices;
+        std::istringstream in(command_complete(ran) && ran.status == 0 ? ran.output : std::string());
+        std::string line;
+        while (std::getline(in, line)) {
+            const auto first = line.find('\t');
+            const auto second = first == line.npos ? line.npos : line.find('\t', first + 1);
+            // Without an id the answer could reach another card.
+            if (second == line.npos || second + 1 >= line.size() || line.compare(0, 5, "/dev/") != 0)
+                continue;
+            devices.push_back({line.substr(0, first), line.substr(first + 1, second - first - 1),
+                               line.substr(second + 1), false});
         }
-        state->done.store(true);
-        wake_shell(event_type);
+        std::lock_guard<std::mutex> lock(state.mu);
+        state.listing = true;
+        state.devices = std::move(devices);
+        if (!command_complete(ran) || ran.status != 0)
+            state.message = "Removable storage could not be read";
+    });
+}
+
+void request_format(const FormatDevice& target, StatusWorker* worker) {
+    start_storage_action("Formatting. Do not remove the card.", worker, [target](StorageActionState& state) {
+        const std::string bin = status_tool("zlyme-storage-format");
+        const char* args[] = {bin.c_str(), "format", target.dev.c_str(), target.ext4 ? "ext4" : "exfat",
+                              "ZLYME-LIB", target.id.c_str(), nullptr};
+        const CommandResult ran = run_to_completion(args, 16384);
+        const bool ok = command_complete(ran) && ran.status == 0;
+        finish_storage_action(state, ok ? "Format finished" :
+                              ran.output.find("another card") != ran.output.npos
+                                  ? "Another card is in the slot. Nothing was erased." :
+                              ran.output.find("media busy") != ran.output.npos
+                                  ? "The card is in use. Nothing was erased." : "Format failed");
     });
 }
 
@@ -2688,6 +2764,8 @@ struct GamesNavigation {
     std::string draft_governor;
     bool confirm = false;
     std::string confirm_text;
+    // The question is about the game itself, not about a collection.
+    bool confirm_delete = false;
     std::string confirm_owner;
     std::string confirm_name;
     int confirm_index = -1;
@@ -2764,8 +2842,6 @@ void restore_search_context() {
             return false;
         int value = 0;
         for (char ch : digits) {
-    // The question is about the game itself, not about a collection.
-    bool confirm_delete = false;
             if (ch < '0' || ch > '9')
                 return false;
             value = value * 10 + (ch - '0');
@@ -2836,6 +2912,29 @@ void restore_search_context() {
     model.focus = Focus::Content;
 }
 
+bool game_deletable(const GameRow& game) {
+    struct stat st;
+    return durable_volume(game.volume_id) && lstat(game.path.c_str(), &st) == 0 && S_ISREG(st.st_mode);
+}
+
+void start_game_delete(const GameRow& game) {
+    if (game_delete != nullptr)
+        return;
+    auto state = std::make_shared<GameDelete>();
+    game_delete = state;
+    const Uint32 event_type = idle_event_type;
+    game_delete_thread = std::thread([state, game, event_type] {
+        const std::string bin = status_tool("zlyme-game-cleanup");
+        const char* args[] = {bin.c_str(), "rom", game.path.c_str(), "--volume", game.volume_id.c_str(), nullptr};
+        const CommandResult ran = run_to_completion(args, 65536);
+        struct stat st;
+        state->ok = command_complete(ran) && ran.status == 0 && lstat(game.path.c_str(), &st) != 0;
+        state->other_card = ran.output.find("another card") != ran.output.npos;
+        state->done.store(true);
+        wake_shell(event_type);
+    });
+}
+
 bool games_action(Action action) {
     auto& nav = games_nav;
     if (model.screen == Screen::Details && action == Action::Back) {
@@ -2874,10 +2973,17 @@ bool games_action(Action action) {
     if (nav.confirm) {
         if (action == Action::Back || action == Action::Menu) {
             nav.confirm = false;
+            nav.confirm_delete = false;
             return true;
         }
         if (action != Action::Confirm)
             return true;
+        if (nav.confirm_delete) {
+            nav.confirm = false;
+            nav.confirm_delete = false;
+            start_game_delete(nav.confirm_game);
+            return true;
+        }
         std::string error;
         TextResult published = TextResult::Rejected;
         const std::string live_owner =
@@ -2912,29 +3018,6 @@ bool games_action(Action action) {
             published = collection_remove_at(nav.confirm_owner, nav.confirm_name, nav.confirm_index,
                                              nav.confirm_line, &error, volumes, nav.confirm_owner_volume,
                                              nav.confirm_volume, nav.confirm_game.library);
-bool game_deletable(const GameRow& game) {
-    struct stat st;
-    return durable_volume(game.volume_id) && lstat(game.path.c_str(), &st) == 0 && S_ISREG(st.st_mode);
-}
-
-void start_game_delete(const GameRow& game) {
-    if (game_delete != nullptr)
-        return;
-    auto state = std::make_shared<GameDelete>();
-    game_delete = state;
-    const Uint32 event_type = idle_event_type;
-    game_delete_thread = std::thread([state, game, event_type] {
-        const std::string bin = status_tool("zlyme-game-cleanup");
-        const char* args[] = {bin.c_str(), "rom", game.path.c_str(), "--volume", game.volume_id.c_str(), nullptr};
-        const CommandResult ran = run_to_completion(args, 65536);
-        struct stat st;
-        state->ok = command_complete(ran) && ran.status == 0 && lstat(game.path.c_str(), &st) != 0;
-        state->other_card = ran.output.find("another card") != ran.output.npos;
-        state->done.store(true);
-        wake_shell(event_type);
-    });
-}
-
         else
             published = collection_add_checked(nav.confirm_owner, nav.confirm_name, nav.confirm_game,
                                                nav.confirm_owner_volume, nav.confirm_volume, &error, volumes);
@@ -2973,17 +3056,10 @@ void start_game_delete(const GameRow& game) {
             if (!have || games_nav.system_scope || !collection_name_ok(query)) {
                 nav.confirm = true;
                 nav.confirm_text = "Collection was not saved. The ROM and saves stay.";
-            nav.confirm_delete = false;
                 return true;
             }
             const std::string owner_volume =
                 volume_id_of(library_volumes_path(registry_path()), game.library);
-        if (nav.confirm_delete) {
-            nav.confirm = false;
-            nav.confirm_delete = false;
-            start_game_delete(nav.confirm_game);
-            return true;
-        }
             const auto published =
                 collection_add_checked(game.library, query, game, owner_volume, game.volume_id, nullptr,
                                        library_volumes_path(registry_path()));
@@ -3744,11 +3820,15 @@ std::string detail_rml() {
             const int folder_row = listed.discs.empty() ? 7 : 8;
             add("Folder", "Edit this folder", PresentRole::Nav, games_nav.options_row == folder_row);
         }
+        if (game_deletable(*game))
+            add("Delete game", {}, PresentRole::Nav, games_nav.options_row == static_cast<int>(rows.size()));
     }
     std::vector<PresentItem> visible;
     const int last = games_nav.options_window + visible_rows(Screen::Details);
     for (int i = games_nav.options_window; i < static_cast<int>(rows.size()) && i < last; ++i)
         visible.push_back(rows[static_cast<size_t>(i)]);
+    if (games_nav.options_row == static_cast<int>(rows.size()) - 1 && !scoped_pref_page() && rows.back().title == "Delete game")
+        return present_value_list(visible, "Delete the ROM with its saves, artwork and options.");
     if (games_nav.system_scope)
         return present_value_list(visible, "Left and Right change a draft. Save keeps the system override. Inherit clears it.");
     if (games_nav.folder_scope)
@@ -3820,15 +3900,11 @@ bool launch_still_valid(const GameRow& game) {
         return false;
     const Publication now = read_publication(registry_path(), generation_path());
     return publication_snapshot_ok(game, library_view.seen, now);
-        if (game_deletable(*game))
-            add("Delete game", {}, PresentRole::Nav, games_nav.options_row == static_cast<int>(rows.size()));
 }
 
 std::string prefs_live_path() {
 #ifdef ZLYME_UI_HOST_TEST
     if (const char* env = std::getenv("ZLYME_UI_PREFS")) {
-    if (games_nav.options_row == static_cast<int>(rows.size()) - 1 && !scoped_pref_page() && rows.back().title == "Delete game")
-        return present_value_list(visible, "Delete the ROM with its saves, artwork and options.");
         if (env[0] != '\0')
             return env;
     }
@@ -5201,6 +5277,8 @@ int options_row_count() {
     int count = listed.discs.empty() ? 7 : 8;
     if (!folder_pref_relative(*game).empty())
         count += 1;
+    if (game_deletable(*game))
+        count += 1;
     return count;
 }
 
@@ -5277,8 +5355,6 @@ bool confirm_library_pick() {
                 first = &game;
                 break;
             }
-    if (game_deletable(*game))
-        count += 1;
         }
         if (first == nullptr)
             return false;
@@ -5371,6 +5447,7 @@ bool confirm_options() {
     if (!scoped_pref_page()) {
         int collection_row = 6;
         int folder_row = -1;
+        int delete_row = -1;
         {
             std::lock_guard<std::mutex> lock(library_mu);
             if (const GameRow* game = selected_game()) {
@@ -5378,6 +5455,10 @@ bool confirm_options() {
                 collection_row = listed.discs.empty() ? 6 : 7;
                 if (!folder_pref_relative(*game).empty())
                     folder_row = collection_row + 1;
+                if (game_deletable(*game)) {
+                    delete_row = (folder_row < 0 ? collection_row : folder_row) + 1;
+                    games_nav.confirm_game = *game;
+                }
             }
         }
         if (games_nav.options_row == collection_row) {
@@ -5386,9 +5467,39 @@ bool confirm_options() {
         } else if (folder_row >= 0 && games_nav.options_row == folder_row) {
             if (open_folder_options())
                 open_options_draft();
+        } else if (delete_row >= 0 && games_nav.options_row == delete_row) {
+            games_nav.confirm = true;
+            games_nav.confirm_delete = true;
+            games_nav.confirm_text = "The ROM, its saves and states, its artwork and its emulator and governor "
+                                     "choices are deleted. Folder and system choices stay.";
         }
     }
     return false;
+}
+
+void take_game_delete() {
+    if (game_delete == nullptr || !game_delete->done.load())
+        return;
+    game_delete_thread.join();
+    const bool ok = game_delete->ok;
+    session_error_text = ok ? "Game deleted" :
+                         game_delete->other_card ? "Another card is in the slot. Nothing was deleted." :
+                         "The game was not fully deleted. The ROM is still on the card, but a save, picture or "
+                         "setting may be gone.";
+    game_delete.reset();
+    {
+        const PrefsFile loaded = load_prefs(prefs_live_path());
+        std::lock_guard<std::mutex> lock(prefs_mu);
+        prefs_cache = loaded;
+    }
+    reload_recents_cache();
+    library_retry = true;
+    if (ok && model.screen == Screen::Details) {
+        clear_options_draft();
+        model.screen = model.back_screen;
+        model.focus = Focus::Content;
+    }
+    dirty = true;
 }
 
 std::string settings_rml() {
@@ -5419,12 +5530,28 @@ std::string settings_rml() {
     return present_value_list(rows, hint);
 }
 
-bool settings_action(Action action, StatusWorker* worker) {
-    if (model.screen != Screen::SettingsPage)
+// The session runs this once the shell is gone, because the command replaces
+// the files this shell keeps open or refuses to run beside it.
+bool write_session_task(const std::string& task) {
+#ifdef ZLYME_UI_HOST_TEST
+    const char* env = std::getenv("ZLYME_UI_SESSION_TASK");
+    const std::string path = env != nullptr && env[0] != '\0' ? env : "/run/zlyme/frontend-task";
+#else
+    const std::string path = "/run/zlyme/frontend-task";
+#endif
+    std::string tmp = path + ".XXXXXX";
+    const int fd = mkstemp(tmp.data());
+    if (fd < 0)
         return false;
-    const auto event_type = worker ? worker->event_type() : 0;
-    if (!settings_panel.input(action, [event_type] { wake_shell(event_type); }))
-        return false;
+    const std::string body = task + "\n";
+    const bool written = write(fd, body.data(), body.size()) == static_cast<ssize_t>(body.size());
+    if (close(fd) == 0 && written && rename(tmp.c_str(), path.c_str()) == 0)
+        return true;
+    unlink(tmp.c_str());
+    return false;
+}
+
+void settings_jump() {
     const auto jump = settings_panel.take_jump();
     if (jump == SettingsActionKind::OpenControllers) {
         model.screen = Screen::Controllers;
@@ -5434,12 +5561,28 @@ bool settings_action(Action action, StatusWorker* worker) {
         model.screen = Screen::Storage;
         model.row = 0;
         model.list_count = 0;
-    } else if (jump == SettingsActionKind::UpdateReboot) {
-        if (request_power("reboot"))
+    } else if (jump == SettingsActionKind::UpdateReboot || jump == SettingsActionKind::Restart ||
+               jump == SettingsActionKind::PowerOff) {
+        const bool off = jump == SettingsActionKind::PowerOff;
+        if (request_power(off ? "poweroff" : "reboot"))
             model.quit = true;
         else
-            session_error_text = "Reboot was not armed";
+            session_error_text = off ? "Shutdown was not armed" : "Reboot was not armed";
+    } else if (jump == SettingsActionKind::SessionTask) {
+        if (write_session_task(settings_panel.session_task()))
+            model.quit = true;
+        else
+            session_error_text = "The action could not start";
     }
+}
+
+bool settings_action(Action action, StatusWorker* worker) {
+    if (model.screen != Screen::SettingsPage)
+        return false;
+    const auto event_type = worker ? worker->event_type() : 0;
+    if (!settings_panel.input(action, [event_type] { wake_shell(event_type); }))
+        return false;
+    settings_jump();
     return true;
 }
 
@@ -5447,7 +5590,6 @@ bool open_controller_tool(int row) {
     switch (static_cast<ControllerRow>(row)) {
     case ControllerRow::TestSticks: controller_panel.enter(ControllerTool::Sticks); break;
     case ControllerRow::CalibrateLeft: controller_panel.enter(ControllerTool::Calibrate, false); break;
-        int delete_row = -1;
     case ControllerRow::CalibrateRight: controller_panel.enter(ControllerTool::Calibrate, true); break;
     case ControllerRow::TuneLeft: controller_panel.enter(ControllerTool::Deadzone, false); break;
     case ControllerRow::TuneRight: controller_panel.enter(ControllerTool::Deadzone, true); break;
@@ -5455,10 +5597,6 @@ bool open_controller_tool(int row) {
     }
     model.screen = Screen::ControllerTool;
     model.list_count = 0;
-                if (game_deletable(*game)) {
-                    delete_row = (folder_row < 0 ? collection_row : folder_row) + 1;
-                    games_nav.confirm_game = *game;
-                }
     return true;
 }
 
@@ -5467,41 +5605,11 @@ bool controller_tool_action(Action action, StatusWorker* worker) {
         return false;
     const auto event_type = worker ? worker->event_type() : 0;
     if (!controller_panel.input(action, [event_type] { wake_shell(event_type); }))
-        } else if (delete_row >= 0 && games_nav.options_row == delete_row) {
-            games_nav.confirm = true;
-            games_nav.confirm_delete = true;
-            games_nav.confirm_text = "The ROM, its saves and states, its artwork and its emulator and governor "
-                                     "choices are deleted. Folder and system choices stay.";
         return false;
     if (controller_panel.done()) {
         model.screen = Screen::Controllers;
         model.list_count = kControllerCount;
     }
-void take_game_delete() {
-    if (game_delete == nullptr || !game_delete->done.load())
-        return;
-    game_delete_thread.join();
-    const bool ok = game_delete->ok;
-    session_error_text = ok ? "Game deleted" :
-                         game_delete->other_card ? "Another card is in the slot. Nothing was deleted." :
-                         "The game was not fully deleted. The ROM is still on the card, but a save, picture or "
-                         "setting may be gone.";
-    game_delete.reset();
-    {
-        const PrefsFile loaded = load_prefs(prefs_live_path());
-        std::lock_guard<std::mutex> lock(prefs_mu);
-        prefs_cache = loaded;
-    }
-    reload_recents_cache();
-    library_retry = true;
-    if (ok && model.screen == Screen::Details) {
-        clear_options_draft();
-        model.screen = model.back_screen;
-        model.focus = Focus::Content;
-    }
-    dirty = true;
-}
-
     return true;
 }
 
@@ -6144,7 +6252,7 @@ void show_screen(Rml::ElementDocument* document) {
     else if (model.screen == Screen::About)
         heading = "About";
     else if (model.screen == Screen::Storage)
-        heading = storage_folders_open ? "Create game folders" : "Storage";
+        heading = storage_folders_open ? "Create game folders" : storage_format_open ? "Format storage" : "Storage";
     else if (model.screen == Screen::Controllers)
         heading = "Joysticks";
     else if (model.screen == Screen::ControllerValues)
@@ -6456,29 +6564,23 @@ std::string controller_menu_rml() {
     struct Entry { ControllerRow row; const char* title; const char* action; const char* help; };
     const Entry entries[] = {
         {ControllerRow::TestSticks, "Test sticks", "controller", "See both sticks move."},
-        {ControllerRow::CalibrateLeft, "Calibrate left", "calibration-preview",
-         "Preview the range and center. Saving is in NextUI Settings for now."},
-        {ControllerRow::CalibrateRight, "Calibrate right", "calibration-preview",
-         "Preview the range and center. Saving is in NextUI Settings for now."},
+        {ControllerRow::CalibrateLeft, "Calibrate left", "controller",
+         "Set the range and center of this stick."},
+        {ControllerRow::CalibrateRight, "Calibrate right", "controller",
+         "Set the range and center of this stick."},
         {ControllerRow::TuneLeft, "Tune left deadzone", "controller", "Ignore small movements around the center."},
         {ControllerRow::TuneRight, "Tune right deadzone", "controller", "Ignore small movements around the center."},
         {ControllerRow::Values, "Values", "controller", "Saved and active calibration."},
         {ControllerRow::RumbleStrength, "Rumble strength", "controller", "Vibration strength. Each press adds 10%."},
         {ControllerRow::TestRumble, "Test rumble", "controller", "Vibrate once at the current strength."},
-        {ControllerRow::Reclaim, "Reclaim built-in pad", "controller", "Use this if the built-in controls stop responding."},
-        {ControllerRow::Release, "Release built-in pad", "release-blocked",
-         "Turned off: the built-in controls would stop working here."},
     };
     static_assert(sizeof(entries) / sizeof(entries[0]) == kControllerCount);
     std::vector<PresentItem> rows;
     for (const Entry& entry : entries) {
-        const bool blocked = entry.row == ControllerRow::Release;
         PresentItem item;
         item.title = entry.title;
-        item.detail = blocked ? "Unavailable" : "";
-        item.role = blocked ? PresentRole::Status : PresentRole::Nav;
+        item.role = PresentRole::Nav;
         item.selected = model.row == static_cast<int>(entry.row);
-        item.unavailable = blocked;
         item.action = entry.action;
         rows.push_back(item);
     }
@@ -6713,12 +6815,19 @@ std::string storage_rml() {
         for (const RootReport& root : roots)
             add(library_label(root.path), storage_ask_root == root.path ? "Confirm again" : "", PresentRole::Nav,
                 StorageKind::Populate, root.path, "Add the missing folders in " + root.path + "/Roms.");
+    } else if (storage_format_open) {
+        for (const FormatDevice& device : storage_format)
+            add(device.label, device.ext4 ? "ext4" : "exFAT", PresentRole::Choice, StorageKind::FormatDevice, device.dev,
+                device.dev + ". Left and Right choose the format. A erases.");
+        if (storage_format.empty())
+            add(storage_format_ready ? "No removable storage" : "Reading", {}, PresentRole::Status, StorageKind::Status, {},
+                "The main card cannot be formatted here.");
     } else {
         const bool extra = std::any_of(roots.begin(), roots.end(),
                                        [](const RootReport& root) { return root.path != "/storage"; });
         if (extra)
-            add("Eject library card", "Unavailable", PresentRole::Status, StorageKind::Blocked, {},
-                "Available in NextUI Settings for now.");
+            add("Eject library card", {}, PresentRole::Nav, StorageKind::Eject, {},
+                "Unmount the second SD and USB disks before pulling one.");
         const bool pm_read = storage_pm_listed && !storage_pm_current.empty();
         if (!storage_pm_listed || !storage_pm_roots.empty())
             add("PortMaster location", pm_read ? library_label(storage_pm_current) : "Unavailable",
@@ -6727,14 +6836,16 @@ std::string storage_rml() {
         if (!roots.empty())
             add("Create game folders", {}, PresentRole::Nav, StorageKind::Folders, {},
                 "Add a folder for each system to a card.");
-        add("Format removable storage", "Unavailable", PresentRole::Status, StorageKind::Blocked, {},
-            "Available in NextUI Settings for now.");
+        add("Format removable storage", {}, PresentRole::Nav, StorageKind::Format, {},
+            "Erase a second SD or USB disk. The main card cannot be selected.");
         if (!notice.empty())
             add("Libraries", notice, PresentRole::Status, StorageKind::Status, {}, "Cards with games.");
         for (std::size_t i = 0; i < roots.size(); ++i) {
             const RootReport& root = roots[i];
-            const char* state = root.state == "ok" || root.state == "empty" ? "Available" :
-                                root.state == "missing" ? "Missing" : "Unreadable";
+            // A card that works is not news. The PortMaster row lists it.
+            if (root.state == "ok" || root.state == "empty")
+                continue;
+            const char* state = root.state == "missing" ? "Missing" : "Unreadable";
             add(library_label(root.path), state, PresentRole::Status, StorageKind::Status, root.path,
                 root.path + " · " + identities[i]);
         }
@@ -6747,7 +6858,7 @@ std::string storage_rml() {
             // The row is gone for now. Wait on one that does nothing.
             if (at == storage_rows.end())
                 at = std::find_if(storage_rows.begin(), storage_rows.end(), [](const StorageRow& row) {
-                    return row.kind == StorageKind::Blocked || row.kind == StorageKind::Status;
+                    return row.kind == StorageKind::Status || row.kind == StorageKind::Folders;
                 });
             if (at != storage_rows.end())
                 model.row = static_cast<int>(at - storage_rows.begin());
@@ -6773,8 +6884,11 @@ std::string storage_rml() {
 // The question was asked about the card seen then. Another card can take its
 // place while Quick Menu covers the page, so it has to be asked again.
 void drop_storage_question() {
-    if (storage_ask_root.empty())
+    if (storage_format_open && (storage_action_state == nullptr || storage_action_state->listing))
+        storage_format_ready = false;
+    if (storage_ask_root.empty() && storage_ask.empty())
         return;
+    storage_ask.clear();
     storage_ask_root.clear();
     storage_help.clear();
 }
@@ -6782,11 +6896,12 @@ void drop_storage_question() {
 bool storage_action(Action action, StatusWorker* worker) {
     if (storage_action_state != nullptr &&
         (action == Action::Confirm || action == Action::Left || action == Action::Right)) {
-        storage_help = "Creating game folders";
+        storage_help = storage_action_state->working;
         return true;
     }
-    if (action == Action::Back && !storage_ask_root.empty()) {
+    if (action == Action::Back && (!storage_ask_root.empty() || !storage_ask.empty())) {
         storage_ask_root.clear();
+        storage_ask.clear();
         storage_help = "Cancelled";
         return true;
     }
@@ -6796,10 +6911,18 @@ bool storage_action(Action action, StatusWorker* worker) {
         storage_select(storage_folders_key());
         return true;
     }
+    if (action == Action::Back && storage_format_open) {
+        storage_format_open = false;
+        if (storage_action_state == nullptr)
+            storage_help.clear();
+        storage_select(storage_format_key());
+        return true;
+    }
     if (action == Action::Up || action == Action::Down) {
         // A question or a result belongs to the row that produced it.
         if (storage_action_state == nullptr)
             storage_help.clear();
+        storage_ask.clear();
         storage_ask_root.clear();
         return false;
     }
@@ -6848,6 +6971,51 @@ bool storage_action(Action action, StatusWorker* worker) {
         storage_ask_root.clear();
         return true;
     }
+    if (row.kind == StorageKind::Eject && action == Action::Confirm) {
+        if (storage_ask != "eject") {
+            storage_ask = "eject";
+            storage_help = "Eject every library card? Confirm again to apply.";
+            return true;
+        }
+        storage_ask.clear();
+        request_storage_eject(worker);
+        return true;
+    }
+    if (row.kind == StorageKind::Format && action == Action::Confirm) {
+        storage_format_open = true;
+        storage_format_ready = false;
+        storage_format.clear();
+        storage_ask.clear();
+        storage_select({});
+        model.row = 0;
+        return true;
+    }
+    if (row.kind == StorageKind::FormatDevice) {
+        const auto at = std::find_if(storage_format.begin(), storage_format.end(),
+                                     [&row](const FormatDevice& device) { return device.dev == row.path; });
+        if (at == storage_format.end() || !storage_format_ready)
+            return true;
+        if (action == Action::Left || action == Action::Right) {
+            at->ext4 = !at->ext4;
+            storage_ask.clear();
+            storage_help.clear();
+            return true;
+        }
+        if (action == Action::Confirm) {
+            const std::string question = at->dev + "\t" + at->id + (at->ext4 ? "\text4" : "\texfat");
+            if (storage_ask != question) {
+                storage_ask = question;
+                storage_help = "Erase " + at->label + " as " + (at->ext4 ? "ext4" : "exFAT") +
+                               "? ALL DATA WILL BE LOST. Confirm again to erase.";
+                return true;
+            }
+            storage_ask.clear();
+            const FormatDevice target = *at;
+            storage_format_ready = false;
+            request_format(target, worker);
+            return true;
+        }
+    }
     if (row.kind == StorageKind::Folders && action == Action::Confirm) {
         storage_folders_open = true;
         storage_help.clear();
@@ -6863,7 +7031,6 @@ bool storage_action(Action action, StatusWorker* worker) {
             return true;
         }
         storage_ask_root.clear();
-        storage_help = "Creating game folders";
         request_storage_populate(row.path, worker);
         return true;
     }
@@ -7068,6 +7235,8 @@ bool script_matches(const std::string& cond) {
     }
     if (key == "sticks")
         return controller_panel.active() && controller_panel.host_state() == value;
+    if (key == "stick-message")
+        return controller_panel.host_message() == value;
     if (key == "disc") {
         if (selected_disc < 0)
             return value == "playlist";
@@ -8096,6 +8265,7 @@ int shell_main(int argc, char** argv) {
             take_controllers();
             take_about();
             take_controller_action();
+            take_game_delete();
             take_storage_action();
             if (appearance.pump()) {
                 const std::string next_root = appearance.theme().root().empty() ? theme_dir() : appearance.theme().root();
@@ -8207,6 +8377,9 @@ int shell_main(int argc, char** argv) {
                 !(model.screen == Screen::Quick && model.quick_from == Screen::ControllerTool)) {
                 controller_panel.leave();
             }
+            if (model.screen == Screen::Storage && storage_format_open && !storage_format_ready &&
+                storage_action_state == nullptr)
+                request_format_list(&worker);
             if (hud_until != 0 && SDL_GetTicks() >= hud_until) {
                 hud_until = 0;
                 hud_kind.clear();
@@ -8265,7 +8438,6 @@ int shell_main(int argc, char** argv) {
                     if (pad.pad == nullptr)
                         continue;
                     const int ax = SDL_GetGamepadAxis(pad.pad, SDL_GAMEPAD_AXIS_LEFTX);
-            take_game_delete();
                     const int ay = SDL_GetGamepadAxis(pad.pad, SDL_GAMEPAD_AXIS_LEFTY);
                     if (SDL_GetGamepadButton(pad.pad, SDL_GAMEPAD_BUTTON_SOUTH) ||
                         SDL_GetGamepadButton(pad.pad, SDL_GAMEPAD_BUTTON_EAST) ||
@@ -8299,6 +8471,8 @@ int shell_main(int argc, char** argv) {
             }
             if (!in_settings_session() || model.screen == Screen::SettingsPage) {
                 storage_folders_open = false;
+                storage_format_open = false;
+                storage_ask.clear();
                 storage_ask_root.clear();
                 storage_select({});
                 if (storage_action_state == nullptr)
@@ -8339,6 +8513,7 @@ int shell_main(int argc, char** argv) {
                 // The timezone owner replaces /etc/localtime. localtime_r
                 // alone does not refresh glibc's cached zone.
                 tzset();
+                settings_jump();
                 dirty = true;
             }
             remember_selection();

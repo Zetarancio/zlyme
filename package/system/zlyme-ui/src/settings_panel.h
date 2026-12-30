@@ -28,6 +28,7 @@ public:
     bool has_draft() const;
     bool working() const { return job_ && !job_->done.load(); }
     SettingsActionKind take_jump();
+    const std::string& session_task() const { return session_task_; }
 #ifdef ZLYME_UI_HOST_TEST
     const SettingsResult* settled() const { return ready_ ? &view_ : nullptr; }
     bool pending_draft() const { return has_draft(); }
@@ -75,6 +76,7 @@ private:
     SettingsAction pending_{};
     SettingsAction confirm_ask_{};
     SettingsActionKind jump_ = SettingsActionKind::None;
+    std::string session_task_;
 };
 
 } // namespace zlyme
