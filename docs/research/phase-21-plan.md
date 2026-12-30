@@ -930,33 +930,93 @@ Still to establish: what an older NextUI image does after step 4 has moved the s
 
 ### Gate 2 safety closeout, 2026-12-30
 
-NextUI retirement landed at `830655b2cd58a1fbbf3048ea297e68e4e3145dd0`; the native-only image has not been built. Source review found that S15 skipped migration for any nonempty marker and that the migrator accepted the current schema without a committed status. The focused correction makes the owner validate the marker, refuse corrupt and newer records, and continue only when the marker is missing. The associated regression cases are written, not yet executed by ChatGPT. The remaining closeout covers default-Cancel destructive confirmations, legacy backup compatibility or an explicitly accepted safe conversion/recovery path, migration trust boundaries and the new CodeQL findings, and removal of unused Tool artwork. Gate 3 follows the closeout; neither the retirement nor these corrections establish device acceptance.
+NextUI retirement landed at `830655b2cd58a1fbbf3048ea297e68e4e3145dd0`. Two commits from ChatGPT, `7092653e` and `08bed529`, then made the migrator own its completion record: a missing record converts the card, and a corrupt, linked, incomplete or newer one is refused. They were integrated by fast-forward and their cases executed. S15 recognizes the exact finished record without starting Python, so a normal boot does no extra work.
 
-### Test grouping for Gate 3
-
-Inventory at `943275ea`: 240 top-level scripts in `scripts/tests/`, 17 named after a phase, about 50 called by Validation, 95 that mention NextUI or MinUI, 175 that create their own temporary directory and about 144 that define their own `fail()`. The three longest are `test_zlyme_ui_host.sh` (6587 lines), `test_phase11c.sh` (1908) and `test_usb_transfer.sh` (1565).
-
-A suite that Validation does not run can go stale unnoticed. On December 30, `test_input_rootfs_mode.sh`, `test_post_image_session_gate.sh` and `test_hdmi_launch.sh` failed because their fixtures lacked programs that later commits require. They are repaired. `test_settings_layout.sh` and `test_settings_ux.sh` read a NextUI checkout at a fixed path and retire with it. `test_pak_spawn.sh` failed about half of its runs inside a sandbox, before and after this work, and passed 8 of 8 outside it. The likely cause is a SIGTERM that arrives before the fixture's child has installed its handler. Each regrouped suite gets a CI job or a written reason for not having one.
-
-| Group | Takes in |
+| Item | Result |
 | --- | --- |
-| boot, session, launch, cleanup | `test_phase9*`, `test_phase11*`, session and launch-record suites |
-| settings, appearance, input | the UI settings tree and parity suites, controller suites, `test_phase13d_lid` |
-| games, library, collections, recents, artwork | UI host suite sections, library and artbook suites |
-| tools | Moonlight, Music Player, ZcrapeGoat, VTree, USB, Overlays, PortMaster |
-| network and accounts | radio suites, SSH, `test_phase13d_samba`, `test_phase13e2_syncthing`, proxy, RetroAchievements |
-| storage, backup, reset, migration | storage, backup, reset, `zlyme-migrate-45` |
-| update and release | OTA, delta, release resolver |
-| build, packaging, packed image, docs | defconfig, fingerprints, rootfs assertions, `test_phase13a_docs`, doc suites |
+| Confirmations | Maintainer decision: Cancel is selected first. Every action that deletes, resets, formats, ejects, restores or writes the preloader asks that way, and so do Delete game, Forget, the scoped resets and collection removal. Three presses of A run nothing, and Menu or a card change withdraws the question. This replaces the second A described above. |
+| Migration | The tool works on fixed paths. Its environment variables are gone, and the tests replace the paths in a copy. A row stays below its own card. A folder name that is not UTF-8 no longer stops the conversion at every start. |
+| Legacy backup | Restore backup reads `/storage/zlyme-backup.tar.gz` from zlyme44 when no native backup exists, converts it in the restore stage, and changes neither the old file nor the live configuration before the ordinary restore. |
+| Artwork | The unused tool and special pictures and their inputs are gone. The generated pictures shrink by 964,801 bytes, and a SquashFS of the package by 946,176. The checker refuses them. |
 
-Order of work, after step 8:
+A fresh reviewer with Git access examined `8745d2cc..2681fc65` and confirmed four defects. All are corrected in `89fe003f`, each with a test that fails without it:
 
-1. Write a list of every assertion in the suite to be moved.
-2. Add a small shared helper for `fail`, the temporary directory and mock tools. Convert one group at a time.
-3. Split the UI host suite by section. Each new suite keeps the shared build.
-4. Update `validation.yml` in the same commit as each move. Compare the list before and after. A line may leave only when its behavior was retired or another named test fails for the same reason.
-5. For each moved suite, break the product once and confirm that the new suite fails.
+- High. zlyme44 used BusyBox `tar -acf`, which writes a plain tar under the `.gz` name, and Restore backup called every such file damaged. The fixture had been packed with gzip. An archive written with that command by the target's BusyBox build is now restored completely on the host.
+- Medium. A backup whose migration record was damaged or newer was accepted and replaced the good record on the card.
+- Low. An interrupted restore that had lost its unpacked files could never be finished and blocked every backup.
+- Low. S15 accepted one line that looked like two.
 
+CodeQL, compared with `main`: 75 alerts on the pull request at `830655b2`, 3 of them critical, and 15 at `ecd345a6`, none critical. No alert was dismissed and no rule changed. `github-release.py` had a real quadratic pattern, which is fixed, and the critical alert in `compose.py` is gone with its configurable program path. What remains:
+
+| Alert | Why it stays |
+| --- | --- |
+| `tool_menu.cpp`, 2 | The launch token is written to a file that only root can read. That is the launch contract. |
+| `ui.c` in ZcrapeGoat, 2, and `zlyme-keylidmon.c`, 1 | A check before the removal of the program's own file. The result of the removal decides. |
+| `zlyme-ra-account.py`, 1 | RetroAchievements defines an MD5 value in its protocol. |
+| `contact-sheet.py`, `rasterize-zlyme-branding.py` and the test tools | Paths that the developer gives on the command line, or that a document in this repository names. |
+
+Open after this closeout, and not proven on the host: a backup file from a real zlyme44 Flip, exFAT and power loss, and the time of a large Wine prefix, because the menu stops the check of a backup after 10 minutes. **Backup now** replaces the only native backup without a question. Whether it should ask is the maintainer's decision.
+
+Gate 2 is complete in source and on the host. Nothing here is device acceptance.
+
+### Gate 3 record, 2026-12-30
+
+The suites are in one directory for each subsystem, and `scripts/tests/run.py` starts them. The rules and the commands are in [Test organization](../DEVELOPMENT.md#test-organization).
+
+| | Before, `2681fc65` | After |
+| --- | --- | --- |
+| Suites | 217 in one directory, and 8 beside package source that nothing started | 222 in 17 directories |
+| Named after a phase | 16 | 0 |
+| Longest suite | 6,558 lines, the whole UI | 1,846 lines, the preloader |
+| Suites with their own `fail` | 137 | 7 |
+| Suites that make their own scratch directory | 170 | 9 |
+| Run by Validation | 47 | 159 |
+| Result on the development host | 6 failed on a clean tree | 222 passed |
+
+The UI suite became 24 suites that share one build of the shell. 40 small suites were merged into 17, by contract.
+
+Coverage was compared by line: 9,838 assertion lines of the old suites were looked up in the new tree. 157 were not there word for word, and each was read. They are changed paths and prerequisite messages, `grep -R` corrections, or belong to this list:
+
+| Retired | Reason |
+| --- | --- |
+| `test_pulse_daemon.sh` | Its first line replaced it with the PipeWire suite. The PulseAudio daemon is not shipped, and the absence of its files is still checked. |
+| Route checks in `test_pulse_policy.sh` and `test_pulse_route.sh` | WirePlumber's hook routes. The PipeWire suite runs that hook with each set of sinks. |
+| The hardware listening rows of `test_phase14_accept.sh` | Fixed text that no code could change. The observations are in the logbook. |
+| Wording checks of the archived roadmap | One checksum of that file. |
+| `test_recovery_oneshot.cpp`, `sdljoyprobe.c`, the SDL2_image stub | Nothing built or used them. |
+
+Moving the suites also showed checks that could not fail. Three searches for a retired name used `grep -R`, which ends with an error on a dangling link. Two Quick Menu scripts looked for a launch file under a literal `$work`. The checks that run before the radio sandbox were lost in the first version of the move and found by a wrong path; they run again.
+
+23 guards were then broken one at a time in a scratch copy: another card, a card changed during the unmount, the system's own disk, the first choice of a question, an update that does not match, the migration record, unsafe backup members, the preloader's checks, an unresolved process, the radio sandbox and the boot writer's lock. Nineteen were caught at once. Four were not, in Format, the update and the backup, and have tests now.
+
+Suites that failed or were not reliable:
+
+| Suite | Cause |
+| --- | --- |
+| Process spawn | The signal could arrive before the fixture caught it, and a process that had ended but was not collected counted as a survivor. 60 of 60 parallel runs pass. |
+| Governor, boot writer | A shell that starts a suite in the background makes it ignore SIGINT. |
+| USB link | It ended the processes of the other USB suite, whose helper had the same path. |
+| Backup | It asked the host whether the frontend runs, and another suite was running it. |
+| ARMHF loader, preloader images, preloader, Syncthing, sink policy | A stale expectation, a host with card slots, a missing image or tool. Each is corrected, or reports what is missing. |
+
+63 suites stay out of Validation, each with its reason in the file: SDL 3 and RmlUi, the ARMHF tree, the source that Buildroot unpacks, a BusyBox for the host, the network, or an unprivileged user namespace, which hosted runners refuse. One pushed version of the workflow lifted that restriction on the runner. That is against the rule in [Maintenance](../MAINTENANCE.md#open-validation-debt), and it was taken out again.
+
+### Gate 4 procedure, not authorized
+
+1. Start from a clean checkout of the reviewed commit, with `ZLYME_DEV_VERSION` in place. Run `python3 scripts/tests/run.py`; every suite has to pass.
+2. Choose an output tree that does not exist, outside the repository. `./output` and `./output-coexist` built NextUI and are not used. Downloads and the compiler caches can be reused, because neither installs anything.
+3. Reuse `output-armhf`. Its recipes have not changed since it was built, and the build stops when a manifest does not match. If it does, run `scripts/build-armhf-sysroot.sh` first.
+4. Build:
+
+   ```bash
+   mkdir -p "$HOME/zlyme-gate4"
+   test ! -e "$HOME/zlyme-gate4/output"
+   ZLYME_OUTPUT="$HOME/zlyme-gate4/output" ./build.sh --config zlyme_my355_defconfig
+   ```
+
+5. Inspect the packed root, not the target directory: `python3 scripts/tests/run.py --image "$HOME/zlyme-gate4/output/images/rootfs.squashfs"`. List it with `scripts/list-squashfs-paths.py` and search the list for NextUI, MinUI, Apostrophe and `libmsettings`. Check the `NEEDED` entries of its programs for the same names, and the version stamp.
+6. Verify the OTA on the host with the packed `zlyme-update verify`. Record the commit, the image date, the SHA-256 of the OTA and of the packed root, and the sizes beside those of `4e8ff42d`.
+7. Stop. Copying the OTA to a card, installing it, and migrating a card are Gate 5, with their own authorization. The preserved coexistence OTA `8c6cb5394e9de0a6649f436a48996a7cee3a6d0fd46413ca3cbe8f3d260cb469` and the published zlyme44.6 stay as the way back.
 
 ## Work and review
 
