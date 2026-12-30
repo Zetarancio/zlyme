@@ -213,7 +213,7 @@ Buildroot copies a local package's source once and does not notice a later edit.
 | `zlyme-armhf-probe` | `package/system/zlyme-armhf-probe` |
 | `zlyme-box86` | `package/system/zlyme-box86` |
 | `zlyme-hdmi` | `package/system/zlyme-hdmi` |
-| `zlyme-session` | `package/system/zlyme-session` |
+| `zlyme-session` | `package/system/zlyme-session`, `package/system/zlyme-input/virtpad.h`, `package/system/nextui/zlyme/github-release.py`, `package/system/nextui/zlyme/zlyme-game-cleanup.sh`, `package/system/nextui/paks/Tools` |
 | `zlyme-ui` | `package/system/zlyme-ui`, `package/system/rmlui/rmlui.mk`, `package/system/rmlui/rmlui.hash`, `package/system/rmlui/Config.in` |
 | `zlyme-config` | `package/system/zlyme-config` |
 | `zlyme-migrate-45` | `package/system/zlyme-migrate-45` |

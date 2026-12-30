@@ -478,8 +478,13 @@ refresh_local_packages() {
         package/system/zlyme-box86
     refresh_compiled_package zlyme-hdmi BR2_PACKAGE_ZLYME_HDMI \
         package/system/zlyme-hdmi
+    # The session installs the shared release resolver, the cleanup helper
+    # and the Tools paks from the NextUI package directory.
     refresh_compiled_package zlyme-session BR2_PACKAGE_ZLYME_SESSION \
-        package/system/zlyme-session
+        package/system/zlyme-session package/system/zlyme-input/virtpad.h \
+        package/system/nextui/zlyme/github-release.py \
+        package/system/nextui/zlyme/zlyme-game-cleanup.sh \
+        package/system/nextui/paks/Tools
     refresh_compiled_package zlyme-moonlight-ui BR2_PACKAGE_ZLYME_MOONLIGHT_UI \
         package/system/zlyme-moonlight-ui
     refresh_compiled_package zlyme-migrate-45 BR2_PACKAGE_ZLYME_MIGRATE_45 \

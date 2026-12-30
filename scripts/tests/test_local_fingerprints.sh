@@ -65,4 +65,17 @@ do
 	}
 done
 
+# The session installs files that live in another package directory.
+session_inputs=$(sed -n '/^[[:space:]]*refresh_compiled_package zlyme-session /,/^[[:space:]]*refresh_compiled_package zlyme-moonlight-ui /p' "$build")
+sed -n 's|.*$(BR2_EXTERNAL_ZLYME_PATH)/\(package/system/nextui/[^ ]*\).*|\1|p' \
+	"$ROOT/package/system/zlyme-session/zlyme-session.mk" > "${TMPDIR:-/tmp}/session-inputs.$$"
+trap 'rm -f "${TMPDIR:-/tmp}/session-inputs.$$"' EXIT
+[ -s "${TMPDIR:-/tmp}/session-inputs.$$" ] || { echo "no session inputs were found" >&2; exit 1; }
+while IFS= read -r src; do
+	printf '%s\n' "$session_inputs" | grep -Fq "$src" || {
+		echo "zlyme-session fingerprint misses installed file $src" >&2
+		exit 1
+	}
+done < "${TMPDIR:-/tmp}/session-inputs.$$"
+
 echo "local fingerprints ok"
