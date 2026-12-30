@@ -491,6 +491,22 @@ Host radio tests that need BusyBox ash, `timeout`, `flock`, or `setsid` use a Bu
 
 Do not claim hardware validation based on compilation.
 
+### Test organization
+
+[Engineering principles](ENGINEERING_PRINCIPLES.md#26-validate-contracts-not-just-compilation) decide what a test is for. These are the working rules:
+
+- Name a new suite after its subsystem and contract, for example `test_zlyme_reset.sh`. Do not name it after a phase. Extend the suite that owns the contract before adding one.
+- A suite is one kind: unit, component, integration, packed image, security or hardware. A packed-image check reads the squashfs, not `output/target`.
+- A host suite uses its own temporary directory, removes it on exit, and does not read `/storage`, a real account or a public server. A loopback server is allowed.
+- A suite that can reach a radio runs in the isolated environment above.
+- A test of a destructive command uses a mock command or a scratch file. It never takes a real device path.
+- A hardware script lives in `scripts/device/`. It needs `ZLYME_HARDWARE_ACCEPT=1` and the expected root hash, and it stops when either is wrong.
+- A missing tool or fixture fails the suite or prints what did not run. It does not print the success line for that part.
+- A behavior change and its test are in one commit. Delete an assertion only when its behavior was retired or a named test still fails for the same reason, and say which in the commit.
+- A wait has an observable condition and a bound. A fixed delay is only for proving that something did not happen.
+
+Existing suites move to this arrangement after NextUI is removed. The [Phase 21 plan](research/phase-21-plan.md#test-grouping-for-gate-3) has the inventory and the order.
+
 An AI-assisted search for a defect follows `docs/AUDITING.md`. The gates above are the ordinary pre-commit checks.
 
 ## Hardware payload transfer
