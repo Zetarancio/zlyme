@@ -162,6 +162,41 @@ grep -qx 'live one' "$quar/aaa-first" || fail "the first run's saved file was re
 grep -qx 'live two' "$quar/zzz-last" || fail "a replaced live file was not saved"
 [ ! -e "$ZLYME_BACKUP_ROOT/restore.partial" ] || fail "a finished restore left its journal"
 
+# A restore that is cut off at any rename or removal can be finished, and a
+# backup is possible after it.
+mkdir "$work/cutbin"
+for tool in mv rm; do
+	cat > "$work/cutbin/$tool" << EOF
+#!/bin/sh
+n=\$(cat "$work/cut")
+echo \$((n - 1)) > "$work/cut"
+[ "\$n" -gt 0 ] || { kill -9 \$PPID; exit 1; }
+exec $(command -v $tool) "\$@"
+EOF
+	chmod +x "$work/cutbin/$tool"
+done
+sh "$TOOL" stage-restore >/dev/null
+sh "$TOOL" commit-restore >/dev/null
+cut=0
+while :; do
+	printf 'live one\n' > "$work/cfg/aaa-first"
+	sh "$TOOL" stage-restore >/dev/null || fail "stage before cut $cut"
+	echo "$cut" > "$work/cut"
+	st=0
+	PATH="$work/cutbin:$PATH" sh "$TOOL" commit-restore >/dev/null 2>&1 || st=$?
+	if [ "$st" != 0 ]; then
+		sh "$TOOL" stage-restore >/dev/null || fail "a restore cut at step $cut cannot be continued"
+		sh "$TOOL" commit-restore >/dev/null || fail "a restore cut at step $cut does not finish"
+	fi
+	grep -qx one "$work/cfg/aaa-first" || fail "cut $cut lost a file of the backup"
+	sh "$TOOL" backup >/dev/null || fail "no backup is possible after cut $cut"
+	[ "$st" != 0 ] || break
+	cut=$((cut + 1))
+done
+[ "$cut" -gt 5 ] || fail "only $cut cuts were tried"
+: > "$ZLYME_BACKUP_ROOT/restore.partial"
+sh "$TOOL" stage-restore >/dev/null || fail "an empty journal blocked the restore"
+
 # Zlyme can start between the two runs and write a restored file, and a power
 # cut can leave one empty. A backup in between does not replace the one that is
 # still needed, and the staged copy is enough to finish.

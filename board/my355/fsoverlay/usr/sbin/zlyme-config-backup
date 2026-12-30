@@ -246,8 +246,17 @@ partial_resumable() {
 	[ "$(file_sha256 "$STAGE_META/candidate.tar")" = "$_pr_gen" ]
 }
 
+# The journal is written to the card before the first file is replaced, so an
+# empty one belongs to a restore that had not replaced anything.
+drop_empty_journal() {
+	if [ -f "$BACKUP_ROOT/restore.partial" ] && [ ! -s "$BACKUP_ROOT/restore.partial" ]; then
+		rm -f "$BACKUP_ROOT/restore.partial"
+	fi
+}
+
 cmd_backup() {
 	take_lock
+	drop_empty_journal
 	# The live files are half restored. A copy of them would replace the backup
 	# that can still finish the restore.
 	[ ! -e "$BACKUP_ROOT/restore.partial" ] || die "an interrupted restore has to be finished first"
@@ -277,6 +286,7 @@ cmd_backup() {
 cmd_stage() {
 	take_lock
 	[ -f "$ARCHIVE" ] && [ ! -L "$ARCHIVE" ] || die "backup archive is missing"
+	drop_empty_journal
 	if [ -e "$BACKUP_ROOT/restore.partial" ]; then
 		# The staged copy of an interrupted restore still stands, and
 		# commit-restore finishes it.
@@ -344,6 +354,7 @@ cmd_commit() {
 	[ -f "$STAGE_META/candidate.tar" ] && [ ! -L "$STAGE_META/candidate.tar" ] ||
 		die "restore candidate is missing"
 	[ "$(file_sha256 "$STAGE_META/candidate.tar")" = "$_want" ] || die "restore candidate changed after staging"
+	drop_empty_journal
 	_partial="$BACKUP_ROOT/restore.partial"
 	_resume=0
 	if [ -e "$_partial" ]; then
@@ -398,7 +409,9 @@ cmd_commit() {
 		_quar="$BACKUP_ROOT/restore-quarantine.$_txid"
 		[ ! -e "$_quar" ] || die "restore quarantine already exists"
 		mkdir -p "$_quar" || die "cannot create restore quarantine"
-		printf 'status=committing\ngeneration=%s\nquarantine=%s\n' "$_want" "$_quar" > "$_partial"
+		printf 'status=committing\ngeneration=%s\nquarantine=%s\n' "$_want" "$_quar" > "$_partial.new"
+		sync
+		mv -f "$_partial.new" "$_partial" || die "cannot write the restore journal"
 		sync
 	fi
 	: > "$RUN_DIR/config-restore"
@@ -428,8 +441,12 @@ cmd_commit() {
 	done < "$STAGE_META/members"
 	sync
 	printf 'generation=%s\nstatus=committed\n' "$_want" > "$BACKUP_ROOT/restore.generation"
+	# The stage stays usable until the journal is gone from the card. A stop
+	# in between repeats a restore that has nothing left to replace.
+	rm -f "$_partial"
+	sync
 	printf 'generation=%s\nstatus=committed\ncommitted=yes\n' "$_want" > "$STAGE_META/generation"
-	rm -f "$_partial" "$RUN_DIR/config-restore"
+	rm -f "$RUN_DIR/config-restore"
 	echo "restore=committed"
 	echo "rollback=not-lossless"
 	echo "preserved-absent=yes"
