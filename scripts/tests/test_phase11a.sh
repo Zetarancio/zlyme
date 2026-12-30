@@ -78,6 +78,10 @@ p = "$ROOT/package/system/zlyme-session/github-release.py"
 spec = importlib.util.spec_from_file_location("gh", p)
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
+# The tool reports an error and exits 0. Here that would skip the rest.
+def die(msg, *rest):
+    raise AssertionError(msg)
+m.die = die
 assert m.notes_status({"body": "hello"}) == "present"
 assert m.notes_status({"body": ""}) == "empty"
 assert m.notes_status({"body": None}) == "empty"
@@ -93,6 +97,7 @@ with tempfile.TemporaryDirectory() as stage:
             out.write('<link href="https://github.com/o/r/releases/tag/zlyme45"/>' if url.endswith(".atom") else page)
         return "200", ""
     m.http_get = http_get
+    m.is_legacy_full_tar = lambda name: False
     begin = time.monotonic()
     found = m.scrape_html("o/r")
     assert time.monotonic() - begin < 5
