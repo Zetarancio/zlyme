@@ -3,9 +3,12 @@ import importlib.util
 import io
 import json
 import os
+import signal
+import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -229,13 +232,19 @@ class NativePreviewTests(unittest.TestCase):
         self.gh.SELECTION_FILE = os.path.join(selection, "selection")
         paths = []
 
+        digest = "c" * 64
+
         def fetch(url, dest, token=""):
-            self.assertTrue(url.startswith("https://api.github.com/"))
             self.assertEqual(token, "")
             self.assertNotEqual(os.path.dirname(dest), old_stage)
             paths.append(dest)
+            if url.startswith("https://api.github.com/"):
+                with open(dest, "w", encoding="utf-8") as handle:
+                    json.dump(self.rel, handle)
+                return "200", ""
+            self.assertEqual(url, self.sidecar["browser_download_url"])
             with open(dest, "w", encoding="utf-8") as handle:
-                json.dump(self.rel, handle)
+                handle.write(digest + "  zlyme-my355-test.tar\n")
             return "200", ""
 
         with mock.patch.object(self.gh, "read_one", return_value="Zetarancio/zlyme"), \
@@ -252,6 +261,7 @@ class NativePreviewTests(unittest.TestCase):
         self.assertTrue(os.path.isfile(self.gh.SELECTION_FILE))
         selected = self.gh.read_selection()
         self.assertEqual(selected["TAR_NAME"], self.tar["name"])
+        self.assertEqual(selected["TAR_SHA256"], digest)
         with open(self.gh.SELECTION_FILE, encoding="utf-8") as handle:
             self.assertNotIn("TOKEN", handle.read())
 
@@ -506,6 +516,7 @@ class NativeDownloadTests(unittest.TestCase):
         self.gh.STAGEDIR = self.stage
         self.gh.INSTALLED_VERSION_OVERRIDE = "zlyme44.6"
         self.gh.INSTALLED_ROOT_OVERRIDE = "a" * 64
+        self.gh.DEVICE_DTB_OVERRIDE = "rk3566-miyoo-flip.dtb"
         self.gh.BATTERY_FILE = os.path.join(self.work, "capacity")
         self.gh.POWER_SUPPLY_ROOT = os.path.join(self.work, "power")
         os.makedirs(self.gh.POWER_SUPPLY_ROOT)
@@ -523,11 +534,7 @@ class NativeDownloadTests(unittest.TestCase):
         self._run_patch = mock.patch.object(self.gh.subprocess, "run", side_effect=fake_run)
         self._run_patch.start()
         self.payload = os.path.join(self.work, "payload.tar")
-        with tarfile.open(self.payload, "w") as archive:
-            version = os.path.join(self.work, "VERSION")
-            with open(version, "w", encoding="utf-8") as handle:
-                handle.write("zlyme45\n")
-            archive.add(version, arcname="VERSION")
+        self.write_payload("zlyme45\n")
         digest = self.gh.sha256_file(self.payload)
         self.sha = os.path.join(self.work, "payload.sha256")
         with open(self.sha, "w", encoding="utf-8") as handle:
@@ -559,6 +566,30 @@ class NativeDownloadTests(unittest.TestCase):
             return Result(0, "queued=no\n")
         return Result(1, "", "unknown")
 
+    def write_payload(self, version_text, extra=None):
+        with tarfile.open(self.payload, "w") as archive:
+            version = os.path.join(self.work, "VERSION")
+            with open(version, "w", encoding="utf-8") as handle:
+                handle.write(version_text)
+            archive.add(version, arcname="VERSION")
+            dtb = os.path.join(self.work, "rk3566-miyoo-flip.dtb")
+            with open(dtb, "wb") as handle:
+                handle.write(b"dtb")
+            archive.add(dtb, arcname="rk3566-miyoo-flip.dtb")
+            for name, body in extra or ():
+                path = os.path.join(self.work, name)
+                with open(path, "wb") as handle:
+                    handle.write(body)
+                archive.add(path, arcname=name)
+
+    def refresh_payload(self, version_text, extra=None):
+        self.write_payload(version_text, extra)
+        digest = self.gh.sha256_file(self.payload)
+        with open(self.sha, "w", encoding="utf-8") as handle:
+            handle.write(digest + "  zlyme-my355-test.tar\n")
+        self.size = os.path.getsize(self.payload)
+        self.write_selection(TAR_SIZE=str(self.size), TAR_SHA256=digest)
+
     def tearDown(self):
         self._run_patch.stop()
         os.environ.pop("ZLYME_UPDATE_ALLOW_DEV", None)
@@ -577,6 +608,7 @@ class NativeDownloadTests(unittest.TestCase):
             "INSTALLED_ROOT": "a" * 64,
             "TAR_URL": "https://example.invalid/zlyme-my355-test.tar",
             "SHA_URL": "https://example.invalid/zlyme-my355-test.tar.sha256",
+            "TAR_SHA256": self.gh.sha256_file(self.payload),
         }
         data.update(overrides)
         body = "".join("%s=%s\n" % item for item in data.items())
@@ -639,6 +671,19 @@ class NativeDownloadTests(unittest.TestCase):
         self.assert_not_queued()
         self.assertFalse(os.path.exists(os.path.join(self.stage, "zlyme-my355-test.tar")))
 
+    def test_changed_checksum_metadata_does_not_queue(self):
+        def changed(url, dest, resume, expected_size):
+            if url.endswith(".sha256"):
+                with open(dest, "w", encoding="utf-8") as handle:
+                    handle.write(("d" * 64) + "\n")
+                return
+            self.fake_download(url, dest, resume, expected_size)
+
+        with mock.patch.object(self.gh, "curl_download", side_effect=changed):
+            with self.assertRaises(ValueError):
+                self.gh.native_download("releases")
+        self.assert_not_queued()
+
     def test_queue_status_readback_failure(self):
         self.queue_status_fail = True
         with mock.patch.object(self.gh, "curl_download", side_effect=self.fake_download):
@@ -662,7 +707,7 @@ class NativeDownloadTests(unittest.TestCase):
     def test_charging_allows_low_battery(self):
         with open(self.gh.BATTERY_FILE, "w", encoding="utf-8") as handle:
             handle.write("10\n")
-        online = os.path.join(self.gh.POWER_SUPPLY_ROOT, "ac")
+        online = os.path.join(self.gh.POWER_SUPPLY_ROOT, "charger")
         os.makedirs(online)
         with open(os.path.join(online, "online"), "w", encoding="utf-8") as handle:
             handle.write("1\n")
@@ -673,11 +718,11 @@ class NativeDownloadTests(unittest.TestCase):
     def test_sysfs_class_symlink_counts_as_charging(self):
         with open(self.gh.BATTERY_FILE, "w", encoding="utf-8") as handle:
             handle.write("10\n")
-        real = os.path.join(self.work, "devices", "ac")
+        real = os.path.join(self.work, "devices", "charger")
         os.makedirs(real)
         with open(os.path.join(real, "online"), "w", encoding="utf-8") as handle:
             handle.write("1\n")
-        os.symlink(real, os.path.join(self.gh.POWER_SUPPLY_ROOT, "ac"))
+        os.symlink(real, os.path.join(self.gh.POWER_SUPPLY_ROOT, "charger"))
         cap, charging = self.gh.battery_allows_download()
         self.assertEqual(cap, 10)
         self.assertTrue(charging)
@@ -735,15 +780,7 @@ class NativeDownloadTests(unittest.TestCase):
         self.assert_not_queued()
 
     def test_downgrade_is_not_queued(self):
-        with tarfile.open(self.payload, "w") as archive:
-            version = os.path.join(self.work, "VERSION")
-            with open(version, "w", encoding="utf-8") as handle:
-                handle.write("zlyme44\n")
-            archive.add(version, arcname="VERSION")
-        digest = self.gh.sha256_file(self.payload)
-        with open(self.sha, "w", encoding="utf-8") as handle:
-            handle.write(digest + "  zlyme-my355-test.tar\n")
-        self.write_selection(TAR_SIZE=str(os.path.getsize(self.payload)))
+        self.refresh_payload("zlyme44\n")
         with mock.patch.object(self.gh, "curl_download", side_effect=self.fake_download):
             with self.assertRaises(ValueError):
                 self.gh.native_download("releases")
@@ -751,19 +788,7 @@ class NativeDownloadTests(unittest.TestCase):
 
     def test_bootloader_writing_release_is_not_queued(self):
         self.gh.INSTALLED_VERSION_OVERRIDE = "zlyme44.5"
-        with tarfile.open(self.payload, "w") as archive:
-            version = os.path.join(self.work, "VERSION")
-            loader = os.path.join(self.work, "idbloader.img")
-            with open(version, "w", encoding="utf-8") as handle:
-                handle.write("zlyme44.6\n")
-            with open(loader, "wb") as handle:
-                handle.write(b"loader")
-            archive.add(version, arcname="VERSION")
-            archive.add(loader, arcname="idbloader.img")
-        digest = self.gh.sha256_file(self.payload)
-        with open(self.sha, "w", encoding="utf-8") as handle:
-            handle.write(digest + "  zlyme-my355-test.tar\n")
-        self.write_selection(TAR_SIZE=str(os.path.getsize(self.payload)))
+        self.refresh_payload("zlyme44.6\n", extra=(("idbloader.img", b"loader"),))
         with mock.patch.object(self.gh, "curl_download", side_effect=self.fake_download):
             with self.assertRaises(ValueError):
                 self.gh.native_download("releases")
@@ -842,6 +867,246 @@ class NativeDownloadTests(unittest.TestCase):
                 pass
         self.assertEqual(seen[0][:2], ["/usr/sbin/zlyme-update", "status"])
         self._run_patch.start()
+
+    def test_missing_battery_capacity_fails_closed(self):
+        os.remove(self.gh.BATTERY_FILE)
+        with mock.patch.object(self.gh, "curl_download", side_effect=self.fake_download) as download:
+            with self.assertRaises(ValueError):
+                self.gh.native_download("releases")
+        download.assert_not_called()
+
+    def test_malformed_and_zero_battery_fail_closed(self):
+        for value in ("", "ten", "0", "101", "-1"):
+            with open(self.gh.BATTERY_FILE, "w", encoding="utf-8") as handle:
+                handle.write(value + "\n")
+            with mock.patch.object(self.gh, "curl_download", side_effect=self.fake_download) as download:
+                with self.assertRaises(ValueError):
+                    self.gh.native_download("releases")
+            download.assert_not_called()
+
+    def test_unrelated_online_supply_is_not_charging(self):
+        with open(self.gh.BATTERY_FILE, "w", encoding="utf-8") as handle:
+            handle.write("10\n")
+        online = os.path.join(self.gh.POWER_SUPPLY_ROOT, "usb")
+        os.makedirs(online)
+        with open(os.path.join(online, "online"), "w", encoding="utf-8") as handle:
+            handle.write("1\n")
+        with mock.patch.object(self.gh, "curl_download", side_effect=self.fake_download) as download:
+            with self.assertRaises(ValueError):
+                self.gh.native_download("releases")
+        download.assert_not_called()
+
+    def test_delta_without_valid_hashes_is_rejected(self):
+        self.write_selection(KIND="delta", BASE_ROOT="", INSTALLED_ROOT="")
+        with mock.patch.object(self.gh, "curl_download", side_effect=self.fake_download) as download:
+            with self.assertRaises(ValueError):
+                self.gh.native_download("releases")
+        download.assert_not_called()
+
+    def test_malformed_version_is_not_queued(self):
+        self.refresh_payload("not-a-version\n")
+        with mock.patch.object(self.gh, "curl_download", side_effect=self.fake_download):
+            with self.assertRaises(ValueError):
+                self.gh.native_download("releases")
+        self.assert_not_queued()
+
+    def test_missing_device_dtb_is_not_queued(self):
+        self.gh.DEVICE_DTB_OVERRIDE = "other-board.dtb"
+        with mock.patch.object(self.gh, "curl_download", side_effect=self.fake_download):
+            with self.assertRaises(ValueError):
+                self.gh.native_download("releases")
+        self.assert_not_queued()
+
+    def test_stale_selection_is_rejected_before_commit(self):
+        def rewrite_then_download(url, dest, resume, expected_size):
+            self.fake_download(url, dest, resume, expected_size)
+            if url.endswith(".sha256"):
+                self.write_selection(NAME="replaced-release")
+
+        with mock.patch.object(self.gh, "curl_download", side_effect=rewrite_then_download):
+            with self.assertRaises(ValueError):
+                self.gh.native_download("releases")
+        self.assert_not_queued()
+
+    def _spawn_download(self, extra_env=None):
+        runner = os.path.join(self.work, "run-download.py")
+        with open(runner, "w", encoding="utf-8") as handle:
+            handle.write(
+                "import importlib.util, os, sys\n"
+                "path = sys.argv[1]\n"
+                "spec = importlib.util.spec_from_file_location('github_release', path)\n"
+                "gh = importlib.util.module_from_spec(spec)\n"
+                "spec.loader.exec_module(gh)\n"
+                "gh._UPDATE_PREFIX['v'] = 'zlyme-my355-'\n"
+                "gh.SELECTION_FILE = sys.argv[2]\n"
+                "gh.PROGRESS_FILE = sys.argv[3]\n"
+                "gh.STAGEDIR = sys.argv[4]\n"
+                "gh.BATTERY_FILE = sys.argv[5]\n"
+                "gh.POWER_SUPPLY_ROOT = sys.argv[6]\n"
+                "gh.INSTALLED_VERSION_OVERRIDE = 'zlyme44.6'\n"
+                "gh.INSTALLED_ROOT_OVERRIDE = 'a' * 64\n"
+                "gh.DEVICE_DTB_OVERRIDE = 'rk3566-miyoo-flip.dtb'\n"
+                "queued = sys.argv[7]\n"
+                "real = gh.subprocess.run\n"
+                "def fake(cmd, *args, **kwargs):\n"
+                "    if isinstance(cmd, (list, tuple)) and cmd and cmd[0] == '/usr/sbin/zlyme-update':\n"
+                "        class R:\n"
+                "            def __init__(self, code, out='', err=''):\n"
+                "                self.returncode = code\n"
+                "                self.stdout = out\n"
+                "                self.stderr = err\n"
+                "        if cmd[1] == 'queue':\n"
+                "            open(queued, 'w').write('yes\\n')\n"
+                "            return R(0, 'queued=yes\\n')\n"
+                "        if cmd[1] == 'status':\n"
+                "            return R(0, 'queued=yes\\n' if os.path.isfile(queued) else 'queued=no\\n')\n"
+                "        return R(1, '', 'unknown')\n"
+                "    return real(cmd, *args, **kwargs)\n"
+                "gh.subprocess.run = fake\n"
+                "print('\\n'.join(gh.native_download('releases')))\n"
+            )
+        env = os.environ.copy()
+        if extra_env:
+            env.update(extra_env)
+        return subprocess.Popen(
+            [sys.executable, runner,
+             os.path.join(ROOT, "package", "system", "nextui", "zlyme", "github-release.py"),
+             self.gh.SELECTION_FILE, self.gh.PROGRESS_FILE, self.stage,
+             self.gh.BATTERY_FILE, self.gh.POWER_SUPPLY_ROOT, self.queued_flag],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
+        )
+
+    def test_sigterm_during_checksum_download_does_not_queue(self):
+        bindir = os.path.join(self.work, "bin")
+        os.makedirs(bindir)
+        curl = os.path.join(bindir, "curl")
+        with open(curl, "w", encoding="utf-8") as handle:
+            handle.write(
+                "#!/bin/sh\n"
+                "dest=\n"
+                "prev=\n"
+                "for arg in \"$@\"; do\n"
+                "  if [ \"$prev\" = \"-o\" ]; then dest=$arg; fi\n"
+                "  prev=$arg\n"
+                "done\n"
+                "case \"$dest\" in\n"
+                "  *.sha256.part) sleep 8; exit 0 ;;\n"
+                "esac\n"
+                "cp \"$PAYLOAD\" \"$dest\"\n"
+            )
+        os.chmod(curl, 0o755)
+        part = os.path.join(self.stage, "zlyme-my355-test.tar.part")
+        with open(self.payload, "rb") as incoming, open(part, "wb") as outgoing:
+            outgoing.write(incoming.read())
+        proc = self._spawn_download({"PATH": bindir + os.pathsep + os.environ.get("PATH", ""),
+                                     "PAYLOAD": self.payload})
+        deadline = time.time() + 5
+        while time.time() < deadline and not os.path.exists(os.path.join(self.stage, "zlyme-my355-test.tar.sha256.part")):
+            time.sleep(0.05)
+        proc.send_signal(signal.SIGTERM)
+        out, err = proc.communicate(timeout=10)
+        self.assertNotEqual(proc.returncode, None)
+        self.assertNotIn("QUEUED=yes", out)
+        self.assertFalse(os.path.isfile(self.queued_flag))
+        self.assertTrue(os.path.isfile(part))
+
+    def test_sigterm_during_archive_inspect_does_not_queue(self):
+        bindir = os.path.join(self.work, "bin-tar")
+        os.makedirs(bindir)
+        tar = os.path.join(bindir, "tar")
+        with open(tar, "w", encoding="utf-8") as handle:
+            handle.write(
+                "#!/bin/sh\n"
+                "sleep 8\n"
+                "exec /bin/tar \"$@\"\n"
+            )
+        os.chmod(tar, 0o755)
+        part = os.path.join(self.stage, "zlyme-my355-test.tar.part")
+        with open(self.payload, "rb") as incoming, open(part, "wb") as outgoing:
+            outgoing.write(incoming.read())
+        sha_part = os.path.join(self.stage, "zlyme-my355-test.tar.sha256.part")
+        with open(self.sha, "rb") as incoming, open(sha_part, "wb") as outgoing:
+            outgoing.write(incoming.read())
+
+        def already_complete(url, dest, resume, expected_size):
+            raise AssertionError("complete files should not download")
+
+        # The subprocess uses real curl unless PATH supplies one. Provide a
+        # curl that copies the already prepared files if a download starts.
+        curl = os.path.join(bindir, "curl")
+        with open(curl, "w", encoding="utf-8") as handle:
+            handle.write(
+                "#!/bin/sh\n"
+                "dest=\n"
+                "prev=\n"
+                "for arg in \"$@\"; do\n"
+                "  if [ \"$prev\" = \"-o\" ]; then dest=$arg; fi\n"
+                "  prev=$arg\n"
+                "done\n"
+                "case \"$dest\" in\n"
+                "  *.sha256.part) cp \"$SHA\" \"$dest\" ;;\n"
+                "  *) cp \"$PAYLOAD\" \"$dest\" ;;\n"
+                "esac\n"
+            )
+        os.chmod(curl, 0o755)
+        proc = self._spawn_download({
+            "PATH": bindir + os.pathsep + os.environ.get("PATH", ""),
+            "PAYLOAD": self.payload,
+            "SHA": self.sha,
+        })
+        time.sleep(0.6)
+        started = time.time()
+        proc.send_signal(signal.SIGTERM)
+        try:
+            out, _err = proc.communicate(timeout=20)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate(timeout=5)
+            raise
+        self.assertLess(time.time() - started, 4)
+        self.assertNotIn("QUEUED=yes", out)
+        self.assertFalse(os.path.isfile(self.queued_flag))
+
+    def test_sigterm_during_hashing_does_not_queue(self):
+        self.refresh_payload("zlyme45\n", extra=(("pad.bin", b"\0" * (32 * 1024 * 1024)),))
+        part = os.path.join(self.stage, "zlyme-my355-test.tar.part")
+        with open(self.payload, "rb") as incoming, open(part, "wb") as outgoing:
+            outgoing.write(incoming.read())
+        sha_part = os.path.join(self.stage, "zlyme-my355-test.tar.sha256.part")
+        with open(self.sha, "rb") as incoming, open(sha_part, "wb") as outgoing:
+            outgoing.write(incoming.read())
+        bindir = os.path.join(self.work, "bin-hash")
+        os.makedirs(bindir)
+        curl = os.path.join(bindir, "curl")
+        with open(curl, "w", encoding="utf-8") as handle:
+            handle.write("#!/bin/sh\nexit 1\n")
+        os.chmod(curl, 0o755)
+        proc = self._spawn_download({"PATH": bindir + os.pathsep + os.environ.get("PATH", "")})
+        time.sleep(0.05)
+        proc.send_signal(signal.SIGTERM)
+        out, _err = proc.communicate(timeout=20)
+        self.assertNotIn("QUEUED=yes", out)
+        self.assertFalse(os.path.isfile(self.queued_flag))
+        self.assertTrue(os.path.isfile(part))
+
+    def test_late_cancel_after_commit_reports_queued(self):
+        self._run_patch.stop()
+        real_run = self.gh.subprocess.run
+
+        def slow_queue(cmd, *args, **kwargs):
+            if isinstance(cmd, (list, tuple)) and cmd and cmd[0] == "/usr/sbin/zlyme-update":
+                if cmd[1] == "queue":
+                    self.gh._NATIVE_CANCEL = True
+                    time.sleep(0.2)
+                return self._update_helper(cmd)
+            return real_run(cmd, *args, **kwargs)
+
+        self._run_patch = mock.patch.object(self.gh.subprocess, "run", side_effect=slow_queue)
+        self._run_patch.start()
+        with mock.patch.object(self.gh, "curl_download", side_effect=self.fake_download):
+            records = self.gh.native_download("releases")
+        self.assertIn("QUEUED=yes", records)
+        self.assertTrue(os.path.isfile(self.queued_flag))
 
 
 def json_load(handle):

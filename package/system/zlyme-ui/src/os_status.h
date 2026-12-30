@@ -29,7 +29,8 @@ struct CommandResult {
 // shell does not guarantee that a python3 still inside that
 // substitution is reaped. This is not a process-tree bound.
 CommandResult run_bounded(const char* const* args, int timeout_ms, int max_bytes,
-                          std::atomic<bool>* cancel = nullptr, const std::string* stdin_bytes = nullptr);
+                          std::atomic<bool>* cancel = nullptr, const std::string* stdin_bytes = nullptr,
+                          bool graceful_cancel = false);
 
 // For accepted boot-write operations only, on a worker that is joined on
 // normal frontend exit. Wait for the owner's actual completion; do not

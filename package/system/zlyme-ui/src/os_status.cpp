@@ -40,7 +40,7 @@ int rail_interval_ms() {
 
 static CommandResult run_command(const char* const* args, int timeout_ms, int max_bytes,
                                  std::atomic<bool>* cancel, const std::string* stdin_bytes,
-                                 bool finish_started) {
+                                 bool finish_started, bool graceful_cancel) {
     CommandResult result;
     if (args == nullptr || args[0] == nullptr || (!finish_started && timeout_ms < 1) || max_bytes < 1)
         return result;
@@ -126,31 +126,49 @@ static CommandResult run_command(const char* const* args, int timeout_ms, int ma
     }
     if (exited) {
         int reads = 0;
-        while (!expired() && reads < 1000 && take_output())
+        // A cancel after the helper has already written its result must
+        // still collect that stdout. Queue publication is one such result.
+        while (reads < 1000 && take_output())
             reads += 1;
     }
     if (!exited) {
-        if (!SDL_KillProcess(process, true))
-            result.kill_failed = true;
-        result.killed = true;
-        for (int i = 0; i < 32 && !saw_eof && !result.io_error; ++i) {
-            if (!take_output())
-                break;
+        const bool term_first = graceful_cancel && cancel != nullptr && cancel->load();
+        if (term_first) {
+            if (!SDL_KillProcess(process, false))
+                result.kill_failed = true;
+            const auto grace_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(8000);
+            while (!exited && std::chrono::steady_clock::now() < grace_until) {
+                take_output();
+                if (SDL_WaitProcess(process, false, &code)) {
+                    exited = true;
+                    break;
+                }
+                SDL_Delay(10);
+            }
         }
-        // SIGKILL needs a moment to become waitable. A failed kill
-        // does not wait. Two hundred milliseconds is the reap bound.
-        const auto reap_until = std::chrono::steady_clock::now() +
-                                std::chrono::milliseconds(result.kill_failed ? 0 : 200);
-        while (!exited) {
-            if (SDL_WaitProcess(process, false, &code)) {
-                exited = true;
-                break;
+        if (!exited) {
+            if (!SDL_KillProcess(process, true))
+                result.kill_failed = true;
+            result.killed = true;
+            for (int i = 0; i < 32 && !saw_eof && !result.io_error; ++i) {
+                if (!take_output())
+                    break;
             }
-            if (std::chrono::steady_clock::now() >= reap_until) {
-                result.wait_failed = true;
-                break;
+            // SIGKILL needs a moment to become waitable. A failed kill
+            // does not wait. Two hundred milliseconds is the reap bound.
+            const auto reap_until = std::chrono::steady_clock::now() +
+                                    std::chrono::milliseconds(result.kill_failed ? 0 : 200);
+            while (!exited) {
+                if (SDL_WaitProcess(process, false, &code)) {
+                    exited = true;
+                    break;
+                }
+                if (std::chrono::steady_clock::now() >= reap_until) {
+                    result.wait_failed = true;
+                    break;
+                }
+                SDL_Delay(10);
             }
-            SDL_Delay(10);
         }
     }
     result.finished = true;
@@ -160,12 +178,13 @@ static CommandResult run_command(const char* const* args, int timeout_ms, int ma
 }
 
 CommandResult run_bounded(const char* const* args, int timeout_ms, int max_bytes,
-                          std::atomic<bool>* cancel, const std::string* stdin_bytes) {
-    return run_command(args, timeout_ms, max_bytes, cancel, stdin_bytes, false);
+                          std::atomic<bool>* cancel, const std::string* stdin_bytes,
+                          bool graceful_cancel) {
+    return run_command(args, timeout_ms, max_bytes, cancel, stdin_bytes, false, graceful_cancel);
 }
 
 CommandResult run_to_completion(const char* const* args, int max_bytes) {
-    return run_command(args, 0, max_bytes, nullptr, nullptr, true);
+    return run_command(args, 0, max_bytes, nullptr, nullptr, true, false);
 }
 
 std::string status_tool(const char* name) {
