@@ -536,3 +536,33 @@ Original: `workspace/all/settings/` at NextUI `f0aef33555d64f9ddd3be0e00c1f64a55
 | About | Version, Hardware, OS, Kernel, SSH Account, SSH Password, Samba Account, Samba Password, Syncthing Account, Syncthing Password, IP, BusyBox | Same order. Passwords are shown as set or not set, never as text. |
 
 Open for the maintainer: accept or refuse the two Bluetooth retirements. Neither has a PipeWire or BlueZ setting that the current OS exposes, so a restored row would do nothing. Remaining host-visible limit: with DejaVu Sans and Bold, the selected `Orphan per-ROM RetroArch configs` label ends in an ellipsis. Its help line names the action.
+
+### December 30 parity completion
+
+This is the Gate 1 record of the [completion gates](phase-21-plan.md#completion-gates-2026-12-30). Where it differs from an earlier row, this table is current. "Host" means a host test or capture. Nothing here was run on the Flip.
+
+| Area | Result | State |
+| --- | --- | --- |
+| Settings order, choices, conditions, Back focus | Original order and choices. Descriptions are written independently and keep the original terms. | host |
+| Screen timeout, Suspend timeout | Fresh configuration and reset use the original 2 m and 10 m. An existing file without the keys keeps both off. Migration keeps an explicit Never and uses 120 s and 600 s for an absent legacy key, because `zlyme-card-defaults` filled those keys at every NextUI start. | host |
+| Haptic feedback | Pulses at start, restart, power off and wake. The original also pulsed at sleep and skipped HDMI. Sleep has none because the upload could delay suspend. | intentional deviation; feel is hardware |
+| Rumble Strength, Test Rumble | The pulse goes through the virtual pads while InputPlumber holds the physical pad. InputPlumber does not forward the gain, so a new strength then applies at the next boot, and Settings says so. | host; motor is hardware |
+| Long labels with DejaVu Sans | 26 px labels and 19 px values. The original rows fit in Bold. | host |
+| Bluetooth diagnostics, Maximum sampling rate | The first only changed NextUI's log level. The second only set the sample rate of NextUI's SDL output. Recommended: retire both. | maintainer decision |
+| Display colour (`zlyme-bcsh`) | No native control. | maintainer decision: keep or retire |
+| Eject, Format, Restore backup, Reset Settings, Factory Reset | The commands exist and have host tests. The native rows are unavailable. | missing native caller |
+| Preloader arm, disarm, restore | `zlyme-preloader` exists. The native page reads status only. | missing native caller |
+| Calibration Save | The range and center preview works. Save is not offered. | missing native caller |
+| Reset Settings content | `zlyme-reset` also clears ZlymeUI settings, Appearance and the RetroAchievements options. The account in `ra-policy`, Recents, library choices and themes stay. An account stored only in NextUI's settings file goes with that file, as before. | host |
+| RetroArch, PortMaster | Supervised, no NextUI program needed in a native session. RetroArch opened without a game saves second-card games on the OS card. | host; launch is hardware |
+| USB Transfer, Overlays | Native pages with neutral commands. The overlay assignment is not written atomically. | host; data role is hardware |
+| ZcrapeGoat | Standalone, with the native queue page as recovery. A queue with progress can be restored, and it keeps running when the window closes. Shutdown stops it and saves the unfinished items. A system folder with the same name on two cards is listed once, under the first card. The native page cannot start a restored queue. | host; transfers are hardware |
+| Moonlight | Standalone, with the native page as recovery. The menu returns after a stream, and a failed stream is reported. On the native page, a discovered server is not saved, even after pairing; Add server saves a typed address. | host; pairing and streaming are hardware |
+| Music Player | Standalone, with the native page as recovery. HTTPS certificates are checked; `test_music_player_tls.sh` covers valid, wrong-host and untrusted certificates and needs the extracted player source. Certificate dates are not checked. The downloaded `yt-dlp`, QuickJS and ffmpeg helpers have no pinned hash. It is absent from the native defconfig. | host; playback is hardware |
+| Files | VTree saves its settings in `/storage/.config/vtree`. The launcher copies each bundled theme that is missing there. | host |
+| Idle suspend during work | The shell holds the request during music, a scrape queue with or without its page, and running actions. Tools, games and streams run without the shell, so idle suspend cannot start. `/tmp/stay_awake` never had a reader. | host; suspend is hardware |
+| RetroAchievements offline unlocks | Inherited unlocks can be synced. New durable offline unlocks do not exist in RetroArch 1.22.2. | documented limit |
+| Games: launch, Options, Search, favorites, collections, Recents, artwork, cleanup | Native. Recents records only a confirmed launch. Script ports stay out of Recents. ROM deletion stays unavailable. | host; launches are hardware |
+| Quick Menu | Radios, services, volume, brightness and power. Sleep stays on the power button and lid. | intentional; host |
+
+Code scanning at `943275ea`, 17 alerts. MD5 in `zlyme-ra-account.py` is the signature the award request requires. The access-then-unlink in `zlyme-keylidmon.c` uses one fixed path under `/run/zlyme` and is a false positive. Two in `tool_menu.cpp` concern a random launch token in a private 0600 file and are false positives. Thirteen are paths given on the command line of test and developer scripts. No alert is a product vulnerability, and none was suppressed.

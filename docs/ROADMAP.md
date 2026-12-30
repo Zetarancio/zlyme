@@ -12,13 +12,20 @@ Phase 18 is closed, 2026-11-21, after `zlyme44.5` was published and this documen
 
 ## Next action
 
-Phase 21 is regression, parity and simplification first. The last hash-verified installed development candidate is the December 28 coexistence image, root `28993572` from `c0f3bc16`. The December 29 coexistence candidates from `a1235023` and `4ecf9f31` are built and not installed. The December 30 coexistence candidates from `dad239cc` and then `4e8ff42d` are built and not installed; `4e8ff42d` is the current one. 21R1 hardware acceptance remains open. 21R2 and 21R3 source work may proceed in parallel while that acceptance stays open. 21R1–21R4 have not passed. Reviewed source now includes the native updater download and queue, Wi-Fi forget, Bluetooth removal, scoped defaults, the post-review cleanup and display corrections, and the later updater path and repository-name bounds. Later source adds updater cancel and checksum bounds, `zlyme-ra-account` with inherited credential fallback, supervised Recents confirmation for observable PORTS, FLASH and WINE children, and native idle suspend through `zlyme-keylidmon`. The original Settings hierarchy, option order and typography are restored in source under 21R2 and host-tested; the maintainer has not accepted them on the Flip. Hardware acceptance follows a separately authorized installation; safety-gated destructive operations retain their own requirements. Merge and release stay separately authorized. The established init-script and combo radio lifecycle is retained; a comprehensive RTL8733BU redesign is not a Phase 21 prerequisite. Radio mutation fixtures require the isolated environment in [Development](DEVELOPMENT.md#validation). The [Phase 21 regression, parity and simplification gate](research/phase-21-plan.md#regression-parity-and-simplification-gate) owns the dated diagnostic, review and hardware evidence. The development image is not 21I acceptance. Ordinary product builds, `main` and `zlyme44.6` stay unchanged.
+Phase 21 replaces NextUI with **ZlymeUI as the only frontend**. The order below is current since 2026-12-30. It supersedes the earlier plan to accept a coexistence image on the Flip first. The detail is in [Completion gates](research/phase-21-plan.md#completion-gates-2026-12-30).
 
-Phase 21 ends with **ZlymeUI as the only frontend**, on frontend-independent Zlyme runtime and device commands. MinArch is not built or used and its resume-slot protocol is not a maintenance target. Freeze NextUI feature and compatibility work; fix a proved release-critical safety defect separately if necessary. By 21J1 retire NextUI/MinUI-specific programs, libraries, UI helpers, aliases, package/runtime dependencies and writes to legacy frontend state, after the needed functions have neutral owners and tests. Retain valuable user data, read-only migration inputs, licenses and recovery evidence.
+| Gate | Content | State |
+| --- | --- | --- |
+| 1 | Offline parity, deviations recorded | Source complete with listed exceptions. Waiting for the maintainer's decision. |
+| 2 | Move shared functions to neutral owners, then retire NextUI | Planned in steps. Not authorized. |
+| 3 | Group regression tests by contract and owner | After gate 2 |
+| 4 | One native-only development OTA | Not authorized |
+| 5 | Hardware acceptance on that OTA | Not started. Deferred, not waived. |
+| 6 | Final integration, contract reconciliation, zlyme45 | Separate authorization |
 
-The final GitHub build and publication belong to the separately approved zlyme45 release gate. NextUI remains the product boot frontend; released `main` and zlyme44.6 stay unchanged.
+Phases 21A–21J and checks 21R1–21R4 keep their names, and the gate table in the plan maps them. 21A is accepted for planning. 21B is implemented with hardware limitations. 21C–21J remain open, and 21R1–21R4 have not passed.
 
-21A is accepted for planning. 21B is implemented with hardware limitations; 21C–21I remain open. Complete the regression/parity gate before the existing native-only development cutover, then finish the retained 21D–21G scope, migration (21H), integrated hardware acceptance (21I), final legacy-absence audit (21J1), and contract reconciliation (21J2). No intermediate merge or public Phase 21 release. 21J3, device installation and zlyme45 publication retain their separate authorizations.
+NextUI is still installed and is still the product frontend. Its features are frozen. MinArch is not built, and its resume-slot protocol is not a maintenance target. The last hash-verified installed development image is the December 28 coexistence root `28993572` from `c0f3bc16`. The coexistence image from `4e8ff42d` is built and not installed, and installing it is not required. `main` and zlyme44.6 stay unchanged. There is no intermediate merge or public Phase 21 release. Merge, device installation, migration on a device and publication keep their own authorizations.
 
 ## Blockers and deferred work
 
@@ -61,7 +68,7 @@ The accepted Phase 20 installed root is SHA-256 `c7d8e16601f5b7d4d6a9a473ee78240
 | 18 | Closed, 2026-11-21. Published `zlyme44.5`. | [Phase 18](phases/phase-18.md) |
 | 19 | Closed with limitations, 2026-11-29. Not firmware. The 19F image SBOM was not produced. | [Phase 19](phases/phase-19.md) |
 | 20 | Accepted, 2026-12-13; zlyme44.6 published 2026-12-14. | [Phase 20](phases/phase-20.md) |
-| 21 | Open. Canonical frontend/maintenance reconciliation accepted; shared-runtime extraction before native-only development cutover. | [Phase 21 plan](research/phase-21-plan.md) |
+| 21 | Open. Offline parity, then NextUI retirement, then one native-only hardware candidate. | [Phase 21 plan](research/phase-21-plan.md) |
 
 ## Historical records
 

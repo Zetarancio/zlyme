@@ -827,6 +827,86 @@ Hardware sequence for this candidate. Installation, and every step marked below,
 
 Not in this sequence: calibration Save, Release, Format, Eject, configuration restore, Factory Reset, preloader or MASKROM writes, and migration.
 
+## Completion gates, 2026-12-30
+
+Maintainer direction. This section supersedes the coexistence-first hardware order: 21R1–21R4 on a coexistence image are no longer a condition for retiring NextUI. The dated evidence above stays as recorded, and nothing here marks 21R1–21R4 or any hardware check as passed. Hardware acceptance is deferred to one native-only candidate. It is not waived.
+
+| Gate | Content | Covers |
+| --- | --- | --- |
+| 1 | Offline parity of Settings, Games, Tools, Quick Menu and the runtime, with every deviation recorded. | offline part of 21R1–21R4; 21D–21G source |
+| 2 | Move still-needed shared functions to neutral owners, then remove NextUI. Keep user data, saves, credentials, calibration, configuration, migration inputs, licenses, provenance and recovery evidence. | rest of 21C and 21G; 21H source; 21J1 removal |
+| 3 | Group regression tests by contract and owner, after the removal. Coverage does not shrink. | test part of 21J1 and 21J2 |
+| 4 | Build one consolidated native-only development OTA. Needs its own authorization. | 21I candidate |
+| 5 | Hardware acceptance on that candidate, including the hardware items still open in 21R1–21R4. | hardware part of 21R1–21R4; 21I; 21H on a device |
+| 6 | Final integration, contract reconciliation and zlyme45. | 21J1 absence proof, 21J2, 21J3 |
+
+Phase letters 21A–21J keep their deliverables. 21A and 21B are done as recorded. Merge, publication, production migration, device installation and every gated operation keep their own authorization at each gate. The hardware sequence listed for `4e8ff42d` above is reused for the Gate 5 candidate with that candidate's hashes. The `4e8ff42d` image does not have to be installed.
+
+The local folder `/home/ale/zlyme-21r1-review` named in the 21R1 entries above was removed on 2026-12-30. Its archives are in the local folder `NOTES/phase-21r1-evidence/` with `SHA256SUMS`. The radio incident folder is inside `unarchived-evidence.tar.gz`, and the isolation snapshot is kept as the three `isolation-snapshot-*` files. The checksums quoted above still match. `NOTES/phase-21-ota-identities.tsv` holds the hashes of the development OTAs that were deleted.
+
+### Gate 1 record
+
+The per-row result is the [parity completion table](phase-21-capability-record.md#december-30-parity-completion). In short:
+
+- Settings, Games, Quick Menu and the eight Tools have a native page or a supervised standalone, with the listed exceptions.
+- Seven original actions have a tested OS command but no native caller yet: Eject, Format, Restore backup, Reset Settings, Factory Reset, the three preloader writes counted as one, and calibration Save. These are missing implementations, not equivalents. Gate 2 adds the callers before it removes NextUI. Running them on a device stays separately authorized.
+- Two original Bluetooth rows are proposed for retirement, and the display colour setting has no native control. The maintainer decides these before step 7 below.
+
+Review of the earlier corrections, 2026-12-30. A fresh Git-capable review of `df24166a..943275ea`, with emphasis on `b4ce9259..943275ea`, reported seven defects. Six are corrected with host tests: a folder question that survived a card change behind Quick Menu, an unread HDMI mode that Confirm could save over, a folder result without its card, and three PortMaster location readings. The seventh stays: a session-only rebuild removes the `Overlays.pak/bin` copies that `minui-list` and `minui-presenter` install. The launcher finds both programs in `/usr/bin`, and step 7 removes both packages.
+
+### NextUI retirement sequence
+
+This is Gate 2. It starts only after the maintainer authorizes it. Each step is one or more single-purpose commits, and the tree builds after each one. Line numbers are left out because they move.
+
+Inventory by group:
+
+1. **Needed by the native system, built from the NextUI directory today.** `zlyme-game-cleanup.sh`, `github-release.py`, `paks/Tools`, `paks-version.sh`, the ROM directory tables and the boot branding.
+2. **Needs a neutral owner.** `/usr/share/nextui/bin` callers (`start_armsx2.sh`, `zlyme-portmaster-cleanup`, `zlyme-game-cleanup.sh`), the 53 emulator PAK references to `/usr/share/nextui/NOTICE`, and live state under `/storage/.config/nextui`: `shared/localtime`, emulator HOME in `my355`, `my355/wine-prefix`, `shared/Pico-8-native`, `shared/.ra/offline/ledger.bin`, `shared/zlyme-prefs.txt`.
+3. **Migration input that stays readable.** `minuisettings.txt`, `msettings.bin`, `.minui/recent.txt`, `zlyme-prefs.txt`, `ledger.bin`, `localtime`, `shared/vtree`.
+4. **Obsolete.** `nextui.elf`, `minui.elf`, `settings.elf`, `show.elf`, `nextval.elf`, `libmsettings.so`, `zlyme-bcsh`, `minui-list`, `minui-presenter`, Apostrophe, coexistence mode, `ZLYME_KEYLIDMON_LEGACY`, the non-native branches in shared scripts, and `zlyme-card-defaults` once `zlyme-reset` stops calling it.
+5. **Independent applications.** The emulator PAKs, ZcrapeGoat, Music Player, Moonlight UI and PortMaster keep their licenses and notices.
+
+Steps:
+
+1. Move group 1 to `zlyme-session`, `zlyme-systems` and `tools/branding`. Change the `build.sh` fingerprints, artbook, `assert-input-rootfs.sh`, CI path filters and tests in the same commits.
+2. Point the group 2 helper and NOTICE references at neutral paths. `zlyme-portmaster-cleanup` comes first: without its helper, `/roms/ports` stays bound after a forced exit.
+3. Close the native gaps, one commit each. Add Music Player to `zlyme_my355_native_defconfig`. Add native callers for Eject, Format, Restore backup, Reset Settings, Factory Reset, the preloader writes and calibration Save, each with a question, a failure result and a mock-helper test. Restore and the resets need a session step, because their commands refuse or are overwritten while a frontend runs. Replace the "Available in NextUI Settings for now." texts. Apply the maintainer's decision on display colour and the Bluetooth rows.
+4. Move live state, one owner per commit, each with a copy-verify-switch step and an interrupted-run test. `zlyme-timezone` and the `/etc/localtime` link in `post-build.sh` change together. `ledger.bin` stays in place until no unlock is pending.
+5. Extend `zlyme-migrate-45` to the destinations of step 4, select it in the product defconfig, and call it from the update path. Test fresh, upgraded, repeated and interrupted runs on fixtures. Running it on a real card stays separately authorized.
+6. Make the product defconfig native: the frontend fallback in `zlyme.conf` and `rc.late`, `image-version.sh`, `post-build.sh`, CI and `test_native_defconfig.py`.
+7. Remove group 4 and the NextUI pin. Before the commit, run a source search, the configured package graph and an ELF `NEEDED` check for surviving users.
+8. Rename what remains (`nextui-session`, init scripts, `/tmp` names, `ZLYME_NEXTUI_PLATFORM`), then reconcile `docs/ARCHITECTURE.md`, `docs/UPSTREAMS.md`, `docs/MAINTENANCE.md`, `docs/USER_GUIDE.md`, `AGENTS.md`, CI and the `zlyme-nextui-watch` skill. Attribution stays.
+
+Stop conditions: a user of group 4 that is not listed here, a state owner without a tested migration, or a native action that would report success without its command. Undo is a revert of the step's commits; `f0aef335` and the published zlyme44.6 stay available as the pinned reference. No native-only root filesystem has been built or inspected yet. That is Gate 4.
+
+Still to establish: what an older NextUI image does after step 4 has moved the state it reads, and which PAKs that a person added to a card call `/usr/share/nextui`, `show.elf` or `minui-list`. Settle the first before step 4 and the second before step 7. The native defconfig does not build `libsamplerate` today. Music Player selects it, so step 3 brings it back.
+
+### Test grouping for Gate 3
+
+Inventory at `943275ea`: 240 top-level scripts in `scripts/tests/`, 17 named after a phase, about 50 called by Validation, 95 that mention NextUI or MinUI, 175 that create their own temporary directory and about 144 that define their own `fail()`. The three longest are `test_zlyme_ui_host.sh` (6587 lines), `test_phase11c.sh` (1908) and `test_usb_transfer.sh` (1565).
+
+A suite that Validation does not run can go stale unnoticed. On December 30, `test_input_rootfs_mode.sh`, `test_post_image_session_gate.sh` and `test_hdmi_launch.sh` failed because their fixtures lacked programs that later commits require. They are repaired. `test_settings_layout.sh` and `test_settings_ux.sh` read a NextUI checkout at a fixed path and retire with it. `test_pak_spawn.sh` failed about half of its runs inside a sandbox, before and after this work, and passed 8 of 8 outside it. The likely cause is a SIGTERM that arrives before the fixture's child has installed its handler. Each regrouped suite gets a CI job or a written reason for not having one.
+
+| Group | Takes in |
+| --- | --- |
+| boot, session, launch, cleanup | `test_phase9*`, `test_phase11*`, session and launch-record suites |
+| settings, appearance, input | the UI settings tree and parity suites, controller suites, `test_phase13d_lid` |
+| games, library, collections, recents, artwork | UI host suite sections, library and artbook suites |
+| tools | Moonlight, Music Player, ZcrapeGoat, VTree, USB, Overlays, PortMaster |
+| network and accounts | radio suites, SSH, `test_phase13d_samba`, `test_phase13e2_syncthing`, proxy, RetroAchievements |
+| storage, backup, reset, migration | storage, backup, reset, `zlyme-migrate-45` |
+| update and release | OTA, delta, release resolver |
+| build, packaging, packed image, docs | defconfig, fingerprints, rootfs assertions, `test_phase13a_docs`, doc suites |
+
+Order of work, after step 8:
+
+1. Write a list of every assertion in the suite to be moved.
+2. Add a small shared helper for `fail`, the temporary directory and mock tools. Convert one group at a time.
+3. Split the UI host suite by section. Each new suite keeps the shared build.
+4. Update `validation.yml` in the same commit as each move. Compare the list before and after. A line may leave only when its behavior was retired or another named test fails for the same reason.
+5. For each moved suite, break the product once and confirm that the new suite fails.
+
+
 ## Work and review
 
 ChatGPT specifies and reviews bounded diffs; Cursor or OpenCode implements locally, runs relevant checks and records evidence. Follow AGENTS and AUDITING: fresh post-change reviewer for nontrivial changes, original baseline and actual diff, one comprehensive review plus focused follow-up where required. No competing remote/local writers or force pushes. Report exact commits, changed files, executed tests, reviewer invocation and limitations. Firmware build, OTA, device mutation and release are distinct authorizations. The conditional baseline build above is inspection only. Keep the existing documentation owners; record future implementation changes as they are accepted, not as shipped features in advance.
