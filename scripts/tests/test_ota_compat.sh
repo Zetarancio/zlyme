@@ -225,7 +225,12 @@ printf 'new-dtb\n' >"$bin/rk3566-miyoo-flip.dtb"
 cp "$work/new-root" "$bin/zlyme"
 printf 'idb\n' >"$bin/idbloader.img"
 printf 'itb\n' >"$bin/u-boot.itb"
-ZLYME_IMAGE_DATE=2026-11-30 "$ROOT/board/my355/make-update-tar.sh" "$bin" >"$work/pack.out"
+# A release has no ZLYME_DEV_VERSION. With that file the packer emits the
+# development hook, which test_dev_ota.sh covers.
+mkdir -p "$work/release/board"
+cp -a "$ROOT/board/my355" "$work/release/board/"
+cp "$ROOT/ZLYME_VERSION" "$work/release/"
+ZLYME_IMAGE_DATE=2026-11-30 "$work/release/board/my355/make-update-tar.sh" "$bin" >"$work/pack.out"
 packed=$(awk '/^make-update-tar: / && /\.tar$/ && !/\.sha256$/ { print $2; exit }' "$work/pack.out")
 [ -s "$packed" ] || fail "current packer produced no archive"
 python3 - "$packed" "$work/good.tar" <<'PY' || fail "could not normalize the candidate archive"
