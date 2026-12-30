@@ -618,12 +618,200 @@ static int image_matches(pid_t pid, const char *announced)
 	return strcmp(real_exe, real_announced) == 0;
 }
 
-static void confirm_exec(const char *marks, size_t used, int bad)
+static int publish_receipt(void)
 {
 	const char *pending = getenv("ZLYME_EXEC_PENDING");
 	const char *confirmed = getenv("ZLYME_EXEC_CONFIRMED");
-	const char *nl;
 	struct stat st;
+	int fd;
+	int confirmed_fd;
+	struct stat after;
+
+	if (pending == NULL || confirmed == NULL || pending[0] == '\0' || confirmed[0] == '\0')
+		return 0;
+	fd = open(pending, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	if (fd < 0)
+		return 0;
+	if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+		close(fd);
+		return 0;
+	}
+	if (rename(pending, confirmed) != 0) {
+		close(fd);
+		return 0;
+	}
+	confirmed_fd = open(confirmed, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	if (confirmed_fd < 0 || fstat(confirmed_fd, &after) != 0 ||
+	    !S_ISREG(after.st_mode) || after.st_dev != st.st_dev ||
+	    after.st_ino != st.st_ino) {
+		if (confirmed_fd >= 0)
+			close(confirmed_fd);
+		close(fd);
+		unlink(confirmed);
+		return 0;
+	}
+	close(confirmed_fd);
+	close(fd);
+	return 1;
+}
+
+static int read_exe(pid_t pid, char *exe, size_t exe_sz)
+{
+	char link[64];
+	ssize_t n;
+	size_t len;
+
+	if (pid <= 1 || exe == NULL || exe_sz < 2)
+		return 0;
+	snprintf(link, sizeof link, "%s/%d/exe", proc_root(), (int)pid);
+	n = readlink(link, exe, exe_sz - 1);
+	if (n <= 0)
+		return 0;
+	exe[n] = '\0';
+	len = strlen(" (deleted)");
+	if ((size_t)n > len && strcmp(exe + n - (ssize_t)len, " (deleted)") == 0)
+		exe[n - (ssize_t)len] = '\0';
+	return exe[0] == '/';
+}
+
+static int read_cmdline(pid_t pid, char *buf, size_t buf_sz)
+{
+	char path[64];
+	int fd;
+	ssize_t n;
+
+	if (pid <= 1 || buf == NULL || buf_sz < 2)
+		return 0;
+	snprintf(path, sizeof path, "%s/%d/cmdline", proc_root(), (int)pid);
+	fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return 0;
+	n = read(fd, buf, buf_sz - 1);
+	close(fd);
+	if (n <= 0)
+		return 0;
+	buf[n] = '\0';
+	return (int)n;
+}
+
+static int cmdline_names_wine_loader(const char *cmd, int n)
+{
+	int i = 0;
+
+	if (cmd == NULL || n <= 0)
+		return 0;
+	while (i < n) {
+		const char *arg = cmd + i;
+		size_t len = strlen(arg);
+
+		if (strcmp(arg, "/usr/lib/wine-amd64/bin/wineserver") == 0)
+			return 0;
+		if (strcmp(arg, "/usr/lib/wine-amd64/bin/wine") == 0)
+			return 1;
+		i += (int)len + 1;
+	}
+	return 0;
+}
+
+static int exe_is_elf(const char *exe)
+{
+	int fd;
+	unsigned char magic[4];
+
+	fd = open(exe, O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return 0;
+	if (read(fd, magic, sizeof magic) != (ssize_t)sizeof magic) {
+		close(fd);
+		return 0;
+	}
+	close(fd);
+	return magic[0] == 0x7f && magic[1] == 'E' && magic[2] == 'L' && magic[3] == 'F';
+}
+
+static const char *path_base(const char *path)
+{
+	const char *slash = strrchr(path, '/');
+
+	return slash ? slash + 1 : path;
+}
+
+static int supervised_image(pid_t pid)
+{
+	const char *expect = getenv("ZLYME_EXEC_EXPECT");
+	const char *rom = getenv("ZLYME_EXEC_ROM");
+	char exe[PATH_MAX];
+	const char *base;
+
+	if (expect == NULL || expect[0] == '\0' || !read_exe(pid, exe, sizeof exe))
+		return 0;
+	if (!exe_is_elf(exe))
+		return 0;
+	base = path_base(exe);
+	if (strcmp(expect, "flash") == 0)
+		return strcmp(base, "ruffle-native.aarch64") == 0 ||
+		       strcmp(base, "ruffle-native-multifile.aarch64") == 0;
+	if (strcmp(expect, "wine") == 0) {
+		char cmd[4096];
+		int n;
+
+		if (strcmp(base, "wine") == 0 || strcmp(base, "wine64") == 0 ||
+		    strcmp(base, "wine-preloader") == 0 ||
+		    strcmp(base, "wine64-preloader") == 0)
+			return 1;
+		/* Product /usr/bin/wine execs box64 on the amd64 loader.
+		 * /proc/pid/exe is then box64. wineserver is also box64 and
+		 * is not game execution. */
+		if (strcmp(base, "box64") != 0)
+			return 0;
+		n = read_cmdline(pid, cmd, sizeof cmd);
+		return cmdline_names_wine_loader(cmd, n);
+	}
+	if (strcmp(expect, "ports") == 0) {
+		char real_exe[PATH_MAX];
+		char real_rom[PATH_MAX];
+
+		if (rom == NULL || rom[0] != '/')
+			return 0;
+		if (realpath(exe, real_exe) == NULL || realpath(rom, real_rom) == NULL)
+			return 0;
+		return strcmp(real_exe, real_rom) == 0;
+	}
+	return 0;
+}
+
+static void confirm_supervised(pid_t leader, unsigned long long starttime)
+{
+	struct member_list list;
+	size_t i;
+	const char *pending = getenv("ZLYME_EXEC_PENDING");
+
+	if (pending == NULL || pending[0] == '\0' || access(pending, F_OK) != 0)
+		return;
+	if (supervised_image(leader)) {
+		publish_receipt();
+		return;
+	}
+	if (collect_members(leader, starttime, &list) != 0)
+		return;
+	for (i = 0; i < list.count; i++) {
+		struct proc_info live;
+
+		if (read_info(list.items[i].pid, &live) <= 0)
+			continue;
+		if (live.starttime != list.items[i].starttime)
+			continue;
+		if (supervised_image(list.items[i].pid)) {
+			publish_receipt();
+			break;
+		}
+	}
+	free_members(&list);
+}
+
+static void confirm_exec(const char *marks, size_t used, int bad)
+{
+	const char *nl;
 
 	if (bad || used < 2 || marks[used - 1] != '\n')
 		return;
@@ -642,36 +830,7 @@ static void confirm_exec(const char *marks, size_t used, int bad)
 		if (!image_matches(child_pid, announced))
 			return;
 	}
-	if (pending == NULL || confirmed == NULL || pending[0] == '\0' || confirmed[0] == '\0')
-		return;
-	{
-		int fd = open(pending, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
-		int confirmed_fd;
-		struct stat after;
-
-		if (fd < 0)
-			return;
-		if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
-			close(fd);
-			return;
-		}
-		if (rename(pending, confirmed) != 0) {
-			close(fd);
-			return;
-		}
-		confirmed_fd = open(confirmed, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
-		if (confirmed_fd < 0 || fstat(confirmed_fd, &after) != 0 ||
-		    !S_ISREG(after.st_mode) || after.st_dev != st.st_dev ||
-		    after.st_ino != st.st_ino) {
-			if (confirmed_fd >= 0)
-				close(confirmed_fd);
-			close(fd);
-			unlink(confirmed);
-			return;
-		}
-		close(confirmed_fd);
-		close(fd);
-	}
+	publish_receipt();
 }
 
 static void drain_exec(int *fd, char *marks, size_t *used, int *bad)
@@ -888,6 +1047,7 @@ int main(int argc, char **argv)
 			slot.events = POLLIN;
 			if (poll(&slot, 1, 50) > 0)
 				drain_exec(&exec_pipe[0], exec_marks, &exec_used, &exec_bad);
+			confirm_supervised(child_pid, identity.starttime);
 			got = waitpid(child_pid, &st, WNOHANG);
 			if (got == 0)
 				continue;
@@ -896,6 +1056,7 @@ int main(int argc, char **argv)
 		}
 		if (got == child_pid) {
 			drain_exec(&exec_pipe[0], exec_marks, &exec_used, &exec_bad);
+			confirm_supervised(child_pid, identity.starttime);
 			break;
 		}
 		if (got < 0 && errno == EINTR)

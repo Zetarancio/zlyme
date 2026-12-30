@@ -423,6 +423,22 @@ spawn_pak() {
 		echo "launch rejected: leader file" >&2
 		return 1
 	}
+	unset ZLYME_EXEC_EXPECT ZLYME_EXEC_ROM
+	case "$_exe" in
+		*/PORTS.pak/launch.sh)
+			ZLYME_EXEC_EXPECT=ports
+			ZLYME_EXEC_ROM=$_rom
+			export ZLYME_EXEC_EXPECT ZLYME_EXEC_ROM
+			;;
+		*/FLASH.pak/launch.sh)
+			ZLYME_EXEC_EXPECT=flash
+			export ZLYME_EXEC_EXPECT
+			;;
+		*/WINE.pak/launch.sh)
+			ZLYME_EXEC_EXPECT=wine
+			export ZLYME_EXEC_EXPECT
+			;;
+	esac
 	# The single quotes are the program. Paths stay positional parameters.
 	if [ "${LOGS_ON:-0}" = 1 ]; then
 		# shellcheck disable=SC2016
@@ -434,6 +450,7 @@ exec_pak "$1" "$2"' "$_helper" "$_exe" "$_rom" &
 exec_pak "$1" "$2"' "$_helper" "$_exe" "$_rom" >> "$_log" 2>&1 &
 	fi
 	_pak_waiter=$!
+	unset ZLYME_EXEC_EXPECT ZLYME_EXEC_ROM
 	_ready=0
 	_i=0
 	while [ "$_i" -lt 50 ]; do
