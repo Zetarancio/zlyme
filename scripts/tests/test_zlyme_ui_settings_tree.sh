@@ -32,7 +32,8 @@ tool zlyme-wifi << EOF
 printf 'wifi %s\n' "\$*" >> "$work/calls"
 case "\$1" in
 	link) printf 'wifi=connected\n' ;;
-	status) if [ -f "$work/roamed" ]; then printf 'id=7\nssid=Cafe\n'; else printf 'id=0\nssid=Home\n'; fi ;;
+	status) [ ! -f "$work/no-status" ] || exit 1
+		if [ -f "$work/roamed" ]; then printf 'id=7\nssid=Cafe\n'; else printf 'id=0\nssid=Home\n'; fi ;;
 	country) if [ -n "\${2:-}" ]; then printf '%s\n' "\$2" > "$work/country"; else cat "$work/country"; fi ;;
 	log-level) printf 'warning\n' ;;
 	profiles)
@@ -102,8 +103,10 @@ tool zlyme-syncthing-gui << 'EOF'
 #!/bin/sh
 printf 'zlyme\nSet in Syncthing\n'
 EOF
-tool zlyme-config-backup << 'EOF'
+tool zlyme-config-backup << EOF
 #!/bin/sh
+printf 'backup %s\n' "\$*" >> "$work/calls"
+[ ! -f "$work/damage" ] || printf 'damaged\n' > "$work/shell.conf"
 printf 'backup=present\n'
 EOF
 tool zlyme-preloader << 'EOF'
@@ -579,6 +582,32 @@ EOF
 run roam
 rm -f "$work/roamed"
 ! grep -q '^wifi disconnect' "$work/calls" || fail "Disconnect dropped another network"
+: > "$work/no-status"
+sed 's/settings-message=no longer/settings-message=could not be read/' "$work/roam.txt" > "$work/unread.txt"
+run unread
+rm -f "$work/no-status"
+! grep -q '^wifi disconnect' "$work/calls" || fail "Disconnect ran with an unread connection"
+
+# Preference rows can disappear when their file stops being readable. The
+# selection must not slide onto Backup now.
+cp "$work/shell.conf" "$work/shell.keep" 2>/dev/null || : > "$work/shell.keep"
+: > "$work/calls"
+: > "$work/damage"
+cat > "$work/gone.txt" << EOF
+$enter
+goto System
+key confirm
+wait settings=System
+goto Show 24h time format
+key right
+key confirm
+wait settings=System settings-result=failed at=Display
+quit
+EOF
+run gone
+rm -f "$work/damage" "$work/shell.conf"
+[ ! -s "$work/shell.keep" ] || cp "$work/shell.keep" "$work/shell.conf"
+! grep -q '^backup backup' "$work/calls" || fail "a vanished row ran a backup"
 
 # Custom colors sit beside the palette. A discarded Custom palette leaves no
 # focus on a row that no longer exists.

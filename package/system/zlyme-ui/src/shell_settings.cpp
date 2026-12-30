@@ -1497,7 +1497,9 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
             // The device may have roamed to another profile since the list was read.
             const auto status = command(kWifi, {"status"}, cancel, kReadMs, 2048);
             const auto id = field(status, "id=");
-            if (!ok(status) || field(status, "ssid=") != action.expected || (!id.empty() && id != value))
+            if (!ok(status))
+                return finish(SettingsOutcome::Failed, "Wi-Fi state could not be read. Nothing was disconnected");
+            if (field(status, "ssid=") != action.expected || (!id.empty() && id != value))
                 return finish(SettingsOutcome::Failed, "This network is no longer the connected one");
             const auto changed = command(kWifi, {"disconnect"}, cancel);
             if (ok(changed) && wifi_link(cancel) == LinkState::Disconnected)

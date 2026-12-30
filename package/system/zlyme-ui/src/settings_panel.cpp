@@ -37,13 +37,11 @@ constexpr int kVisibleNotes = 12;
 
 // Two networks or devices may share a name. Their contextual actions carry the
 // saved ID and SSID, or the address.
-constexpr char kItemKey[] = "item\t";
-
 std::string row_key(const SettingsRow& row) {
     if (row.options.empty() || row.options.front().action.kind == SettingsActionKind::None)
         return "row\t" + row.title;
     const auto& owner = row.options.front().action;
-    return kItemKey + owner.value + '\t' + owner.expected;
+    return "item\t" + owner.value + '\t' + owner.expected;
 }
 } // namespace
 
@@ -148,15 +146,14 @@ void SettingsPanel::find_anchor() {
         row_ = static_cast<int>(found - view_.rows.begin());
         return true;
     };
-    const bool item = anchor_.compare(0, sizeof kItemKey - 1, kItemKey) == 0;
     const bool found =
         select([this](const SettingsRow& row) { return row_key(row) == anchor_; }) ||
         (!anchor_ssid_.empty() && select([this](const SettingsRow& row) {
             return !row.options.empty() && row.options.front().action.expected == anchor_ssid_;
         }));
-    // The item is gone. Its old position may hold another one, so the scan
-    // command takes the selection.
-    if (!found && item && !select([](const SettingsRow& row) {
+    // The row is gone. Its old position may hold another action, so the scan
+    // command, or the first row of a page without one, takes the selection.
+    if (!found && !select([](const SettingsRow& row) {
             return row.action.kind == SettingsActionKind::WifiScan ||
                    row.action.kind == SettingsActionKind::BluetoothScan;
         }))
