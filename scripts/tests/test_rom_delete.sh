@@ -117,6 +117,13 @@ done
 [ "$(find "$saves" -name 'Super Mario Bros. 3.*' | wc -l)" = 7 ] || fail "another game's saves were deleted"
 [ "$(find "$saves" -type f | wc -l)" = 7 ] || fail "a save of the deleted game stayed"
 
+printf 'r' > "$nes/Zelda.nes"
+printf 'r' > "$nes/Zelda.nes.zip"
+printf 's' > "$saves/Zelda.srm"
+printf 's' > "$saves/Zelda.nes.srm"
+"$BIN" rom "$nes/Zelda.nes" >/dev/null
+[ ! -e "$saves/Zelda.srm" ] && [ -e "$saves/Zelda.nes.srm" ] || fail "the save of a packed game was deleted"
+
 # Refusals leave the card alone.
 keep="$a/keep.gba"
 printf 'k' > "$keep"
