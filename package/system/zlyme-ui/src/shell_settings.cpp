@@ -1209,7 +1209,9 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
             std::vector<std::string> labels;
             std::vector<std::string> ids;
             int selected = -1;
-            if (ok(modes)) {
+            // Without the saved mode, the first one listed would look saved and
+            // Confirm would write it.
+            if (ok(modes) && ok(saved)) {
                 for (const auto line : split(no_final_newline(modes.output), '\n')) {
                     if (line.empty() || line.find_first_of(" \t\r/") != line.npos)
                         continue;

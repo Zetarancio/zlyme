@@ -80,7 +80,7 @@ case "\$1" in
 		if [ -f "\$s/\$2" ]; then cat "\$s/\$2"; exit 0; fi
 		case "\$2" in
 			update_channel) printf 'releases\n' ;; refresh) printf '60\n' ;; led) printf 'battery\n' ;;
-			gpu) printf 'libmali\n' ;; display_mode) printf '1280x720\n' ;; *) printf 'off\n' ;;
+			gpu) printf 'libmali\n' ;; display_mode) [ ! -e "$work/no-mode" ] || exit 1; printf '1280x720\n' ;; *) printf 'off\n' ;;
 		esac ;;
 	set) printf '%s\n' "\$3" > "\$s/\$2" ;;
 	want) exit 1 ;;
@@ -119,8 +119,12 @@ printf 'queued=no\npending=\npending/zlyme=no\n'
 EOF
 tool zlyme-portmaster-root << EOF
 #!/bin/sh
-[ "\$1" != set ] || printf 'portmaster set %s\n' "\$2" >> "$work/calls"
-case "\$1" in list) printf '%s\n' "$work/card" "$work/usb" ;; get) printf '%s\n' "$work/card" ;; esac
+[ ! -e "$work/no-pm-\$1" ] || { rm "$work/no-pm-\$1"; exit 1; }
+case "\$1" in
+	list) printf '%s\n' "$work/card" "$work/usb" ;;
+	get) cat "$work/pm" 2>/dev/null || printf '%s\n' "$work/card" ;;
+	set) printf 'portmaster set %s\n' "\$2" >> "$work/calls"; printf '%s\n' "\$2" > "$work/pm" ;;
+esac
 EOF
 tool zlyme-library-populate << EOF
 #!/bin/sh
@@ -652,6 +656,14 @@ key confirm
 wait at=USB: card storage-message=none
 key confirm
 wait storage-message=Confirm again
+key menu
+wait screen=quick
+shell sed 's/uuid-tree-card/uuid-tree-other/' "$work/vol" > "$work/vol.new"; mv "$work/vol.new" "$work/vol"; printf '6\n' > "$work/gen"
+wait storage=$work/card:ok:uuid-tree-other
+key back
+wait screen=storage at=USB: card storage-message=none
+key confirm
+wait storage-message=Confirm again
 key confirm
 wait storage-message=Creating
 key menu
@@ -659,7 +671,7 @@ wait screen=quick
 shell rm "$work/slow"
 wait storejob=idle
 key back
-wait screen=storage at=USB: card storage-message=Game folders created
+wait screen=storage at=USB: card storage-message=Game folders created on USB: card
 key back
 wait at=Create game folders
 key back
@@ -672,6 +684,37 @@ printf '%s\tuuid-none\n' "$work/none" >> "$work/vol"
 run cards
 is 'folder calls' "$(grep '^\(populate\|portmaster\)' "$work/calls")" "populate $work/card"
 printf '%s\n' "$work/card" "$work/usb" > "$work/libs"
+
+# PortMaster location shows what its owner reports: after a failed list, after a
+# save that could not be read back, and after the chosen card changed.
+cat > "$work/pm.txt" << EOF
+$enter
+goto System
+key confirm
+wait settings=System
+goto Storage
+key confirm
+wait screen=storage
+goto PortMaster location
+wait storage-detail=Unavailable
+key back
+wait settings=System
+key confirm
+wait screen=storage
+goto PortMaster location
+wait storage-detail=USB: card
+shell : > "$work/no-pm-get"
+key right
+wait storage-message=PortMaster location could not be checked
+wait storage-detail=USB: usb
+shell printf '%s\n' "$work/card" > "$work/pm"; printf '7\n' > "$work/gen"
+wait storage=$work/card:ok:uuid-tree-other|$work/usb:ok:uuid-tree-usb
+wait storage-detail=USB: card
+quit
+EOF
+: > "$work/no-pm-list"
+run pm
+rm -f "$work/no-pm-list" "$work/no-pm-get" "$work/pm"
 
 # A read that fails is not Off, Not set or Not authenticated.
 mv "$bin/zlyme-wifi" "$work/wifi.keep"
@@ -705,9 +748,22 @@ dump $out/games-unread.tsv
 key confirm
 wait settings=RetroAchievements
 dump $out/ra-unread.tsv
+key back
+wait settings=Games
+key back
+wait screen=settings
+goto System
+key confirm
+wait settings=System
+goto Display
+key confirm
+wait settings=Display
+dump $out/display-unread.tsv
 quit
 EOF
+: > "$work/no-mode"
 run unreadable
+rm -f "$work/no-mode"
 mv "$work/wifi.keep" "$bin/zlyme-wifi"
 mv "$work/proxy.keep" "$bin/zlyme-proxy"
 rmdir "$work/ra-policy"
@@ -717,6 +773,7 @@ is 'unread proxy host' "$(choices proxy-unread Host)" Unavailable
 is 'unread proxy port' "$(choices proxy-unread Port)" Unavailable
 is 'unread notification' "$(choices games-unread 'Save notification')" Unavailable
 is 'unread account order' "$(order ra-unread)" "$(order ra)"
+is 'unread HDMI mode' "$(grep '^Display resolution' "$out/display-unread.tsv" | cut -f3)" Unavailable
 is 'unread account' "$(cut -f3 "$out/ra-unread.tsv" | sort -u | paste -sd'|' -)" Unavailable
 
 # Appearance starts clean on every visit.

@@ -558,6 +558,7 @@ std::vector<StorageRow> storage_rows;
 std::vector<std::string> storage_pm_roots;
 std::string storage_pm_current;
 bool storage_pm_ready = false;
+bool storage_pm_listed = false;
 // Create game folders lists one row per library on its own page.
 bool storage_folders_open = false;
 // Cards come and go while the page is open. The selection follows the row that
@@ -2314,6 +2315,8 @@ void take_storage_action() {
     dirty = true;
 }
 
+std::string library_label(const std::string& path);
+
 void request_storage_populate(const std::string& root, StatusWorker* worker) {
     if (storage_action_state != nullptr)
         return;
@@ -2330,7 +2333,7 @@ void request_storage_populate(const std::string& root, StatusWorker* worker) {
                         !ran.kill_failed && !ran.wait_failed && ran.status == 0;
         {
             std::lock_guard<std::mutex> lock(state->mu);
-            state->message = ok ? "Game folders created" : "Game folders were not created";
+            state->message = (ok ? "Game folders created on " : "Game folders were not created on ") + library_label(root);
         }
         state->done.store(true);
         wake_shell(event_type);
@@ -6682,7 +6685,8 @@ void refresh_portmaster_location() {
     storage_pm_current.clear();
     const auto listed = storage_command("zlyme-portmaster-root", {"list"}, 1500, 4096);
     const auto current = storage_command("zlyme-portmaster-root", {"get"}, 1500, 512);
-    if (storage_ok(listed))
+    storage_pm_listed = storage_ok(listed);
+    if (storage_pm_listed)
         storage_pm_roots = storage_lines(listed.output);
     if (storage_ok(current) && !storage_lines(current.output).empty())
         storage_pm_current = storage_lines(current.output).front();
@@ -6773,13 +6777,12 @@ std::string storage_rml() {
                                        [](const RootReport& root) { return root.path != "/storage"; });
         if (extra)
             add("Eject library card", "Unavailable", PresentRole::Status, StorageKind::Blocked, {},
-                "Eject stays in the NextUI recovery frontend.");
-        if (!storage_pm_roots.empty())
-            add("PortMaster location",
-                storage_pm_current.empty() ? "Unavailable" : library_label(storage_pm_current),
-                storage_pm_current.empty() ? PresentRole::Status : PresentRole::Choice, StorageKind::Portmaster,
-                storage_pm_current,
-                "Left and Right choose where new ports are installed. Nothing is moved. " + storage_pm_current);
+                "Available in NextUI Settings for now.");
+        const bool pm_read = storage_pm_listed && !storage_pm_current.empty();
+        if (!storage_pm_listed || !storage_pm_roots.empty())
+            add("PortMaster location", pm_read ? library_label(storage_pm_current) : "Unavailable",
+                pm_read ? PresentRole::Choice : PresentRole::Status, StorageKind::Portmaster, storage_pm_current,
+                "Card for new ports. Installed ports are not moved.");
         if (!roots.empty())
             add("Create game folders", {}, PresentRole::Nav, StorageKind::Folders, {},
                 "Add the missing system folders to one card.");
@@ -6824,6 +6827,15 @@ std::string storage_rml() {
     if (help.empty() && model.row >= 0 && static_cast<std::size_t>(model.row) < helps.size())
         help = helps[static_cast<std::size_t>(model.row)];
     return present_value_list(visible, help);
+}
+
+// The question was asked about the card seen then. Another card can take its
+// place while Quick Menu covers the page, so it has to be asked again.
+void drop_storage_question() {
+    if (storage_ask_root.empty())
+        return;
+    storage_ask_root.clear();
+    storage_help.clear();
 }
 
 bool storage_action(Action action, StatusWorker* worker) {
@@ -6881,14 +6893,18 @@ bool storage_action(Action action, StatusWorker* worker) {
         const char* args[] = {bin.c_str(), "set", next.c_str(), nullptr};
         const CommandResult wrote = run_bounded(args, 1500, 256);
         const auto after = storage_command("zlyme-portmaster-root", {"get"}, 1500, 512);
-        if (!storage_ok(wrote) || !storage_ok(after) || storage_lines(after.output).empty() ||
-            storage_lines(after.output).front() != next) {
+        // Whatever happened, the page shows what the owner reports next.
+        storage_pm_ready = false;
+        if (storage_ok(wrote) && (!storage_ok(after) || storage_lines(after.output).empty())) {
+            storage_help = "PortMaster location could not be checked";
+            return true;
+        }
+        if (!storage_ok(wrote) || storage_lines(after.output).front() != next) {
             storage_help = "PortMaster location was not saved";
             return true;
         }
         storage_help = "PortMaster location saved";
         storage_ask_root.clear();
-        storage_pm_ready = false;
         return true;
     }
     if (row.kind == StorageKind::Folders && action == Action::Confirm) {
@@ -7091,6 +7107,10 @@ bool script_matches(const std::string& cond) {
         const auto* state = settings_panel.settled();
         return state && state->message.find(value) != std::string::npos;
     }
+    if (key == "storage-detail")
+        return model.screen == Screen::Storage && model.row >= 0 &&
+               static_cast<std::size_t>(model.row) < storage_rows.size() &&
+               storage_rows[static_cast<std::size_t>(model.row)].item.detail == value;
     if (key == "storage-message")
         return value == "none" ? storage_help.empty() : storage_help.find(value) != std::string::npos;
     if (key == "settings-result") {
@@ -8349,8 +8369,11 @@ int shell_main(int argc, char** argv) {
                 if (!pico_probe.running.load())
                     pico_expect.store(false);
             }
-            if (library_refresh.exchange(false))
+            if (library_refresh.exchange(false)) {
                 library_retry = true;
+                drop_storage_question();
+                storage_pm_ready = false;
+            }
             sync_lists();
             drain_pads(&pads, &worker);
             take_osd();
@@ -8394,8 +8417,10 @@ int shell_main(int argc, char** argv) {
                 settings_boot_captured = false;
                 settings_restart_ask = false;
             }
-            if (model.screen != Screen::Storage)
+            if (model.screen != Screen::Storage) {
                 storage_pm_ready = false;
+                drop_storage_question();
+            }
             if (!in_settings_session() || model.screen == Screen::SettingsPage) {
                 storage_folders_open = false;
                 storage_ask_root.clear();
