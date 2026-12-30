@@ -25,63 +25,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Run the lightweight checks
+      - name: Prepare the runner
         run: |
           set -eu
-          # scripts/tests/test_ota_compat.sh is a local host integration
-          # test. It needs the published zlyme44.5 commit, mksquashfs, and
-          # a user namespace. A green source job does not mean it ran.
-          python3 scripts/tests/test_doc_links.py
-          python3 scripts/tests/test_doc_contracts.py
-          python3 scripts/tests/test_systems_table.py
-          python3 scripts/tests/test_amiberry_recipe.py
-          python3 scripts/tests/test_logbook_order.py
-          python3 scripts/tests/test_product_config.py
-          sh scripts/tests/test_dev_ota.sh
-          python3 scripts/tests/test_zlyme_release.py
-          python3 scripts/tests/test_ra_account.py
-          sh scripts/tests/test_wrapper_exec_ack.sh
-          sh scripts/tests/test_idle_suspend.sh
-          sh scripts/tests/test_build_publish_gate.sh
-          sh scripts/tests/test_build_job_permissions.sh
-          sh scripts/tests/test_armhf_export_key.sh
-          sh scripts/tests/test_build_completion.sh
-          sh scripts/tests/test_ccache_policy.sh
-          python3 scripts/tests/test_release_assets.py
-          sh scripts/tests/test_ci_container_image.sh
-          sh scripts/tests/test_changelog_release_notes.sh
-          sh scripts/tests/test_release_tag_target.sh
-          sh scripts/tests/test_armhf_defconfig.sh
-          sh scripts/tests/test_dsperate_launch.sh
-          sh scripts/tests/test_portmaster_root.sh
-          sh scripts/tests/test_portmaster_prepare.sh
-          sh scripts/tests/test_buildroot_pins.sh
-          python3 scripts/tests/test_package_inventory.py
-          python3 scripts/tests/test_configured_inventory.py
-          python3 scripts/tests/test_cyclonedx_export.py
-          python3 scripts/tests/test_rootfs_reconciliation.py
-          python3 scripts/tests/test_squashfs_path_list.py
-          sh scripts/tests/test_dependabot_config.sh
-          sh scripts/tests/test_frontend_ready.sh
-          sh scripts/tests/test_session_latch.sh
-          sh scripts/tests/test_library_generation.sh
-          sh scripts/tests/test_brightness.sh
-          sh scripts/tests/test_ra_policy.sh
-          sh scripts/tests/test_zlyme_ui_shell.sh
-          sh scripts/tests/test_zlyme_migrate_45.sh
-          sh scripts/tests/test_zlyme_config_backup.sh
-          sh scripts/tests/test_zlyme_led_battery.sh
-          sh scripts/tests/test_zlyme_radio_status.sh
-          # The audio regression executes the actual WirePlumber Lua hook.
-          if ! command -v lua >/dev/null 2>&1 && ! command -v lua5.4 >/dev/null 2>&1 && ! command -v luajit >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends lua5.4
-          fi
-          sh scripts/tests/test_audio_levels.sh
-          # Synthetic udev events need an isolated user/mount namespace.
-          # Ubuntu hosted runners deny uid_map; keep that check local.
-          ZLYME_UDEV_NAMESPACE=0 sh scripts/tests/test_pipewire_service.sh
-          sh scripts/tests/test_launch_prep.sh
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends lua5.4 squashfs-tools \
+            bubblewrap bsdextrautils libdrm-dev libcurl4-openssl-dev libssl-dev python3-pil
+          # The radio suites run in a namespace without the host's devices and
+          # network. Ubuntu refuses that to an ordinary user by default.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # Every suite of scripts/tests runs, except one that says "CI: no." and
+      # why. "run.py --list" prints those. A green job does not mean they ran.
+      - name: Run the host suites
+        run: python3 scripts/tests/run.py --ci
 
   artbook-changes:
     runs-on: ubuntu-24.04
@@ -145,8 +101,10 @@ jobs:
               package/system/zlyme-artbook/*|\
               package/system/zlyme-systems/rom-dirs.txt|\
               Dockerfile|\
-              scripts/tests/test_artbook.sh|\
-              scripts/tests/test_artbook_rootfs.sh|\
+              scripts/tests/build/test_artbook.sh|\
+              scripts/tests/build/test_artbook_rootfs.sh|\
+              scripts/tests/lib/artbook.py|\
+              scripts/tests/lib/test.sh|\
               board/my355/assert-input-rootfs.sh|\
               .github/workflows/validation.yml)
                 artbook=true
@@ -182,7 +140,7 @@ jobs:
             -e ZLYME_ARTBOOK_DL=/dl \
             -e ZLYME_ARTBOOK_SHEETS=/sheets \
             zlyme-build \
-            sh scripts/tests/test_artbook.sh
+            sh scripts/tests/build/test_artbook.sh
       - name: Require the contact sheets
         run: |
           set -eu

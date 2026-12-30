@@ -22,7 +22,7 @@ The build runs inside the Docker container built from `Dockerfile`. Its base ima
 
 ZcrapeGoat may embed ScreenScraper developer credentials. Local builds read `package/system/zcrapegoat/credentials.local` (gitignored). The official GitHub build reads the Actions secrets `SCREENSCRAPER_DEV_ID` and `SCREENSCRAPER_DEV_PASSWORD`. `build.sh` forwards those environment names into Docker and does not put the values on the command line. Do not commit or log the values. The credential-bearing compile sets `CCACHE_DISABLE=1` so the persistent CI ccache cannot store them. A build with neither source still compiles; the official GitHub build fails closed if either secret is missing.
 
-Buildroot builds the target cross-toolchain. Target software is cross-compiled. The AArch64 image uses the AArch64 toolchain. The ARMHF runtime uses `configs/zlyme_my355_armhf_defconfig` and `arm-buildroot-linux-gnueabihf-gcc`. qemu-user runs only the small probe in `scripts/tests/test_armhf_qemu.sh`, inside a disposable image named `zlyme-qemu-armhf`. That image is not `zlyme-build`, it is not a package dependency, and nothing from it is installed on the target. Package builds do not start qemu-user or qemu-system.
+Buildroot builds the target cross-toolchain. Target software is cross-compiled. The AArch64 image uses the AArch64 toolchain. The ARMHF runtime uses `configs/zlyme_my355_armhf_defconfig` and `arm-buildroot-linux-gnueabihf-gcc`. qemu-user runs only the small probe in `scripts/tests/armhf/test_qemu.sh`, inside a disposable image named `zlyme-qemu-armhf`. That image is not `zlyme-build`, it is not a package dependency, and nothing from it is installed on the target. Package builds do not start qemu-user or qemu-system.
 
 ## Pinned baseline
 
@@ -81,7 +81,7 @@ ZLYME_OUTPUT=/path/to/a/new/output \
 
 Keep shared configuration decisions synchronized deliberately. Do not blindly copy the entire full defconfig over the minimal one.
 
-A candidate is inspected from the packed root, not from `output/target`. The isolated archive fixture is `scripts/tests/test_target_archive_fixture.sh`.
+A candidate is inspected from the packed root, not from `output/target`. The isolated archive fixture is `scripts/tests/config/test_archive_fixture.sh`.
 
 ## Build commands
 
@@ -171,7 +171,7 @@ A regular-file path or symlink record that this text cannot represent fails the 
 
 The metadata holds the image SHA-256 and size, the producer version, the path-list SHA-256, the counts, and `completeness` `representable-regular-files-and-symlinks`. The image digest is SHA-256 of the input file, read in 1 MiB chunks. The tool hashes the image again after extraction and refuses to publish if the bytes changed. `exhaustive_inode_inventory`, `release_specific_claim`, and `build_observed` stay false. There is no build-label argument. Extended attributes are not recorded. A consumer checks `path_list_sha256` against the path list. The tool is for a locally trusted image and a locally trusted `unsquashfs`. It is not a sandbox for a hostile image in a privileged service.
 
-Both output paths must be new. A symlink, a directory, an existing file, the image, the other output, or another name for the same inode is rejected. The files are created with exclusive, non-following opens. The path list is created first and the metadata second. If the metadata creation fails, only a file this run created is removed. A file that was already there is left byte for byte. The optional image round trip in `scripts/tests/test_squashfs_path_list.py` runs when `ZLYME_UNSQUASHFS` and `ZLYME_MKSQUASHFS` name the two local binaries. Without those variables the round trip is skipped.
+Both output paths must be new. A symlink, a directory, an existing file, the image, the other output, or another name for the same inode is rejected. The files are created with exclusive, non-following opens. The path list is created first and the metadata second. If the metadata creation fails, only a file this run created is removed. A file that was already there is left byte for byte. The optional image round trip in `scripts/tests/build/test_squashfs_path_list.py` runs when `ZLYME_UNSQUASHFS` and `ZLYME_MKSQUASHFS` name the two local binaries. Without those variables the round trip is skipped.
 
 ## Source fingerprints
 
@@ -208,7 +208,7 @@ Buildroot copies a local package's source once and does not notice a later edit.
 
 When the hash of a package's listed paths changes, `build.sh` runs that package's `-dirclean` before the image build. Package-only targets do not run this refresh. A missing fingerprint file also dircleans that package once, so the first image build after the entry is added installs the current files.
 
-Every package with `SITE_METHOD = local` is in this table. A local package that must stay out of it is named in `scripts/tests/fingerprint-exceptions.txt` with a rationale. There are no such exceptions. `<pkg>-reinstall` copies the source again but can keep a previously compiled binary.
+Every package with `SITE_METHOD = local` is in this table. A local package that must stay out of it is named in `scripts/tests/build/fingerprint-exceptions.txt` with a rationale. There are no such exceptions. `<pkg>-reinstall` copies the source again but can keep a previously compiled binary.
 
 Other files that a downloaded package installs from its own package directory are not fingerprinted, such as the InputPlumber YAML and init script or the PortMaster wrappers. `<pkg>-reinstall` copies them again. `zlyme-initramfs` is fingerprinted because `splash.rgb565`, `progress.rgb565`, `splash.anim`, and `progress.anim` live in that package directory and the install copies them into the initramfs directory, `/usr/share/zlyme`, and `output/images`. `board/my355/board.mk` makes `$(LINUX_DIR)/.stamp_built` depend on the initramfs install stamp. After the dirclean, the image build recreates that stamp, rebuilds the kernel so `Image` embeds the new stills, and packs `Image.gz`, the rootfs copies, and the update archive from those outputs. It does not dirclean the toolchain or the kernel sources. Linux rebuilds `initramfs_data.cpio` when an included file is newer than the cpio. `vtree` is fingerprinted at the recipe directory so an install-command change, including `lang/`, is picked up. The downloaded VTree tree is not hashed. `zlyme-ui` fingerprints its package directory and the RmlUi recipe files that choose the downloaded commit. It does not hash that extracted tree or `output/build`.
 
@@ -431,7 +431,7 @@ board-specific sysfs / ALSA / PulseAudio / GPIO / DRM implementation
 
 Keep hardware details on the bottom side of that boundary.
 
-`zlyme-usb-transfer` is the MTP command. The lower USB-C controller name is `ZLYME_USB_GADGET_UDC` in the board `device.conf` (`fcc00000.usb` on my355). The product defconfig selects Buildroot's `umtprd` 1.8.1. fstab does not mount configfs. The helper mounts it when a transfer starts, and only if that path is not already some other filesystem. Shares are the mounted roots `/storage`, `/mnt/sd2`, and `/mnt/media/<name>` when the filesystem is kernel exFAT, VFAT, or ext4. The responder runs inside the mount namespace built by `/usr/sbin/zlyme-usb-enter` (`package/system/zlyme-usb-transfer/zlyme-usb-enter.c`). The helper and the Tools PAK are exercised by `scripts/tests/test_usb_transfer.sh`, which substitutes configfs, the UDC class, the mount table, and the responder. `scripts/tests/test_usb_link.sh` substitutes the PHY extcon and `soft_connect` file and does not open a host UDC. `scripts/tests/usb_transfer_confined.sh` runs that jail in a user namespace and checks symlink, sibling, and nested-mount confinement. Those tests leave the host USB controllers untouched and run without a loop-mounted ext4 image. On the host product rebuild that added MTP, `Image` stayed 25843720 bytes and `Image.gz` stayed 12080450. The squashfs file went from 672518144 bytes to 672563200, and the OTA file from 735191040 bytes to 735232000. `zlyme.img` stayed 1409306624. The 272 modules stayed 19640992 bytes. The hardening rebuild kept those file sizes. The packed helper and Tools PAK changed. The ext4 jail rebuild kept `Image`, `Image.gz`, `zlyme.img`, and the 272 modules at those sizes. The squashfs file went from 672563200 bytes to 672571392, and the OTA file from 735232000 bytes to 735242240. That is a host size measurement. It is not a USB enumeration result.
+`zlyme-usb-transfer` is the MTP command. The lower USB-C controller name is `ZLYME_USB_GADGET_UDC` in the board `device.conf` (`fcc00000.usb` on my355). The product defconfig selects Buildroot's `umtprd` 1.8.1. fstab does not mount configfs. The helper mounts it when a transfer starts, and only if that path is not already some other filesystem. Shares are the mounted roots `/storage`, `/mnt/sd2`, and `/mnt/media/<name>` when the filesystem is kernel exFAT, VFAT, or ext4. The responder runs inside the mount namespace built by `/usr/sbin/zlyme-usb-enter` (`package/system/zlyme-usb-transfer/zlyme-usb-enter.c`). The helper and the Tools PAK are exercised by `scripts/tests/storage/test_usb_transfer.sh`, which substitutes configfs, the UDC class, the mount table, and the responder. `scripts/tests/storage/test_usb_link.sh` substitutes the PHY extcon and `soft_connect` file and does not open a host UDC. `scripts/tests/storage/usb_transfer_confined.sh` runs that jail in a user namespace and checks symlink, sibling, and nested-mount confinement. Those tests leave the host USB controllers untouched and run without a loop-mounted ext4 image. On the host product rebuild that added MTP, `Image` stayed 25843720 bytes and `Image.gz` stayed 12080450. The squashfs file went from 672518144 bytes to 672563200, and the OTA file from 735191040 bytes to 735232000. `zlyme.img` stayed 1409306624. The 272 modules stayed 19640992 bytes. The hardening rebuild kept those file sizes. The packed helper and Tools PAK changed. The ext4 jail rebuild kept `Image`, `Image.gz`, `zlyme.img`, and the 272 modules at those sizes. The squashfs file went from 672563200 bytes to 672571392, and the OTA file from 735232000 bytes to 735242240. That is a host size measurement. It is not a USB enumeration result.
 
 ## Boot-time development
 
@@ -446,11 +446,11 @@ Do not add optional work to `rcS` without a demonstrated dependency.
 
 ## Host UI rendering
 
-The interactive workstation preview is retired. Automated host rendering stays. `scripts/dev/build-zlyme-ui-host.sh` builds the native shell from the same pinned RmlUi source and C++ sources as `scripts/tests/test_zlyme_ui_host.sh`. The host-test binary defines `ZLYME_UI_HOST_TEST`. The product recipe does not.
+The interactive workstation preview is retired. Automated host rendering stays. `scripts/dev/build-zlyme-ui-host.sh` builds the native shell from the pinned RmlUi source and the C++ sources the target package uses. `--host-test` adds the script interpreter and defines `ZLYME_UI_HOST_TEST`. The product recipe does not.
 
 Prerequisites are host SDL 3, SDL3_image, FreeType, GLib, cmake, a C++17 compiler, Python 3, and the pinned RmlUi tree under `output/build`. The persistent RmlUi build lives in `.cache/zlyme-ui-host`, which Git ignores. `scripts/dev/zlyme-ui-host-libs.sh` finds the `sdl3-image` pkg-config module, including a private `$HOME/.local/zlyme-sdl3-image-*` prefix, and checks that `libSDL3_image.so.0` is an x86-64 library. The host binary records that directory as RUNPATH. A missing SONAME, module, or directory is reported before the host binary starts.
 
-`scripts/tests/test_zlyme_ui_host.sh` drives the compiled frontend with `ZLYME_UI_SCRIPT` and writes PNG screenshots. `scripts/tests/test_zlyme_ui_settings_tree.sh` walks every Settings page and checks row order, choices and Back focus. `ZLYME_UI_TREE_OUT=<dir>` keeps its captures, and `ZLYME_UI_TREE_APPEARANCE=<file>` renders them with another font, weight or palette. `scripts/dev/contact-sheet.py <dir> <prefix>` tiles a capture directory. The isolated archive fixture does not set `ZLYME_RESTORE_ALLOW_LIVE`. `zlyme-config-check` compiles from the Appearance persistence sources and does not need RmlUi, SDL3, or `.cache/zlyme-ui-host`. `ZLYME_UI_RENDER_DRIVER=opengl` selects the accelerated renderer. `software` selects the software renderer. Production rendering policy is unchanged. Dummy commands refuse device writes and are not Miyoo Flip acceptance. Contact sheets need Python Pillow.
+The suites in `scripts/tests/frontend/` drive the compiled frontend with `ZLYME_UI_SCRIPT`. They share `scripts/tests/lib/ui.sh`: the stand-in commands, `run_script`, and one build of the shell for one state of the sources, kept in `.cache/zlyme-ui-host/tests`. `ZLYME_UI_TEST_OUT=<dir>` keeps the captures of a suite. `scripts/tests/frontend/test_settings_tree.sh` walks every Settings page and checks row order, choices and Back focus. `ZLYME_UI_TREE_OUT=<dir>` keeps its captures, and `ZLYME_UI_TREE_APPEARANCE=<file>` renders them with another font, weight or palette. `scripts/dev/contact-sheet.py <dir> <prefix>` tiles a capture directory. The isolated archive fixture does not set `ZLYME_RESTORE_ALLOW_LIVE`. `zlyme-config-check` compiles from the Appearance persistence sources and does not need RmlUi, SDL3, or `.cache/zlyme-ui-host`. `ZLYME_UI_RENDER_DRIVER=opengl` selects the accelerated renderer. `software` selects the software renderer. Production rendering policy is unchanged. Dummy commands refuse device writes and are not Miyoo Flip acceptance. Contact sheets need Python Pillow.
 
 ## Validation
 
@@ -467,33 +467,68 @@ full image build when relevant
 real-device test when hardware behavior changed
 ```
 
-Host-side tests live in `scripts/tests/`. Run one directly, for example `sh scripts/tests/test_delta_stage.sh` or `python3 scripts/tests/test_doc_links.py`. The image build also asserts on its own: `build.sh` fails when a defconfig `=y` line does not survive kconfig, `post-build.sh` checks the radio and gamepad modules and the frontend, and `assert-input-rootfs.sh` checks the packed squashfs.
-
-Host radio lifecycle tests must not change the development machine's real radios, network, Bluetooth store, or module state. A temporary directory and a modified `PATH` are not enough: production helpers call absolute paths, `rfkill`, sysfs, module tools, and the system bus. `scripts/tests/zlyme-radio-test-env.sh` runs those tests in the already installed unprivileged `bwrap` binary. The wrapper builds a minimal synthetic root. It does not bind the host root filesystem or the host executable trees under `/usr`, `/bin`, `/sbin`, `/opt`, or their aliases. It copies only the required test tools, binds the required dynamic loader and runtime libraries, and mounts the repository read-only. Writable state stays in an isolated temporary directory. The sandbox has a private network namespace, an empty capability bounding set, a synthetic `/dev`, empty `/sys` and `/run`, and no host D-Bus, home directory, or radio store. Production radio command paths are fail-closed sentinels. Session-bus and home-credential checks use the current uid, `XDG_RUNTIME_DIR`, `HOME`, and `/home/*` or `/root` credential directories. They do not hardcode one workstation uid or home path. An environment marker alone is not that boundary. A missing wrapper, a missing `bwrap`, a missing library, or a missing fixture fails closed. There is no host fallback.
-
-These tests require that isolated environment because they call a production radio helper that can enable, disable, scan, connect, change country, start or stop an init script, or otherwise reach host radio tools: `scripts/tests/test_zlyme_radio_lifecycle.sh`, `scripts/tests/test_bluetooth_status_states.sh`, `scripts/tests/test_zlyme_bluetooth_scan.sh`, `scripts/tests/test_net_services.sh`, `scripts/tests/test_zlyme_wifi_connect.sh`, `scripts/tests/test_wifi_country.sh`, `scripts/tests/test_wifi_scan_states.sh`, `scripts/tests/test_zlyme_wifi_reconnect.sh`, `scripts/tests/test_zlyme_wifi_forget.sh`, and `scripts/tests/test_zlyme_bluetooth_forget.sh`. Those scripts source `scripts/tests/zlyme-radio-require-isolation.sh` and re-exec through the wrapper. `scripts/tests/test_zlyme_ui_host.sh` keeps the rest of the UI suite on the host and does not call production `zlyme-wifi reconnect`. `scripts/tests/test_zlyme_bluetooth_settings_cancel.sh` compiles with the host toolchain, then re-executes through the wrapper. The wrapper copies only the compiled fixture and its runtime libraries. The sandbox does not receive the host compiler.
-
-`scripts/tests/test_zlyme_radio_status.sh` stays a GitHub Validation test. It calls only `zlyme-wifi link` and `zlyme-bluetooth status` against fixture sysfs or hci paths and mock `wpa_cli` or `dbus-send` helpers. Those verbs read association or adapter state. They do not enable, disable, scan, or change a radio. Tests that only grep radio source, or that call a mock helper on `PATH`, do not need the isolation guard.
-
-Host radio tests that need BusyBox ash, `timeout`, `flock`, or `setsid` use a BusyBox 1.38 fixture. The fixture path is `ZLYME_TEST_BUSYBOX`, or `/tmp/zlyme-bb-host/busybox` when that variable is unset. A missing fixture fails closed. Workstation-specific fixture hashes stay in the active phase plan. The fixture is a multicall binary and still contains radio and module applets. Isolation does not depend on hiding those applets. The product BusyBox configuration is not changed for host test isolation. `scripts/tests/test_zlyme_radio_isolation.sh` inspects namespaces, mounts, capabilities, devices, sockets, environment, descriptors, and path substitution. It does not write under `/sys`, block a radio, load a module, or change host networking. Do not run a radio mutation test on the host outside that environment. Do not use the Miyoo Flip as a substitute fixture.
+The image build also asserts on its own: `build.sh` fails when a defconfig `=y` line does not survive kconfig, `post-build.sh` checks the radio and gamepad modules and the frontend, and `assert-input-rootfs.sh` checks the packed squashfs.
 
 Do not claim hardware validation based on compilation.
 
+### Host suites
+
+The host suites are in `scripts/tests/`, one directory for each subsystem. `scripts/tests/run.py` starts them:
+
+| Command | What it runs |
+|---|---|
+| `python3 scripts/tests/run.py storage config` | The suites of these subsystems. |
+| `python3 scripts/tests/run.py update/test_archive.sh` | One suite. `sh scripts/tests/update/test_archive.sh` is the same suite without the runner. |
+| `python3 scripts/tests/run.py` | Every suite this host can run. |
+| `python3 scripts/tests/run.py --ci` | What GitHub Validation runs. |
+| `python3 scripts/tests/run.py --list` | The suites, and the reason when Validation leaves one out. |
+| `python3 scripts/tests/run.py --image FILE` | The packed-image check on a finished `<output>/images/rootfs.squashfs`. It reads the image, with the tools in the same output tree. |
+
+A suite exits 0 when it passed and 77 when the host lacks something it needs. The runner prints `NOT RUN` and the missing item. That is not a pass, and under `--ci` it is a failure. The whole set needs ShellCheck, Lua, bubblewrap, SDL 3 with SDL3_image, SDL2, FFmpeg, Go, Docker with an ARM interpreter, the two Buildroot output trees, and a BusyBox 1.38 for the host.
+
+Validation runs every suite that has no `# CI: no. REASON` line near its top. A new suite is in Validation without a change to the workflow. `scripts/tests/build/test_suites.py` checks the tree and the runner.
+
+### Radio isolation
+
+Host radio lifecycle tests must not change the development machine's real radios, network, Bluetooth store, or module state. A temporary directory and a modified `PATH` are not enough: production helpers call absolute paths, `rfkill`, sysfs, module tools, and the system bus. `scripts/tests/lib/radio-sandbox.sh` runs those tests in the already installed unprivileged `bwrap` binary. The wrapper builds a minimal synthetic root. It does not bind the host root filesystem or the host executable trees under `/usr`, `/bin`, `/sbin`, `/opt`, or their aliases. It copies only the required test tools, binds the required dynamic loader and runtime libraries, and mounts the repository read-only. Writable state stays in an isolated temporary directory. The sandbox has a private network namespace, an empty capability bounding set, a synthetic `/dev`, empty `/sys` and `/run`, and no host D-Bus, home directory, or radio store. Production radio command paths are fail-closed sentinels. Session-bus and home-credential checks use the current uid, `XDG_RUNTIME_DIR`, `HOME`, and `/home/*` or `/root` credential directories. They do not hardcode one workstation uid or home path. An environment marker alone is not that boundary. Without `bwrap` a suite reports that it did not run. A missing wrapper, library, or fixture fails closed. There is no host fallback.
+
+A suite needs that environment when it calls a production radio helper that can enable, disable, scan, connect, change country, start or stop an init script, or otherwise reach host radio tools. It sets `isolated=1` before it sources `scripts/tests/lib/test.sh`, which starts it again through the wrapper. The suites in `scripts/tests/network/` do this. `scripts/tests/network/test_bluetooth_cancel.sh` compiles with the host toolchain first. The wrapper copies only the compiled fixture and its runtime libraries. The sandbox does not receive the host compiler. The suites in `scripts/tests/frontend/` use stand-in radio commands and do not call a production helper.
+
+`scripts/tests/network/test_radio_status.sh` runs without the wrapper. It calls only `zlyme-wifi link` and `zlyme-bluetooth status` against fixture sysfs or hci paths and mock `wpa_cli` or `dbus-send` helpers. Those verbs read association or adapter state. They do not enable, disable, scan, or change a radio. Tests that only grep radio source, or that call a mock helper on `PATH`, do not need the isolation guard.
+
+Host radio tests that need BusyBox ash, `timeout`, `flock`, or `setsid` use a BusyBox 1.38 fixture. The fixture path is `ZLYME_TEST_BUSYBOX`, or `/tmp/zlyme-bb-host/busybox` when that variable is unset. Without it the suite does not run. The fixture is a multicall binary and still contains radio and module applets. Isolation does not depend on hiding those applets. The product BusyBox configuration is not changed for host test isolation. `scripts/tests/network/test_radio_isolation.sh` inspects namespaces, mounts, capabilities, devices, sockets, environment, descriptors, and path substitution. It does not write under `/sys`, block a radio, load a module, or change host networking. Do not run a radio mutation test on the host outside that environment. Do not use the Miyoo Flip as a substitute fixture.
+
 ### Test organization
 
-[Engineering principles](ENGINEERING_PRINCIPLES.md#26-validate-contracts-not-just-compilation) decide what a test is for. These are the working rules:
+[Engineering principles](ENGINEERING_PRINCIPLES.md#26-validate-contracts-not-just-compilation) decide what a test is for. These are the working rules.
 
-- Name a new suite after its subsystem and contract, for example `test_zlyme_reset.sh`. Do not name it after a phase. Extend the suite that owns the contract before adding one.
-- A suite is one kind: unit, component, integration, packed image, security or hardware. A packed-image check reads the squashfs, not `output/target`.
-- A host suite uses its own temporary directory, removes it on exit, and does not read `/storage`, a real account or a public server. A loopback server is allowed.
-- A suite that can reach a radio runs in the isolated environment above.
-- A test of a destructive command uses a mock command or a scratch file. It never takes a real device path.
-- A hardware script lives in `scripts/device/`. It needs `ZLYME_HARDWARE_ACCEPT=1` and the expected root hash, and it stops when either is wrong.
-- A missing tool or fixture fails the suite or prints what did not run. It does not print the success line for that part.
-- A behavior change and its test are in one commit. Delete an assertion only when its behavior was retired or a named test still fails for the same reason, and say which in the commit.
-- A wait has an observable condition and a bound. A fixed delay is only for proving that something did not happen.
+Where a test goes:
 
-Existing suites move to this arrangement in Phase 21 Gate 3. The [Phase 21 plan](research/phase-21-plan.md#test-grouping-for-gate-3) has the inventory and the order.
+- The owner is the subsystem that would have to change if the test failed for a real defect. A launcher that saves a file in the wrong place is `emulation`, even when the save root code finds it.
+- Extend the suite that owns the contract. A new section, a `( fresh ... )` block, is the usual form.
+- A new file is justified by a contract no suite owns, by a prerequisite the rest of the suite does not have, or by isolation the rest does not need. An assertion alone does not justify one.
+- Name it `test_<contract>`, in its subsystem's directory. No phase, date, or defect number goes in the name.
+
+What a suite looks like:
+
+- A shell suite sources `scripts/tests/lib/test.sh`, which gives it `ROOT`, a scratch directory `work`, `fail` and `missing`. `scratch_copy` copies a target script with its `/tmp` files moved to the scratch directory.
+- A fixture moves to `scripts/tests/lib/` when a second suite needs the same one for the same reason. Until then it stays in its suite.
+- A suite does not read `/storage`, a real account, or a public server, does not change the repository, and can run beside every other suite. A loopback server is allowed. Something the host decides, such as a running process or its own `start-stop-daemon`, is replaced by a stand-in.
+- A suite that can reach a radio sets `isolated=1`. A test of a destructive command uses a mock command or a scratch file. It never takes a real device path.
+- A wait has an observable condition and a bound, for example `wait_for`. A fixed delay is only for proving that something did not happen. A suite that fails sometimes has a race in the test or in the product. Find it. Do not repeat the suite until it passes.
+
+What it reports:
+
+- A missing tool, source tree, or fixture is `missing "<what>"`. A wrong result is `fail "<what is broken>"`. A suite that ran only a part says which part did not run.
+- A search that proves absence has to be able to fail. `grep -R` ends with an error on a dangling link, and `if grep` reads that as absent. Use `grep -r`.
+- `# CI: no. REASON` keeps a suite out of Validation because of what the runner lacks. An unreliable suite is not a reason.
+- A hardware script lives in `scripts/device/`. It needs `ZLYME_HARDWARE_ACCEPT=1` and the expected root hash, and it stops when either is wrong. The runner does not start it.
+
+When behavior changes:
+
+- The behavior and its test are in one commit.
+- An assertion for a wrong device, an unexpected exit, an interrupted or failed write, a corrupt file, a destructive confirmation, or malformed input stays covered when its suite moves or is merged. Break the product code in a scratch copy and see the new test fail.
+- Delete an assertion only when its behavior was retired, or when a named test still fails for the same reason. The commit says which. The check that a retired program does not return is one line in the suite of its former owner.
 
 An AI-assisted search for a defect follows `docs/AUDITING.md`. The gates above are the ordinary pre-commit checks.
 
