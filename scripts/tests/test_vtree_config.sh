@@ -25,6 +25,7 @@ FontFile=
 ActiveTheme=Dark
 EOF
 printf 'theme\n' > "$share/theme/Zlyme.ini"
+printf 'dark\n' > "$share/theme/Dark.ini"
 printf 'themeini\n' > "$share/theme.ini"
 
 run_seed() {
@@ -37,6 +38,8 @@ grep -q '^ShowHidden=true$' "$run/config.ini"
 grep -q '^ActiveTheme=Zlyme$' "$run/config.ini"
 test -f "$run/.zlyme-vtree-v1"
 test -f "$run/theme/Zlyme.ini"
+# The program lists only this folder, so every bundled theme has to be here.
+grep -qx dark "$run/theme/Dark.ini"
 
 sed -i 's|^FontFile=.*|FontFile=custom.ttf|' "$run/config.ini"
 sed -i 's|^ShowHidden=.*|ShowHidden=false|' "$run/config.ini"
@@ -168,5 +171,15 @@ ZLYME_VTREE_TEST=1 ZLYME_VTREE_SHARE="$share" ZLYME_VTREE_RUN="$neutral" \
 grep -q '^legacy-reaped$' "$neutral/config.ini" || exit 1
 test ! -e "$neutral.migrate-lock"
 test -f "$legacy/config.ini"
+
+# The program reads and saves in the prepared folder, not beside itself.
+cat > "$share/vtree" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$VTREE_CONFIG_DIR" > "$VTREE_CONFIG_DIR/seen"
+EOF
+ZLYME_VTREE_SHARE="$share" ZLYME_VTREE_RUN="$neutral" \
+	ZLYME_VTREE_LEGACY_RUN="$legacy" "$LAUNCH"
+grep -qx "$neutral" "$neutral/seen" || { echo "vtree config: settings folder was not passed" >&2; exit 1; }
+grep -q 'getenv("VTREE_CONFIG_DIR")' "$ROOT/package/system/vtree/0001-config-directory.patch"
 
 echo "vtree config ok"

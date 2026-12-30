@@ -190,14 +190,11 @@ seed_vtree() {
 	if [ ! -f "$RUN/theme.ini" ] && [ -f "$SHARE/theme.ini" ]; then
 		cp -a "$SHARE/theme.ini" "$RUN/theme.ini"
 	fi
-	if [ -d "$SHARE/theme" ] && [ ! -d "$RUN/theme" ]; then
-		mkdir -p "$RUN/theme"
-		cp -a "$SHARE/theme/." "$RUN/theme/"
-	fi
-	if [ -f "$SHARE/theme/Zlyme.ini" ] && [ ! -f "$RUN/theme/Zlyme.ini" ]; then
-		mkdir -p "$RUN/theme"
-		cp -a "$SHARE/theme/Zlyme.ini" "$RUN/theme/Zlyme.ini"
-	fi
+	# VTree lists only this folder. A theme that is already here may be edited.
+	for theme in "$SHARE"/theme/*.ini; do
+		[ -f "$theme" ] || continue
+		[ -e "$RUN/theme/${theme##*/}" ] || cp -a "$theme" "$RUN/theme/"
+	done
 	if [ -e "$SHARE/res" ]; then
 		ln -sfn "$SHARE/res" "$RUN/res"
 	fi
@@ -223,6 +220,7 @@ fi
 seed_vtree
 sleep 0.4
 cd "$RUN" || exit 1
+export VTREE_CONFIG_DIR="$RUN"
 command -v zlyme-governor >/dev/null 2>&1 && zlyme-governor play >/dev/null 2>&1 || true
 if [ -x "$SHARE/vtree" ]; then
 	exec "$SHARE/vtree"
