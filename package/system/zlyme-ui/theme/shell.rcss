@@ -570,7 +570,7 @@ body {
 }
 
 /* Settings labels keep the ordinary navigation size. Values are secondary. */
-#settings-page-body .value-label,
+#settings-page-body.settings-list .value-label,
 #appearance-body .value-label,
 #about-body .value-label,
 #storage-body .value-label,
@@ -580,7 +580,7 @@ body {
 	width: 320px;
 }
 
-#settings-page-body .value-current,
+#settings-page-body.settings-list .value-current,
 #appearance-body .value-current,
 #about-body .value-current,
 #storage-body .value-current,

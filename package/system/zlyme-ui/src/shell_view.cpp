@@ -6240,8 +6240,10 @@ void show_screen(Rml::ElementDocument* document) {
         else if (model.screen == Screen::Music)
             body->SetInnerRML(music_panel.markup());
     }
-    if (Rml::Element* body = document->GetElementById("settings-page-body"))
+    if (Rml::Element* body = document->GetElementById("settings-page-body")) {
+        body->SetClass("settings-list", model.screen == Screen::SettingsPage);
         body->SetInnerRML(model.screen == Screen::Details ? detail_rml() : settings_panel.markup());
+    }
     if (model.screen == Screen::Appearance && appearance_panel) {
         if (Rml::Element* body = document->GetElementById("appearance-body"))
             body->SetInnerRML(appearance_panel->markup());
