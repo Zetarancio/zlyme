@@ -928,6 +928,10 @@ Stop conditions: a user of group 4 that is not listed here, a state owner withou
 
 Still to establish: what an older NextUI image does after step 4 has moved the state it reads, and which PAKs that a person added to a card call `/usr/share/nextui`, `show.elf` or `minui-list`. Settle the first before step 4 and the second before step 7. The native defconfig does not build `libsamplerate` today. Music Player selects it, so step 3 brings it back.
 
+### Gate 2 safety closeout, 2026-12-30
+
+NextUI retirement landed at `830655b2cd58a1fbbf3048ea297e68e4e3145dd0`; the native-only image has not been built. Source review found that S15 skipped migration for any nonempty marker and that the migrator accepted the current schema without a committed status. The focused correction makes the owner validate the marker, refuse corrupt and newer records, and continue only when the marker is missing. The associated regression cases are written, not yet executed by ChatGPT. The remaining closeout covers default-Cancel destructive confirmations, legacy backup compatibility or an explicitly accepted safe conversion/recovery path, migration trust boundaries and the new CodeQL findings, and removal of unused Tool artwork. Gate 3 follows the closeout; neither the retirement nor these corrections establish device acceptance.
+
 ### Test grouping for Gate 3
 
 Inventory at `943275ea`: 240 top-level scripts in `scripts/tests/`, 17 named after a phase, about 50 called by Validation, 95 that mention NextUI or MinUI, 175 that create their own temporary directory and about 144 that define their own `fail()`. The three longest are `test_zlyme_ui_host.sh` (6587 lines), `test_phase11c.sh` (1908) and `test_usb_transfer.sh` (1565).
