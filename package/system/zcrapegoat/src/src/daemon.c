@@ -139,17 +139,15 @@ static queue_item_type str_to_type(const char *s) {
     return QUEUE_TYPE_ARTWORK;
 }
 
-static int daemon_write_commit(const char *identity, const char *volume);
-
 static void identity_hex(const unsigned char *digest, char *out) {
     for (int i = 0; i < SHA256_DIGEST_LENGTH; i++)
         snprintf(out + i * 2, 3, "%02x", digest[i]);
 }
 
-/* With a volume, the commit for the new content is written before the rename.
- * It also names the content it replaces, so a stop between the two leaves a
- * queue that is still accepted. */
-static int serialize_queue(const char *path, const queue_item *items, int count, const char *volume) {
+/* One file holds the whole queue, with the volume of each ROM in its item.
+ * The rename is the only publication step, so a stop or a failed write leaves
+ * the previous queue as it was. */
+static int serialize_queue(const char *path, const queue_item *items, int count) {
     cJSON *arr = cJSON_CreateArray();
     if (!arr) return -1;
 
@@ -162,6 +160,7 @@ static int serialize_queue(const char *path, const queue_item *items, int count,
         cJSON_AddStringToObject(obj, "type", type_to_str(it->type));
         cJSON_AddStringToObject(obj, "rom_display", it->rom_display);
         cJSON_AddStringToObject(obj, "rom_path", it->rom_path);
+        cJSON_AddStringToObject(obj, "volume", it->volume);
         cJSON_AddStringToObject(obj, "system_tag", it->system_tag);
         cJSON_AddStringToObject(obj, "system_display", it->system_display);
         cJSON_AddStringToObject(obj, "console_path", it->console_path);
@@ -184,16 +183,12 @@ static int serialize_queue(const char *path, const queue_item *items, int count,
 
     FILE *f = fopen(tmp, "w");
     if (!f) { free(str); return -1; }
-    char identity[SHA256_DIGEST_LENGTH * 2 + 1];
-    unsigned char digest[SHA256_DIGEST_LENGTH];
-    SHA256((const unsigned char *)str, strlen(str), digest);
-    identity_hex(digest, identity);
     bool written = fputs(str, f) >= 0 && fflush(f) == 0 && fsync(fileno(f)) == 0;
     if (fclose(f) != 0)
         written = false;
     free(str);
 
-    if (!written || (volume && daemon_write_commit(identity, volume) != 0) || rename(tmp, path) != 0) {
+    if (!written || rename(tmp, path) != 0) {
         unlink(tmp);
         return -1;
     }
@@ -249,6 +244,10 @@ static int decode_queue_item(cJSON *obj, queue_item *it) {
     if ((v = cJSON_GetObjectItem(obj, "id")) && cJSON_IsNumber(v) &&
         v->valuedouble >= 0 && v->valuedouble <= 4294967295.0)
         it->id = (uint32_t)v->valuedouble;
+    if ((v = cJSON_GetObjectItem(obj, "volume"))) {
+        if (!cJSON_IsString(v) || copy_bounded(it->volume, sizeof(it->volume), v->valuestring) != 0)
+            return -1;
+    }
     if ((v = cJSON_GetObjectItem(obj, "rom_display"))) {
         if (!cJSON_IsString(v) || copy_bounded(it->rom_display, sizeof(it->rom_display), v->valuestring) != 0)
             return -1;
@@ -287,6 +286,12 @@ static int decode_queue_item(cJSON *obj, queue_item *it) {
     if (it->type == QUEUE_TYPE_CHEAT && invalid_cheat_dir) {
         it->status = QUEUE_ERROR;
         snprintf(it->error_msg, sizeof(it->error_msg), "Saved cheat database name is invalid");
+    }
+    /* A queue saved by an older version does not say which card it meant. */
+    if (!zlyme_volume_durable(it->volume) && it->status != QUEUE_DONE &&
+        it->status != QUEUE_NOT_FOUND && it->status != QUEUE_SKIPPED && it->status != QUEUE_ERROR) {
+        it->status = QUEUE_ERROR;
+        snprintf(it->error_msg, sizeof(it->error_msg), "Library is not known. Add it again.");
     }
     return 0;
 }
@@ -457,242 +462,22 @@ int daemon_queue_identity(char *out, size_t out_len) {
     return 0;
 }
 
+/* The lock is held from start to exit. A stale owner is one that is starting
+ * or exiting, so it still counts. */
 bool daemon_is_running(void) {
-    char pid_path[PATH_MAX];
-    daemon_pid_path(pid_path, sizeof(pid_path));
-
-    FILE *f = fopen(pid_path, "r");
-    if (!f) return false;
-
-    pid_t pid = 0;
-    if (fscanf(f, "%d", &pid) != 1 || pid <= 0) {
-        fclose(f);
-        daemon_cleanup();
-        return false;
-    }
-    fclose(f);
-
-    /* Treat any live PID as running; startup readiness is handled by
-     * daemon_launch(), so lock-file visibility is no longer authoritative. */
-    if (kill(pid, 0) != 0 && errno != EPERM) {
-        daemon_cleanup();
-        return false;
-    }
-    return true;
+    return daemon_probe_owner() != DAEMON_OWNER_IDLE;
 }
 
 /* ── State I/O ───────────────────────────────────────────── */
 
-static void daemon_volume_path(char *buf, size_t len) {
-    char dir[PATH_MAX];
-    daemon_dir(dir, sizeof(dir));
-    snprintf(buf, len, "%s/queue.volume", dir);
-}
-
-int daemon_store_volume(const char *library, const char *volume) {
-    char path[PATH_MAX];
-    char tmp[PATH_MAX];
-    FILE *f;
-    int fd;
-    if (!library || !volume || !zlyme_volume_durable(volume))
-        return -1;
-    daemon_volume_path(path, sizeof(path));
-    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-    f = fopen(tmp, "w");
-    if (!f)
-        return -1;
-    if (fprintf(f, "%s\t%s\n", library, volume) < 0) {
-        fclose(f);
-        unlink(tmp);
-        return -1;
-    }
-    fflush(f);
-    fd = fileno(f);
-    if (fsync(fd) != 0 || fclose(f) != 0) {
-        unlink(tmp);
-        return -1;
-    }
-    if (rename(tmp, path) != 0) {
-        unlink(tmp);
-        return -1;
-    }
-    return 0;
-}
-
-static char g_session_library[PATH_MAX];
-static char g_session_volume[128];
-static int g_session_bound;
-
-int daemon_bind_path_volume(const char *rom_path) {
-    const char *library = zlyme_library_of(rom_path);
-    char live[128];
-    char stored_lib[PATH_MAX];
-    char stored[128];
-    if (!library || !library[0] || zlyme_library_volume(library, live, sizeof(live)) != 0)
-        return -1;
-    if (g_session_bound)
-        return strcmp(g_session_library, library) == 0 && strcmp(g_session_volume, live) == 0 ? 0 : -1;
-    if (daemon_read_volume(stored_lib, sizeof(stored_lib), stored, sizeof(stored)) == 0) {
-        if (strcmp(stored_lib, library) == 0 && strcmp(stored, live) == 0)
-            return 0;
-        {
-            queue_item *items = calloc(QUEUE_MAX_ITEMS, sizeof(*items));
-            queue_stats stats;
-            queue_snap_state snap;
-            if (!items)
-                return -1;
-            snap = daemon_inspect_queue(items, QUEUE_MAX_ITEMS, &stats, NULL);
-            free(items);
-            if (snap == QUEUE_SNAP_OK && stats.pending > 0)
-                return -1;
-        }
-    }
-    return daemon_store_volume(library, live);
-}
-
-int daemon_bind_session_volume(void) {
-    if (g_session_bound)
-        return 0;
-    if (daemon_read_volume(g_session_library, sizeof(g_session_library),
-                           g_session_volume, sizeof(g_session_volume)) != 0)
-        return -1;
-    g_session_bound = 1;
-    return 0;
-}
-
-void daemon_use_volume(const char *library, const char *volume) {
-    snprintf(g_session_library, sizeof(g_session_library), "%s", library);
-    snprintf(g_session_volume, sizeof(g_session_volume), "%s", volume);
-    g_session_bound = 1;
-}
-
-int daemon_session_volume(char *volume, size_t volume_len) {
-    if (!g_session_bound || !volume || volume_len == 0)
-        return -1;
-    snprintf(volume, volume_len, "%s", g_session_volume);
-    return 0;
-}
-
-int daemon_committed_state_ok(void) {
-    char library[PATH_MAX];
-    char volume[128];
-    char identity[65];
-    if (daemon_read_volume(library, sizeof(library), volume, sizeof(volume)) != 0)
-        return 0;
-    if (daemon_queue_identity(identity, sizeof(identity)) != 0)
-        return 0;
-    return daemon_commit_matches(identity, volume);
-}
-
-int daemon_path_volume_ok(const char *rom_path) {
-    if (!g_session_bound && daemon_bind_session_volume() != 0)
-        return 0;
-    return zlyme_path_volume_matches(rom_path, g_session_volume);
-}
-
-int daemon_read_volume(char *library, size_t library_len, char *volume, size_t volume_len) {
-    char path[PATH_MAX];
-    char line[PATH_MAX + 128];
-    char *tab;
-    FILE *f;
-    daemon_volume_path(path, sizeof(path));
-    f = fopen(path, "r");
-    if (!f || !fgets(line, sizeof(line), f)) {
-        if (f)
-            fclose(f);
-        return -1;
-    }
-    fclose(f);
-    tab = strchr(line, '\t');
-    if (!tab)
-        return -1;
-    *tab = '\0';
-    snprintf(library, library_len, "%s", line);
-    snprintf(volume, volume_len, "%s", tab + 1);
-    {
-        size_t n = strlen(volume);
-        while (n > 0 && (volume[n - 1] == '\n' || volume[n - 1] == '\r'))
-            volume[--n] = '\0';
-    }
-    return zlyme_volume_durable(volume) ? 0 : -1;
-}
-
-static void daemon_commit_path(char *buf, size_t len) {
-    char dir[PATH_MAX];
-    daemon_dir(dir, sizeof(dir));
-    snprintf(buf, len, "%s/queue.commit", dir);
-}
-
-/* Accepts that queue as this volume's queue. The one now on disk stays
- * accepted with its own volume, but only if it was accepted before. */
-static int daemon_write_commit(const char *identity, const char *volume) {
-    char commit[PATH_MAX];
-    char tmp[PATH_MAX + 8];
-    char current[65];
-    char library[PATH_MAX];
-    char owner[128];
-    int keep = daemon_queue_identity(current, sizeof(current)) == 0 &&
-               daemon_read_volume(library, sizeof(library), owner, sizeof(owner)) == 0 &&
-               daemon_commit_matches(current, owner);
-    FILE *f;
-    daemon_commit_path(commit, sizeof(commit));
-    snprintf(tmp, sizeof(tmp), "%s.tmp", commit);
-    f = fopen(tmp, "w");
-    if (!f)
-        return -1;
-    if (fprintf(f, "%s\t%s\n", identity, volume) < 0 ||
-        (keep && fprintf(f, "%s\t%s\n", current, owner) < 0) ||
-        fflush(f) != 0 || fsync(fileno(f)) != 0) {
-        fclose(f);
-        unlink(tmp);
-        return -1;
-    }
-    if (fclose(f) != 0 || rename(tmp, commit) != 0) {
-        unlink(tmp);
-        return -1;
-    }
-    return 0;
-}
-
-int daemon_publish_prepared(const queue_item *items, int count, const char *library, const char *volume) {
+int daemon_store_queue(const queue_item *items, int count) {
     char dir[PATH_MAX];
     char path[PATH_MAX];
 
     daemon_dir(dir, sizeof(dir));
     mkdirs(dir);
     daemon_queue_path(path, sizeof(path));
-    if (serialize_queue(path, items, count, volume) != 0)
-        return -1;
-    return daemon_store_volume(library, volume);
-}
-
-/* The running daemon owns the queue and its commit. */
-static void daemon_save_progress(const char *qpath, const queue_item *items, int count) {
-    if (serialize_queue(qpath, items, count, g_session_bound ? g_session_volume : NULL) != 0)
-        fprintf(stderr, "scrapegoat-daemon: queue progress was not saved\n");
-}
-
-int daemon_commit_matches(const char *identity, const char *volume) {
-    char path[PATH_MAX];
-    char line[192];
-    int match = 0;
-    FILE *f;
-    if (!identity || !volume)
-        return 0;
-    daemon_commit_path(path, sizeof(path));
-    f = fopen(path, "r");
-    if (!f)
-        return 0;
-    while (!match && fgets(line, sizeof(line), f)) {
-        char *stored = strchr(line, '\t');
-        if (!stored)
-            break;
-        *stored++ = '\0';
-        stored[strcspn(stored, "\r\n")] = '\0';
-        match = strcmp(line, identity) == 0 && strcmp(stored, volume) == 0;
-    }
-    fclose(f);
-    return match;
+    return serialize_queue(path, items, count);
 }
 
 queue_snap_state daemon_inspect_queue(queue_item *out, int max_items, queue_stats *stats_out,
@@ -865,24 +650,6 @@ bool daemon_request_handoff(void) {
     return daemon_write_command("handoff\n");
 }
 
-void daemon_cleanup(void) {
-    char path[PATH_MAX];
-
-    daemon_pid_path(path, sizeof(path));
-    unlink(path);
-
-    /* Keep daemon.lock. Unlinking it can split flock ownership across inodes. */
-
-    daemon_queue_path(path, sizeof(path));
-    /* Keep queue.json — the app reads final results from it */
-
-    daemon_control_path(path, sizeof(path));
-    unlink(path);
-
-    daemon_settings_path(path, sizeof(path));
-    unlink(path);
-}
-
 void daemon_cleanup_ipc(void) {
     char path[PATH_MAX];
 
@@ -901,10 +668,6 @@ void daemon_cleanup_all(void) {
     unlink(path);
     daemon_queue_path(path, sizeof(path));
     unlink(path);
-    daemon_volume_path(path, sizeof(path));
-    unlink(path);
-    daemon_commit_path(path, sizeof(path));
-    unlink(path);
     daemon_control_path(path, sizeof(path));
     unlink(path);
     daemon_settings_path(path, sizeof(path));
@@ -916,18 +679,10 @@ int daemon_launch(const queue_item *items, int count) {
     daemon_dir(dir, sizeof(dir));
     mkdirs(dir);
 
-    /* Serialize queue */
-    char qpath[PATH_MAX];
-    daemon_queue_path(qpath, sizeof(qpath));
     if (daemon_probe_owner() != DAEMON_OWNER_IDLE)
         return -1;
-    {
-        char library[PATH_MAX];
-        char volume[128];
-        if (daemon_read_volume(library, sizeof(library), volume, sizeof(volume)) != 0 ||
-            serialize_queue(qpath, items, count, volume) != 0)
-            return -1;
-    }
+    if (daemon_store_queue(items, count) != 0)
+        return -1;
 
     /* Remove a stale control command only while no daemon owns the queue. */
     char control_path[PATH_MAX];
@@ -1067,6 +822,22 @@ static daemon_command daemon_read_command(void) {
     return DAEMON_CMD_NONE;
 }
 
+static void daemon_save_progress(const queue_item *items, int count) {
+    if (daemon_store_queue(items, count) != 0)
+        fprintf(stderr, "scrapegoat-daemon: queue progress was not saved\n");
+}
+
+/* The files go first. Once the lock is free a new daemon may own them. */
+static void daemon_release(int lock_fd) {
+    char path[PATH_MAX];
+
+    daemon_control_path(path, sizeof(path));
+    unlink(path);
+    daemon_pid_path(path, sizeof(path));
+    unlink(path);
+    close(lock_fd);
+}
+
 int daemon_main(int ready_fd) {
     fprintf(stderr, "scrapegoat-daemon: starting (pid=%d)\n", getpid());
 
@@ -1081,7 +852,14 @@ int daemon_main(int ready_fd) {
         daemon_report_ready(ready_fd, false);
         return 1;
     }
-    if (flock(lock_fd, LOCK_EX | LOCK_NB) != 0) {
+    /* A status check holds a shared lock for a moment. */
+    int locked = -1;
+    for (int tries = 0; tries < 20 && locked != 0; tries++) {
+        locked = flock(lock_fd, LOCK_EX | LOCK_NB);
+        if (locked != 0)
+            usleep(50000);
+    }
+    if (locked != 0) {
         fprintf(stderr, "scrapegoat-daemon: another daemon is already running\n");
         close(lock_fd);
         daemon_report_ready(ready_fd, false);
@@ -1114,8 +892,7 @@ int daemon_main(int ready_fd) {
         const char *reason = systems_last_error();
         fprintf(stderr, "scrapegoat-daemon: %s\n",
                 reason ? reason : "no platform catalog");
-        flock(lock_fd, LOCK_UN);
-        close(lock_fd);
+        daemon_release(lock_fd);
         daemon_report_ready(ready_fd, false);
         return 1;
     }
@@ -1125,8 +902,7 @@ int daemon_main(int ready_fd) {
     if (!items) {
         fprintf(stderr, "scrapegoat-daemon: out of memory\n");
         systems_shutdown();
-        flock(lock_fd, LOCK_UN);
-        close(lock_fd);
+        daemon_release(lock_fd);
         daemon_report_ready(ready_fd, false);
         return 1;
     }
@@ -1135,22 +911,11 @@ int daemon_main(int ready_fd) {
     daemon_queue_path(qpath, sizeof(qpath));
     int item_count = deserialize_queue(qpath, items, QUEUE_MAX_ITEMS);
 
-    if (daemon_bind_session_volume() != 0 || !daemon_committed_state_ok()) {
-        fprintf(stderr, "scrapegoat-daemon: committed queue state is not valid\n");
-        free(items);
-        systems_shutdown();
-        flock(lock_fd, LOCK_UN);
-        close(lock_fd);
-        daemon_report_ready(ready_fd, false);
-        return 1;
-    }
-
     if (item_count <= 0) {
         fprintf(stderr, "scrapegoat-daemon: no items to process\n");
         free(items);
         systems_shutdown();
-        flock(lock_fd, LOCK_UN);
-        close(lock_fd);
+        daemon_release(lock_fd);
         daemon_report_ready(ready_fd, false);
         return 0;
     }
@@ -1183,7 +948,7 @@ int daemon_main(int ready_fd) {
         /* Snapshot and write queue state to disk when changed */
         if (snap && queue_check_dirty()) {
             int n = queue_snapshot(snap, QUEUE_MAX_ITEMS);
-            daemon_save_progress(qpath, snap, n);
+            daemon_save_progress(snap, n);
         }
 
         /* Sleep 2 seconds between updates */
@@ -1209,30 +974,15 @@ int daemon_main(int ready_fd) {
             n = queue_handoff_snapshot(snap, QUEUE_MAX_ITEMS);
         else
             n = queue_snapshot(snap, QUEUE_MAX_ITEMS);
-        daemon_save_progress(qpath, snap, n);
+        daemon_save_progress(snap, n);
     }
     free(snap);
 
     queue_shutdown();
     systems_shutdown();
 
-    /* Clean up daemon files (keep queue.json for the app to read) */
-    {
-        char tmp_path[PATH_MAX];
-        daemon_control_path(tmp_path, sizeof(tmp_path));
-        unlink(tmp_path); /* remove control command */
-    }
-
-    /* Release lock before removing PID file so daemon_is_running() cannot
-       return false while we still hold the lock. */
-    flock(lock_fd, LOCK_UN);
-    close(lock_fd);
-
-    {
-        char tmp_path[PATH_MAX];
-        daemon_pid_path(tmp_path, sizeof(tmp_path));
-        unlink(tmp_path); /* remove PID file */
-    }
+    /* queue.json stays. The app reads the results from it. */
+    daemon_release(lock_fd);
 
     fprintf(stderr, "scrapegoat-daemon: exited cleanly\n");
     return 0;

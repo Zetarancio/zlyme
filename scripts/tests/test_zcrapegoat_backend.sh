@@ -75,45 +75,29 @@ printf '%s\n' 'not-json' > "$qdir/queue.json"
 "$bin" --queue-status | grep -q '^state=malformed$' || fail "malformed state"
 printf '%s\n' '[{"rom_path":"/x","type":"cheat","status":"idle","cheat_dir":"../bad"}]' > "$qdir/queue.json"
 "$bin" --queue-items | grep -q 'error' || fail "invalid cheat_dir was not rejected as error"
-rm -f "$qdir/queue.json" "$qdir/queue.commit" "$qdir/queue.volume"
+rm -f "$qdir/queue.json"
 
-"$bin" --libraries | grep -q "$lib	uuid-a" || fail "library volume missing"
+console="$lib/Roms/Game Boy (GB)"
 printf '%s\tuuid-a\n%s\tuuid-a\n' "$lib" "$work/other" > "$work/volumes"
-"$bin" --libraries >/dev/null 2>&1 && fail "duplicate UUID accepted" || true
+"$bin" --queue-prepare "$lib" "$console" artwork 0 uuid-a 0 - >/dev/null 2>&1 && fail "duplicate UUID accepted" || true
 printf '%s\tuuid-a\n' "$lib" > "$work/volumes"
-console=$("$bin" --consoles "$lib" | awk -F '\t' 'NR==1 { print $2 }')
-[ -n "$console" ] || fail "console scan failed"
 
 "$bin" --queue-prepare "$lib" "$console" artwork 0 uuid-a 0 - > "$work/prepare.out" \
 	|| fail "prepare failed"
 grep -q '^prepared=1$' "$work/prepare.out" || fail "prepare count"
 "$bin" --queue-status > "$work/status.out" || fail "status after prepare"
 grep -q '^pending=1$' "$work/status.out" || fail "prepare did not leave the item pending"
-"$bin" --queue-restore > "$work/restore.out" || fail "restore lost committed ownership"
-grep -q '^restored=1$' "$work/restore.out" || fail "restore did not report success"
-grep -q '^volume=uuid-a$' "$work/restore.out" || fail "restore did not keep the session volume"
-[ -f "$qdir/queue.volume" ] || fail "restore deleted queue.volume"
-[ -f "$qdir/queue.commit" ] || fail "restore deleted queue.commit"
-"$bin" --queue-handoff-recover | grep -q '^recovered=1$' || fail "failed handoff lost committed ownership"
-[ -f "$qdir/queue.volume" ] || fail "failed handoff deleted queue.volume"
 grep -q '^failed=0$' "$work/status.out" || fail "prepare executed the queue"
 "$bin" --queue-items | grep -q 'pending' || fail "prepared item is not pending"
 [ ! -e "$dest" ] || fail "prepare wrote destination content"
 identity=$(sed -n 's/^identity=//p' "$work/prepare.out")
 [ -n "$identity" ] || fail "prepare identity missing"
-cp "$qdir/queue.commit" "$work/queue.commit.bak"
-rm -f "$qdir/queue.commit"
-"$bin" --queue-start "$identity" uuid-a >/dev/null 2>&1 && fail "start accepted a missing commit" || true
-"$bin" --queue-restore >/dev/null 2>&1 && fail "restore accepted a missing commit" || true
-mv "$work/queue.commit.bak" "$qdir/queue.commit"
 "$bin" --queue-prepare "$lib" "$console" artwork 0 uuid-b 0 - >/dev/null 2>&1 \
 	&& fail "replaced volume was accepted" || true
 "$bin" --queue-prepare "$lib" "$console" artwork 1 uuid-a 0 - >/dev/null 2>&1 \
 	&& fail "unfinished queue replaced without confirmation" || true
-"$bin" --queue-start deadbeef uuid-a >/dev/null 2>&1 && fail "digest mismatch accepted" || true
-printf '%s\tuuid-b\n' "$lib" > "$work/volumes"
-"$bin" --queue-start "$identity" uuid-a >/dev/null 2>&1 && fail "replaced library started" || true
-printf '%s\tuuid-a\n' "$lib" > "$work/volumes"
+"$bin" --queue-start deadbeef >/dev/null 2>&1 && fail "digest mismatch accepted" || true
+grep -q '"volume":	"uuid-a"' "$qdir/queue.json" || fail "the queue does not name the card of its ROM"
 
 # Rebuild with synthetic developer credentials for the local provider only.
 SCREENSCRAPER_DEV_ID=fixture SCREENSCRAPER_DEV_PASSWORD=fixture \
@@ -207,7 +191,7 @@ export SCRAPEGOAT_API_BASE="http://127.0.0.1:$(cat "$work/port")"
 	|| fail "confirmed prepare failed"
 "$bin" --queue-status | grep -q '^pending=1$' || fail "second prepare executed"
 identity=$(sed -n 's/^identity=//p' "$work/prepare2.out")
-"$bin" --queue-start "$identity" uuid-a | grep -q '^started=1$' || fail "start failed"
+"$bin" --queue-start "$identity" | grep -q '^started=1$' || fail "start failed"
 i=0
 while [ "$i" -lt 40 ]; do
 	"$bin" --queue-status > "$work/run.out" || true
@@ -219,11 +203,11 @@ grep -q '^done=1$' "$work/run.out" || fail "synthetic provider did not complete"
 [ -s "$dest" ] || fail "published artwork missing"
 
 # Stop lifecycle on a delayed provider.
-rm -f "$dest" "$qdir/queue.json" "$qdir/queue.commit" "$qdir/queue.volume"
+rm -f "$dest" "$qdir/queue.json"
 : > "$work/delay"
 "$bin" --queue-prepare "$lib" "$console" artwork 0 uuid-a 0 - > "$work/prepare3.out" || fail "stop prepare failed"
 identity=$(sed -n 's/^identity=//p' "$work/prepare3.out")
-"$bin" --queue-start "$identity" uuid-a | grep -q '^started=1$' || fail "stop start failed"
+"$bin" --queue-start "$identity" | grep -q '^started=1$' || fail "stop start failed"
 "$bin" --queue-stop | grep -q '^requested=1$' || fail "stop was not acknowledged"
 i=0
 while [ "$i" -lt 40 ]; do
@@ -234,72 +218,57 @@ while [ "$i" -lt 40 ]; do
 done
 [ "$owner" = idle ] || fail "stop did not complete"
 rm -f "$work/delay"
-# The stopped daemon rewrote the queue. Its commit has to follow, or the
-# saved progress is refused as another queue.
-"$bin" --queue-restore | grep -q '^restored=1$' || fail "a queue with progress could not be restored"
 
-# A stop between the two renames leaves the earlier queue beside the new
-# commit. That queue is accepted and any other content is refused.
-rm -f "$qdir/queue.json" "$qdir/queue.commit" "$qdir/queue.volume"
+# One rename publishes a queue. A write that fails before it leaves the
+# previous queue, and a leftover temporary file is not a queue.
+rm -f "$qdir/queue.json"
 "$bin" --queue-prepare "$lib" "$console" artwork 0 uuid-a 0 - > "$work/first.out" || fail "first prepare failed"
 cp "$qdir/queue.json" "$work/queue.first"
 identity=$(sed -n 's/^identity=//p' "$work/first.out")
-"$bin" --queue-prepare "$lib" "$console" artwork 1 uuid-a 1 "$identity" > "$work/second.out" || fail "replacement failed"
-cp "$qdir/queue.json" "$work/queue.second"
-if cmp -s "$work/queue.first" "$work/queue.second"; then
-	fail "the two queues do not differ"
+mkdir "$qdir/queue.json.tmp"
+if "$bin" --queue-prepare "$lib" "$console" artwork 1 uuid-a 1 "$identity" >/dev/null 2>&1; then
+	fail "a queue that could not be written was reported as prepared"
 fi
-cp "$work/queue.first" "$qdir/queue.json"
-"$bin" --queue-restore | grep -q '^restored=1$' || fail "a stop before the rename lost the earlier queue"
-sed 's/Game/Gone/' "$work/queue.second" > "$qdir/queue.json"
-if "$bin" --queue-restore 2>/dev/null | grep -q '^restored=1$'; then
-	fail "a queue that was never committed was restored"
-fi
-# Replacing that content must not accept it afterwards.
-cp "$qdir/queue.json" "$work/queue.foreign"
-identity=$("$bin" --queue-status | sed -n 's/^identity=//p')
-"$bin" --queue-prepare "$lib" "$console" artwork 1 uuid-a 1 "$identity" >/dev/null || fail "replacing a foreign queue failed"
-cp "$work/queue.foreign" "$qdir/queue.json"
-if "$bin" --queue-restore 2>/dev/null | grep -q '^restored=1$'; then
-	fail "a save accepted the foreign queue it replaced"
-fi
-cp "$work/queue.second" "$qdir/queue.json"
+rmdir "$qdir/queue.json.tmp"
+cmp -s "$work/queue.first" "$qdir/queue.json" || fail "a failed write changed the previous queue"
+printf '[{"rom' > "$qdir/queue.json.tmp"
+"$bin" --queue-status | grep -q "^identity=$identity\$" || fail "a leftover temporary file changed the queue"
 
-# A confirmed replacement may name another library.
+# A confirmed replacement may name another library, and both cards may have
+# the same system. An empty replacement keeps the queue.
 lib2="$work/lib2"
 color="$lib2/Roms/Game Boy Color (GBC)"
 advance="$lib2/Roms/Game Boy Advance (GBA)"
-mkdir -p "$color" "$advance/.media"
+mkdir -p "$color" "$advance/.media" "$lib2/Roms/Game Boy (GB)"
 printf 'rom\n' > "$color/second.gbc"
 printf 'rom\n' > "$advance/third.gba"
+printf 'rom\n' > "$lib2/Roms/Game Boy (GB)/fourth.gb"
 printf 'png\n' > "$advance/.media/third.png"
 printf '%s\n%s\n' "$lib" "$lib2" > "$work/libraries"
 printf '%s\tuuid-a\n%s\tuuid-c\n' "$lib" "$lib2" > "$work/volumes"
-identity=$("$bin" --queue-status | sed -n 's/^identity=//p')
 if "$bin" --queue-prepare "$lib2" "$advance" artwork 0 uuid-c 1 "$identity" > /dev/null 2> "$work/none.err"; then
 	fail "a complete system replaced an unfinished queue"
 fi
 grep -q "^nothing to add" "$work/none.err" || fail "the empty replacement was refused for another reason"
-cmp -s "$work/queue.second" "$qdir/queue.json" || fail "a refused replacement changed the queue"
-"$bin" --queue-restore | grep -q '^volume=uuid-a$' || fail "a refused replacement moved the queue"
-"$bin" --queue-prepare "$lib2" "$color" artwork 0 uuid-c 1 "$identity" > "$work/lib2.out" \
+cmp -s "$work/queue.first" "$qdir/queue.json" || fail "a refused replacement changed the queue"
+"$bin" --queue-prepare "$lib2" "$lib2/Roms/Game Boy (GB)" artwork 0 uuid-c 1 "$identity" > "$work/lib2.out" \
 	|| fail "replacement from another library failed"
-grep -q '^total=1$' "$work/lib2.out" || fail "replacement from another library is empty"
-"$bin" --queue-restore | grep -q '^volume=uuid-c$' || fail "the replacement is not bound to its library"
+grep -q '^total=1$' "$work/lib2.out" || fail "the replacement does not hold exactly the second card's ROM"
+grep -q '"volume":	"uuid-c"' "$qdir/queue.json" || fail "the replacement does not name its card"
+grep -q 'fourth.gb' "$qdir/queue.json" || fail "the replacement took the first card's ROM"
 printf '%s\n' "$lib" > "$work/libraries"
 printf '%s\tuuid-a\n' "$lib" > "$work/volumes"
 
+# A queue saved by an older release does not say which card it meant.
+printf '[{"id":1,"type":"artwork","rom_path":"%s/game.gb","status":"idle"}]' "$console" > "$qdir/queue.json"
+"$bin" --queue-status | grep -q '^failed=1$' || fail "an item without a card stayed pending"
+
 # Shutdown stops a running queue without cancelling it.
-rm -f "$dest" "$qdir/queue.json" "$qdir/queue.commit" "$qdir/queue.volume"
+rm -f "$dest" "$qdir/queue.json"
 : > "$work/delay"
 "$bin" --queue-prepare "$lib" "$console" artwork 0 uuid-a 0 - > "$work/halt.out" || fail "shutdown prepare failed"
 identity=$(sed -n 's/^identity=//p' "$work/halt.out")
-"$bin" --queue-start "$identity" uuid-a | grep -q '^started=1$' || fail "shutdown start failed"
-# Restore must not take the files a running daemon is stopped through.
-if "$bin" --queue-restore >/dev/null 2>&1; then
-	fail "a running queue was restored"
-fi
-"$bin" --queue-status | grep -q '^owner=running$' || fail "restore hid the running queue"
+"$bin" --queue-start "$identity" | grep -q '^started=1$' || fail "shutdown start failed"
 # A git child that inherited the lock would keep the queue "running".
 closes=
 for fd in /proc/"$(cat "$qdir/daemon.pid")"/fd/*; do
@@ -316,7 +285,6 @@ if pidof zcrapegoat >/dev/null 2>&1; then
 	fail "the scrape queue outlived shutdown"
 fi
 "$bin" --queue-status | grep -q '^pending=1$' || fail "shutdown cancelled the unfinished item"
-"$bin" --queue-restore | grep -q '^restored=1$' || fail "the queue saved at shutdown was refused"
 rm -f "$work/delay"
 
 # The standalone program takes the saved queue over. What it finished or
@@ -335,8 +303,15 @@ int main(int argc, char **argv) {
         return 3;
     if (strcmp(argv[1], "cancel") == 0)
         queue_cancel_all();
-    if (strcmp(argv[1], "other") == 0)
-        return daemon_bind_path_volume(argv[2]) == 0 ? 0 : 4;
+    if (strcmp(argv[1], "both") == 0) {
+        /* A system on both cards queues the games of both. */
+        console_dir gb = {0};
+        snprintf(gb.path, sizeof(gb.path), "%s", argv[2]);
+        snprintf(gb.tag, sizeof(gb.tag), "GB");
+        queue_cancel_all();
+        queue_clear_done();
+        return queue_add_all_artwork_forced(&gb, false) == 2 ? 0 : 4;
+    }
     drop_loaded_queue();
     return 0;
 }
@@ -364,21 +339,57 @@ printf '%s\tuuid-a\n%s\tuuid-c\n' "$lib" "$lib2" > "$work/volumes"
 "$bin" --queue-status | grep -q '^pending=1$' || fail "leaving with work left dropped the saved queue"
 "$work/takeover" cancel - 2>/dev/null || fail "the saved queue could not be cancelled"
 "$bin" --queue-status | grep -q '^state=absent$' || fail "cancelled work would start again"
-printf '[{"id":1,"type":"artwork","rom_path":"%s/Roms/Game Boy (GB)/game.gb","status":"done"}]' "$lib" > "$qdir/queue.json"
-printf '%s\tuuid-a\n' "$lib" > "$qdir/queue.volume"
-printf '%s\tuuid-a\n' "$(sha256sum "$qdir/queue.json" | cut -d' ' -f1)" > "$qdir/queue.commit"
-"$work/takeover" other "$color/second.gbc" 2>/dev/null || fail "a finished queue blocked the other library"
+printf '[{"id":1,"type":"artwork","rom_path":"%s/game.gb","volume":"uuid-a","status":"done"}]' "$console" > "$qdir/queue.json"
+"$work/takeover" both "$console" 2>/dev/null || fail "a system on two cards did not queue both"
+rm -f "$qdir/queue.json"
+
+# The lock is the last thing an exiting daemon gives up.
+cat > "$work/release.c" << 'EOF'
+#include <unistd.h>
+static int close_lock(int fd);
+#define close close_lock
+#include "daemon.c"
+#undef close
+static int early;
+static int close_lock(int fd) {
+    char path[PATH_MAX];
+    daemon_pid_path(path, sizeof(path));
+    early |= access(path, F_OK) == 0;
+    daemon_control_path(path, sizeof(path));
+    early |= access(path, F_OK) == 0;
+    return close(fd);
+}
+int main(void) {
+    char path[PATH_MAX];
+    int fd;
+    daemon_lock_path(path, sizeof(path));
+    fd = open(path, O_WRONLY | O_CREAT, 0644);
+    if (fd < 0 || flock(fd, LOCK_EX) != 0)
+        return 2;
+    daemon_pid_path(path, sizeof(path));
+    fclose(fopen(path, "w"));
+    daemon_control_path(path, sizeof(path));
+    fclose(fopen(path, "w"));
+    daemon_release(fd);
+    return early;
+}
+EOF
+takeover_cc -o "$work/release" "$work/release.c" "$zg/src/queue.c" "$zg/src/device.c" \
+	"$zg/src/screenscraper.c" "$zg/src/systems.c" "$zg/src/cheats.c" "$zg/src/zlyme_paths.c" \
+	"$zg/third_party/cJSON/cJSON.c" "$zg/third_party/md5/md5.c" "$zg"/third_party/miniz/miniz*.c \
+	$(pkg-config --libs sdl2 libcurl) -lcrypto -lm -lpthread || fail "release harness did not build"
+"$work/release" || fail "the daemon freed its lock while its files were still there"
 printf '%s\n' "$lib" > "$work/libraries"
 printf '%s\tuuid-a\n' "$lib" > "$work/volumes"
 
 # Replacement after the media request must not publish onto the new volume.
-rm -f "$dest" "$qdir/queue.json" "$qdir/queue.commit" "$qdir/queue.volume"
+rm -f "$dest" "$qdir/queue.json"
 rm -f "$work/media-seen" "$work/release" "$work/hold"
 printf 'keep-me\n' > "$lib/Roms/Game Boy (GB)/unrelated.txt"
 : > "$work/hold"
 "$bin" --queue-prepare "$lib" "$console" artwork 0 uuid-a 0 - > "$work/prepare4.out" || fail "replace prepare failed"
 identity=$(sed -n 's/^identity=//p' "$work/prepare4.out")
-"$bin" --queue-start "$identity" uuid-a | grep -q '^started=1$' || fail "replace start failed"
+"$bin" --queue-start "$identity" | grep -q '^started=1$' || fail "replace start failed"
 i=0
 while [ "$i" -lt 80 ] && [ ! -f "$work/media-seen" ]; do
 	i=$((i + 1))
@@ -386,7 +397,6 @@ while [ "$i" -lt 80 ] && [ ! -f "$work/media-seen" ]; do
 done
 [ -f "$work/media-seen" ] || fail "synthetic provider never received the media request"
 printf '%s\tuuid-b\n' "$lib" > "$work/volumes"
-printf '%s\tuuid-b\n' "$lib" > "$qdir/queue.volume"
 : > "$work/release"
 i=0
 while [ "$i" -lt 50 ]; do
@@ -440,8 +450,6 @@ chmod 555 "$qdir"
 	&& fail "unwritable publication succeeded" || true
 chmod 755 "$qdir"
 
-"$bin" --settings-status > "$work/settings.out" || fail "settings status failed"
-grep -q '^account=' "$work/settings.out" || fail "settings status missed the account field"
 mkdir -p "$work/manuals"
 cat > "$work/state/settings.json" << EOF
 {"manual_download_dir":"$work/manuals"}

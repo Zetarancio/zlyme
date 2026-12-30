@@ -1176,10 +1176,10 @@ const char *match_cheat(const char *rom_display, cheat_list *list,
 /* ── File copy helper ─────────────────────────────────────── */
 
 int copy_cheat_file_for_rom(const char *src, const char *dst, const char *rom_path) {
-    if (rom_path && !daemon_path_volume_ok(rom_path))
+    if (rom_path && !queue_rom_volume_ok(rom_path))
         return -1;
     ensure_parent_dir(dst);
-    if (rom_path && !daemon_path_volume_ok(rom_path))
+    if (rom_path && !queue_rom_volume_ok(rom_path))
         return -1;
 
     char tmp_path[PATH_MAX];
@@ -1213,15 +1213,15 @@ int copy_cheat_file_for_rom(const char *src, const char *dst, const char *rom_pa
         ok = 0;
 
     if (!ok) {
-        if (!rom_path || daemon_path_volume_ok(rom_path))
+        if (!rom_path || queue_rom_volume_ok(rom_path))
             unlink(tmp_path);
         return -1;
     }
 
-    if (rom_path && !daemon_path_volume_ok(rom_path))
+    if (rom_path && !queue_rom_volume_ok(rom_path))
         return -1;
     if (rename(tmp_path, dst) != 0) {
-        if (!rom_path || daemon_path_volume_ok(rom_path))
+        if (!rom_path || queue_rom_volume_ok(rom_path))
             unlink(tmp_path);
         return -1;
     }

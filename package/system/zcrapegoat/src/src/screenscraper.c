@@ -677,13 +677,13 @@ int ss_download_media(const ss_client *client, const char *media_url,
         return -1;
     }
 
-    if (!rom_path || !daemon_path_volume_ok(rom_path)) {
+    if (!rom_path || !queue_rom_volume_ok(rom_path)) {
         free(buf.data);
         ss_set_last_error("Library volume changed");
         return -1;
     }
     ensure_parent_dir(dest_path);
-    if (!daemon_path_volume_ok(rom_path)) {
+    if (!queue_rom_volume_ok(rom_path)) {
         free(buf.data);
         ss_set_last_error("Library volume changed");
         return -1;
@@ -728,7 +728,7 @@ int ss_download_media(const ss_client *client, const char *media_url,
         int close_ok = (fclose(pf) == 0);
         mz_free(png_data);
         if (!write_ok || !flush_ok || !sync_ok || !close_ok) {
-            if (daemon_path_volume_ok(rom_path))
+            if (queue_rom_volume_ok(rom_path))
                 unlink(tmp_path);
             ss_set_last_error("Failed to write media file");
             return -1;
@@ -752,7 +752,7 @@ int ss_download_media(const ss_client *client, const char *media_url,
         if (IMG_SavePNG(surface, tmp_path) != 0) {
             SDL_FreeSurface(surface);
             ss_set_last_error("PNG conversion failed: %s", IMG_GetError());
-            if (daemon_path_volume_ok(rom_path))
+            if (queue_rom_volume_ok(rom_path))
                 unlink(tmp_path);
             return -1;
         }
@@ -778,19 +778,19 @@ int ss_download_media(const ss_client *client, const char *media_url,
         int sync_ok = flush_ok && (fsync(fileno(f)) == 0);
         int close_ok = (fclose(f) == 0);
         if (!write_ok || !flush_ok || !sync_ok || !close_ok) {
-            if (daemon_path_volume_ok(rom_path))
+            if (queue_rom_volume_ok(rom_path))
                 unlink(tmp_path);
             ss_set_last_error("Failed to write media file");
             return -1;
         }
     }
 
-    if (!daemon_path_volume_ok(rom_path)) {
+    if (!queue_rom_volume_ok(rom_path)) {
         ss_set_last_error("Library volume changed");
         return -1;
     }
     if (rename(tmp_path, dest_path) != 0) {
-        if (daemon_path_volume_ok(rom_path))
+        if (queue_rom_volume_ok(rom_path))
             unlink(tmp_path);
         ss_set_last_error("Failed to finalize media file");
         return -1;

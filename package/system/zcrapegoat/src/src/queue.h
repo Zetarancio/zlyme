@@ -37,6 +37,7 @@ typedef struct {
     queue_item_type           type;
     char                      rom_display[256];
     char                      rom_path[PATH_MAX];
+    char                      volume[128];  /* card the ROM was on when it was queued */
     char                      system_tag[64];
     char                      system_display[256];
     char                      console_path[PATH_MAX];
@@ -103,6 +104,9 @@ bool queue_add_manual_forced(const rom_file *rom, const console_dir *console);
 
 /* Force re-add all manuals for a console (re-download existing too). Returns count added. */
 int queue_add_all_manuals_forced(const console_dir *console, bool show_hidden);
+
+/* True while the card a queued ROM was on is still the one at its path. */
+bool queue_rom_volume_ok(const char *rom_path);
 
 /* ── Querying ─────────────────────────────────────────────── */
 

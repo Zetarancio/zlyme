@@ -163,7 +163,8 @@ int zlyme_library_snapshot(zlyme_strlist *roots, zlyme_strlist *volumes)
 
 const char *zlyme_library_of(const char *path)
 {
-	static char best[PATH_MAX];
+	/* Workers ask at the same time. */
+	static _Thread_local char best[PATH_MAX];
 	zlyme_strlist roots;
 	int i;
 	size_t best_len = 0;

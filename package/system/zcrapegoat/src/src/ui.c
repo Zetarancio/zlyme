@@ -2627,13 +2627,6 @@ static bool restore_daemon_queue(bool show_progress_once,
         return false;
     }
 
-    /* A finished queue does not tie this session to its library. */
-    if (!daemon_committed_state_ok() ||
-        (stats.pending > 0 && daemon_bind_session_volume() != 0)) {
-        free(items);
-        show_error("Saved queue ownership is not valid.");
-        return false;
-    }
     queue_load_items(items, count);
     g_saved_queue_loaded = true;
     free(items);
@@ -2957,8 +2950,7 @@ void run_app(void) {
 
                     if (launch_ret != 0) {
                         daemon_cleanup_ipc();
-                        if (daemon_bind_session_volume() == 0 && daemon_committed_state_ok())
-                            queue_load_items(snapshot, snap_count);
+                        queue_load_items(snapshot, snap_count);
                         free(snapshot);
                         show_error("Failed to start background\n"
                                    "scraping. Try exiting normally.");

@@ -26,13 +26,6 @@ void daemon_op_unlock(int fd);
 /* Hex SHA-256 of the current queue file. Returns 0 on success. */
 int daemon_queue_identity(char *out, size_t out_len);
 const char *daemon_inspect_identity(void);
-int daemon_store_volume(const char *library, const char *volume);
-int daemon_read_volume(char *library, size_t library_len, char *volume, size_t volume_len);
-int daemon_bind_path_volume(const char *rom_path);
-int daemon_path_volume_ok(const char *rom_path);
-int daemon_bind_session_volume(void);
-int daemon_session_volume(char *volume, size_t volume_len);
-int daemon_committed_state_ok(void);
 void daemon_cleanup_ipc(void);
 
 typedef enum {
@@ -48,11 +41,9 @@ typedef enum {
 queue_snap_state daemon_inspect_queue(queue_item *out, int max_items, queue_stats *stats_out,
                                       int *skipped_out);
 
-/* Write the current queue snapshot. Does not start the daemon. */
-/* Binds this process to a library before its queue is on disk. */
-void daemon_use_volume(const char *library, const char *volume);
-int daemon_publish_prepared(const queue_item *items, int count, const char *library, const char *volume);
-int daemon_commit_matches(const char *identity, const char *volume);
+/* Replace the saved queue. Does not start the daemon. On failure the previous
+ * queue is unchanged. */
+int daemon_store_queue(const queue_item *items, int count);
 
 /* ── State I/O ───────────────────────────────────────────── */
 
@@ -72,9 +63,6 @@ bool daemon_request_stop(void);
 /* Request that the running daemon persist state and return ownership to the
  * foreground app without cancelling unfinished items. */
 bool daemon_request_handoff(void);
-
-/* Remove all daemon IPC files except queue.json (for result import). */
-void daemon_cleanup(void);
 
 /* Remove all daemon IPC files including queue.json. */
 void daemon_cleanup_all(void);
