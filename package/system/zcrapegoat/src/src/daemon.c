@@ -12,7 +12,6 @@
 #include "systems.h"
 #include "cJSON.h"
 
-#include <openssl/sha.h>
 
 #include <errno.h>
 #include <fcntl.h>
@@ -137,11 +136,6 @@ static queue_item_type str_to_type(const char *s) {
     if (strcmp(s, "cheat") == 0)  return QUEUE_TYPE_CHEAT;
     if (strcmp(s, "manual") == 0) return QUEUE_TYPE_MANUAL;
     return QUEUE_TYPE_ARTWORK;
-}
-
-static void identity_hex(const unsigned char *digest, char *out) {
-    for (int i = 0; i < SHA256_DIGEST_LENGTH; i++)
-        snprintf(out + i * 2, 3, "%02x", digest[i]);
 }
 
 /* One file holds the whole queue, with the volume of each ROM in its item.
@@ -433,35 +427,6 @@ void daemon_op_unlock(int fd) {
     close(fd);
 }
 
-static char g_inspect_identity[65];
-
-const char *daemon_inspect_identity(void) {
-    return g_inspect_identity;
-}
-
-int daemon_queue_identity(char *out, size_t out_len) {
-    char path[PATH_MAX];
-    unsigned char digest[SHA256_DIGEST_LENGTH];
-    FILE *f;
-    unsigned char buf[4096];
-    size_t n;
-    SHA256_CTX ctx;
-
-    if (!out || out_len < SHA256_DIGEST_LENGTH * 2 + 1)
-        return -1;
-    daemon_queue_path(path, sizeof(path));
-    f = fopen(path, "rb");
-    if (!f)
-        return -1;
-    SHA256_Init(&ctx);
-    while ((n = fread(buf, 1, sizeof(buf), f)) > 0)
-        SHA256_Update(&ctx, buf, n);
-    fclose(f);
-    SHA256_Final(digest, &ctx);
-    identity_hex(digest, out);
-    return 0;
-}
-
 /* The lock is held from start to exit. A stale owner is one that is starting
  * or exiting, so it still counts. */
 bool daemon_is_running(void) {
@@ -478,104 +443,6 @@ int daemon_store_queue(const queue_item *items, int count) {
     mkdirs(dir);
     daemon_queue_path(path, sizeof(path));
     return serialize_queue(path, items, count);
-}
-
-queue_snap_state daemon_inspect_queue(queue_item *out, int max_items, queue_stats *stats_out,
-                                      int *skipped_out) {
-    char path[PATH_MAX];
-    FILE *f;
-    long fsize;
-    char *data;
-    size_t bytes_read;
-    cJSON *arr;
-    int n;
-    int skipped = 0;
-
-    if (stats_out)
-        memset(stats_out, 0, sizeof(*stats_out));
-    if (skipped_out)
-        *skipped_out = 0;
-    daemon_queue_path(path, sizeof(path));
-    f = fopen(path, "rb");
-    if (!f)
-        return errno == ENOENT ? QUEUE_SNAP_ABSENT : QUEUE_SNAP_UNREADABLE;
-    if (fseek(f, 0, SEEK_END) != 0) {
-        fclose(f);
-        return QUEUE_SNAP_UNREADABLE;
-    }
-    fsize = ftell(f);
-    if (fsize < 0) {
-        fclose(f);
-        return QUEUE_SNAP_UNREADABLE;
-    }
-    if (fsize == 0) {
-        fclose(f);
-        return QUEUE_SNAP_MALFORMED;
-    }
-    if (fsize > 8 * 1024 * 1024) {
-        fclose(f);
-        return QUEUE_SNAP_OVERSIZED;
-    }
-    if (fseek(f, 0, SEEK_SET) != 0) {
-        fclose(f);
-        return QUEUE_SNAP_UNREADABLE;
-    }
-    data = malloc((size_t)fsize + 1);
-    if (!data) {
-        fclose(f);
-        return QUEUE_SNAP_UNREADABLE;
-    }
-    bytes_read = fread(data, 1, (size_t)fsize, f);
-    fclose(f);
-    if (bytes_read != (size_t)fsize) {
-        free(data);
-        return QUEUE_SNAP_UNREADABLE;
-    }
-    data[bytes_read] = '\0';
-    {
-        unsigned char digest[SHA256_DIGEST_LENGTH];
-        SHA256((const unsigned char *)data, bytes_read, digest);
-        for (int i = 0; i < SHA256_DIGEST_LENGTH; i++)
-            snprintf(g_inspect_identity + i * 2, 3, "%02x", digest[i]);
-    }
-    arr = cJSON_Parse(data);
-    free(data);
-    if (!arr || !cJSON_IsArray(arr)) {
-        cJSON_Delete(arr);
-        return QUEUE_SNAP_MALFORMED;
-    }
-    n = cJSON_GetArraySize(arr);
-    if (n > max_items) {
-        cJSON_Delete(arr);
-        return QUEUE_SNAP_OVERSIZED;
-    }
-    n = decode_queue_array(arr, out, max_items);
-    cJSON_Delete(arr);
-    if (n < 0)
-        return QUEUE_SNAP_MALFORMED;
-    if (stats_out) {
-        stats_out->total = n;
-        for (int i = 0; i < n; i++) {
-            switch (out[i].status) {
-            case QUEUE_DONE:
-                stats_out->done++;
-                break;
-            case QUEUE_NOT_FOUND:
-            case QUEUE_ERROR:
-                stats_out->failed++;
-                break;
-            case QUEUE_SKIPPED:
-                skipped++;
-                break;
-            default:
-                stats_out->pending++;
-                break;
-            }
-        }
-    }
-    if (skipped_out)
-        *skipped_out = skipped;
-    return n == 0 ? QUEUE_SNAP_EMPTY : QUEUE_SNAP_OK;
 }
 
 int daemon_read_queue(queue_item *out, int max_items, queue_stats *stats_out) {

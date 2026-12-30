@@ -22,34 +22,23 @@ int ap_confirmation(const ap_message_opts *opts, ap_confirm_result *out) {
 void run_app(void) {}
 EOF
 
-gcc -O2 -std=gnu11 -Wall -Wextra -Wno-unused-parameter \
-	-DPLATFORM_MY355 -DAP_ENABLE_CURL -DSCRAPEGOAT_HEADLESS -DZLYME_SCRAPEGOAT_FIXTURE \
-	-DZCRAPEGOAT_CREDENTIALS_HEADER=\"zlyme_credentials.h\" \
-	-I"$work" \
-	-I"$ROOT/package/system/zcrapegoat/src/src" \
-	-I"$ROOT/package/system/zcrapegoat/src/third_party/cJSON" \
-	-I"$ROOT/package/system/zcrapegoat/src/third_party/md5" \
-	-I"$ROOT/package/system/zcrapegoat/src/third_party/miniz" \
-	-I"$ROOT/package/system/zcrapegoat/src/third_party/stb" \
-	$(pkg-config --cflags sdl2 libcurl) \
-	-o "$work/zcrapegoat" \
-	"$work/ui_stub.c" \
-	"$ROOT/package/system/zcrapegoat/src/src/main.c" \
-	"$ROOT/package/system/zcrapegoat/src/src/daemon.c" \
-	"$ROOT/package/system/zcrapegoat/src/src/queue.c" \
-	"$ROOT/package/system/zcrapegoat/src/src/device.c" \
-	"$ROOT/package/system/zcrapegoat/src/src/screenscraper.c" \
-	"$ROOT/package/system/zcrapegoat/src/src/systems.c" \
-	"$ROOT/package/system/zcrapegoat/src/src/cheats.c" \
-	"$ROOT/package/system/zcrapegoat/src/src/zlyme_paths.c" \
-	"$ROOT/package/system/zcrapegoat/src/third_party/cJSON/cJSON.c" \
-	"$ROOT/package/system/zcrapegoat/src/third_party/md5/md5.c" \
-	"$ROOT/package/system/zcrapegoat/src/third_party/miniz/miniz.c" \
-	"$ROOT/package/system/zcrapegoat/src/third_party/miniz/miniz_tdef.c" \
-	"$ROOT/package/system/zcrapegoat/src/third_party/miniz/miniz_tinfl.c" \
-	"$ROOT/package/system/zcrapegoat/src/third_party/miniz/miniz_zip.c" \
-	$(pkg-config --libs sdl2 libcurl) -lcrypto -lm -lpthread \
-	|| fail "host CLI compile failed"
+# The daemon signs its requests to the local provider with these.
+SCREENSCRAPER_DEV_ID=fixture SCREENSCRAPER_DEV_PASSWORD=fixture \
+python3 "$ROOT/package/system/zcrapegoat/gen-credentials-header.py" \
+	"$work/zlyme_credentials.h" /dev/null
+zg="$ROOT/package/system/zcrapegoat/src"
+zg_cc() {
+	gcc -O1 -std=gnu11 -w -DPLATFORM_MY355 -DAP_ENABLE_CURL -DSCRAPEGOAT_HEADLESS -DZLYME_SCRAPEGOAT_FIXTURE \
+		-DZCRAPEGOAT_CREDENTIALS_HEADER=\"zlyme_credentials.h\" \
+		-I"$work" -I"$zg/src" -I"$zg/third_party/cJSON" -I"$zg/third_party/md5" \
+		-I"$zg/third_party/miniz" -I"$zg/third_party/stb" $(pkg-config --cflags sdl2 libcurl) "$@"
+}
+mkdir -p "$work/bin"
+bin="$work/bin/zcrapegoat"
+zg_cc -o "$bin" "$ROOT/scripts/tests/zcrapegoat_queue.c" "$zg/src/daemon.c" "$zg/src/device.c" \
+	"$zg/src/screenscraper.c" "$zg/src/systems.c" "$zg/src/cheats.c" "$zg/src/zlyme_paths.c" \
+	"$zg/third_party/cJSON/cJSON.c" "$zg/third_party/md5/md5.c" "$zg"/third_party/miniz/miniz*.c \
+	$(pkg-config --libs sdl2 libcurl) -lcrypto -lm -lpthread || fail "queue driver did not build"
 
 lib="$work/lib"
 mkdir -p "$lib/Roms/Game Boy (GB)" "$work/state" "$work/cheats"
@@ -62,76 +51,31 @@ export ZLYME_LIBRARY_VOLUMES="$work/volumes"
 export ZLYME_ZCRAPEGOAT_STATE="$work/state"
 export ZLYME_CHEATS_PATH="$work/cheats"
 export SCRAPEGOAT_SYSTEMS_JSON="$ROOT/package/system/zcrapegoat/src/resources/systems.json"
-bin="$work/zcrapegoat"
 qdir="$work/state/daemon"
 mkdir -p "$qdir"
 dest="$lib/Roms/Game Boy (GB)/.media/game.png"
 
-"$bin" --queue-status | grep -q '^state=absent$' || fail "absent queue"
-printf '%s\n' '[]' > "$qdir/queue.json"
-"$bin" --queue-status | grep -q '^state=empty$' || fail "empty queue"
-printf '%s\n' 'not-json' > "$qdir/queue.json"
-"$bin" --queue-status >/dev/null && fail "malformed queue accepted" || true
-"$bin" --queue-status | grep -q '^state=malformed$' || fail "malformed state"
+console="$lib/Roms/Game Boy (GB)"
+pending() { "$bin" status | sed -n 's/^pending=//p'; }
+"$bin" status | grep -q '^queue=absent$' || fail "absent queue"
+for text in '[]' 'not-json'; do
+	printf '%s\n' "$text" > "$qdir/queue.json"
+	"$bin" status | grep -q '^total=0$' || fail "$text was read as work"
+done
 printf '%s\n' '[{"rom_path":"/x","type":"cheat","status":"idle","cheat_dir":"../bad"}]' > "$qdir/queue.json"
-"$bin" --queue-items | grep -q 'error' || fail "invalid cheat_dir was not rejected as error"
+"$bin" status | grep -q '^failed=1$' || fail "an invalid cheat_dir was not rejected"
 rm -f "$qdir/queue.json"
 
-console="$lib/Roms/Game Boy (GB)"
+# Two cards with one id cannot be told apart, so nothing is queued.
 printf '%s\tuuid-a\n%s\tuuid-a\n' "$lib" "$work/other" > "$work/volumes"
-"$bin" --queue-prepare "$lib" "$console" artwork 0 uuid-a 0 - >/dev/null 2>&1 && fail "duplicate UUID accepted" || true
+"$bin" prepare "$console" artwork >/dev/null 2>&1 && fail "duplicate UUID accepted" || true
 printf '%s\tuuid-a\n' "$lib" > "$work/volumes"
 
-"$bin" --queue-prepare "$lib" "$console" artwork 0 uuid-a 0 - > "$work/prepare.out" \
-	|| fail "prepare failed"
-grep -q '^prepared=1$' "$work/prepare.out" || fail "prepare count"
-"$bin" --queue-status > "$work/status.out" || fail "status after prepare"
-grep -q '^pending=1$' "$work/status.out" || fail "prepare did not leave the item pending"
-grep -q '^failed=0$' "$work/status.out" || fail "prepare executed the queue"
-"$bin" --queue-items | grep -q 'pending' || fail "prepared item is not pending"
+"$bin" prepare "$console" artwork | grep -q '^prepared=1$' || fail "prepare failed"
+[ "$(pending)" = 1 ] || fail "prepare did not leave the item pending"
 [ ! -e "$dest" ] || fail "prepare wrote destination content"
-identity=$(sed -n 's/^identity=//p' "$work/prepare.out")
-[ -n "$identity" ] || fail "prepare identity missing"
-"$bin" --queue-prepare "$lib" "$console" artwork 0 uuid-b 0 - >/dev/null 2>&1 \
-	&& fail "replaced volume was accepted" || true
-"$bin" --queue-prepare "$lib" "$console" artwork 1 uuid-a 0 - >/dev/null 2>&1 \
-	&& fail "unfinished queue replaced without confirmation" || true
-"$bin" --queue-start deadbeef >/dev/null 2>&1 && fail "digest mismatch accepted" || true
 grep -q '"volume":	"uuid-a"' "$qdir/queue.json" || fail "the queue does not name the card of its ROM"
 
-# Rebuild with synthetic developer credentials for the local provider only.
-SCREENSCRAPER_DEV_ID=fixture SCREENSCRAPER_DEV_PASSWORD=fixture \
-python3 "$ROOT/package/system/zcrapegoat/gen-credentials-header.py" \
-	"$work/zlyme_credentials.h" /dev/null
-gcc -O2 -std=gnu11 -Wall -Wextra -Wno-unused-parameter \
-	-DPLATFORM_MY355 -DAP_ENABLE_CURL -DSCRAPEGOAT_HEADLESS -DZLYME_SCRAPEGOAT_FIXTURE \
-	-DZCRAPEGOAT_CREDENTIALS_HEADER=\"zlyme_credentials.h\" \
-	-I"$work" \
-	-I"$ROOT/package/system/zcrapegoat/src/src" \
-	-I"$ROOT/package/system/zcrapegoat/src/third_party/cJSON" \
-	-I"$ROOT/package/system/zcrapegoat/src/third_party/md5" \
-	-I"$ROOT/package/system/zcrapegoat/src/third_party/miniz" \
-	-I"$ROOT/package/system/zcrapegoat/src/third_party/stb" \
-	$(pkg-config --cflags sdl2 libcurl) \
-	-o "$work/zcrapegoat" \
-	"$work/ui_stub.c" \
-	"$ROOT/package/system/zcrapegoat/src/src/main.c" \
-	"$ROOT/package/system/zcrapegoat/src/src/daemon.c" \
-	"$ROOT/package/system/zcrapegoat/src/src/queue.c" \
-	"$ROOT/package/system/zcrapegoat/src/src/device.c" \
-	"$ROOT/package/system/zcrapegoat/src/src/screenscraper.c" \
-	"$ROOT/package/system/zcrapegoat/src/src/systems.c" \
-	"$ROOT/package/system/zcrapegoat/src/src/cheats.c" \
-	"$ROOT/package/system/zcrapegoat/src/src/zlyme_paths.c" \
-	"$ROOT/package/system/zcrapegoat/src/third_party/cJSON/cJSON.c" \
-	"$ROOT/package/system/zcrapegoat/src/third_party/md5/md5.c" \
-	"$ROOT/package/system/zcrapegoat/src/third_party/miniz/miniz.c" \
-	"$ROOT/package/system/zcrapegoat/src/third_party/miniz/miniz_tdef.c" \
-	"$ROOT/package/system/zcrapegoat/src/third_party/miniz/miniz_tinfl.c" \
-	"$ROOT/package/system/zcrapegoat/src/third_party/miniz/miniz_zip.c" \
-	$(pkg-config --libs sdl2 libcurl) -lcrypto -lm -lpthread \
-	|| fail "synthetic-credential compile failed"
-bin="$work/zcrapegoat"
 printf '%s\n' '{"ss_username":"fixture","ss_password":"fixture"}' > "$work/state/settings.json"
 
 python3 - "$work" << 'PY' &
@@ -187,14 +131,10 @@ done
 [ -s "$work/port" ] || fail "synthetic provider did not start"
 export SCRAPEGOAT_API_BASE="http://127.0.0.1:$(cat "$work/port")"
 
-"$bin" --queue-prepare "$lib" "$console" artwork 0 uuid-a 1 "$identity" > "$work/prepare2.out" \
-	|| fail "confirmed prepare failed"
-"$bin" --queue-status | grep -q '^pending=1$' || fail "second prepare executed"
-identity=$(sed -n 's/^identity=//p' "$work/prepare2.out")
-"$bin" --queue-start "$identity" | grep -q '^started=1$' || fail "start failed"
+"$bin" start || fail "start failed"
 i=0
 while [ "$i" -lt 40 ]; do
-	"$bin" --queue-status > "$work/run.out" || true
+	"$bin" status > "$work/run.out" || true
 	grep -q '^pending=0$' "$work/run.out" && break
 	i=$((i + 1))
 	sleep 0.1
@@ -205,13 +145,12 @@ grep -q '^done=1$' "$work/run.out" || fail "synthetic provider did not complete"
 # Stop lifecycle on a delayed provider.
 rm -f "$dest" "$qdir/queue.json"
 : > "$work/delay"
-"$bin" --queue-prepare "$lib" "$console" artwork 0 uuid-a 0 - > "$work/prepare3.out" || fail "stop prepare failed"
-identity=$(sed -n 's/^identity=//p' "$work/prepare3.out")
-"$bin" --queue-start "$identity" | grep -q '^started=1$' || fail "stop start failed"
-"$bin" --queue-stop | grep -q '^requested=1$' || fail "stop was not acknowledged"
+"$bin" prepare "$console" artwork >/dev/null || fail "stop prepare failed"
+"$bin" start || fail "stop start failed"
+"$bin" stop || fail "stop was not acknowledged"
 i=0
 while [ "$i" -lt 40 ]; do
-	owner=$("$bin" --queue-status | sed -n 's/^owner=//p')
+	owner=$("$bin" status | sed -n 's/^owner=//p')
 	[ "$owner" = idle ] && break
 	i=$((i + 1))
 	sleep 0.1
@@ -222,53 +161,39 @@ rm -f "$work/delay"
 # One rename publishes a queue. A write that fails before it leaves the
 # previous queue, and a leftover temporary file is not a queue.
 rm -f "$qdir/queue.json"
-"$bin" --queue-prepare "$lib" "$console" artwork 0 uuid-a 0 - > "$work/first.out" || fail "first prepare failed"
+"$bin" prepare "$console" artwork >/dev/null || fail "first prepare failed"
 cp "$qdir/queue.json" "$work/queue.first"
-identity=$(sed -n 's/^identity=//p' "$work/first.out")
 mkdir "$qdir/queue.json.tmp"
-if "$bin" --queue-prepare "$lib" "$console" artwork 1 uuid-a 1 "$identity" >/dev/null 2>&1; then
+if "$bin" prepare "$console" artwork >/dev/null 2>&1; then
 	fail "a queue that could not be written was reported as prepared"
 fi
 rmdir "$qdir/queue.json.tmp"
 cmp -s "$work/queue.first" "$qdir/queue.json" || fail "a failed write changed the previous queue"
 printf '[{"rom' > "$qdir/queue.json.tmp"
-"$bin" --queue-status | grep -q "^identity=$identity\$" || fail "a leftover temporary file changed the queue"
+[ "$(pending)" = 1 ] || fail "a leftover temporary file changed the queue"
 
-# A confirmed replacement may name another library, and both cards may have
-# the same system. An empty replacement keeps the queue.
+# Both cards may have the same system. It queues the games of both, each with
+# its own card.
 lib2="$work/lib2"
-color="$lib2/Roms/Game Boy Color (GBC)"
-advance="$lib2/Roms/Game Boy Advance (GBA)"
-mkdir -p "$color" "$advance/.media" "$lib2/Roms/Game Boy (GB)"
-printf 'rom\n' > "$color/second.gbc"
-printf 'rom\n' > "$advance/third.gba"
+mkdir -p "$lib2/Roms/Game Boy (GB)"
 printf 'rom\n' > "$lib2/Roms/Game Boy (GB)/fourth.gb"
-printf 'png\n' > "$advance/.media/third.png"
 printf '%s\n%s\n' "$lib" "$lib2" > "$work/libraries"
 printf '%s\tuuid-a\n%s\tuuid-c\n' "$lib" "$lib2" > "$work/volumes"
-if "$bin" --queue-prepare "$lib2" "$advance" artwork 0 uuid-c 1 "$identity" > /dev/null 2> "$work/none.err"; then
-	fail "a complete system replaced an unfinished queue"
-fi
-grep -q "^nothing to add" "$work/none.err" || fail "the empty replacement was refused for another reason"
-cmp -s "$work/queue.first" "$qdir/queue.json" || fail "a refused replacement changed the queue"
-"$bin" --queue-prepare "$lib2" "$lib2/Roms/Game Boy (GB)" artwork 0 uuid-c 1 "$identity" > "$work/lib2.out" \
-	|| fail "replacement from another library failed"
-grep -q '^total=1$' "$work/lib2.out" || fail "the replacement does not hold exactly the second card's ROM"
-grep -q '"volume":	"uuid-c"' "$qdir/queue.json" || fail "the replacement does not name its card"
-grep -q 'fourth.gb' "$qdir/queue.json" || fail "the replacement took the first card's ROM"
+"$bin" prepare "$console" artwork | grep -q '^prepared=2$' || fail "a system on two cards did not queue both"
+grep -q '"volume":	"uuid-c"' "$qdir/queue.json" || fail "the second card's game does not name its card"
+grep -q 'fourth.gb' "$qdir/queue.json" || fail "the second card's game was not queued"
 printf '%s\n' "$lib" > "$work/libraries"
 printf '%s\tuuid-a\n' "$lib" > "$work/volumes"
 
 # A queue saved by an older release does not say which card it meant.
 printf '[{"id":1,"type":"artwork","rom_path":"%s/game.gb","status":"idle"}]' "$console" > "$qdir/queue.json"
-"$bin" --queue-status | grep -q '^failed=1$' || fail "an item without a card stayed pending"
+"$bin" status | grep -q '^failed=1$' || fail "an item without a card stayed pending"
 
 # Shutdown stops a running queue without cancelling it.
 rm -f "$dest" "$qdir/queue.json"
 : > "$work/delay"
-"$bin" --queue-prepare "$lib" "$console" artwork 0 uuid-a 0 - > "$work/halt.out" || fail "shutdown prepare failed"
-identity=$(sed -n 's/^identity=//p' "$work/halt.out")
-"$bin" --queue-start "$identity" | grep -q '^started=1$' || fail "shutdown start failed"
+"$bin" prepare "$console" artwork >/dev/null || fail "shutdown prepare failed"
+"$bin" start || fail "shutdown start failed"
 # A git child that inherited the lock would keep the queue "running".
 closes=
 for fd in /proc/"$(cat "$qdir/daemon.pid")"/fd/*; do
@@ -284,7 +209,7 @@ sh "$work/halt-step" || true
 if pidof zcrapegoat >/dev/null 2>&1; then
 	fail "the scrape queue outlived shutdown"
 fi
-"$bin" --queue-status | grep -q '^pending=1$' || fail "shutdown cancelled the unfinished item"
+"$bin" status | grep -q '^pending=1$' || fail "shutdown cancelled the unfinished item"
 rm -f "$work/delay"
 
 # The standalone program takes the saved queue over. What it finished or
@@ -294,53 +219,34 @@ cat > "$work/takeover.c" << 'EOF'
 int ap_queue_viewer(const ap_queue_opts *opts) { (void)opts; return AP_OK; }
 int main(int argc, char **argv) {
     app_settings settings = load_settings();
-    if (argc != 3 || systems_init() != 0)
+    if (argc != 2 || systems_init() != 0)
         return 2;
     queue_init();
     queue_set_settings(&settings);
-    queue_hold_workers(true);
     if (!restore_daemon_queue(true, "done"))
         return 3;
     if (strcmp(argv[1], "cancel") == 0)
         queue_cancel_all();
-    if (strcmp(argv[1], "both") == 0) {
-        /* A system on both cards queues the games of both. */
-        console_dir gb = {0};
-        snprintf(gb.path, sizeof(gb.path), "%s", argv[2]);
-        snprintf(gb.tag, sizeof(gb.tag), "GB");
-        queue_cancel_all();
-        queue_clear_done();
-        return queue_add_all_artwork_forced(&gb, false) == 2 ? 0 : 4;
-    }
     drop_loaded_queue();
     return 0;
 }
 EOF
-zg="$ROOT/package/system/zcrapegoat/src"
-takeover_cc() {
-	gcc -O1 -std=gnu11 -w -DPLATFORM_MY355 -DAP_ENABLE_CURL -DSCRAPEGOAT_HEADLESS -DZLYME_SCRAPEGOAT_FIXTURE \
-		-DZCRAPEGOAT_CREDENTIALS_HEADER=\"zlyme_credentials.h\" \
-		-I"$work" -I"$zg/src" -I"$zg/third_party/cJSON" -I"$zg/third_party/md5" \
-		-I"$zg/third_party/miniz" -I"$zg/third_party/stb" $(pkg-config --cflags sdl2 libcurl) "$@"
-}
-takeover_cc -c -o "$work/takeover.o" "$work/takeover.c" || fail "takeover harness did not compile"
+zg_cc -c -o "$work/takeover.o" "$work/takeover.c" || fail "takeover harness did not compile"
 # The harness reaches no drawing code. A call into it stops the test.
 {
 	echo 'void abort(void);'
 	nm -u "$work/takeover.o" | sed -n 's/^ *U \(ap_[a-z0-9_]*\)$/void \1(void) { abort(); }/p'
 } > "$work/drawing.c"
-takeover_cc -o "$work/takeover" "$work/takeover.o" "$work/drawing.c" "$zg/src/daemon.c" "$zg/src/queue.c" \
+zg_cc -o "$work/takeover" "$work/takeover.o" "$work/drawing.c" "$zg/src/daemon.c" "$zg/src/queue.c" \
 	"$zg/src/device.c" "$zg/src/screenscraper.c" "$zg/src/systems.c" "$zg/src/cheats.c" "$zg/src/zlyme_paths.c" \
 	"$zg/third_party/cJSON/cJSON.c" "$zg/third_party/md5/md5.c" "$zg"/third_party/miniz/miniz*.c \
 	$(pkg-config --libs sdl2 libcurl) -lcrypto -lm -lpthread || fail "takeover harness did not build"
 printf '%s\n%s\n' "$lib" "$lib2" > "$work/libraries"
 printf '%s\tuuid-a\n%s\tuuid-c\n' "$lib" "$lib2" > "$work/volumes"
-"$work/takeover" keep - 2>/dev/null || fail "the saved queue was not taken over"
-"$bin" --queue-status | grep -q '^pending=1$' || fail "leaving with work left dropped the saved queue"
-"$work/takeover" cancel - 2>/dev/null || fail "the saved queue could not be cancelled"
-"$bin" --queue-status | grep -q '^state=absent$' || fail "cancelled work would start again"
-printf '[{"id":1,"type":"artwork","rom_path":"%s/game.gb","volume":"uuid-a","status":"done"}]' "$console" > "$qdir/queue.json"
-"$work/takeover" both "$console" 2>/dev/null || fail "a system on two cards did not queue both"
+"$work/takeover" keep 2>/dev/null || fail "the saved queue was not taken over"
+"$bin" status | grep -q '^pending=1$' || fail "leaving with work left dropped the saved queue"
+"$work/takeover" cancel 2>/dev/null || fail "the saved queue could not be cancelled"
+"$bin" status | grep -q '^queue=absent$' || fail "cancelled work would start again"
 rm -f "$qdir/queue.json"
 
 # The lock is the last thing an exiting daemon gives up.
@@ -374,7 +280,7 @@ int main(void) {
     return early;
 }
 EOF
-takeover_cc -o "$work/release" "$work/release.c" "$zg/src/queue.c" "$zg/src/device.c" \
+zg_cc -o "$work/release" "$work/release.c" "$zg/src/queue.c" "$zg/src/device.c" \
 	"$zg/src/screenscraper.c" "$zg/src/systems.c" "$zg/src/cheats.c" "$zg/src/zlyme_paths.c" \
 	"$zg/third_party/cJSON/cJSON.c" "$zg/third_party/md5/md5.c" "$zg"/third_party/miniz/miniz*.c \
 	$(pkg-config --libs sdl2 libcurl) -lcrypto -lm -lpthread || fail "release harness did not build"
@@ -387,9 +293,8 @@ rm -f "$dest" "$qdir/queue.json"
 rm -f "$work/media-seen" "$work/release" "$work/hold"
 printf 'keep-me\n' > "$lib/Roms/Game Boy (GB)/unrelated.txt"
 : > "$work/hold"
-"$bin" --queue-prepare "$lib" "$console" artwork 0 uuid-a 0 - > "$work/prepare4.out" || fail "replace prepare failed"
-identity=$(sed -n 's/^identity=//p' "$work/prepare4.out")
-"$bin" --queue-start "$identity" | grep -q '^started=1$' || fail "replace start failed"
+"$bin" prepare "$console" artwork >/dev/null || fail "replace prepare failed"
+"$bin" start || fail "replace start failed"
 i=0
 while [ "$i" -lt 80 ] && [ ! -f "$work/media-seen" ]; do
 	i=$((i + 1))
@@ -400,7 +305,7 @@ printf '%s\tuuid-b\n' "$lib" > "$work/volumes"
 : > "$work/release"
 i=0
 while [ "$i" -lt 50 ]; do
-	"$bin" --queue-status > "$work/swap.out" || true
+	"$bin" status > "$work/swap.out" || true
 	grep -q '^pending=0$' "$work/swap.out" && break
 	i=$((i + 1))
 	sleep 0.1
@@ -408,7 +313,7 @@ done
 [ ! -e "$dest" ] || fail "replacement card received artwork"
 grep -q 'Library volume changed' "$qdir/queue.json" || fail "publication was not refused for the volume change"
 grep -qx 'keep-me' "$lib/Roms/Game Boy (GB)/unrelated.txt" || fail "unrelated destination file changed"
-"$bin" --queue-stop >/dev/null 2>&1 || true
+"$bin" stop || true
 printf '%s\tuuid-a\n' "$lib" > "$work/volumes"
 rm -f "$work/hold" "$work/release" "$work/media-seen"
 
@@ -446,7 +351,7 @@ if strings "$work/zcrapegoat-prod" | grep -q 'SCRAPEGOAT_API_BASE'; then
 fi
 
 chmod 555 "$qdir"
-"$bin" --queue-prepare "$lib" "$console" artwork 0 uuid-a 1 "$identity" >/dev/null 2>&1 \
+"$bin" prepare "$console" artwork >/dev/null 2>&1 \
 	&& fail "unwritable publication succeeded" || true
 chmod 755 "$qdir"
 
@@ -454,8 +359,7 @@ mkdir -p "$work/manuals"
 cat > "$work/state/settings.json" << EOF
 {"manual_download_dir":"$work/manuals"}
 EOF
-"$bin" --queue-prepare "$lib" "$console" manual 0 uuid-a 1 "$identity" > "$work/manual.out" \
-	|| fail "manual prepare failed after settings were loaded"
+"$bin" prepare "$console" manual > "$work/manual.out" || fail "manual prepare failed after settings were loaded"
 grep -q '^prepared=1$' "$work/manual.out" || fail "manual prepare queued nothing"
 
 echo "zcrapegoat-backend ok"

@@ -29,7 +29,6 @@ static uint32_t        g_next_item_id = 1;
 static pthread_mutex_t g_mutex = PTHREAD_MUTEX_INITIALIZER;
 static bool            g_dirty = false;
 static bool            g_manager_started = false;
-static bool            g_hold_workers = false;
 static bool            g_worker_running = false;
 static atomic_int      g_api_req_today   = 0;
 static atomic_int      g_api_max_req     = 0;
@@ -974,10 +973,6 @@ static void ensure_manager_started(void) {
 
 /* ── Public API ───────────────────────────────────────────── */
 
-void queue_hold_workers(bool hold) {
-    g_hold_workers = hold;
-}
-
 void queue_init(void) {
     pthread_mutex_lock(&g_mutex);
     if (!g_items)
@@ -1151,8 +1146,7 @@ static bool queue_add_artwork_internal(const rom_file *rom,
     set_dirty_locked();
     pthread_mutex_unlock(&g_mutex);
 
-    if (!g_hold_workers)
-        ensure_manager_started();
+    ensure_manager_started();
     return true;
 }
 
@@ -1208,8 +1202,7 @@ static bool queue_add_cheat_internal(const rom_file *rom,
     set_dirty_locked();
     pthread_mutex_unlock(&g_mutex);
 
-    if (!g_hold_workers)
-        ensure_manager_started();
+    ensure_manager_started();
     return true;
 }
 
@@ -1321,8 +1314,7 @@ static bool queue_add_manual_internal(const rom_file *rom,
     set_dirty_locked();
     pthread_mutex_unlock(&g_mutex);
 
-    if (!g_hold_workers)
-        ensure_manager_started();
+    ensure_manager_started();
     return true;
 }
 

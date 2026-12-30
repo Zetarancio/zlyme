@@ -19,27 +19,11 @@ typedef enum {
 /* Non-destructive owner check. Does not unlink pid, lock, or queue files. */
 daemon_owner daemon_probe_owner(void);
 
-/* Serialize prepare, start, and stop. Returns a held fd, or -1. */
+/* Serialize start and cleanup. Returns a held fd, or -1. */
 int daemon_op_lock(void);
 void daemon_op_unlock(int fd);
 
-/* Hex SHA-256 of the current queue file. Returns 0 on success. */
-int daemon_queue_identity(char *out, size_t out_len);
-const char *daemon_inspect_identity(void);
 void daemon_cleanup_ipc(void);
-
-typedef enum {
-    QUEUE_SNAP_OK = 0,
-    QUEUE_SNAP_EMPTY,
-    QUEUE_SNAP_ABSENT,
-    QUEUE_SNAP_UNREADABLE,
-    QUEUE_SNAP_MALFORMED,
-    QUEUE_SNAP_OVERSIZED
-} queue_snap_state;
-
-/* Read queue.json without rewriting it. skipped_out may be NULL. */
-queue_snap_state daemon_inspect_queue(queue_item *out, int max_items, queue_stats *stats_out,
-                                      int *skipped_out);
 
 /* Replace the saved queue. Does not start the daemon. On failure the previous
  * queue is unchanged. */
