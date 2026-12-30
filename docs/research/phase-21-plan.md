@@ -887,6 +887,18 @@ Tests that were removed, with the reason:
 
 Dead references in the other tests were changed to the surviving owner. `test_s90_shutdown`, `test_frontend_ready`, `test_orphan_prefs`, `test_rom_delete`, `test_dev_ota` and the USB Transfer suites keep their protection on the native path. The two packed-rootfs tests share one fixture that is built from the checker's own lists.
 
+Review: two fresh reviewers with Git access compared the change with `640a6cd0`, one for the session, boot and migration, one for the actions and Tools. A follow-up reviewer had no shell, so its reading does not count as a Git review; what it found was checked and corrected anyway. A last pass with Git access covered `c26e8e69..8745d2cc` and found no serious defect. Its smaller findings were corrected after it, with tests, and have not been reviewed again. The corrections that mattered most:
+
+- The shell did not read the error text of the preloader, format and delete commands, so a preloader write that could not be verified looked like an ordinary failure. The warning now also survives a restart of the frontend, until the next boot.
+- Delete game removed the saves of a game whose name continues after a dot.
+- An interrupted restore could lose its backup, report files that it had not restored, or refuse forever.
+- The migration lost the Moonlight servers, and one damaged row made all game choices unreadable.
+- Format could not name a card without a partition table and could not unmount a label with a space.
+
+`test_phase11c.sh` passed completely, including arm, disarm and rollback on fixtures. Its known patched image was made from the stock image in the tree with the pinned FlipBase `mkpreloader.py` and has the recorded fingerprint.
+
+Eject, Format, Delete game, Restore backup and the resets ask once and take a second A, as NextUI did. Only the preloader actions open on Cancel. This is the original behavior, and the maintainer can still choose Cancel first.
+
 ### NextUI retirement sequence
 
 This section is the plan as it was written before the work. The record above says what was done.
