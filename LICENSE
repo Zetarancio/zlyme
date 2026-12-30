@@ -45,9 +45,9 @@ that component. In particular:
 
   NextUI          PolyForm Noncommercial 1.0.0
                   The frontend is not part of this tree. Launchers and
-                  helpers that came from it keep its terms. Each PAK
-                  has a LICENSE, and a PROVENANCE file beside the other
-                  sources names their origin.
+                  helpers that came from it keep its terms. A LICENSE in
+                  the PAK or a PROVENANCE file beside the source names
+                  them.
 
   MinUI (origin)  No formal SPDX license. NextUI's NOTICE records that.
                   package/system/zlyme-emu-paks/NOTICE
