@@ -1,5 +1,6 @@
 #!/bin/sh
 # Finding and forgetting Bluetooth devices.
+# CI: no. Hosted runners refuse the user namespace of the radio sandbox.
 set -eu
 isolated=1
 # shellcheck source=scripts/tests/lib/test.sh

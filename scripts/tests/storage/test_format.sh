@@ -95,7 +95,44 @@ fi
 [ ! -s "$work/log" ] || { echo "a different card was touched" >&2; exit 1; }
 "$BIN" format /dev/mmcblk1p1 exfat ZLYME-LIB 9-1000
 grep -q '^MKFS exfat ZLYME-LIB /dev/mmcblk1p1$' "$work/log"
+# The card is changed while the unmount waits: the second look at the medium
+# finds another one.
+mkdir -p "$work/swap"
+cat > "$work/swap/awk" << EOF
+#!/bin/sh
+for last; do :; done
+if [ "\$last" = "$work/ids" ]; then
+	echo look >> "$work/looks"
+	[ "\$(wc -l < "$work/looks")" -lt 2 ] || echo '/dev/mmcblk1p1 11-1000' > "$work/ids"
+fi
+exec $(command -v awk) "\$@"
+EOF
+chmod 0755 "$work/swap/awk"
+: > "$work/log"
+if PATH="$work/swap:$PATH" "$BIN" format /dev/mmcblk1p1 exfat ZLYME-LIB 9-1000 2>/dev/null; then
+	fail "a card that was put in during the unmount was formatted"
+fi
+grep -q '^UMOUNT ' "$work/log" || fail "the card did not change during the unmount"
+if grep -q '^MKFS ' "$work/log"; then
+	fail "a card that was put in during the unmount was formatted"
+fi
+grep -q '^RESCAN /dev/mmcblk1p1$' "$work/log" || fail "the new card was not mounted again"
 unset ZLYME_FMT_IDS
+# The system can run from a card or a stick that has a removable name.
+cp "$work/mounts" "$work/mounts.internal"
+printf '/dev/sda1 /storage exfat rw 0 0\n' > "$work/mounts"
+cp "$work/blkid" "$work/blkid.plain"
+printf '/dev/mmcblk1p1 parent=sda LABEL=GAMES TYPE=exfat\n' > "$work/blkid"
+: > "$work/log"
+for os in /dev/sda1 /dev/mmcblk1p1; do
+	if "$BIN" format "$os" exfat ZLYME-LIB 2>"$work/os.err"; then
+		fail "the system's own disk was formatted as $os"
+	fi
+	grep -q 'OS disk' "$work/os.err" || fail "$os was refused for another reason: $(cat "$work/os.err")"
+done
+[ ! -s "$work/log" ] || fail "the system's own disk was touched"
+mv "$work/mounts.internal" "$work/mounts"
+mv "$work/blkid.plain" "$work/blkid"
 printf '/dev/sda1 /mnt/media/My\\040Disk exfat rw 0 0\n' >> "$work/mounts"
 : > "$work/log"
 "$BIN" format /dev/sda1 exfat

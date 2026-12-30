@@ -10,7 +10,7 @@ import types
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-FIXTURE = Path(__file__).resolve().parent / "fixtures" / "portmaster-2026.06.23-0015-platform.py"
+FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "portmaster-2026.06.23-0015-platform.py"
 PATCH = ROOT / "package" / "system" / "portmaster" / "patch-hardware.py"
 EXPECT = "81731731a807e73f6ca717f12fa3e2dde5678d2c42578926fba754009dd2baa7"
 

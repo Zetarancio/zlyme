@@ -80,7 +80,7 @@ PATH_DOCS = set(DOCS) - {
     "docs/research/phase-17g5-kernel-upgrade-preflight.md",
     "docs/research/phase-19-plan.md",
 }
-LINK = re.compile(r"\]\(([^)\s]+)\)")
+LINK = re.compile(r"\]\(([^()\s]+)\)")
 TICK = re.compile(r"`([^`\n]+)`")
 REPO_PREFIXES = (
     "docs/",

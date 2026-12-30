@@ -413,4 +413,18 @@ if [ -e "$storage/.update/zlyme-my355-extract.tar" ]; then
 fi
 grep -q 'extract failed' "$storage/.update/apply.log" || fail "extract log $(cat "$storage/.update/apply.log")"
 
-echo "update archive ok"
+# Every name is there, and one file is empty.
+for empty in rk3566-miyoo-flip.dtb Image.gz VERSION; do
+	rm -rf "$storage/.update" "$work/empty"
+	cp -R "$work/full" "$work/empty"
+	: > "$work/empty/$empty"
+	tar -C "$work/empty" -cf "$work/empty.tar" Image.gz rk3566-miyoo-flip.dtb zlyme idbloader.img \
+		u-boot.itb overlays extlinux VERSION pre-update.sh post-update.sh
+	if run test-stage "$work/empty.tar" > "$work/out" 2> "$work/err"; then
+		fail "an archive with an empty $empty was staged"
+	fi
+	grep -q "missing .*/$empty" "$work/out" "$work/err" || fail "an empty $empty has another reason: $(cat "$work/err")"
+	[ ! -e "$storage/.update/pending/zlyme" ] || fail "an archive with an empty $empty left a pending root"
+done
+
+echo "$suite ok"

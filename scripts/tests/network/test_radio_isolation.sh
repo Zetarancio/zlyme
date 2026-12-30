@@ -4,6 +4,7 @@
 # environment, descriptors, and path substitution. They do not block a
 # radio, load a module, or change host networking.
 # Bash, because dash keeps its script open on an ordinary descriptor.
+# CI: no. Hosted runners refuse the user namespace of the radio sandbox.
 set -eu
 # shellcheck source=scripts/tests/lib/test.sh
 . "$(dirname "$0")/../lib/test.sh"

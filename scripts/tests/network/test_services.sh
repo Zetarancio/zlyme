@@ -1,5 +1,6 @@
 #!/bin/sh
 # SSH, Samba, and Syncthing follow the Wi-Fi flag. No radio and no daemons.
+# CI: no. Hosted runners refuse the user namespace of the radio sandbox.
 set -eu
 isolated=1
 # shellcheck source=scripts/tests/lib/test.sh

@@ -1,5 +1,6 @@
 #!/bin/sh
 # Host fault injection for zlyme-wifi scan-details. No radio and no /storage writes.
+# CI: no. Hosted runners refuse the user namespace of the radio sandbox.
 set -eu
 isolated=1
 # shellcheck source=scripts/tests/lib/test.sh

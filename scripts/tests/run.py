@@ -37,8 +37,9 @@ def suites(names):
         return found
     chosen = []
     for name in names:
-        paths = (Path(name).resolve(), TESTS / name)
-        match = [suite for suite in found if suite.parent.name == name.strip("/") or suite in paths]
+        wanted = name.removeprefix("./").removeprefix("scripts/tests/").strip("/")
+        match = [suite for suite in found
+                 if wanted in (suite.parent.name, "%s/%s" % (suite.parent.name, suite.name))]
         if not match:
             sys.exit("run.py: no suite matches " + name)
         chosen += [suite for suite in match if suite not in chosen]

@@ -32,16 +32,14 @@ jobs:
           set -eu
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends lua5.4 squashfs-tools \
-            bubblewrap bsdextrautils libdrm-dev libcurl4-openssl-dev libssl-dev \
+            bsdextrautils libdrm-dev libcurl4-openssl-dev libssl-dev \
             libsdl2-dev psmisc python3-pil
-          # The radio suites run in a namespace without the host's devices and
-          # network. Ubuntu refuses that to an ordinary user by default.
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       # Every suite of scripts/tests runs, except one that says "CI: no." and
       # why. "run.py --list" prints those. A green job does not mean they ran.
       - name: Run the host suites
         env:
-          # The udevadm of the runner does not read a synthetic event.
+          # Synthetic udev events need a user and mount namespace of their own,
+          # and hosted runners refuse that.
           ZLYME_UDEV_NAMESPACE: '0'
         run: python3 scripts/tests/run.py --ci
 

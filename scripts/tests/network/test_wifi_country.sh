@@ -1,5 +1,6 @@
 #!/bin/sh
 # Host checks for zlyme-wifi country. No radio and no /storage writes.
+# CI: no. Hosted runners refuse the user namespace of the radio sandbox.
 set -eu
 isolated=1
 # shellcheck source=scripts/tests/lib/test.sh

@@ -41,72 +41,8 @@ printf '%s\n' 'not attached' > "$work/udc/fcc00000.usb/state"
 printf 'vol0 %s exfat rw 0 0\n' "$work/storage" > "$work/mounts"
 printf '%s\n' "$work/storage" > "$work/libraries"
 
-cat > "$work/bin/umtprd" << 'EOF'
-#!/bin/sh
-conf=
-while [ $# -gt 0 ]; do
-	if [ "$1" = "-conf" ]; then
-		conf=$2
-		shift 2
-	else
-		shift
-	fi
-done
-ep=$(sed -n 's/^usb_epin_path[[:space:]]*"\(.*\)".*/\1/p' "$conf")
-dir=$(dirname "$ep")
-: > "$dir/ep1"
-: > "$dir/ep2"
-: > "$dir/ep3"
-while :; do
-	sleep 30
-done
-EOF
-cat > "$work/bin/mount" << 'EOF'
-#!/bin/sh
-typ=
-prev=
-dest=
-for a in "$@"; do
-	if [ "$prev" = "-t" ]; then
-		typ=$a
-	fi
-	case "$a" in
-		-*) ;;
-		*) dest=$a ;;
-	esac
-	prev=$a
-done
-case "$typ" in
-	configfs)
-		mkdir -p "$dest/usb_gadget"
-		printf '%s %s %s %s %s %s\n' configfs "$dest" configfs rw 0 0 >> "$ZLYME_USB_MOUNTS"
-		;;
-	functionfs)
-		mkdir -p "$dest"
-		: > "$dest/ep0"
-		printf '%s %s %s %s %s %s\n' ffs "$dest" functionfs rw 0 0 >> "$ZLYME_USB_MOUNTS"
-		;;
-	*) exit 1 ;;
-esac
-EOF
-cat > "$work/bin/umount" << 'EOF'
-#!/bin/sh
-dest=
-for a in "$@"; do
-	dest=$a
-done
-tmp=$(mktemp)
-if [ -f "$ZLYME_USB_MOUNTS" ]; then
-	grep -F -v " ${dest} " "$ZLYME_USB_MOUNTS" > "$tmp" || true
-else
-	: > "$tmp"
-fi
-mv "$tmp" "$ZLYME_USB_MOUNTS"
-if [ "$dest" != "${ZLYME_USB_CONFIGFS:-}" ]; then
-	rm -rf "$dest"
-fi
-EOF
-chmod 755 "$work/bin/umtprd" "$work/bin/mount" "$work/bin/umount"
+# shellcheck source=scripts/tests/storage/usb_fakes.sh
+. "$TESTS/storage/usb_fakes.sh"
 
 ext=$work/extcon
 gadget=$work/configfs/usb_gadget/zlyme-mtp
