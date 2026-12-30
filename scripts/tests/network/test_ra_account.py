@@ -15,6 +15,10 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs
 
+# Every temporary directory of this suite is below one that is removed at the end.
+SCRATCH = tempfile.TemporaryDirectory()
+tempfile.tempdir = SCRATCH.name
+
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 RECORD = struct.Struct("<BIIIB33s32s32s")
 HASHABLE = RECORD.size - 32

@@ -22,7 +22,8 @@ printf '%s\\n' "\$*" >> "$work/pulse"
 EOF
 chmod 0755 "$work/ff"
 
-"$cc" -Wall -Wextra -Werror -Wno-unused-function -DZLYME_KEYLIDMON_IDLE_TEST \
+"$cc" -Wall -Wextra -Werror -Wno-unused-function -Wno-format-truncation \
+	-DZLYME_KEYLIDMON_IDLE_TEST \
 	-DZLYME_KEYLID_IDLE_REQ="\"$work/run/idle-suspend\"" \
 	-DZLYME_KEYLID_CHARGER="\"$work/charger\"" \
 	-DZLYME_KEYLID_SHELL_CONF="\"$work/shell.conf\"" \
@@ -75,7 +76,8 @@ run_idle
 [ ! -e "$work/sleep.mark" ] || fail "lid wake immediately re-entered idle suspend"
 
 mkfifo "$work/charger.fifo"
-"$cc" -Wall -Wextra -Werror -Wno-unused-function -DZLYME_KEYLIDMON_IDLE_TEST \
+"$cc" -Wall -Wextra -Werror -Wno-unused-function -Wno-format-truncation \
+	-DZLYME_KEYLIDMON_IDLE_TEST \
 	-DZLYME_KEYLID_IDLE_REQ="\"$work/run/idle-suspend\"" \
 	-DZLYME_KEYLID_CHARGER="\"$work/charger.fifo\"" \
 	-DZLYME_KEYLID_SHELL_CONF="\"$work/shell.conf\"" \

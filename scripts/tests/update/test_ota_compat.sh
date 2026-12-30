@@ -475,7 +475,7 @@ enter_ns() {
 	cp "$work/inside.sh" "$root/inside.sh"
 	chmod 0755 "$root/inside.sh"
 	# shellcheck disable=SC2016
-	unshare --user --map-root-user --mount bash -c '
+	TMPDIR=/tmp unshare --user --map-root-user --mount bash -c '
 		set -euo pipefail
 		mount --make-rprivate /
 		mount --bind /usr "$1/usr"

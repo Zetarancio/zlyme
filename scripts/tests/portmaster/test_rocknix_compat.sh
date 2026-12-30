@@ -85,7 +85,6 @@ if python3 "$pkg/extract-allowlist.py" "$work/allow" "$work/bad.tar.gz" "$work/b
 fi
 grep -q 'unsafe path' "$work/err"
 rm -rf "$work"
-trap - EXIT
 
 target=${1:-$ROOT/output/target}
 if [ "$built" -ne 1 ]; then

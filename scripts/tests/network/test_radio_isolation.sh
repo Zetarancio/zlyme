@@ -1,8 +1,9 @@
-#!/bin/sh
+#!/bin/bash
 # Harmless isolation probes for the radio-test sandbox.
 # These checks inspect namespaces, mounts, capabilities, devices, sockets,
 # environment, descriptors, and path substitution. They do not block a
 # radio, load a module, or change host networking.
+# Bash, because dash keeps its script open on an ordinary descriptor.
 set -eu
 # shellcheck source=scripts/tests/lib/test.sh
 . "$(dirname "$0")/../lib/test.sh"
@@ -29,6 +30,7 @@ if [ "${ZLYME_RADIO_TEST_ISOLATED:-}" != 1 ] || [ -e /dev/rfkill ]; then
 	# not inherit it.
 	exec 9</etc/passwd
 	rm -rf "$suite_work"
+	TMPDIR=${suite_work%/*}
 fi
 
 # The checks above ran on the host. This starts the suite again in the sandbox.

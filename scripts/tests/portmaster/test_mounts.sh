@@ -16,7 +16,7 @@ finish() {
 			kill "$_rp" 2>/dev/null || true
 		fi
 	fi
-	rm -rf "$work"
+	rm -rf "$suite_work"
 }
 trap finish EXIT
 
@@ -1180,12 +1180,17 @@ else
 fi
 
 BUSYBOX_BIN=$(command -v busybox 2>/dev/null || true)
-if [ -n "$BUSYBOX_BIN" ]; then
+# Some builds run their own mount instead of the one in PATH. The product's does
+# not, and here it would reach the host.
+mkdir -p "$work/applet"
+printf '#!/bin/sh\necho from-path\n' > "$work/applet/id"
+chmod 0755 "$work/applet/id"
+if [ -n "$BUSYBOX_BIN" ] && [ "$(PATH=$work/applet:$PATH "$BUSYBOX_BIN" ash -c id)" = from-path ]; then
 	bb_ver=$("$BUSYBOX_BIN" 2>&1 | head -n 1 || true)
 	check_wrap busybox "busybox ash"
 	echo "portmaster mounts: busybox ash PASS ($BUSYBOX_BIN${bb_ver:+, $bb_ver})"
 else
-	echo "portmaster mounts: busybox ash SKIP (not on PATH)"
+	echo "portmaster mounts: busybox ash SKIP (none that uses PATH)"
 fi
 unset ZLYME_PM_CONTROL
 

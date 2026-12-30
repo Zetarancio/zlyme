@@ -58,6 +58,7 @@ esac
 EOF
 chmod 0755 "$work/bin/wpa_cli"
 
+tab=$(printf '\t')
 run() {
 	PATH="$work/bin:$PATH" IFACE=wlan0 ZLYME_WIFI_SCAN_WAIT=0 \
 		ZLYME_WIFI_SYS="$1" ZLYME_WPA_MODE="$2" ZLYME_WIFI_ACTIVE="${3:-0}" \
@@ -67,7 +68,7 @@ run() {
 out=$(run "$work/sys" ok 0) || fail "completed scan failed"
 printf '%s\n' "$out" | head -n 1 | grep -qx 'bssid / frequency / signal level / flags / ssid' ||
 	fail "completed scan omitted the snapshot header"
-printf '%s\n' "$out" | grep -q $'\tCafe$' || fail "completed scan omitted the access point"
+printf '%s\n' "$out" | grep -q "${tab}Cafe\$" || fail "completed scan omitted the access point"
 
 out=$(PATH="$work/bin:$PATH" IFACE=wlan0 ZLYME_WIFI_SYS="$work/sys" ZLYME_WPA_MODE=ok \
 	ZLYME_WIFI_SCAN_WAIT=0 ZLYME_SCAN_STAMP="$work/stamp" "$WIFI" scan-details) &&
@@ -76,7 +77,7 @@ printf '%s\n' "$out" | grep -qx 'wifi-scan=malformed' || fail "early cache was n
 out=$(PATH="$work/bin:$PATH" IFACE=wlan0 ZLYME_WIFI_SYS="$work/sys" ZLYME_WPA_MODE=ok \
 	ZLYME_WIFI_SCAN_WAIT=1 ZLYME_SCAN_STAMP="$work/stamp" "$WIFI" scan-details) ||
 	fail "the collection window did not produce a snapshot"
-printf '%s\n' "$out" | grep -q $'\tCafe$' || fail "the waited scan omitted the access point"
+printf '%s\n' "$out" | grep -q "${tab}Cafe\$" || fail "the waited scan omitted the access point"
 
 out=$(run "$work/sys" empty 0) || fail "a header with no stations failed"
 [ "$(printf '%s\n' "$out" | wc -l)" -eq 1 ] || fail "an empty snapshot invented a station"

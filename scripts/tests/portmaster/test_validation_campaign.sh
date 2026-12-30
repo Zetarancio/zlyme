@@ -122,7 +122,7 @@ rm -f "$cs_script"
 
 # --- Campaign integration with mocked PORTS + inventory. ---
 # shellcheck disable=SC2064
-trap 'rm -rf "$work"; rm -f "'"${ASH_BIN:-}"'"' EXIT
+trap 'rm -rf "$suite_work"; rm -f "'"${ASH_BIN:-}"'"' EXIT
 export ZLYME_PHASE14_VALIDATE_DIR=$work/state
 export ZLYME_PHASE14_TEST_GPU=libmali
 export ZLYME_PHASE14_TEST_BOOT_ID=bootA

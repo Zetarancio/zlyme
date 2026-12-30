@@ -12,6 +12,10 @@ import time
 import unittest
 from unittest import mock
 
+# Every temporary directory of this suite is below one that is removed at the end.
+SCRATCH = tempfile.TemporaryDirectory()
+tempfile.tempdir = SCRATCH.name
+
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import zlyme_release as rel  # noqa: E402

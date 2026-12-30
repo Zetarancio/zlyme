@@ -10,7 +10,8 @@
 
 A suite is test_*.sh or test_*.py in a directory named after the subsystem that
 owns the contract. It exits 0 when it passed and 77 when this host lacks
-something it needs. That is reported as not run and is not a pass. A line
+something it needs. That is reported as not run and is not a pass. It gets its
+own TMPDIR and has to leave it empty. A line
 "# CI: no. REASON" near the top keeps a suite out of Validation.
 """
 import argparse
@@ -20,6 +21,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -51,6 +53,17 @@ def local_reason(suite):
 
 
 def run(suite):
+    """Runs one suite with its own TMPDIR. What it leaves there is a failure."""
+    with tempfile.TemporaryDirectory(prefix="zlyme-suite.", ignore_cleanup_errors=True) as scratch:
+        code, seconds, output = start(suite, scratch)
+        left = sorted(os.listdir(scratch))
+    if left and code == 0:
+        code = 1
+        output += "run.py: the suite left scratch files: %s\n" % " ".join(left[:5])
+    return suite, code, seconds, output
+
+
+def start(suite, scratch):
     with suite.open(encoding="utf-8") as text:
         shell = "bash" if "bash" in text.readline() else "sh"
     command = [sys.executable if suite.suffix == ".py" else shell, str(suite)]
@@ -58,7 +71,7 @@ def run(suite):
     # Its own process group, so a suite that hangs does not leave children.
     with subprocess.Popen(command, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, start_new_session=True,
-                          env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1")) as child:
+                          env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1", TMPDIR=scratch)) as child:
         try:
             output, _ = child.communicate(timeout=TIMEOUT)
             code = child.returncode
@@ -67,7 +80,7 @@ def run(suite):
             output, _ = child.communicate()
             output += b"\nrun.py: stopped after %d seconds\n" % TIMEOUT
             code = 1
-    return suite, code, time.monotonic() - begin, output.decode("utf-8", "replace")
+    return code, time.monotonic() - begin, output.decode("utf-8", "replace")
 
 
 def main():

@@ -40,7 +40,7 @@ cleanup() {
 		kill "$serve_pid" 2>/dev/null || true
 		wait "$serve_pid" 2>/dev/null || true
 	fi
-	rm -rf "$work"
+	rm -rf "$suite_work"
 }
 trap cleanup EXIT
 if [ -e "$SRC/cmd/zlyme-bcrypt-check" ]; then

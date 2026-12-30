@@ -1,5 +1,6 @@
 #!/bin/sh
 # Host fault injection for zlyme-bluetooth status. No adapter and no store writes.
+# CI: no. It needs a BusyBox 1.38 that was built for the host.
 set -eu
 isolated=1
 # shellcheck source=scripts/tests/lib/test.sh
@@ -13,10 +14,10 @@ cleanup_pids() {
 		kill "$(cat "$f")" 2>/dev/null || true
 	done
 }
-trap 'cleanup_pids; rm -rf "$work"' EXIT
+trap 'cleanup_pids; rm -rf "$suite_work"' EXIT
 mkdir -p "$work/hci0" "$work/bin" "$work/no-hci" "$work/init" "$work/bbpath" "$work/run"
 BB=${ZLYME_TEST_BUSYBOX:-/tmp/zlyme-bb-host/busybox}
-[ -x "$BB" ] || fail "BusyBox ash 1.38 is required at $BB"
+[ -x "$BB" ] || missing "a BusyBox 1.38 for this host at $BB"
 ln -sf "$BB" "$work/bbpath/timeout"
 ln -sf "$BB" "$work/bbpath/flock"
 ln -sf "$BB" "$work/bbpath/setsid"

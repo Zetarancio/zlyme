@@ -11,7 +11,7 @@ set -eu
 if [ -e /dev/mmcblk0 ] || [ -e /dev/mmcblk1 ] || [ -e /dev/mmcblk2 ]; then
 	command -v bwrap >/dev/null 2>&1 || missing "bwrap, to hide the mmcblk nodes of this host"
 	rm -rf "$suite_work"
-	exec bwrap --bind / / --dev /dev --proc /proc --tmpfs /tmp sh "$TESTS/boot/${0##*/}"
+	exec bwrap --unsetenv TMPDIR --bind / / --dev /dev --proc /proc --tmpfs /tmp sh "$TESTS/boot/${0##*/}"
 fi
 ZLYME="$ROOT/package/boot/my355-fw-installer/zlyme"
 APOMMEL="${ZLYME_APOMMEL_TREE:-$ROOT/output/build/my355-fw-installer-e09d37bb0f03c34e564d61bd02164f332d8515a8/tools/preloader-installer}"
@@ -48,7 +48,7 @@ if grep -n '\<reboot\>' "$ZLYME/install-maskrom.sh" "$ZLYME/install-restore.sh" 
 	fail "a Zlyme helper still reboots"
 fi
 
-trap 'rm -rf "$work"; rm -f /tmp/zlyme-back.img /tmp/zlyme-live.img' EXIT
+trap 'rm -rf "$suite_work"; rm -f /tmp/zlyme-back.img /tmp/zlyme-live.img' EXIT
 
 python3 "$APOMMEL/mkfwimg.py" "$work/a.img" >/dev/null
 python3 "$APOMMEL/mkfwimg.py" "$work/b.img" >/dev/null

@@ -11,7 +11,9 @@ set -eu
 
 # shellcheck source=scripts/tests/lib/test.sh
 . "$(dirname "$0")/../lib/test.sh"
-HELPER=$ROOT/package/system/zlyme-usb-transfer/zlyme-usb-transfer
+# A copy, so that its path names the processes of this suite and of no other.
+HELPER=$work/zlyme-usb-transfer
+cp "$ROOT/package/system/zlyme-usb-transfer/zlyme-usb-transfer" "$HELPER"
 
 fail() {
 	printf 'usb link: %s\n' "$*" >&2
@@ -29,7 +31,7 @@ kill_link() {
 		esac
 	done
 }
-trap 'kill_link; rm -rf "$work"' EXIT
+trap 'kill_link; rm -rf "$suite_work"' EXIT
 
 mkdir -p "$work/bin" "$work/udc/fcc00000.usb" "$work/udc/fd000000.usb" \
 	"$work/configfs" "$work/storage/Roms" "$work/ffs"
@@ -141,8 +143,14 @@ set_host() {
 	printf '%s\n' "$1" > "$work/udc/fcc00000.usb/state"
 }
 
+# The watcher writes the latch again on every pass, so one read can be empty.
 latch_is() {
-	[ "$(cat "$work/run/link.latch")" = "$1" ] || fail "$2 latch: $(cat "$work/run/link.latch")"
+	n=0
+	until [ "$(cat "$work/run/link.latch" 2>/dev/null)" = "$1" ]; do
+		[ "$n" -lt 40 ] || fail "$2 latch: $(cat "$work/run/link.latch")"
+		sleep 0.05
+		n=$((n + 1))
+	done
 	if [ "$1" = healthy ]; then
 		fail "$2 latched healthy"
 	fi
@@ -230,7 +238,7 @@ status_is() {
 	printf '%s\n' "$got" | grep -qx "state=$1" || fail "$2 status: $got"
 }
 
-no_usb_left() {
+usb_processes() {
 	left=0
 	for d in /proc/[0-9]*; do
 		[ -r "$d/cmdline" ] || continue
@@ -239,7 +247,17 @@ no_usb_left() {
 			*"$HELPER"*" link "*|*"$work/bin/umtprd"*) left=$((left + 1)) ;;
 		esac
 	done
-	[ "$left" = 0 ] || fail "$1 left $left usb processes"
+	[ "$left" != 0 ]
+}
+# A command substitution of the watcher has the watcher's name, and can outlive
+# it for a moment.
+no_usb_left() {
+	n=0
+	while usb_processes; do
+		[ "$n" -lt 40 ] || fail "$1 left $left usb processes"
+		sleep 0.05
+		n=$((n + 1))
+	done
 	[ ! -d "$gadget" ] || fail "$1 left the gadget"
 }
 
@@ -610,8 +628,9 @@ ZLYME_USB_SPAWN_SLEEP=0 \
 ZLYME_USB_REAP_SLEEP=0.05 \
 ZLYME_USB_REAP_WAIT=0.05 \
 setsid "$work/bin/hold" >/dev/null 2>&1 &
+holder=$!
 i=0
-while [ "$i" -lt 50 ]; do
+while [ "$i" -lt 200 ]; do
 	[ -s "$work/run/link.pid" ] && [ -s "$work/hold.pid" ] && break
 	i=$((i + 1))
 	sleep 0.05
@@ -629,8 +648,11 @@ pgrp_of() {
 	printf '%s\n' "$3"
 }
 [ "$(pgrp_of "$linkpid")" = "$(pgrp_of "$hold")" ] || fail "waiting watcher left the starter group"
-[ "$(cat "$work/run/link.latch")" = waiting ] || fail "group start bound while DCP"
+latch_is waiting "group start while DCP"
 kill -s TERM -- "-$(pgrp_of "$hold")" 2>/dev/null || true
+# The cleanup process waits until the group leader is gone, and a leader that
+# nobody collected is still in /proc.
+wait "$holder" 2>/dev/null || true
 i=0
 while [ "$i" -lt 200 ]; do
 	[ -d "/proc/$linkpid" ] || break
@@ -674,9 +696,10 @@ ZLYME_USB_SPAWN_SLEEP=0 \
 ZLYME_USB_REAP_SLEEP=0.05 \
 ZLYME_USB_REAP_WAIT=0.05 \
 setsid "$work/bin/hold" >/dev/null 2>&1 &
+holder=$!
 i=0
-while [ "$i" -lt 50 ]; do
-	[ -s "$work/run/link.latch" ] && [ -s "$work/hold.pid" ] && break
+while [ "$i" -lt 200 ]; do
+	[ "$(cat "$work/run/link.latch" 2>/dev/null)" = configured ] && [ -s "$work/run/link.pid" ] && break
 	i=$((i + 1))
 	sleep 0.05
 done
@@ -686,6 +709,9 @@ done
 hold=$(cat "$work/hold.pid")
 linkpid=$(cat "$work/run/link.pid")
 kill -s TERM -- "-$(pgrp_of "$hold")" 2>/dev/null || true
+# The cleanup process waits until the group leader is gone, and a leader that
+# nobody collected is still in /proc.
+wait "$holder" 2>/dev/null || true
 i=0
 while [ "$i" -lt 200 ]; do
 	[ -d "$gadget" ] || break

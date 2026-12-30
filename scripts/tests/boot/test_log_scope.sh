@@ -26,7 +26,7 @@ cleanup() {
 	if [ -n "${_ap:-}" ]; then
 		wait "$_ap" 2>/dev/null || true
 	fi
-	rm -rf "$work"
+	rm -rf "$suite_work"
 }
 trap cleanup EXIT
 
@@ -416,6 +416,8 @@ race_once() {
 	fi
 }
 
+git -C "$ROOT" cat-file -e '86b204a429bc5066b863cd179658f9f4b7317901^{commit}' 2>/dev/null ||
+	missing "the history of this repository"
 git -C "$ROOT" show 86b204a429bc5066b863cd179658f9f4b7317901:board/my355/fsoverlay/usr/sbin/zlyme-ctl \
 	> "$work/baseline-ctl"
 chmod 0755 "$work/baseline-ctl"

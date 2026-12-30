@@ -14,7 +14,7 @@ cleanup() {
 		kill "$session_pid" 2>/dev/null || true
 		wait "$session_pid" 2>/dev/null || true
 	fi
-	rm -rf "$work"
+	rm -rf "$suite_work"
 }
 trap cleanup EXIT
 mkdir -p "$work/bin"

@@ -210,7 +210,6 @@ fresh
 dir=$ROOT/package/system/zlyme-input
 cc=${CC:-gcc}
 out=$(mktemp)
-trap 'rm -f "$out"' EXIT
 "$cc" -Wall -Wextra -o "$out" "$dir/order_test.c" "$dir/order.c"
 "$out"
 )
@@ -221,7 +220,6 @@ fresh
 dir=$ROOT/package/system/zlyme-input
 cc=${CC:-gcc}
 out=$(mktemp)
-trap 'rm -f "$out"' EXIT
 "$cc" -Wall -Wextra -Werror -o "$out" "$dir/lifecycle_test.c" "$dir/lifecycle.c"
 "$out"
 )
@@ -232,7 +230,6 @@ fresh
 dir=$ROOT/package/system/zlyme-session
 cc=${CC:-gcc}
 out=$(mktemp)
-trap 'rm -f "$out"' EXIT
 "$cc" -Wall -Wextra -Werror -o "$out" "$dir/hotkey_logic_test.c"
 "$out"
 )

@@ -24,19 +24,25 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          # Two suites run an older version of a script from the history.
+          fetch-depth: 0
           persist-credentials: false
       - name: Prepare the runner
         run: |
           set -eu
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends lua5.4 squashfs-tools \
-            bubblewrap bsdextrautils libdrm-dev libcurl4-openssl-dev libssl-dev python3-pil
+            bubblewrap bsdextrautils libdrm-dev libcurl4-openssl-dev libssl-dev \
+            libsdl2-dev psmisc python3-pil
           # The radio suites run in a namespace without the host's devices and
           # network. Ubuntu refuses that to an ordinary user by default.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       # Every suite of scripts/tests runs, except one that says "CI: no." and
       # why. "run.py --list" prints those. A green job does not mean they ran.
       - name: Run the host suites
+        env:
+          # The udevadm of the runner does not read a synthetic event.
+          ZLYME_UDEV_NAMESPACE: '0'
         run: python3 scripts/tests/run.py --ci
 
   artbook-changes:

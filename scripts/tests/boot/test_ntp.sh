@@ -21,7 +21,7 @@ stop_left() {
 	done
 }
 
-trap 'stop_left; rm -rf "$work"' EXIT
+trap 'stop_left; rm -rf "$suite_work"' EXIT
 mkdir -p "$work/bin" "$work/run"
 printf 'KEEP\n' > "$work/localtime"
 

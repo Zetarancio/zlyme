@@ -30,6 +30,8 @@ fi
 work=$(mktemp -d)
 suite_work=$work
 trap 'rm -rf "$suite_work"' EXIT
+# A program under test, or one that is killed, leaves its own files here too.
+export TMPDIR="$work"
 
 # Waits until a file exists. A fixture that has to be ready says so with a file,
 # and the suite does not guess a delay.

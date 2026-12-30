@@ -111,6 +111,7 @@ do
 done
 
 [ -x "$fixture/usr-bin/sh" ] || fail "sandbox is missing sh"
+[ -x "$fixture/usr-bin/bash" ] || fail "sandbox is missing bash"
 [ -x "$fixture/usr-bin/cat" ] || fail "sandbox is missing cat"
 [ -x "$fixture/usr-bin/ls" ] || fail "sandbox is missing ls"
 [ -x "$fixture/usr-bin/awk" ] || fail "sandbox is missing awk"
@@ -191,8 +192,9 @@ while :; do
 done
 
 preflight="$fixture/tmp/preflight"
+# Bash, because dash cannot close a descriptor above 9.
 cat > "$preflight" << 'EOF'
-#!/bin/sh
+#!/usr/bin/bash
 set -eu
 fail() {
 	printf 'zlyme-radio-test-env: %s\n' "$1" >&2

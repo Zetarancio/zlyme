@@ -5,7 +5,9 @@ set -eu
 
 # shellcheck source=scripts/tests/lib/test.sh
 . "$(dirname "$0")/../lib/test.sh"
-HELPER=$ROOT/package/system/zlyme-usb-transfer/zlyme-usb-transfer
+# A copy, so that its path names the processes of this suite and of no other.
+HELPER=$work/zlyme-usb-transfer
+cp "$ROOT/package/system/zlyme-usb-transfer/zlyme-usb-transfer" "$HELPER"
 PAK="$ROOT/package/system/zlyme-session/paks/Tools/USB Transfer.pak/launch.sh"
 
 fail() {
@@ -28,7 +30,7 @@ kill_responders() {
 		esac
 	done
 }
-trap 'kill_responders; rm -rf "$work"' EXIT
+trap 'kill_responders; rm -rf "$suite_work"' EXIT
 
 mkdir -p "$work/bin"
 cat > "$work/bin/umtprd" << 'EOF'
@@ -1251,6 +1253,8 @@ migrate_old_usb() {
 	printf '%s\n' files > "$card/Tools/my355/Files.pak/launch.sh"
 	old="$card/Tools/my355/USB File Transfer.pak"
 	mkdir -p "$old"
+	git -C "$ROOT" cat-file -e '1ce2f56af1ec91a1087a01b23f741464fc6c34f6^{commit}' 2>/dev/null ||
+		missing "the history of this repository"
 	git -C "$ROOT" show "1ce2f56af1ec91a1087a01b23f741464fc6c34f6:package/system/nextui/paks/Tools/USB File Transfer.pak/launch.sh" > "$old/launch.sh"
 	git -C "$ROOT" show "1ce2f56af1ec91a1087a01b23f741464fc6c34f6:package/system/nextui/paks/Tools/USB File Transfer.pak/LICENSE" > "$old/LICENSE"
 	ZLYME_STORAGE_ROOT=$card sh "$hook"

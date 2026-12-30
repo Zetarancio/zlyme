@@ -23,7 +23,6 @@ sysroot="$ROOT/output/host/aarch64-buildroot-linux-gnu/sysroot"
 pkgcfg="$ROOT/output/host/bin/pkg-config"
 if [ -x "$target_cc" ] && [ -x "$pkgcfg" ] && [ -r "$sysroot/usr/include/SDL2/SDL_ttf.h" ]; then
 	work=$(mktemp -d)
-	trap 'rm -rf "$work"' EXIT
 	python3 "$ROOT/package/system/zcrapegoat/gen-credentials-header.py" \
 		"$work/zlyme_credentials.h" "$ROOT/package/system/zcrapegoat/credentials.local"
 	# shellcheck disable=SC2046

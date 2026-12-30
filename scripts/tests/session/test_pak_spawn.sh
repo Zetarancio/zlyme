@@ -16,7 +16,7 @@ restore() {
 			kill -KILL "$pid" 2>/dev/null || true
 		done < "$owned"
 	fi
-	rm -rf "$work"
+	rm -rf "$suite_work"
 }
 trap restore EXIT
 # A zombie has ended. It is gone from /proc when its new parent collects it,

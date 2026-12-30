@@ -11,7 +11,7 @@ cleanup() {
 	for pid in $servers; do
 		kill "$pid" 2>/dev/null || true
 	done
-	rm -rf "$work"
+	rm -rf "$suite_work"
 }
 trap cleanup EXIT
 patch=$ROOT/package/system/music-player/0005-verify-tls-certificates.patch

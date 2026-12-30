@@ -46,7 +46,6 @@ grep -q 'export LD_LIBRARY_PATH="${clibs}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"'
 	"$control" || fail "compat path no longer stays behind a port path"
 
 compat_root=$(mktemp -d)
-trap 'rm -rf "$compat_root"' EXIT
 mkdir -p "$compat_root/target/usr/lib/compat" "$compat_root/target/usr/lib" \
 	"$compat_root/staged/usr/lib/compat"
 printf '%s\n' 'sentinel' > "$compat_root/target/usr/lib/compat/libtheoradec.so.1.1.4"
@@ -62,7 +61,6 @@ test ! -e "$compat_root/target/usr/lib/compat/libxml2.so"
 test "$(cat "$compat_root/target/usr/lib/libxml2.so.16")" = system-16
 test ! -e "$compat_root/target/usr/lib/libxml2.so.2"
 rm -rf "$compat_root"
-trap - EXIT
 
 target=${1:-$ROOT/output/target}
 re=$ROOT/output/host/bin/aarch64-buildroot-linux-gnu-readelf

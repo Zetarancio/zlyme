@@ -23,9 +23,9 @@ done
 got=$(sha256sum "$TAR" | awk '{print $1}')
 [ "$got" = "$HASH" ] || fail "Music Player tarball hash mismatch"
 
-command -v bwrap >/dev/null 2>&1 || missing "bwrap is required"
-pkg-config --exists sdl2 || missing "host SDL2 is required"
-pkg-config --exists libzip || missing "host libzip is required"
+command -v bwrap >/dev/null 2>&1 || missing "bubblewrap"
+pkg-config --exists sdl2 || missing "the host SDL2"
+pkg-config --exists libzip || missing "the host libzip"
 SDL2_IMAGE_INC=${ZLYME_SDL2_IMAGE_INC:-$ROOT/.cache/zlyme-sdl2-image-host/include}
 SDL2_TTF_INC=${ZLYME_SDL2_TTF_INC:-$ROOT/.cache/zlyme-sdl2-ttf-host/include}
 [ -f "$SDL2_IMAGE_INC/SDL2/SDL_image.h" ] || [ -f /usr/include/SDL2/SDL_image.h ] \
@@ -33,7 +33,7 @@ SDL2_TTF_INC=${ZLYME_SDL2_TTF_INC:-$ROOT/.cache/zlyme-sdl2-ttf-host/include}
 [ -f "$SDL2_TTF_INC/SDL2/SDL_ttf.h" ] || [ -f /usr/include/SDL2/SDL_ttf.h ] \
 	|| missing "host SDL2_ttf headers are missing"
 
-trap 'chmod -R u+w "$work" 2>/dev/null || true; rm -rf "$work" || true' EXIT
+trap 'chmod -R u+w "$work" 2>/dev/null || true; rm -rf "$suite_work" || true' EXIT
 mkdir -p "$work/src" "$work/storage/.config" "$work/bin" "$work/log"
 tar -xzf "$TAR" -C "$work/src"
 src=$(find "$work/src" -mindepth 1 -maxdepth 1 -type d | head -n 1)

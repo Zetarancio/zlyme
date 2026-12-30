@@ -14,9 +14,6 @@ if [ -n "${ZLYME_ARCHIVE_FIXTURE_ROOT:-}" ]; then
 else
 	work=$(mktemp -d)
 fi
-if [ -z "${ZLYME_ARCHIVE_FIXTURE_ROOT:-}" ]; then
-	trap 'rm -rf "$work"' EXIT
-fi
 
 mkdir -p "$work/cfg/zlyme-ui" "$work/cfg/zlyme" "$work/run" "$work/cfg/zlyme/backup"
 printf 'zlyme-shell 1\nclock=1\nend\n' > "$work/cfg/zlyme-ui/shell.conf"

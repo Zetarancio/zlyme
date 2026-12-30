@@ -7,7 +7,7 @@ set -eu
 . "$(dirname "$0")/../lib/test.sh"
 # shellcheck source=scripts/tests/lib/ui-build.sh
 . "$TESTS/lib/ui-build.sh"
-trap 'chmod -R u+rwx "$work" 2>/dev/null || true; rm -rf "$work"' EXIT
+trap 'chmod -R u+rwx "$work" 2>/dev/null || true; rm -rf "$suite_work"' EXIT
 ui_binary "$work/zlyme-ui"
 
 mkdir -p "$work/card/Roms" "$work/themes" "$work/artbook" "$work/paks" "$work/cores" "$work/user-cores" \

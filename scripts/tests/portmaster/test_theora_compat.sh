@@ -16,7 +16,6 @@ fi
 grep -q 'install-compat-libs.sh' "$mk" || fail "mk does not use the compat installer"
 
 compat_root=$(mktemp -d)
-trap 'rm -rf "$compat_root"' EXIT
 mkdir -p "$compat_root/target/usr/lib/compat" "$compat_root/target/usr/lib" \
 	"$compat_root/staged/usr/lib/compat"
 printf '%s\n' 'sentinel' > "$compat_root/target/usr/lib/compat/libother.so"
@@ -38,7 +37,6 @@ test "$(cat "$compat_root/target/usr/lib/compat/libother.so")" = sentinel
 test "$(cat "$compat_root/target/usr/lib/compat/libtheoradec.so.1.1.4")" = reinstall-decoder
 test "$(readlink "$compat_root/target/usr/lib/compat/libtheoradec.so.1")" = libtheoradec.so.1.1.4
 rm -rf "$compat_root"
-trap - EXIT
 
 grep -q 'clibs="/usr/lib/compat"' "$CONTROL" || fail "control.txt has no compat path"
 if grep -q 'libtheoradec.so.1 -> libtheoradec.so.2' "$CONTROL"; then

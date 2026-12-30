@@ -5,7 +5,7 @@ set -eu
 # shellcheck source=scripts/tests/lib/test.sh
 . "$(dirname "$0")/../lib/test.sh"
 CTL="$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-ctl"
-trap 'chmod -R u+rwx "$work" 2>/dev/null || true; rm -rf "$work"' EXIT
+trap 'chmod -R u+rwx "$work" 2>/dev/null || true; rm -rf "$suite_work"' EXIT
 
 storage=$work/storage
 cfg=$storage/.config

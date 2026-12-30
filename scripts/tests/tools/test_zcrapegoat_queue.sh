@@ -4,7 +4,7 @@ set -eu
 # shellcheck source=scripts/tests/lib/test.sh
 . "$(dirname "$0")/../lib/test.sh"
 
-trap 'rm -rf "$work"; [ -n "${server_pid:-}" ] && kill "$server_pid" 2>/dev/null || true' EXIT
+trap 'rm -rf "$suite_work"; [ -n "${server_pid:-}" ] && kill "$server_pid" 2>/dev/null || true' EXIT
 python3 "$ROOT/package/system/zcrapegoat/gen-credentials-header.py" \
 	"$work/zlyme_credentials.h" /dev/null
 
@@ -32,6 +32,8 @@ zg_cc() {
 		-I"$work" -I"$zg/src" -I"$zg/third_party/cJSON" -I"$zg/third_party/md5" \
 		-I"$zg/third_party/miniz" -I"$zg/third_party/stb" $(pkg-config --cflags sdl2 libcurl) "$@"
 }
+command -v killall >/dev/null 2>&1 || missing "killall"
+pkg-config --exists sdl2 libcurl libcrypto || missing "the SDL2, libcurl and libcrypto headers"
 mkdir -p "$work/bin"
 bin="$work/bin/zcrapegoat"
 zg_cc -o "$bin" "$ROOT/scripts/tests/tools/zcrapegoat_queue.c" "$zg/src/daemon.c" "$zg/src/device.c" \
@@ -130,6 +132,15 @@ done
 [ -s "$work/port" ] || fail "synthetic provider did not start"
 export SCRAPEGOAT_API_BASE="http://127.0.0.1:$(cat "$work/port")"
 
+# The queue is empty before the daemon has left, and a start is refused until then.
+wait_idle() {
+	n=0
+	until "$bin" status | grep -q '^owner=idle$'; do
+		[ "$n" -lt 100 ] || return 1
+		n=$((n + 1))
+		sleep 0.1
+	done
+}
 "$bin" start || fail "start failed"
 i=0
 while [ "$i" -lt 40 ]; do
@@ -140,6 +151,7 @@ while [ "$i" -lt 40 ]; do
 done
 grep -q '^done=1$' "$work/run.out" || fail "synthetic provider did not complete"
 [ -s "$dest" ] || fail "published artwork missing"
+wait_idle || fail "the daemon did not leave after its queue"
 
 # Stop lifecycle on a delayed provider.
 rm -f "$dest" "$qdir/queue.json"
@@ -147,14 +159,7 @@ rm -f "$dest" "$qdir/queue.json"
 "$bin" prepare "$console" artwork >/dev/null || fail "stop prepare failed"
 "$bin" start || fail "stop start failed"
 "$bin" stop || fail "stop was not acknowledged"
-i=0
-while [ "$i" -lt 40 ]; do
-	owner=$("$bin" status | sed -n 's/^owner=//p')
-	[ "$owner" = idle ] && break
-	i=$((i + 1))
-	sleep 0.1
-done
-[ "$owner" = idle ] || fail "stop did not complete"
+wait_idle || fail "stop did not complete"
 rm -f "$work/delay"
 
 # One rename publishes a queue. A write that fails before it leaves the

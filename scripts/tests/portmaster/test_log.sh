@@ -15,7 +15,7 @@ restore() {
 	else
 		rm -f "$tmp_log"
 	fi
-	rm -rf "$work"
+	rm -rf "$suite_work"
 }
 trap restore EXIT
 
