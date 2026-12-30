@@ -17,3 +17,9 @@ c++ -std=c++17 -Wall -Wextra -Werror -I"$src" $(pkg-config --cflags sdl3) \
 	"$src/tool_parse.cpp" "$src/os_status.cpp" \
 	$(pkg-config --libs sdl3) -pthread
 "$work/pico-sdl"
+# Child-process bounds: deadline, cancel, completion and output collection.
+# shellcheck disable=SC2046
+c++ -std=c++17 -Wall -Wextra -Werror -I"$src" $(pkg-config --cflags sdl3) \
+	-o "$work/process-bounds" "$src/process_test.cpp" "$src/tool_parse.cpp" "$src/os_status.cpp" \
+	$(pkg-config --libs sdl3) -pthread
+"$work/process-bounds"

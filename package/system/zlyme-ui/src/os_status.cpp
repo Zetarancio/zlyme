@@ -124,13 +124,6 @@ static CommandResult run_command(const char* const* args, int timeout_ms, int ma
             break;
         SDL_Delay(10);
     }
-    if (exited) {
-        int reads = 0;
-        // A cancel after the helper has already written its result must
-        // still collect that stdout. Queue publication is one such result.
-        while (reads < 1000 && take_output())
-            reads += 1;
-    }
     if (!exited) {
         const bool term_first = graceful_cancel && cancel != nullptr && cancel->load();
         if (term_first) {
@@ -170,6 +163,14 @@ static CommandResult run_command(const char* const* args, int timeout_ms, int ma
                 SDL_Delay(10);
             }
         }
+    }
+    if (exited && !result.killed) {
+        int reads = 0;
+        // A helper that has already written its result, before a cancel or in
+        // answer to it, must still have that stdout collected. Queue
+        // publication is one such result.
+        while (reads < 1000 && take_output())
+            reads += 1;
     }
     result.finished = true;
     result.status = code;

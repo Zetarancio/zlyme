@@ -92,6 +92,21 @@ int main() {
                              .count();
     expect(stopped.killed && stop_ms < 2000, "shutdown waited on a hung command");
 
+    // A helper that answers SIGTERM with its result and exits keeps that result.
+    std::atomic<bool> ask{false};
+    std::thread asker([&ask] {
+        SDL_Delay(200);
+        ask.store(true);
+    });
+    const char* answer_args[] = {
+        "/bin/sh", "-c",
+        "trap 'i=0; while [ $i -lt 40 ]; do echo line$i; i=$((i+1)); done; echo last=1; exit 0' TERM;"
+        "while :; do sleep 0.02; done", nullptr};
+    const zlyme::CommandResult answered = zlyme::run_bounded(answer_args, 10000, 4096, &ask, nullptr, true);
+    asker.join();
+    expect(!answered.killed && answered.status == 0 &&
+               answered.output.find("last=1") != std::string::npos, "output written after a cancel was lost");
+
     SDL_Quit();
     if (fails)
         return 1;
