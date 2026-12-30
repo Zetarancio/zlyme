@@ -32,7 +32,7 @@ tool zlyme-wifi << EOF
 printf 'wifi %s\n' "\$*" >> "$work/calls"
 case "\$1" in
 	link) printf 'wifi=connected\n' ;;
-	status) printf 'ssid=Home\n' ;;
+	status) if [ -f "$work/roamed" ]; then printf 'id=7\nssid=Cafe\n'; else printf 'id=0\nssid=Home\n'; fi ;;
 	country) if [ -n "\${2:-}" ]; then printf '%s\n' "\$2" > "$work/country"; else cat "$work/country"; fi ;;
 	log-level) printf 'warning\n' ;;
 	profiles)
@@ -54,7 +54,9 @@ printf 'bluetooth %s\n' "\$*" >> "$work/calls"
 case "\$1" in
 	status) printf 'bluetooth=connected\n' ;;
 	paired) printf 'address\tconnected\tname\nAA:BB:CC:DD:EE:01\ttrue\tHeadphones\nAA:BB:CC:DD:EE:02\tfalse\tSpeaker\n' ;;
-	scan) printf 'address\tpaired\ttrusted\tconnected\tname\nAA:BB:CC:DD:EE:03\tfalse\tfalse\tfalse\tNew pad\n' ;;
+	scan) printf 'address\tpaired\ttrusted\tconnected\tname\nAA:BB:CC:DD:EE:03\tfalse\tfalse\tfalse\tNew pad\n'
+		[ ! -f "$work/twin" ] || printf 'AA:BB:CC:DD:EE:04\tfalse\tfalse\tfalse\tHeadphones\n' ;;
+	pair) exit 1 ;;
 esac
 EOF
 tool zlyme-audio << 'EOF'
@@ -507,13 +509,76 @@ wait at=Forget
 key confirm
 wait settings=Cafe settings-message=Confirm again
 key confirm
-wait settings=Wi-Fi settings-result=verified at=Cafe
+wait settings=Wi-Fi settings-result=verified at=Scan networks
 dump $out/wifi-forgot.tsv
 quit
 EOF
 run forget
 is 'forget call' "$(grep -c '^wifi forget-id 3 Cafe$' "$work/calls")" 1
 is 'after forget' "$(order wifi-forgot)" 'Wi-Fi|Country|Wi-Fi diagnostics|Scan networks|Home|Cafe|A very long saved network 32 ch.'
+
+# A failed action refreshes the list without its scan rows. Confirm must not
+# reach the device or network that took the old position, or a namesake.
+: > "$work/twin"
+: > "$work/calls"
+cat > "$work/moved.txt" << EOF
+$enter
+key confirm
+wait settings=Network
+goto Bluetooth
+key confirm
+wait settings=Bluetooth
+goto Scan devices
+key confirm
+wait settings=Bluetooth settings-result=verified
+goto Headphones
+key confirm
+wait settings=Headphones at=Pair
+key confirm
+wait settings=Bluetooth settings-result=failed at=Scan devices
+key back
+wait settings=Network at=Bluetooth
+key up
+wait at=Wi-Fi
+key confirm
+wait settings=Wi-Fi
+goto Scan networks
+key confirm
+wait settings=Wi-Fi settings-result=verified
+goto Neighbour
+key confirm
+wait settings=Neighbour at=Enter Wi-Fi passcode
+key confirm
+wait picker=keyboard
+key confirm
+key aux
+wait picker=none settings=Wi-Fi settings-result=failed at=Scan networks
+quit
+EOF
+run moved
+rm -f "$work/twin"
+is 'failed pair' "$(grep '^bluetooth \(pair \|connect\|disconnect\|forget\)' "$work/calls")" 'bluetooth pair AA:BB:CC:DD:EE:04'
+! grep -Eq '^wifi (reconnect|connect|disconnect|forget)' "$work/calls" || fail "a refused passcode reached a network"
+
+# Disconnect names one network. Another one may be connected by then.
+: > "$work/calls"
+: > "$work/roamed"
+cat > "$work/roam.txt" << EOF
+$enter
+key confirm
+wait settings=Network
+key confirm
+wait settings=Wi-Fi
+goto Home
+key confirm
+wait settings=Home at=Disconnect
+key confirm
+wait settings=Wi-Fi settings-result=failed settings-message=no longer at=Home
+quit
+EOF
+run roam
+rm -f "$work/roamed"
+! grep -q '^wifi disconnect' "$work/calls" || fail "Disconnect dropped another network"
 
 # Custom colors sit beside the palette. A discarded Custom palette leaves no
 # focus on a row that no longer exists.

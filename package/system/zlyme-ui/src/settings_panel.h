@@ -46,15 +46,23 @@ private:
     bool reading_notes() const;
     SettingsSection section_ = SettingsSection::Network;
     SettingsResult view_;
-    std::vector<std::pair<SettingsSection, int>> parents_;
+    struct Parent {
+        SettingsSection section;
+        int row;
+        std::string key;
+    };
+    void find_anchor();
+    std::vector<Parent> parents_;
     // One contextual page over view_. It uses the rows read with its parent, so
     // Back shows the same scan result and does not read the OS again.
     bool child_ = false;
     std::string child_title_;
     SettingsResult parent_view_;
     int parent_row_ = 0, parent_window_ = 0;
-    // The row that owned a started child action, found again by name.
-    std::string anchor_;
+    // The exact row that owned a started action or an opened page. The next
+    // read finds it again, so a list that changed cannot move Confirm to
+    // another network or device. A joined SSID may return as a saved profile.
+    std::string anchor_, anchor_ssid_;
     unsigned visit_ = 0;
     int category_ = -1, row_ = 0, window_ = 0;
     std::vector<int> drafts_;

@@ -34,6 +34,17 @@ void restore_drafts(SettingsResult* view, std::vector<int>* drafts) {
 
 constexpr int kVisibleRows = 6;
 constexpr int kVisibleNotes = 12;
+
+// Two networks or devices may share a name. Their contextual actions carry the
+// saved ID and SSID, or the address.
+constexpr char kItemKey[] = "item\t";
+
+std::string row_key(const SettingsRow& row) {
+    if (row.options.empty() || row.options.front().action.kind == SettingsActionKind::None)
+        return "row\t" + row.title;
+    const auto& owner = row.options.front().action;
+    return kItemKey + owner.value + '\t' + owner.expected;
+}
 } // namespace
 
 SettingsPanel::~SettingsPanel() { stop(); }
@@ -64,6 +75,7 @@ void SettingsPanel::leave() {
     child_ = false;
     parent_view_ = {};
     anchor_.clear();
+    anchor_ssid_.clear();
     ready_ = false;
 }
 
@@ -76,9 +88,13 @@ void SettingsPanel::stop() {
 }
 
 void SettingsPanel::start(SettingsAction action, const std::function<void()>& wake) {
-    if (child_) {
-        anchor_ = child_title_;
+    if (child_)
         close_child();
+    if (action.kind != SettingsActionKind::None) {
+        const auto at = static_cast<std::size_t>(row_);
+        anchor_ = at < view_.rows.size() ? row_key(view_.rows[at]) : std::string();
+        anchor_ssid_ = action.kind == SettingsActionKind::WifiConnect ||
+                       action.kind == SettingsActionKind::WifiConnectSecret ? action.value : std::string();
     }
     auto job = std::make_shared<Job>();
     job->visit = visit_;
@@ -112,16 +128,7 @@ bool SettingsPanel::pump(const std::function<void()>& wake) {
             if (confirm_ask_.kind != SettingsActionKind::None &&
                 view_.message.find("Confirm again") == std::string::npos)
                 confirm_ask_ = {};
-            if (!anchor_.empty()) {
-                const auto named = [this](const SettingsRow& row) { return row.title == anchor_; };
-                const auto at = static_cast<std::size_t>(row_);
-                if (at >= view_.rows.size() || !named(view_.rows[at])) {
-                    const auto found = std::find_if(view_.rows.begin(), view_.rows.end(), named);
-                    if (found != view_.rows.end())
-                        row_ = static_cast<int>(found - view_.rows.begin());
-                }
-                anchor_.clear();
-            }
+            find_anchor();
             reveal();
         }
         job_.reset();
@@ -129,6 +136,33 @@ bool SettingsPanel::pump(const std::function<void()>& wake) {
     if (category_ >= 0 && !ready_ && !job_)
         start({SettingsActionKind::None, section_, {}}, wake);
     return changed;
+}
+
+void SettingsPanel::find_anchor() {
+    if (anchor_.empty())
+        return;
+    const auto select = [this](const auto& matches) {
+        const auto found = std::find_if(view_.rows.begin(), view_.rows.end(), matches);
+        if (found == view_.rows.end())
+            return false;
+        row_ = static_cast<int>(found - view_.rows.begin());
+        return true;
+    };
+    const bool item = anchor_.compare(0, sizeof kItemKey - 1, kItemKey) == 0;
+    const bool found =
+        select([this](const SettingsRow& row) { return row_key(row) == anchor_; }) ||
+        (!anchor_ssid_.empty() && select([this](const SettingsRow& row) {
+            return !row.options.empty() && row.options.front().action.expected == anchor_ssid_;
+        }));
+    // The item is gone. Its old position may hold another one, so the scan
+    // command takes the selection.
+    if (!found && item && !select([](const SettingsRow& row) {
+            return row.action.kind == SettingsActionKind::WifiScan ||
+                   row.action.kind == SettingsActionKind::BluetoothScan;
+        }))
+        row_ = 0;
+    anchor_.clear();
+    anchor_ssid_.clear();
 }
 
 void SettingsPanel::reveal() {
@@ -232,8 +266,10 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
         if (job_ && !job_->writing)
             cancel_.store(true);
         restore_drafts(&view_, &drafts_);
-        section_ = parents_.back().first;
-        row_ = parents_.back().second;
+        section_ = parents_.back().section;
+        row_ = parents_.back().row;
+        anchor_ = parents_.back().key;
+        anchor_ssid_.clear();
         parents_.pop_back();
         ++visit_;
         ready_ = false;
@@ -319,7 +355,9 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
     }
     if (selected.kind == SettingsActionKind::Open) {
         restore_drafts(&view_, &drafts_);
-        parents_.emplace_back(section_, row_);
+        parents_.push_back({section_, row_, row_key(view_.rows[static_cast<std::size_t>(row_)])});
+        anchor_.clear();
+        anchor_ssid_.clear();
         section_ = selected.section;
         row_ = window_ = 0;
         ++visit_;
