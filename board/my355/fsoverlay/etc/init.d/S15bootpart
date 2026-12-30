@@ -52,6 +52,21 @@ mount_source() {
 	printf '%s\n' "$found"
 }
 
+# 0 for the exact record of a finished conversion. Every normal boot has it,
+# and starting Python here would delay the first frame. zlyme-migrate-45
+# decides about any other content.
+migration_done() {
+	_md_file=$ZLYME_CFG/zlyme-ui/migration
+	[ -f "$_md_file" ] && [ ! -L "$_md_file" ] && [ ! -L "${_md_file%/*}" ] || return 1
+	_md_seen=
+	while IFS= read -r _md_line || [ -n "$_md_line" ]; do
+		case "$_md_line" in
+			schema_version=*|status=*) _md_seen="$_md_seen$_md_line;" ;;
+		esac
+	done < "$_md_file"
+	[ "$_md_seen" = "schema_version=1;status=committed;" ]
+}
+
 start() {
 	printf "Mounting %s: " "$ZLYME_STORAGE"
 
@@ -95,7 +110,7 @@ start() {
 	_migrate=${ZLYME_MIGRATE_BIN:-/usr/sbin/zlyme-migrate-45}
 	# The migrator validates its own completion record. A nonempty file
 	# alone is not evidence that conversion completed.
-	if [ -x "$_migrate" ]; then
+	if [ -x "$_migrate" ] && ! migration_done; then
 		"$_migrate" >> /tmp/zlyme-migrate.log 2>&1 || echo "configuration upgrade is not complete"
 	fi
 

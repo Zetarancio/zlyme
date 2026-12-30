@@ -20,7 +20,10 @@ card() {
 	c=$work/$1
 	mkdir -p "$c/cfg/nextui/shared/.minui" "$c/cfg/nextui/my355" "$c/run"
 }
-migrate() { ZLYME_CONFIG_ROOT="$c/cfg" ZLYME_RUN_DIR="$c/run" "$TOOL" "$@"; }
+migrate() {
+	ZLYME_CONFIG_ROOT="$c/cfg" ZLYME_RUN_DIR="$c/run" python3 "$ROOT/scripts/tests/migrate_45_driver.py" "$TOOL" "$@"
+}
+grep -q environ "$TOOL" && fail "the tool takes a path from its environment"
 status() { migrate --status; }
 has() { grep -qxF -- "$2" "$c/cfg/$1" || fail "$c: $1 has no line: $2"; }
 publish() {
@@ -172,26 +175,12 @@ printf 'Europe/Rome\n' > "$base/cfg/nextui/shared/localtime.zone"
 mkdir -p "$base/cfg/nextui/my355/OpenBOR" "$base/cfg/nextui/shared/Pico-8-native"
 printf 'bor\n' > "$base/cfg/nextui/my355/OpenBOR/a"
 printf 'pico\n' > "$base/cfg/nextui/shared/Pico-8-native/a"
-cat > "$work/stop.py" << 'EOF'
-import os, runpy, sys
-left = [int(sys.argv.pop(1))]
-def stopping(real):
-    def call(*args, **kwargs):
-        left[0] -= 1
-        if left[0] < 0:
-            os._exit(9)
-        return real(*args, **kwargs)
-    return call
-os.rename, os.replace = stopping(os.rename), stopping(os.replace)
-sys.argv = sys.argv[1:]
-runpy.run_path(sys.argv[0], run_name="__main__")
-EOF
 n=0
 while :; do
 	c=$work/stop.$n
 	cp -a "$base" "$c"
 	st=0
-	ZLYME_CONFIG_ROOT="$c/cfg" ZLYME_RUN_DIR="$c/run" python3 "$work/stop.py" "$n" "$TOOL" || st=$?
+	ZLYME_STOP_AFTER=$n migrate || st=$?
 	[ "$st" = 0 ] || [ "$st" = 9 ] || fail "stop $n ended with $st"
 	[ "$st" = 0 ] || [ "$(status)" = pending ] || fail "stop $n looked finished"
 	migrate
@@ -242,7 +231,10 @@ migrate 2>/dev/null || st=$?
 # or trigger another conversion of a potentially already-migrated card.
 for value in 'schema_version=1' 'schema_version=0\nstatus=committed' \
 	'schema_version=1\nstatus=pending' \
-	'schema_version=1\nstatus=committed\nstatus=pending'; do
+	'schema_version=1\nstatus=committed\nstatus=pending' \
+	'schema_version=1\nstatus=committed\nstatus=committed' \
+	'schema_version=1\nschema_version=1\nstatus=committed' \
+	'status=committed' 'schema_version=one\nstatus=committed' ''; do
 	card bad-marker
 	mkdir -p "$c/cfg/zlyme-ui"
 	printf '%b\n' "$value" > "$c/cfg/zlyme-ui/migration"
@@ -258,6 +250,42 @@ for value in 'schema_version=1' 'schema_version=0\nstatus=committed' \
 	[ -d "$c/cfg/nextui/my355/wine-prefix" ] &&
 		[ ! -e "$c/cfg/paks" ] || fail "invalid marker permitted PAK move"
 done
+
+# A linked record is not proof, and neither is a folder.
+for kind in link folder; do
+	card "marker-$kind"
+	mkdir -p "$c/cfg/zlyme-ui"
+	printf 'schema_version=1\nstatus=committed\n' > "$c/elsewhere"
+	if [ "$kind" = link ]; then ln -s "$c/elsewhere" "$c/cfg/zlyme-ui/migration"; else mkdir "$c/cfg/zlyme-ui/migration"; fi
+	printf 'showclock=0\n' > "$c/cfg/nextui/shared/minuisettings.txt"
+	[ "$(status 2>/dev/null || true)" = corrupt ] || fail "a $kind was taken as the record"
+	if migrate 2>/dev/null; then
+		fail "a $kind as the record permitted a conversion"
+	fi
+	[ ! -e "$c/cfg/zlyme-ui/shell.conf" ] || fail "a $kind as the record was ignored"
+done
+
+# A normal boot recognizes the finished record itself. It asks the tool, which
+# starts Python, only about every other record.
+eval "$(sed -n '/^migration_done() {/,/^}/p' "$ROOT/board/my355/fsoverlay/etc/init.d/S15bootpart")"
+[ "$(sed -n 's/^SCHEMA = //p' "$TOOL")" = "$(sed -n 's/.*schema_version=\([0-9]*\);status.*/\1/p' \
+	"$ROOT/board/my355/fsoverlay/etc/init.d/S15bootpart")" ] || fail "S15 knows another schema than the tool"
+ZLYME_CFG=$work/boot
+mkdir -p "$ZLYME_CFG/zlyme-ui"
+record=$ZLYME_CFG/zlyme-ui/migration
+if migration_done; then fail "a missing record was taken as finished"; fi
+printf 'schema_version=1\nsource_version=zlyme44\nstatus=committed\nskipped=status=x\n' > "$record"
+migration_done || fail "a finished card starts Python at every boot"
+for value in '' 'schema_version=1' 'schema_version=1\nstatus=pending' 'schema_version=2\nstatus=committed' \
+	'schema_version=1\nstatus=committed\nstatus=committed' 'schema_version=1\nstatus=committed\nstatus=pending' \
+	'schema_version=1\nschema_version=2\nstatus=committed' 'status=committed'; do
+	printf '%b' "$value" > "$record"
+	if migration_done; then fail "S15 took this record as finished: $value"; fi
+done
+printf 'schema_version=1\nstatus=committed\n' > "$work/boot-record"
+rm "$record"
+ln -s "$work/boot-record" "$record"
+if migration_done; then fail "S15 took a linked record as finished"; fi
 
 # Game choices and Recents follow the card. NextUI named the second slot SD2.
 card games
@@ -366,6 +394,36 @@ fi
 "$ZLYME_CONFIG_CHECK" prefs "$c/cfg/zlyme-ui/prefs.tsv" || fail "too many choices made the table unreadable"
 [ "$(wc -l < "$c/cfg/zlyme-ui/prefs.tsv")" -gt 500 ] || fail "choices that fit were dropped"
 [ -s "$c/cfg/zlyme-ui/recents.tsv" ] && [ -s "$c/cfg/zlyme-ui/legacy-cards" ] || fail "the card would be tried again"
+
+# A row cannot leave its card, and a folder name that is not UTF-8 does not
+# stop the conversion of the others.
+card outside
+mkdir -p "$c/lib/$gba" "$c/lib/Roms/$(printf '\377') (GBA)"
+: > "$c/lib/$gba/Game.gba"
+: > "$c/secret"
+{
+	printf 'rom\tGBA\tlib/../../../secret\t\tmgba\n'
+	printf 'folder\tGBA\t../../../secret\tplay\t\n'
+	printf 'tag\tGBA\t\t\tmgba\n'
+	printf 'rom\tGBA\tlib/Game.gba\t\tgpsp\n'
+} > "$c/cfg/nextui/shared/zlyme-prefs.txt"
+printf '%s\n' "$c/lib/../secret" "$c/lib/$gba/Game.gba" > "$c/cfg/nextui/shared/.minui/recent.txt"
+publish "$c/lib" uuid-lib
+migrate
+[ "$(grep -c secret "$c/cfg/zlyme-ui/prefs.tsv" "$c/cfg/zlyme-ui/recents.tsv" | grep -vc ':0$')" = 0 ] ||
+	fail "a row left its card"
+has zlyme-ui/prefs.tsv "uuid-lib	$gba/Game.gba	gpsp"
+has zlyme-ui/prefs.tsv "uuid-lib	$gba	mgba"
+has zlyme-ui/recents.tsv "uuid-lib	$gba/Game.gba	legacy"
+
+# A link that a PAK keeps in its folder moves with it and is not followed.
+card links
+mkdir -p "$c/cfg/nextui/my355/wine-prefix/dosdevices" "$c/cfg/nextui/my355/wine-prefix/drive_c"
+ln -s ../drive_c "$c/cfg/nextui/my355/wine-prefix/dosdevices/c:"
+ln -s "$c/secret-target" "$c/cfg/nextui/my355/link"
+migrate
+[ "$(readlink "$c/cfg/paks/home/wine-prefix/dosdevices/c:")" = ../drive_c ] || fail "a link of a Wine prefix was lost"
+[ -L "$c/cfg/paks/home/link" ] && [ ! -e "$c/secret-target" ] || fail "a link was followed"
 
 # Another card in the second slot does not take the first one's Recents.
 card swapped

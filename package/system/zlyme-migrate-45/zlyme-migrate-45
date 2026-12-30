@@ -11,7 +11,9 @@ is written last. Game choices and Recents need the identity of a card. They wait
 in zlyme-ui/prefs-legacy.txt and recents-legacy.txt, and each card gets its rows
 once, when it is first seen. zlyme-ui/legacy-cards lists those cards.
 
-usage: zlyme-migrate-45 [--migrate|--resume-identity|--status]
+usage: zlyme-migrate-45 [--migrate|--resume-identity|--status|--stage]
+--stage converts the zlyme44 backup that zlyme-config-backup unpacked, instead
+of the live configuration.
 0 done, 1 failed or something was skipped, 3 the card is from a newer version.
 """
 import fcntl
@@ -25,15 +27,24 @@ import tempfile
 
 SCHEMA = 1
 TEXT_MAX = 65536
-CONFIG = os.environ.get("ZLYME_CONFIG_ROOT", "/storage/.config")
-RUN = os.environ.get("ZLYME_RUN_DIR", "/run/zlyme")
-LEGACY = os.path.join(CONFIG, "nextui")
-UI = os.path.join(CONFIG, "zlyme-ui")
-MANIFEST = os.path.join(UI, "migration")
-CARDS = os.path.join(UI, "legacy-cards")
-CHECK = os.environ.get("ZLYME_CONFIG_CHECK", "/usr/sbin/zlyme-config-check")
-LIBRARIES = os.environ.get("ZLYME_LIBRARIES_FILE", os.path.join(RUN, "libraries"))
-VOLUMES = os.environ.get("ZLYME_LIBRARY_VOLUMES", os.path.join(RUN, "library-volumes"))
+RUN = "/run/zlyme"
+CHECK = "/usr/sbin/zlyme-config-check"
+LIBRARIES = RUN + "/libraries"
+VOLUMES = RUN + "/library-volumes"
+STAGE = "/storage/.config/zlyme/restore-stage/.config"
+
+
+def work_on(config):
+    """Every other path is below this one. There is no option for it."""
+    global CONFIG, LEGACY, UI, MANIFEST, CARDS
+    CONFIG = config
+    LEGACY = os.path.join(CONFIG, "nextui")
+    UI = os.path.join(CONFIG, "zlyme-ui")
+    MANIFEST = os.path.join(UI, "migration")
+    CARDS = os.path.join(UI, "legacy-cards")
+
+
+work_on("/storage/.config")
 
 # What NextUI itself owned. Everything else in these folders belongs to a PAK
 # or an emulator.
@@ -283,9 +294,20 @@ def badge(root):
     return "SD2" if root == "/mnt/sd2" else os.path.basename(root)
 
 
+def on_card(root, relative):
+    """The path of a file on a card. None when the row leaves the card."""
+    path = os.path.normpath(os.path.join(root, relative))
+    if not path.startswith(root + os.sep):
+        return None
+    return path if os.path.lexists(path) else None
+
+
 def consoles(root, tag):
     roms = os.path.join(root, "Roms")
     for name in sorted(os.listdir(roms)) if os.path.isdir(roms) else ():
+        # A name that is not UTF-8 cannot be a row of a native table.
+        if any(0xDC80 <= ord(char) <= 0xDCFF for char in name):
+            continue
         own = name[name.rfind("(") + 1:-1] if name.endswith(")") and "(" in name else name
         if own.lower() == tag.lower() and os.path.isdir(os.path.join(roms, name)):
             yield "Roms/" + name
@@ -304,7 +326,7 @@ def place_choice(kind, tag, relative, cards):
                 inner = relative[len(mark) + 1:]
         for console in consoles(root, tag):
             path = console if kind == "tag" else console + "/" + inner
-            if os.path.lexists(os.path.join(root, path)):
+            if on_card(root, path):
                 found.append((volume, path))
     return found
 
@@ -332,9 +354,18 @@ def merge(kind, live, header, rows):
         if fits < len(rows):
             skip("%d rows of the old %s file do not fit" % (len(rows) - fits, kind))
             rows = rows[:fits]
-        # One refused row would make the whole table unreadable.
+        # One refused row would make the whole table unreadable. Halves find it
+        # without one check per row.
+        def readable(some):
+            if accepted(some):
+                return some
+            if len(some) == 1:
+                return []
+            half = len(some) // 2
+            return readable(some[:half]) + readable(some[half:])
+
         if not accepted(rows):
-            good = [row for row in rows if accepted([row])]
+            good = readable(rows)
             skip("%d damaged rows of the old %s file" % (len(rows) - len(good), kind))
             rows = good
             if not rows:
@@ -414,7 +445,7 @@ def convert_recents(cards):
             continue
         seen.add(path)
         # Another card can be mounted where the right one was.
-        if root is None or root != "/storage" and not os.path.lexists(path):
+        if root is None or root != "/storage" and not on_card(root, path[len(root) + 1:]):
             waiting.append(line)
         elif len(rows) < 20:
             rows.append("%s\t%s\tlegacy" % (escape(cards[root]), escape(path[len(root) + 1:])))
@@ -449,9 +480,15 @@ def status():
 
 def main():
     action = sys.argv[1] if len(sys.argv) == 2 else "--migrate"
-    if len(sys.argv) > 2 or action not in ("--migrate", "--resume-identity", "--status"):
+    if len(sys.argv) > 2 or action not in ("--migrate", "--resume-identity", "--status", "--stage"):
         print(__doc__, file=sys.stderr)
         return 2
+    if action == "--stage":
+        work_on(STAGE)
+        action = "--migrate"
+        if not os.path.isdir(CONFIG):
+            note("there is no unpacked backup")
+            return 1
     state = status()
     if action == "--status":
         print(state)
