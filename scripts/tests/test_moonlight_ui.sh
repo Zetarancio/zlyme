@@ -175,6 +175,42 @@ EOF
 		|| fail "stream settings were not saved"
 	"$work/zlyme-moonlight-ui-host" --get-settings | grep -qx 'width=1280' \
 		|| fail "saved resolution was not read back"
+	if ZLYME_MOONLIGHT_BIN="$work/bin/fake-moonlight" \
+		"$work/zlyme-moonlight-ui-host" --stream 192.168.1.42 Desktop; then
+		fail "a failed stream was reported as a normal end"
+	fi
+	ZLYME_MOONLIGHT_BIN=/bin/true "$work/zlyme-moonlight-ui-host" --stream 192.168.1.42 Desktop \
+		|| fail "a normal stream was reported as a failure"
+
+	# The menu gives the display to the stream and has to take it back.
+	cat > "$work/menu.c" << 'EOF'
+#include <assert.h>
+#include <SDL2/SDL_ttf.h>
+#define TTF_OpenFont(file, size) ((void)(file), (void)(size), (TTF_Font *)1)
+#define main ui_main
+#include "zlyme-moonlight-ui.c"
+#undef main
+int main(void)
+{
+	zml_config cfg;
+	assert(zml_config_load(getenv("ZLYME_MOONLIGHT_UI_CONF"), &cfg) == 0);
+	assert(video_init());
+	assert(launch_stream(&cfg, "192.168.1.42", "Desktop") == 0);
+	assert(!g_quit && g_ren && g_body && SDL_WasInit(SDL_INIT_VIDEO));
+	video_quit();
+	assert(launch_stream(&cfg, "192.168.1.42", "Desktop") == 0);
+	assert(!g_ren && !SDL_WasInit(SDL_INIT_VIDEO));
+	return 0;
+}
+EOF
+	: > "$work/font.ttf"
+	cc -std=gnu11 -Wall -Wextra -Wno-unused-function \
+		-I"$ROOT/scripts/tests/sdl2_ttf_stub" -I"$ROOT/package/system/zlyme-moonlight-ui" \
+		$(pkg-config --cflags sdl2) "$work/menu.c" \
+		"$ROOT/package/system/zlyme-moonlight-ui/zlyme_moonlight_config.c" \
+		$(pkg-config --libs sdl2) -o "$work/menu"
+	SDL_VIDEODRIVER=dummy ZLYME_MOONLIGHT_FONT="$work/font.ttf" ZLYME_MOONLIGHT_BIN=/bin/true \
+		"$work/menu" || fail "the menu did not come back after a stream"
 	"$work/zlyme-moonlight-ui-host" --forget-server 192.168.1.42 \
 		|| fail "saved server was not forgotten"
 	if "$work/zlyme-moonlight-ui-host" --list-servers | grep -q '192.168.1.42'; then

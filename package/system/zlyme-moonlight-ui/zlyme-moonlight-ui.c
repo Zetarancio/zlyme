@@ -582,10 +582,11 @@ static int fetch_apps(const char *host, char apps[][ZML_APP_MAX], int max_apps)
 	return zml_parse_applist(buf, apps, max_apps);
 }
 
-static void launch_stream(const zml_config *cfg, const char *host, const char *app)
+/* 0 when the stream ended normally. */
+static int launch_stream(const zml_config *cfg, const char *host, const char *app)
 {
 	if (!zml_host_valid(host) || !app || !app[0])
-		return;
+		return -1;
 
 	char keydir[PATH_MAX];
 	moonlight_keydir(keydir, sizeof(keydir));
@@ -593,7 +594,9 @@ static void launch_stream(const zml_config *cfg, const char *host, const char *a
 	const char *mapping = (access("/usr/lib/gamecontrollerdb.txt", R_OK) == 0)
 	                      ? "/usr/lib/gamecontrollerdb.txt" : NULL;
 
-	if (SDL_WasInit(SDL_INIT_VIDEO))
+	/* The stream needs the display, so the menu gives it up until then. */
+	bool menu = SDL_WasInit(SDL_INIT_VIDEO) != 0;
+	if (menu)
 		video_quit();
 
 	char w_s[16], h_s[16], fps_s[16], br_s[16];
@@ -630,15 +633,20 @@ static void launch_stream(const zml_config *cfg, const char *host, const char *a
 		execv(bin, argv);
 		_exit(127);
 	}
+	int rc = -1;
 	if (pid > 0) {
 		/* moonlight stream owns the display until it exits. This wait is
 		 * the session, not a status probe, so it is not on the list timeout. */
 		int st = 0;
-		while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+		pid_t got;
+		while ((got = waitpid(pid, &st, 0)) < 0 && errno == EINTR) {}
+		if (got == pid && WIFEXITED(st) && WEXITSTATUS(st) == 0)
+			rc = 0;
 	}
 
-	if (SDL_WasInit(SDL_INIT_VIDEO) && !video_init())
+	if (menu && !video_init())
 		g_quit = 1;
+	return rc;
 }
 
 static void stream_menu(const zml_config *cfg)
@@ -680,8 +688,10 @@ static void stream_menu(const zml_config *cfg)
 		if (ev == EV_UP)   sel = (sel > 0) ? sel - 1 : count - 1;
 		if (ev == EV_DOWN) sel = (sel + 1 < count) ? sel + 1 : 0;
 		if (ev == EV_A) {
-			launch_stream(cfg, srv->host, apps[sel]);
+			int rc = launch_stream(cfg, srv->host, apps[sel]);
 			if (g_quit) return;
+			if (rc != 0)
+				show_notice("Stream", "The stream stopped with an error.", "Make sure the host is online and paired.");
 		}
 		if (sel < top) top = sel;
 		if (sel >= top + vis) top = sel - vis + 1;
@@ -1024,8 +1034,7 @@ int main(int argc, char **argv)
 	if (argc > 3 && strcmp(argv[1], "--stream") == 0) {
 		if (zml_config_load(conf_path, &cfg) != 0 || !zml_host_valid(argv[2]) || !argv[3][0])
 			return 1;
-		launch_stream(&cfg, argv[2], argv[3]);
-		return 0;
+		return launch_stream(&cfg, argv[2], argv[3]) == 0 ? 0 : 1;
 	}
 	if (argc > 2 && strcmp(argv[1], "--select-server") == 0) {
 		if (zml_config_load(conf_path, &cfg) != 0 || !zml_host_valid(argv[2]))
