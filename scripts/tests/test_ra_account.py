@@ -68,11 +68,11 @@ class AccountTests(unittest.TestCase):
         self.status = os.path.join(self.work, "status")
         with open(self.policy, "w", encoding="utf-8") as handle:
             handle.write("raUsername=alice\nraPassword=secret\nraToken=\n")
-        os.environ["ZLYME_RA_POLICY_FILE"] = self.policy
-        os.environ["ZLYME_RA_LEDGER"] = self.ledger
-        os.environ["ZLYME_RA_OWNER"] = self.owner
-        os.environ["ZLYME_RA_STATUS"] = self.status
         os.environ["ZLYME_RA_ACCOUNT_TEST"] = "1"
+        self.mod.POLICY_FILE = self.policy
+        self.mod.LEDGER_FILE = self.ledger
+        self.mod.OWNER_FILE = self.owner
+        self.mod.STATUS_FILE = self.status
         Handler.replies = {
             "login2": {"Success": True, "User": "alice", "Token": "tok-1"},
             "awardachievement": {"Success": True},
@@ -80,15 +80,12 @@ class AccountTests(unittest.TestCase):
         self.server = HTTPServer(("127.0.0.1", 0), Handler)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
-        os.environ["ZLYME_RA_API"] = "http://127.0.0.1:%d/dorequest.php" % self.server.server_address[1]
+        self.mod.API_URL = "http://127.0.0.1:%d/dorequest.php" % self.server.server_address[1]
 
     def tearDown(self):
         self.server.shutdown()
         self.server.server_close()
-        for key in ("ZLYME_RA_POLICY_FILE", "ZLYME_RA_LEDGER", "ZLYME_RA_OWNER",
-                    "ZLYME_RA_STATUS", "ZLYME_RA_ACCOUNT_TEST", "ZLYME_RA_API",
-                    "ZLYME_RA_MINUI_FILE", "SHARED_USERDATA_PATH"):
-            os.environ.pop(key, None)
+        os.environ.pop("ZLYME_RA_ACCOUNT_TEST", None)
 
     def write_ledger(self, unlocks):
         prev = b"\0" * 32
@@ -329,7 +326,7 @@ class AccountTests(unittest.TestCase):
         minui = os.path.join(self.work, "minuisettings.txt")
         with open(minui, "w", encoding="utf-8") as handle:
             handle.write("raUsername=alice\nraPassword=secret\nraToken=\n")
-        os.environ["ZLYME_RA_MINUI_FILE"] = minui
+        self.mod.MINUI_SETTINGS = minui
         self.mod.authenticate()
         with open(self.policy, encoding="utf-8") as handle:
             body = handle.read()
@@ -338,11 +335,16 @@ class AccountTests(unittest.TestCase):
         self.assertIn("raToken=tok-1", body)
 
     def test_production_paths_ignore_environment(self):
-        os.environ.pop("ZLYME_RA_ACCOUNT_TEST", None)
-        self.assertEqual(self.mod.policy_path(), "/storage/.config/zlyme/ra-policy")
-        self.assertEqual(self.mod.ledger_path(),
+        fresh = load_helper()
+        os.environ["ZLYME_RA_ACCOUNT_TEST"] = "1"
+        os.environ["ZLYME_RA_POLICY_FILE"] = self.policy
+        os.environ["ZLYME_RA_API"] = self.mod.API_URL
+        self.assertEqual(fresh.policy_path(), "/storage/.config/zlyme/ra-policy")
+        self.assertEqual(fresh.ledger_path(),
                          "/storage/.config/nextui/shared/.ra/offline/ledger.bin")
-        self.assertEqual(self.mod.api_url(), "https://retroachievements.org/dorequest.php")
+        self.assertEqual(fresh.api_url(), "https://retroachievements.org/dorequest.php")
+        os.environ.pop("ZLYME_RA_POLICY_FILE", None)
+        os.environ.pop("ZLYME_RA_API", None)
 
     def test_sigkill_helper_does_not_leave_curl(self):
         started = threading.Event()
@@ -353,10 +355,24 @@ class AccountTests(unittest.TestCase):
             return {"Success": True, "User": "alice", "Token": "tok-1"}
 
         Handler.replies["login2"] = slow
+        helper = os.path.join(ROOT, "package", "system", "zlyme-session", "zlyme-ra-account.py")
+        runner = (
+            "import importlib.util, sys\n"
+            "spec = importlib.util.spec_from_file_location('zlyme_ra_account', sys.argv[1])\n"
+            "mod = importlib.util.module_from_spec(spec)\n"
+            "spec.loader.exec_module(mod)\n"
+            "mod.POLICY_FILE = sys.argv[2]\n"
+            "mod.LEDGER_FILE = sys.argv[3]\n"
+            "mod.OWNER_FILE = sys.argv[4]\n"
+            "mod.STATUS_FILE = sys.argv[5]\n"
+            "mod.API_URL = sys.argv[6]\n"
+            "sys.argv = [sys.argv[1], 'authenticate']\n"
+            "raise SystemExit(mod.main() or 0)\n"
+        )
         env = os.environ.copy()
         proc = subprocess.Popen(
-            [sys.executable, os.path.join(ROOT, "package", "system", "zlyme-session",
-                                          "zlyme-ra-account.py"), "authenticate"],
+            [sys.executable, "-c", runner, helper, self.policy, self.ledger,
+             self.owner, self.status, self.mod.API_URL],
             env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.assertTrue(started.wait(3))
         os.kill(proc.pid, signal.SIGKILL)

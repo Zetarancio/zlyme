@@ -63,42 +63,27 @@ def test_mode():
     return os.environ.get("ZLYME_RA_ACCOUNT_TEST") == "1"
 
 
-def _override(name, default):
-    if test_mode():
-        value = os.environ.get(name)
-        if value:
-            return value
-    return default
-
-
 def policy_path():
-    return _override("ZLYME_RA_POLICY_FILE", POLICY_FILE)
+    return POLICY_FILE
 
 
 def ledger_path():
-    return _override("ZLYME_RA_LEDGER", LEDGER_FILE)
+    return LEDGER_FILE
 
 
 def owner_path():
-    return _override("ZLYME_RA_OWNER", OWNER_FILE)
+    return OWNER_FILE
 
 
 def api_url():
-    return _override("ZLYME_RA_API", API_URL)
+    return API_URL
 
 
 def status_path():
-    return _override("ZLYME_RA_STATUS", STATUS_FILE)
+    return STATUS_FILE
 
 
 def minui_settings_path():
-    if test_mode():
-        override = os.environ.get("ZLYME_RA_MINUI_FILE")
-        if override:
-            return override
-    shared = os.environ.get("SHARED_USERDATA_PATH")
-    if shared:
-        return os.path.join(shared, "minuisettings.txt")
     return MINUI_SETTINGS
 
 
