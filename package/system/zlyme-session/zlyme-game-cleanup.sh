@@ -944,14 +944,17 @@ delete_rom() {
 	fi
 	# Only this system's save folder. Another system's same basename stays.
 	# A second ROM of this system with the same stem keeps the shared save.
+	# A save is named after the game or after its file, and a state may add
+	# its slot. "Game 1.5.srm" is not a save of "Game 1".
+	_del_name=$(basename "$_del")
 	if [ -d "$_del_sroot/Saves/$ROM_TAG" ] && ! save_stem_taken "$_del_stem" "$ROM_TAG" "$_del" "$_del_sroot"; then
 		find "$_del_sroot/Saves/$ROM_TAG" -type f 2>/dev/null |
 		while IFS= read -r _del_f; do
 			_del_b=$(basename "$_del_f")
 			is_save_name "$_del_b" || continue
 			_del_s1=${_del_b%.*}
-			_del_s2=${_del_s1%.*}
-			if [ "$_del_s1" = "$_del_stem" ] || [ "$_del_s2" = "$_del_stem" ]; then
+			_del_s1=${_del_s1%.state}
+			if [ "$_del_s1" = "$_del_stem" ] || [ "$_del_s1" = "$_del_name" ]; then
 				printf '%s\n' "$_del_f"
 			fi
 		done >> "$_del_list"

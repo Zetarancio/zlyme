@@ -103,6 +103,20 @@ printf 'narrow' > "$a/.media/My.png"
 test ! -e "$a/.media/My.Game.png"
 test -f "$a/.media/My.png"
 
+# Another game whose name goes on after a dot keeps its saves.
+nes="$work/storage/Roms/Nintendo (FC)"
+saves="$work/storage/Saves/FC"
+mkdir -p "$nes" "$saves"
+for name in 'Super Mario Bros' 'Super Mario Bros. 3'; do
+	printf 'r' > "$nes/$name.nes"
+	for ext in srm state state1 state.1 state.auto rtc nes.sav; do
+		printf 's' > "$saves/$name.$ext"
+	done
+done
+"$BIN" rom "$nes/Super Mario Bros.nes" >/dev/null
+[ "$(find "$saves" -name 'Super Mario Bros. 3.*' | wc -l)" = 7 ] || fail "another game's saves were deleted"
+[ "$(find "$saves" -type f | wc -l)" = 7 ] || fail "a save of the deleted game stayed"
+
 # Refusals leave the card alone.
 keep="$a/keep.gba"
 printf 'k' > "$keep"
