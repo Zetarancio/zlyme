@@ -28,6 +28,9 @@ public:
     bool has_draft() const;
     bool working() const { return job_ && !job_->done.load(); }
     SettingsActionKind take_jump();
+    const Question& question() const { return question_; }
+    // The answer belongs to the page and the cards it was asked on.
+    void drop_question();
     const std::string& session_task() const { return session_task_; }
 #ifdef ZLYME_UI_HOST_TEST
     const SettingsResult* settled() const { return ready_ ? &view_ : nullptr; }
@@ -77,7 +80,10 @@ private:
     std::thread thread_;
     TextKeyboard keyboard_;
     SettingsAction pending_{};
-    SettingsAction confirm_ask_{};
+    // The action that waits for the answer to question_.
+    SettingsAction asked_{};
+    std::string asked_title_;
+    Question question_;
     SettingsActionKind jump_ = SettingsActionKind::None;
     std::string session_task_;
 };

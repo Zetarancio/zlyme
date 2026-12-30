@@ -13,6 +13,7 @@
 	.picker-row { display: flex; height: 40px; margin-top: 6px; }
 	.picker-key { flex: 1 1 0; min-width: 0; text-align: center; padding-top: 6px; margin-right: 6px; font-size: 20px; background-color: var(--color-surface, #202123); }
 	.picker-row:last-of-type .picker-key { font-size: 16px; }
+	.picker-row.question .picker-key { font-size: 22px; }
 	.picker-key.selected { background-color: var(--color-selected, #fa7c08); color: var(--color-selected-text, #050608); }
 	.picker-help { margin-top: 10px; font-size: 16px; color: var(--color-muted, #9aa0a6); }
 	.compact-theme .row { font-size: 24px; }

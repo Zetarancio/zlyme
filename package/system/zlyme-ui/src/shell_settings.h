@@ -35,7 +35,7 @@ struct SettingsAction {
     std::string expected{};
     // Transient secret. Never copied into markup, logs or saved UI state.
     std::string secret{};
-    // Second Confirm on a destructive or download action.
+    // The person chose the action in its question.
     bool confirmed = false;
 };
 
@@ -64,6 +64,9 @@ struct SettingsResult {
     std::vector<SettingsRow> rows;
     SettingsOutcome outcome = SettingsOutcome::Read;
     std::string message;
+    // What has to be asked before the action runs, and the word that accepts it.
+    std::string question{};
+    std::string accept{};
     // Work that needs the shell to be gone. The session runs it.
     std::string session_task{};
 };

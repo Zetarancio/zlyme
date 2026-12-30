@@ -1501,6 +1501,14 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
     auto finish = [&](SettingsOutcome outcome, const char* message) {
         return refreshed(section, outcome, message, cancel);
     };
+    auto ask = [&](std::string question, const char* accept) {
+        auto result = refreshed(section, SettingsOutcome::Read, "", cancel);
+        if (!cancelled(cancel)) {
+            result.question = std::move(question);
+            result.accept = accept;
+        }
+        return result;
+    };
     if (cancelled(cancel))
         return read_settings(section, cancel);
     switch (action.kind) {
@@ -1546,7 +1554,7 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
         if (section == SettingsSection::WifiNetworks && profile_id(value) &&
             !action.expected.empty() && display_record(action.expected, 128)) {
             if (!action.confirmed)
-                return finish(SettingsOutcome::Read, "Forget this saved network? Confirm again to apply.");
+                break;
             const auto changed = command(kWifi, {"forget-id", value, action.expected}, cancel, 3500);
             if (!ok(changed))
                 return finish(SettingsOutcome::Failed, "Saved network was not forgotten");
@@ -1679,7 +1687,7 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
     case SettingsActionKind::BluetoothForget:
         if (section == SettingsSection::Bluetooth && bt_address(value)) {
             if (!action.confirmed)
-                return finish(SettingsOutcome::Read, "Forget this paired device? Confirm again to apply.");
+                break;
             const auto changed = command(kBluetooth, {"forget", value}, cancel, 15000);
             if (!ok(changed))
                 return finish(SettingsOutcome::Failed, "Paired device was not removed");
@@ -1793,6 +1801,8 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
         break;
     case SettingsActionKind::SshClear:
         if (section == SettingsSection::Network) {
+            if (!action.confirmed)
+                return ask("Anyone on the network can log in without a password while SSH is on.", "Clear");
             const auto changed = command("zlyme-ssh-auth", {"clear"}, cancel, 3500);
             const auto status = command("zlyme-ssh-auth", {"status"}, cancel);
             if (ok(changed) && ok(status) && status.output.find("empty") == 0)
@@ -2059,7 +2069,7 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
     case SettingsActionKind::RaSync:
         if (section == SettingsSection::RetroAchievements) {
             if (!action.confirmed)
-                return finish(SettingsOutcome::Read, "Sync pending offline unlocks? Confirm again to apply.");
+                return ask("Older unlocks saved offline are sent to your account.", "Sync");
             const auto ran = command("zlyme-ra-account", {"sync"}, cancel, 300000, 512, nullptr, true);
             if (field(ran, "OK=") == "1" &&
                 (field(ran, "SKIPPED=").empty() || field(ran, "SKIPPED=") == "0"))
@@ -2084,7 +2094,7 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
             }
             if (!known)
                 return finish(SettingsOutcome::Failed, "Cleanup action is not valid");
-            const bool apply = action.expected == "apply";
+            const bool apply = action.confirmed;
             CommandResult ran;
             if (apply)
                 ran = command("zlyme-game-cleanup", {value}, cancel, kCleanupMs, 2048);
@@ -2135,17 +2145,20 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
                         return finish(SettingsOutcome::Verified, "No standalone settings");
                     return finish(SettingsOutcome::Verified, "No orphan RA configs");
                 }
-                const std::string ask = std::to_string(count) + ". Confirm again to apply.";
-                return finish(SettingsOutcome::Read, ask.c_str());
+                const bool reset = value == "ra-cores" || value == "ra-cfg" || value == "standalones";
+                const std::string many = std::to_string(count) + (count == 1 ? " file is" : " files are");
+                return value == "recents" ? ask("The list is emptied. The games stay.", "Clear") :
+                       value == "orphan-prefs" ? ask("The saved options of " + std::to_string(count) +
+                                                     (count == 1 ? " game" : " games") + " are deleted.", "Delete") :
+                                                 ask(many + " deleted.", reset ? "Reset" : "Delete");
             }
             return finish(SettingsOutcome::Verified, "Done");
         }
         break;
     case SettingsActionKind::GameResetPortmaster:
         if (section == SettingsSection::Games) {
-            if (action.expected != "apply")
-                return finish(SettingsOutcome::Read,
-                              "Reset PortMaster and its settings? Confirm again to apply.");
+            if (!action.confirmed)
+                return ask("PortMaster and its settings are deleted. Installed ports stay.", "Reset");
             const auto ran = command("zlyme-reset", {"portmaster"}, cancel, kCleanupMs, 2048);
             if (!ok(ran))
                 return finish(SettingsOutcome::Failed, "Reset failed");
@@ -2157,7 +2170,7 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
             if (development_restricted())
                 return finish(SettingsOutcome::Failed, "Development image cannot queue an online update");
             if (!action.confirmed)
-                return finish(SettingsOutcome::Read, "Download and queue this release? Confirm again to apply.");
+                return ask("It is checked, then installed on the next restart.", "Download");
             const auto channel = one_line(command(kCtl, {"get", "update_channel"}, cancel));
             if (channel != value)
                 return finish(SettingsOutcome::Failed, "Release channel changed. Check again.");
@@ -2195,7 +2208,7 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
     case SettingsActionKind::GamesReset:
         if (section == SettingsSection::Games) {
             if (!action.confirmed)
-                return finish(SettingsOutcome::Read, "Reset Games defaults? Confirm again to apply.");
+                return ask("Empty systems and game notifications go back to their defaults.", "Reset");
             const ShellPrefsFile loaded = load_shell_prefs_file(shell_prefs_path());
             if (loaded.status == ShellPrefsStatus::Invalid || loaded.status == ShellPrefsStatus::Newer ||
                 loaded.status == ShellPrefsStatus::Unreadable)
@@ -2218,7 +2231,7 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
     case SettingsActionKind::SystemReset:
         if (section == SettingsSection::System) {
             if (!action.confirmed)
-                return finish(SettingsOutcome::Read, "Reset System defaults? Confirm again to apply.");
+                return ask("Clock, haptics, sleep, USB and LED go back to their defaults.", "Reset");
             const ShellPrefsFile loaded = load_shell_prefs_file(shell_prefs_path());
             if (loaded.status == ShellPrefsStatus::Invalid || loaded.status == ShellPrefsStatus::Newer ||
                 loaded.status == ShellPrefsStatus::Unreadable)
@@ -2253,7 +2266,7 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
     case SettingsActionKind::DisplayReset:
         if (section == SettingsSection::Display) {
             if (!action.confirmed)
-                return finish(SettingsOutcome::Read, "Reset Display defaults? Confirm again to apply.");
+                return ask("Display settings go back to their defaults.", "Reset");
             if (!update_shell_pref("screen_timeout", std::to_string(kDefaultScreenTimeout), shell_prefs_path()))
                 return finish(SettingsOutcome::Failed, "Screen timeout was not reset");
             const ShellPrefsFile after = load_shell_prefs_file(shell_prefs_path());
@@ -2271,8 +2284,7 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
     case SettingsActionKind::RaReset:
         if (section == SettingsSection::RetroAchievements) {
             if (!action.confirmed)
-                return finish(SettingsOutcome::Read,
-                              "Reset RetroAchievements defaults? Confirm again to apply.");
+                return ask("The options go back to their defaults. The account stays.", "Reset");
             if (!write_ra_key("raEnable", "0") || !write_ra_key("raShowNotifications", "1") ||
                 !write_ra_key("raChallengeIndicators", "1") ||
                 !write_ra_key("raProgressNotificationDuration", "1"))
@@ -2292,8 +2304,7 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
     case SettingsActionKind::ConfigRestore:
         if (section == SettingsSection::System) {
             if (!action.confirmed)
-                return finish(SettingsOutcome::Read,
-                              "Replace the current settings with the backup and restart? Confirm again to apply.");
+                return ask("The backup replaces the current settings and passwords. Zlyme restarts.", "Restore");
             const auto staged = command(kBackup, {"stage-restore"}, cancel, backup_timeout_ms(), 4096);
             if (!ok(staged) || field(staged, "restore=") != "staged")
                 return finish(SettingsOutcome::Failed, "The backup could not be checked. Nothing was changed.");
@@ -2307,9 +2318,10 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
         if (section == SettingsSection::Advanced) {
             const bool factory = action.kind == SettingsActionKind::FactoryReset;
             if (!action.confirmed)
-                return finish(SettingsOutcome::Read,
-                              factory ? "Reset Zlyme and restart? Confirm again to apply."
-                                      : "Reset all settings? Confirm again to apply.");
+                return ask(factory ? "All settings are reset and the bundled Tools and Emus restored. Games, saves and "
+                                     "Wi-Fi stay. Zlyme restarts."
+                                   : "All settings go back to their defaults. Games, saves and Wi-Fi stay.",
+                           "Reset");
             auto result = finish(SettingsOutcome::Verified, "Resetting");
             result.session_task = factory ? "factory" : "reset";
             return result;

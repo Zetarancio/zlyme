@@ -82,7 +82,8 @@ case "\$1" in
 			update_channel) printf 'releases\n' ;; refresh) printf '60\n' ;; led) printf 'battery\n' ;;
 			gpu) printf 'libmali\n' ;; display_mode) [ ! -e "$work/no-mode" ] || exit 1; printf '1280x720\n' ;; *) printf 'off\n' ;;
 		esac ;;
-	set) printf '%s\n' "\$3" > "\$s/\$2" ;;
+	set) printf 'ctl %s\n' "\$2" >> "$work/calls"; printf '%s\n' "\$3" > "\$s/\$2" ;;
+	apply-*) printf 'ctl %s\n' "\$1" >> "$work/calls" ;;
 	want) exit 1 ;;
 	hdmi-modes) printf '1280x720\n1920x1080\n' ;;
 esac
@@ -91,8 +92,9 @@ tool zlyme-proxy << 'EOF'
 #!/bin/sh
 printf 'enabled=0\nprotocol=http\nhost=\nport=\n'
 EOF
-tool zlyme-ssh-auth << 'EOF'
+tool zlyme-ssh-auth << EOF
 #!/bin/sh
+[ "\$1" = status ] || printf 'ssh %s\n' "\$1" >> "$work/calls"
 printf 'set\n'
 EOF
 tool zlyme-samba-auth << 'EOF'
@@ -447,7 +449,9 @@ dump $out/update.tsv
 shot $out/51-update-checked.png
 goto Download and queue
 key confirm
-wait settings=Update settings-result=read settings-message=Confirm again
+wait settings=Update settings-result=read ask=Download and queue? choice=Cancel
+key confirm
+wait settings=Update ask=none
 key down
 wait at=Notes
 key confirm
@@ -524,17 +528,21 @@ wait settings=Cafe at=Connect
 key down
 wait at=Forget
 key confirm
-wait settings=Cafe settings-message=Confirm again
+wait settings=Cafe ask=Forget Cafe? choice=Cancel
 shot $out/02-wifi-forget-ask.png
 key back
-wait settings=Cafe settings-message=Cancelled
+wait settings=Cafe ask=none settings-message=Cancelled
 key confirm
-wait settings=Cafe settings-message=Confirm again
-key up
-key down
-wait at=Forget
+wait ask=Forget Cafe? choice=Cancel
+key right
+wait choice=Forget
+key left
+wait choice=Cancel
 key confirm
-wait settings=Cafe settings-message=Confirm again
+wait settings=Cafe ask=none settings-message=Cancelled
+key confirm
+wait ask=Forget Cafe?
+key right
 key confirm
 wait settings=Wi-Fi settings-result=verified at=Scan networks
 dump $out/wifi-forgot.tsv
@@ -658,17 +666,15 @@ wait at=USB: card
 key down
 wait at=USB: usb
 key confirm
-wait storage-message=Confirm again
+wait ask=USB: usb
 shell printf '4\n' > "$work/gen"
-wait storage=$work/card:ok:uuid-tree-card|$work/usb:ok:uuid-tree-usb at=USB: usb storage-message=none
+wait storage=$work/card:ok:uuid-tree-card|$work/usb:ok:uuid-tree-usb at=USB: usb ask=none
 key confirm
-wait at=USB: usb storage-message=Confirm again
+wait at=USB: usb ask=USB: usb
 shell printf '%s\n' "$work/card" > "$work/libs"; printf '5\n' > "$work/gen"
-wait storage=$work/card:ok:uuid-tree-card at=Create game folders storage-message=none
+wait storage=$work/card:ok:uuid-tree-card at=Create game folders ask=none
 key confirm
-wait at=USB: card storage-message=none
-key confirm
-wait storage-message=Confirm again
+wait at=USB: card ask=none
 key menu
 wait screen=quick
 shell sed 's/uuid-tree-card/uuid-tree-other/' "$work/vol" > "$work/vol.new"; mv "$work/vol.new" "$work/vol"; printf '6\n' > "$work/gen"
@@ -676,7 +682,8 @@ wait storage=$work/card:ok:uuid-tree-other
 key back
 wait screen=storage at=USB: card storage-message=none
 key confirm
-wait storage-message=Confirm again
+wait ask=USB: card choice=Cancel
+key right
 key confirm
 wait storage-message=Creating
 key menu
@@ -856,8 +863,8 @@ run quiet
 # Actions that need a question. Nothing runs before the last Confirm.
 open() {
 	printf '%s\n' "$enter"
-	for page in "$@"; do
-		printf 'goto %s\nkey confirm\n' "$page"
+	for name_ in "$@"; do
+		printf 'goto %s\nkey confirm\n' "$name_"
 	done
 }
 called() { grep -v ' status' "$work/calls" | grep "^$1" | paste -sd'|' - || true; }
@@ -866,17 +873,20 @@ called() { grep -v ' status' "$work/calls" | grep "^$1" | paste -sd'|' - || true
 { open System Storage; cat << EOF
 wait screen=storage at=Eject library card
 key confirm
-wait storage-message=Confirm again
+wait ask=USB: card, USB: usb choice=Cancel
+shot $out/70-eject-ask.png
 key back
-wait storage-message=Cancelled
+wait ask=none storage-message=Cancelled
 shell : > "$work/busy"
 key confirm
-wait storage-message=Confirm again
+wait ask=Eject
+key right
 key confirm
 wait storage-message=was not ejected
 shell rm "$work/busy"
 key confirm
-wait storage-message=Confirm again
+wait ask=Eject choice=Cancel
+key right
 key confirm
 wait storage-message=can be removed
 goto Format removable storage
@@ -886,22 +896,22 @@ shot $out/70-format.png
 key right
 wait storage-detail=ext4
 key confirm
-wait storage-message=Erase GAMES as ext4? ALL DATA WILL BE LOST
+wait ask=Erase GAMES? /dev/sda1 becomes an empty ext4 card. ALL DATA WILL BE LOST. choice=Cancel
 shot $out/71-format-ask.png
 key back
-wait storage-message=Cancelled
-key confirm
-wait storage-message=Confirm again
+wait ask=none storage-message=Cancelled
 key left
 wait storage-detail=exFAT storage-message=none
 key confirm
-wait storage-message=Erase GAMES as exFAT
+wait ask=Erase GAMES? /dev/sda1 becomes an empty exFAT card
 shell printf '/dev/sda1\\tOTHER\\t9-100\\n' > "$work/media"
+key right
 key confirm
 wait storage-message=Another card is in the slot
 wait at=OTHER
 key confirm
-wait storage-message=Erase OTHER
+wait ask=Erase OTHER?
+key right
 key confirm
 wait storage-message=Format finished
 key back
@@ -914,9 +924,90 @@ is 'eject calls' "$(called storage)" 'storage eject|storage eject'
 is 'format calls' "$(called format)" \
 	'format format /dev/sda1 exfat ZLYME-LIB 7-100|format format /dev/sda1 exfat ZLYME-LIB 9-100'
 
+# No number of presses of A runs a destructive command. Quick Menu, a card that
+# comes or goes, and leaving the page withdraw the question.
+tool zlyme-game-cleanup << EOF
+#!/bin/sh
+[ "\${2:-}" = --dry-run ] && { printf 'COUNT=2\n'; exit 0; }
+printf 'cleanup %s\n' "\$*" >> "$work/calls"
+printf 'COUNT=2\n'
+EOF
+tool zlyme-reset << EOF
+#!/bin/sh
+printf 'reset %s\n' "\$*" >> "$work/calls"
+EOF
+rm -f "$work/task"
+printf '/dev/sda1\tGAMES\t7-100\n' > "$work/media"
+mkdir -p "$work/appear"
+printf 'zlyme-appearance 1\ntheme\tdefault\nfont\tdejavu\nend\n' > "$work/appear/appearance.tsv"
+while IFS='|' read -r name page title accept calls; do
+	[ -n "$name" ] || continue
+	: > "$work/calls"
+	rm -f "$work/early"
+	cp "$work/appear/appearance.tsv" "$work/appear.before"
+	{
+		case "$page" in
+			Format) open System Storage; printf 'goto Format removable storage\nkey confirm\nwait at=GAMES\n' ;;
+			-) open System ;;
+			Games|Network|Appearance) open "$page" ;;
+			*) open System "$page" ;;
+		esac
+		printf 'goto %s\n' "$title"
+		for press in 1 2 3; do
+			printf 'key confirm\nwait picker=confirm choice=Cancel\nkey confirm\nwait picker=none\n'
+		done
+		printf 'key confirm\nwait picker=confirm choice=Cancel\nkey right\nwait choice=%s\nkey menu\nwait picker=none\n' "$accept"
+		if [ "$page" != Appearance ]; then
+			printf 'key confirm\nwait picker=confirm choice=Cancel\nkey right\n'
+			printf 'shell printf "%s-changed\\n" > "%s"\nwait picker=none\n' "$name" "$work/gen"
+		fi
+		printf 'shell { ! grep -qE "^(%s)" "%s" && [ ! -e "%s" ] && cmp -s "%s" "%s"; } || : > "%s"\n' "$calls" \
+			"$work/calls" "$work/task" "$work/appear.before" "$work/appear/appearance.tsv" "$work/early"
+		printf 'wait at=%s%s\n' "$title" "$([ "$page" != Format ] || echo ' format-list=ready')"
+		printf 'key confirm\nwait picker=confirm choice=Cancel\nkey right\nkey confirm\n'
+		case "$calls" in
+			appearance) printf 'wait screen=appearance picker=none\nshell i=0; while [ $i -lt 100 ] && cmp -s "%s" "%s"; do sleep 0.05; i=$((i + 1)); done\nquit\n' \
+				"$work/appear.before" "$work/appear/appearance.tsv" ;;
+			task) printf 'wait closed=never\n' ;;
+			*) printf 'shell i=0; while [ $i -lt 100 ] && ! grep -qE "^(%s)" "%s"; do sleep 0.05; i=$((i + 1)); done\nquit\n' \
+				"$calls" "$work/calls" ;;
+		esac
+	} > "$work/repeat-$name.txt"
+	run "repeat-$name"
+	[ ! -e "$work/early" ] || fail "$name ran without a chosen answer"
+	case "$calls" in
+		appearance) ! cmp -s "$work/appear.before" "$work/appear/appearance.tsv" || fail "$name did not run when it was chosen" ;;
+		task) [ -s "$work/task" ] || fail "$name did not run when it was chosen" ;;
+		*) grep -qE "^($calls)" "$work/calls" || fail "$name did not run when it was chosen" ;;
+	esac
+	rm -f "$work/task"
+done << 'EOF'
+eject|Storage|Eject library card|Eject|storage eject
+format|Format|GAMES|Erase|format format
+restore|-|Restore backup|Restore|task
+reset|Advanced|Reset Settings|Reset|task
+factory|Advanced|Factory Reset|Reset|task
+system|-|Reset to defaults|Reset|ctl
+display|Display|Reset to defaults|Reset|ctl
+appearance|Appearance|Reset to defaults|Reset|appearance
+ssh|Network|Clear SSH password|Clear|ssh clear
+junk|Games|Clean junk|Delete|cleanup
+saves|Games|Orphan saves / states|Delete|cleanup
+art|Games|Orphan boxart|Delete|cleanup
+prefs|Games|Orphan game preferences|Delete|cleanup
+recents|Games|Clear Recents|Clear|cleanup
+cores|Games|Reset RetroArch core options|Reset|cleanup
+config|Games|Reset RetroArch configuration|Reset|cleanup
+standalone|Games|Reset standalone settings|Reset|cleanup
+romcfg|Games|Orphan per-ROM RetroArch configs|Delete|cleanup
+portmaster|Games|Reset PortMaster|Reset|reset
+EOF
+rm -f "$work/appear/appearance.tsv"
+printf '/dev/sda1\tGAMES\t7-100\n/dev/mmcblk1p1\tCARD\t8-100\n' > "$work/media"
+
 # Reset, Factory Reset and Restore end the shell and leave the work to the session.
-for item in 'reset|Advanced|Reset Settings|Reset all settings?' 'factory|Advanced|Factory Reset|Reset Zlyme and restart?' \
-	'restore||Restore backup|Replace the current settings'; do
+for item in 'reset|Advanced|Reset Settings|Reset Settings?' 'factory|Advanced|Factory Reset|Factory Reset?' \
+	'restore||Restore backup|Restore backup?'; do
 	IFS='|' read -r task page title ask << EOF
 $item
 EOF
@@ -926,13 +1017,14 @@ EOF
 		cat << EOF
 goto $title
 key confirm
-wait settings-message=$ask
+wait ask=$ask choice=Cancel
 shell [ ! -e "$work/task" ]
 shot $out/72-$task-ask.png
 key back
-wait settings-message=Cancelled
+wait ask=none settings-message=Cancelled
 key confirm
-wait settings-message=$ask
+wait ask=$ask choice=Cancel
+key right
 key confirm
 wait closed=never
 EOF
@@ -943,7 +1035,7 @@ done
 is 'restore checks the backup' "$(called backup)" 'backup stage-restore'
 : > "$work/bad-backup"
 rm -f "$work/task"
-{ open System; printf 'goto Restore backup\nkey confirm\nwait settings-message=Replace\nkey confirm\nwait settings-message=Nothing was changed\nquit\n'; } > "$work/restore-bad.txt"
+{ open System; printf 'goto Restore backup\nkey confirm\nwait ask=Restore backup?\nkey right\nkey confirm\nwait settings-message=Nothing was changed\nquit\n'; } > "$work/restore-bad.txt"
 run restore-bad
 [ ! -e "$work/task" ] || fail "a damaged backup was handed to the session"
 rm -f "$work/bad-backup"
@@ -963,12 +1055,13 @@ key confirm
 wait at=Cancel
 key down
 key confirm
-wait settings-message=Final confirmation
+wait ask=Arm MASKROM recovery? choice=Cancel
 shot $out/73-arm-final.png
 key back
-wait settings-message=Cancelled
+wait ask=none settings-message=Cancelled
 key confirm
-wait settings-message=Final confirmation
+wait picker=confirm choice=Cancel
+key right
 key confirm
 wait settings=Recovery settings-result=verified at=Shut down settings-message=To enter MASKROM
 shot $out/73-armed.png
@@ -997,7 +1090,8 @@ key confirm
 wait at=Cancel
 key down
 key confirm
-wait settings-message=Final confirmation
+wait picker=confirm choice=Cancel
+key right
 key confirm
 wait settings=Recovery settings-result=failed settings-message=was restored and verified
 shell printf 'CRITICAL: rollback could not be verified.\\n' > "$work/preloader-says"
@@ -1006,7 +1100,8 @@ key confirm
 wait at=Cancel
 key down
 key confirm
-wait settings-message=Final confirmation
+wait picker=confirm choice=Cancel
+key right
 key confirm
 key back
 wait settings=Recovery settings-result=failed settings-message=CRITICAL
@@ -1041,7 +1136,8 @@ key confirm
 wait at=Cancel
 key down
 key confirm
-wait settings-message=Final confirmation
+wait picker=confirm choice=Cancel
+key right
 key confirm
 wait settings=Recovery settings-result=failed settings-message=Disarm failed. battery 10% and no charger
 dump $out/recovery-refused.tsv
@@ -1056,7 +1152,8 @@ key confirm
 wait at=Cancel
 key down
 key confirm
-wait settings-message=Final confirmation
+wait picker=confirm choice=Cancel
+key right
 key confirm
 wait at=Shut down
 key confirm

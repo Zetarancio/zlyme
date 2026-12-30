@@ -258,7 +258,8 @@ key confirm
 wait screen=settings-page settings=Update settings-result=verified
 goto Download and queue
 key confirm
-wait screen=settings-page settings=Update settings-result=read
+wait screen=settings-page settings=Update settings-result=read choice=Cancel
+key right
 key confirm
 wait screen=settings-page settings=Update settings-result=verified
 quit
@@ -278,7 +279,8 @@ key confirm
 wait screen=settings-page settings=Update settings-result=verified
 goto Download and queue
 key confirm
-wait screen=settings-page settings=Update settings-result=read
+wait screen=settings-page settings=Update settings-result=read choice=Cancel
+key right
 key confirm
 wait screen=settings-page settings=Update settings-result=failed
 quit
@@ -298,7 +300,8 @@ key confirm
 wait screen=settings-page settings=Update settings-result=verified
 goto Download and queue
 key confirm
-wait screen=settings-page settings=Update settings-result=read
+wait screen=settings-page settings=Update settings-result=read choice=Cancel
+key right
 key confirm
 key back
 wait screen=settings
@@ -319,8 +322,9 @@ key confirm
 wait screen=settings-page settings=Update settings-result=verified
 goto Download and queue
 key confirm
-wait screen=settings-page settings=Update settings-result=read
+wait screen=settings-page settings=Update settings-result=read choice=Cancel
 shell sh -c 'printf "prereleases\n" > "\$1"' sh "$work/ctl/update_channel"
+key right
 key confirm
 wait screen=settings-page settings=Update settings-result=failed
 quit
@@ -375,7 +379,8 @@ key confirm
 wait screen=appearance
 goto Reset to defaults
 key confirm
-wait screen=appearance
+wait screen=appearance choice=Cancel
+key right
 key confirm
 wait screen=appearance
 key back
@@ -412,7 +417,8 @@ key confirm
 wait screen=appearance
 goto Reset to defaults
 key confirm
-wait screen=appearance
+wait screen=appearance choice=Cancel
+key right
 key confirm
 wait screen=appearance
 key down
@@ -452,7 +458,8 @@ key confirm
 wait screen=appearance
 goto Reset to defaults
 key confirm
-wait screen=appearance
+wait screen=appearance choice=Cancel
+key right
 key confirm
 wait screen=appearance
 key back
@@ -473,7 +480,7 @@ key confirm
 wait screen=appearance
 goto Reset to defaults
 key confirm
-wait screen=appearance
+wait screen=appearance picker=none
 key confirm
 wait screen=appearance
 key back
@@ -517,7 +524,8 @@ key confirm
 wait screen=settings-page settings=Games
 goto Reset Games defaults
 key confirm
-wait screen=settings-page settings=Games settings-result=read
+wait screen=settings-page settings=Games settings-result=read choice=Cancel
+key right
 key confirm
 wait screen=settings-page settings=Games settings-result=verified
 quit
@@ -539,7 +547,8 @@ key confirm
 wait screen=settings-page settings=RetroAchievements
 goto Reset to defaults
 key confirm
-wait screen=settings-page settings=RetroAchievements settings-result=read
+wait screen=settings-page settings=RetroAchievements settings-result=read choice=Cancel
+key right
 key confirm
 wait screen=settings-page settings=RetroAchievements settings-result=verified
 quit
@@ -582,7 +591,8 @@ key confirm
 wait screen=settings-page settings=Display
 goto Reset to defaults
 key confirm
-wait screen=settings-page settings=Display settings-result=read
+wait screen=settings-page settings=Display settings-result=read choice=Cancel
+key right
 key confirm
 wait screen=settings-page settings=Display settings-result=verified
 quit
@@ -603,7 +613,8 @@ key confirm
 wait screen=settings-page settings=System
 goto Reset to defaults
 key confirm
-wait screen=settings-page settings=System settings-result=read
+wait screen=settings-page settings=System settings-result=read choice=Cancel
+key right
 key confirm
 wait screen=settings-page settings=System settings-result=verified
 quit

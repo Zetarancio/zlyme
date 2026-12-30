@@ -845,7 +845,8 @@ wait screen=collection
 key search
 wait screen=details
 key aux
-wait picker=confirm
+wait picker=confirm choice=Cancel
+key right
 key confirm
 wait picker=none
 quit
@@ -864,8 +865,9 @@ wait screen=collection
 key search
 wait screen=details
 key aux
-wait picker=confirm
+wait picker=confirm choice=Cancel
 shell printf '%s\n' 'Roms/Game Boy (GB)/Élan.gb' > "\$CARD/Collections/Favorites.txt"
+key right
 key confirm
 wait picker=confirm
 quit
@@ -883,8 +885,9 @@ wait screen=collection
 key search
 wait screen=details
 key aux
-wait picker=confirm
+wait picker=confirm choice=Cancel
 shell printf '%s\t%s\n' "\$CARD" uuid-replaced > "\$VOL"
+key right
 key confirm
 wait picker=confirm
 quit
@@ -905,8 +908,9 @@ wait screen=collection
 key search
 wait screen=details
 key aux
-wait picker=confirm
+wait picker=confirm choice=Cancel
 shell ( while [ ! -f "\$ZLYME_UI_COLLECTION_HOLD" ]; do sleep 0.05; done; printf '%s\n' 'Roms/Game Boy (GB)/0 Start.gb' 'Roms/Game Boy (GB)/Élan.gb' 'missing-keep.bin' > "\$CARD/Collections/Favorites.txt"; rm -f "\$ZLYME_UI_COLLECTION_HOLD" ) &
+key right
 key confirm
 wait picker=confirm
 quit
@@ -929,8 +933,9 @@ wait screen=collection
 key search
 wait screen=details
 key aux
-wait picker=confirm
+wait picker=confirm choice=Cancel
 shell ( while [ ! -f "\$ZLYME_UI_COLLECTION_HOLD" ]; do sleep 0.05; done; printf '%s\t%s\n' "\$CARD" uuid-replaced > "\$VOL"; rm -f "\$ZLYME_UI_COLLECTION_HOLD" ) &
+key right
 key confirm
 wait picker=confirm
 quit
@@ -950,7 +955,8 @@ wait screen=collection
 key search
 wait screen=details
 key aux
-wait picker=confirm
+wait picker=confirm choice=Cancel
+key right
 key confirm
 wait picker=confirm
 quit
@@ -6355,12 +6361,14 @@ wait settings=Games
 goto Clear Recents
 wait settings=Games
 key confirm
-wait settings-result=read
+wait settings-result=read choice=Cancel
+key right
 key confirm
 wait settings-result=verified
 goto Reset PortMaster
 key confirm
-wait settings-result=read
+wait settings-result=read choice=Cancel
+key right
 key confirm
 wait settings-result=verified
 key back
@@ -6418,6 +6426,8 @@ goto Create game folders
 key confirm
 wait screen=storage
 key confirm
+wait ask=Create game folders? choice=Cancel
+key right
 key confirm
 wait storejob=pending
 wait storejob=idle
@@ -6497,16 +6507,40 @@ wait picker=confirm
 shot $visual_dir/details-delete-ask.png
 key back
 wait picker=none screen=details
+key confirm
+wait picker=confirm choice=Cancel
+key confirm
+wait picker=none screen=details
+key confirm
+wait picker=confirm choice=Cancel
+key right
+wait choice=Delete
+key menu
+wait picker=none
+key confirm
+wait picker=confirm choice=Cancel
+shell printf '2\n' > "$work/del-gen"
+wait picker=none ready=1
+key confirm
+wait picker=confirm choice=Cancel
+shell printf 'another game\n' > "$work/del-card/Roms/Game Boy (GB)/a.gb"
+key right
+key confirm
+wait ask=The game changed. Nothing was deleted. choice=Close
 check-absent $work/del.calls
 key confirm
-wait picker=confirm
+wait picker=none
+key confirm
+wait picker=confirm choice=Cancel
+key right
 key confirm
 wait errmsg=Another card is in the slot. Nothing was deleted.
 key confirm
 wait screen=details err=0
 shell rm "$work/del-other"
 key confirm
-wait picker=confirm
+wait picker=confirm choice=Cancel
+key right
 key confirm
 wait errmsg=Game deleted
 key confirm

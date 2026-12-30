@@ -131,6 +131,44 @@ void TextKeyboard::clear() {
     symbols_ = false;
 }
 
+void Question::open(std::string title, std::string text, std::string accept) {
+    title_ = std::move(title);
+    text_ = std::move(text);
+    accept_ = std::move(accept);
+    cancel_ = accept_.empty() ? "Close" : "Cancel";
+    active_ = true;
+    on_accept_ = false;
+}
+
+Question::Result Question::input(Action action) {
+    if (action == Action::Left || action == Action::Up)
+        on_accept_ = false;
+    else if (action == Action::Right || action == Action::Down)
+        on_accept_ = !accept_.empty();
+    else if (action == Action::Confirm || action == Action::Back || action == Action::Menu) {
+        active_ = false;
+        return action == Action::Confirm && on_accept_ ? Result::Accepted : Result::Cancelled;
+    }
+    return Result::Waiting;
+}
+
+bool Question::says(const std::string& part) const {
+    return active_ && (title_ + " " + text_).find(part) != std::string::npos;
+}
+
+std::string Question::markup() const {
+    std::string out;
+    if (!title_.empty())
+        out += "<div class=\"dialog-title\">" + rml_text(title_) + "</div>";
+    if (!text_.empty())
+        out += "<div class=\"dialog-text\">" + rml_text(text_) + "</div>";
+    out += "<div class=\"picker-row question\">" + key_cell(cancel_, !on_accept_);
+    if (!accept_.empty())
+        out += key_cell(accept_, on_accept_);
+    return out + "</div><div class=\"picker-help\">" +
+           (accept_.empty() ? "A or B closes" : "Left and Right choose · A selects · B cancels") + "</div>";
+}
+
 void GameSearch::build(const LibraryView& view, unsigned long long publication) {
     serial = publication;
     matches.clear();

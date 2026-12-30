@@ -1,6 +1,7 @@
 #pragma once
 
 #include "shell_appearance.h"
+#include "shell_games.h"
 #include "shell_model.h"
 #include "theme_loader.h"
 
@@ -35,6 +36,8 @@ public:
     const ShellTheme& theme() const { return theme_; }
     const std::string& theme_id() const { return theme_.info().id; }
     const std::string& message() const { return message_; }
+    const Question& question() const { return question_; }
+    void drop_question() { question_.clear(); }
     const std::string& bundled() const { return loader_.builtin_dir(); }
 
 private:
@@ -49,6 +52,8 @@ private:
     bool atkinson_, dejavu_;
     std::string debug_font_;
     std::vector<AppearanceRow> rows() const;
+    void save(const std::function<void()>& wake);
+    Question question_;
     AppearanceRow row_ = AppearanceRow::Theme;
     int channel_ = 0;
     std::thread thread_;

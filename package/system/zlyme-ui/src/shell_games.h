@@ -28,6 +28,25 @@ private:
     bool active_ = false, shift_ = false, secret_ = false, symbols_ = false;
 };
 
+// A question about something that cannot be taken back. It opens on Cancel, so
+// pressing Confirm again and again never accepts it.
+class Question {
+public:
+    enum class Result { Waiting, Cancelled, Accepted };
+    // Without an accept label it is a notice with Close only.
+    void open(std::string title, std::string text, std::string accept);
+    Result input(Action action);
+    std::string markup() const;
+    void clear() { active_ = false; }
+    bool active() const { return active_; }
+    bool says(const std::string& part) const;
+    const std::string& choice() const { return on_accept_ ? accept_ : cancel_; }
+
+private:
+    std::string title_, text_, accept_, cancel_;
+    bool active_ = false, on_accept_ = false;
+};
+
 struct GameSearch {
     std::string query;
     std::vector<std::size_t> matches;

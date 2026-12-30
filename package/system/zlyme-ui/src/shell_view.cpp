@@ -281,7 +281,7 @@ void apply_return_record();
 void reapply_saved_game();
 bool sync_lists();
 std::string storage_rml();
-bool storage_action(Action action, StatusWorker* worker);
+bool storage_action(Action action);
 std::string controllers_rml();
 std::string controller_menu_rml();
 void paint_hud(Rml::ElementDocument* document);
@@ -293,6 +293,8 @@ void take_storage_action();
 void request_storage_populate(const std::string& root, StatusWorker* worker);
 void wake_shell(std::uint32_t event_type);
 bool games_action(Action action);
+bool question_action(Action action, StatusWorker* worker);
+const Question* open_question();
 #ifdef ZLYME_UI_HOST_TEST
 std::string script_trace();
 #endif
@@ -577,7 +579,6 @@ bool settings_restart_ask = false;
 bool settings_boot_captured = false;
 Action settings_leave_action = Action::Back;
 std::string storage_help;
-std::string storage_ask_root;
 
 enum class StorageKind { Status, Portmaster, Folders, Populate, Eject, Format, FormatDevice };
 struct StorageRow {
@@ -597,8 +598,24 @@ bool storage_folders_open = false;
 bool storage_format_open = false;
 bool storage_format_ready = false;
 std::vector<FormatDevice> storage_format;
-// The row and target of an Eject or Format question.
-std::string storage_ask;
+// The question of Games and Storage, and what it was asked about. The target is
+// kept here, so the answer cannot reach another one.
+enum class Asked { Notice, DeleteGame, Collection, Eject, Format, Populate };
+Question question;
+Asked asked = Asked::Notice;
+Screen asked_screen = Screen::Library;
+FormatDevice asked_device;
+std::string asked_root;
+struct stat asked_file;
+
+void ask(Asked about, std::string title, std::string text, std::string accept) {
+    asked = about;
+    question.open(std::move(title), std::move(text), std::move(accept));
+}
+
+void notice(const std::string& text) {
+    ask(Asked::Notice, {}, text, {});
+}
 // Cards come and go while the page is open. The selection follows the row that
 // was chosen, not its position. storage_shown is the row last drawn as selected.
 std::string storage_anchor;
@@ -939,6 +956,10 @@ void apply_nav_action(Action action, StatusWorker* worker) {
         dirty = true;
         return;
     }
+    if (question_action(action, worker)) {
+        dirty = true;
+        return;
+    }
     if (games_action(action)) {
         dirty = true;
         return;
@@ -1079,7 +1100,7 @@ void apply_nav_action(Action action, StatusWorker* worker) {
         dirty = true;
         return;
     }
-    if (content && model.screen == Screen::Storage && storage_action(action, worker)) {
+    if (content && model.screen == Screen::Storage && storage_action(action)) {
         dirty = true;
         return;
     }
@@ -2762,10 +2783,6 @@ struct GamesNavigation {
     bool draft_governor_dirty = false;
     std::string draft_emulator;
     std::string draft_governor;
-    bool confirm = false;
-    std::string confirm_text;
-    // The question is about the game itself, not about a collection.
-    bool confirm_delete = false;
     std::string confirm_owner;
     std::string confirm_name;
     int confirm_index = -1;
@@ -2935,6 +2952,43 @@ void start_game_delete(const GameRow& game) {
     });
 }
 
+// Removes the collection entry that the question named, if nothing moved since.
+void remove_from_collection() {
+    auto& nav = games_nav;
+    std::string error;
+    const std::string live_owner =
+        volume_id_of(library_volumes_path(registry_path()), nav.confirm_owner);
+    std::string live_line;
+    if (!durable_volume(live_owner) || live_owner != nav.confirm_owner_volume ||
+        !collection_line_at(nav.confirm_owner, nav.confirm_name, nav.confirm_index, &live_line) ||
+        live_line != nav.confirm_line) {
+        notice("Collection changed. The ROM and saves stay.");
+        return;
+    }
+    if (!nav.confirm_volume.empty()) {
+        const std::string live_game =
+            volume_id_of(library_volumes_path(registry_path()), nav.confirm_game.library);
+        if (!durable_volume(live_game) || live_game != nav.confirm_volume) {
+            notice("Collection changed. The ROM and saves stay.");
+            return;
+        }
+    }
+    const std::string volumes = library_volumes_path(registry_path());
+    const TextResult published =
+        collection_remove_at(nav.confirm_owner, nav.confirm_name, nav.confirm_index, nav.confirm_line, &error, volumes,
+                             nav.confirm_owner_volume, nav.confirm_volume, nav.confirm_game.library);
+    if (published == TextResult::Published) {
+        library_retry = true;
+        return;
+    }
+    if (published == TextResult::Uncertain) {
+        notice("Collection write is uncertain. The ROM and saves stay.");
+        library_retry = true;
+        return;
+    }
+    notice(error.empty() ? "Collection was not saved. The ROM and saves stay." : error + ". The ROM and saves stay.");
+}
+
 bool games_action(Action action) {
     auto& nav = games_nav;
     if (model.screen == Screen::Details && action == Action::Back) {
@@ -2970,71 +3024,6 @@ bool games_action(Action action) {
             nav.options_window = nav.options_row - visible_rows(Screen::Details) + 1;
         return true;
     }
-    if (nav.confirm) {
-        if (action == Action::Back || action == Action::Menu) {
-            nav.confirm = false;
-            nav.confirm_delete = false;
-            return true;
-        }
-        if (action != Action::Confirm)
-            return true;
-        if (nav.confirm_delete) {
-            nav.confirm = false;
-            nav.confirm_delete = false;
-            start_game_delete(nav.confirm_game);
-            return true;
-        }
-        std::string error;
-        TextResult published = TextResult::Rejected;
-        const std::string live_owner =
-            volume_id_of(library_volumes_path(registry_path()), nav.confirm_owner);
-        std::string live_line;
-        const bool line_ok = nav.confirm_index < 0 ||
-                             collection_line_at(nav.confirm_owner, nav.confirm_name, nav.confirm_index,
-                                                &live_line);
-        if (nav.confirm_index >= 0 &&
-            (live_owner != nav.confirm_owner_volume || !line_ok || live_line != nav.confirm_line)) {
-            nav.confirm_text = "Collection changed. The ROM and saves stay.";
-            return true;
-        }
-        if (!durable_volume(live_owner) || live_owner != nav.confirm_owner_volume) {
-            nav.confirm_text = "Collection changed. The ROM and saves stay.";
-            return true;
-        }
-        if (!nav.confirm_volume.empty()) {
-            const std::string live_game =
-                volume_id_of(library_volumes_path(registry_path()), nav.confirm_game.library);
-            if (!durable_volume(live_game) || live_game != nav.confirm_volume) {
-                nav.confirm_text = "Collection changed. The ROM and saves stay.";
-                return true;
-            }
-        }
-        if (nav.confirm_index < 0 && !durable_volume(nav.confirm_volume)) {
-            nav.confirm_text = "Collection changed. The ROM and saves stay.";
-            return true;
-        }
-        const std::string volumes = library_volumes_path(registry_path());
-        if (nav.confirm_index >= 0)
-            published = collection_remove_at(nav.confirm_owner, nav.confirm_name, nav.confirm_index,
-                                             nav.confirm_line, &error, volumes, nav.confirm_owner_volume,
-                                             nav.confirm_volume, nav.confirm_game.library);
-        else
-            published = collection_add_checked(nav.confirm_owner, nav.confirm_name, nav.confirm_game,
-                                               nav.confirm_owner_volume, nav.confirm_volume, &error, volumes);
-        if (published == TextResult::Published) {
-            nav.confirm = false;
-            library_retry = true;
-            return true;
-        }
-        if (published == TextResult::Uncertain) {
-            nav.confirm_text = "Collection write is uncertain. The ROM and saves stay.";
-            library_retry = true;
-            return true;
-        }
-        nav.confirm_text = error.empty() ? "Collection was not saved. The ROM and saves stay."
-                                         : error + ". The ROM and saves stay.";
-        return true;
-    }
     if (nav.keyboard.active()) {
         const auto result = nav.keyboard.input(action);
         if (result != TextKeyboard::Result::Submit)
@@ -3054,8 +3043,7 @@ bool games_action(Action action) {
                 }
             }
             if (!have || games_nav.system_scope || !collection_name_ok(query)) {
-                nav.confirm = true;
-                nav.confirm_text = "Collection was not saved. The ROM and saves stay.";
+                notice("Collection was not saved. The ROM and saves stay.");
                 return true;
             }
             const std::string owner_volume =
@@ -3066,10 +3054,8 @@ bool games_action(Action action) {
             if (published == TextResult::Published)
                 library_retry = true;
             else {
-                nav.confirm = true;
-                nav.confirm_text = published == TextResult::Uncertain
-                                       ? "Collection write is uncertain. The ROM and saves stay."
-                                       : "Collection was not saved. The ROM and saves stay.";
+                notice(published == TextResult::Uncertain ? "Collection write is uncertain. The ROM and saves stay."
+                                                       : "Collection was not saved. The ROM and saves stay.");
             }
             return true;
         }
@@ -3229,7 +3215,6 @@ bool games_action(Action action) {
             if (nav.confirm_owner_volume.empty())
                 nav.confirm_owner_volume =
                     volume_id_of(library_volumes_path(registry_path()), owner);
-            nav.confirm_text = "Remove from " + name + "? The ROM and saves stay.";
         } else if (collection_contains(library_view, game->library, kFavoritesName, *game)) {
             nav.confirm_name = kFavoritesName;
             nav.confirm_index = 0;
@@ -3257,7 +3242,6 @@ bool games_action(Action action) {
             if (nav.confirm_owner_volume.empty())
                 nav.confirm_owner_volume =
                     volume_id_of(library_volumes_path(registry_path()), game->library);
-            nav.confirm_text = "Remove from Favorites? The ROM and saves stay.";
         } else {
             nav.confirm_name = kFavoritesName;
             nav.confirm_index = -1;
@@ -3269,8 +3253,7 @@ bool games_action(Action action) {
             const std::string live_game =
                 volume_id_of(library_volumes_path(registry_path()), game->library);
             if (!durable_volume(nav.confirm_owner_volume) || live_game != game->volume_id) {
-                nav.confirm = true;
-                nav.confirm_text = "Collection changed. The ROM and saves stay.";
+                notice("Collection changed. The ROM and saves stay.");
                 return true;
             }
             const auto published =
@@ -3279,14 +3262,12 @@ bool games_action(Action action) {
             if (published == TextResult::Published)
                 library_retry = true;
             else {
-                nav.confirm = true;
-                nav.confirm_text = published == TextResult::Uncertain
-                                       ? "Collection write is uncertain. The ROM and saves stay."
-                                       : "Collection was not saved. The ROM and saves stay.";
+                notice(published == TextResult::Uncertain ? "Collection write is uncertain. The ROM and saves stay."
+                                                       : "Collection was not saved. The ROM and saves stay.");
             }
             return true;
         }
-        nav.confirm = true;
+        ask(Asked::Collection, "Remove from " + nav.confirm_name + "?", "The ROM and saves stay.", "Remove");
         return true;
     }
     if (screen != Screen::Search || action == Action::Menu)
@@ -3348,22 +3329,27 @@ bool games_action(Action action) {
     return true;
 }
 
+const Question* open_question() {
+    if (question.active())
+        return &question;
+    if (settings_panel.question().active())
+        return &settings_panel.question();
+    return appearance_panel && appearance_panel->question().active() ? &appearance_panel->question() : nullptr;
+}
+
 void paint_game_picker(Rml::ElementDocument* document) {
     const auto& nav = games_nav;
     const bool settings_keys = settings_panel.keyboard_active();
-    const bool shown = nav.keyboard.active() || nav.alphabet.active() || nav.confirm || settings_keys;
+    const Question* asking = open_question();
+    const bool shown = nav.keyboard.active() || nav.alphabet.active() || asking != nullptr || settings_keys;
     if (auto* picker = document->GetElementById("game-picker"))
         picker->SetClass("hidden", !shown);
     if (shown) {
         if (auto* body = document->GetElementById("game-picker-body")) {
-            if (settings_keys)
+            if (asking != nullptr)
+                body->SetInnerRML(asking->markup());
+            else if (settings_keys)
                 body->SetInnerRML(settings_panel.keyboard_markup());
-            else if (nav.confirm)
-                body->SetInnerRML((nav.confirm_delete ? "<div class=\"dialog-title\">Delete " +
-                                       rml_text(display_game_name(nav.confirm_game.name, nav.confirm_game.relative)) +
-                                       "?</div>" : std::string()) +
-                                  "<div class=\"dialog-text\">" + rml_text(nav.confirm_text) +
-                                  "</div><div class=\"line\">A confirms · B cancels</div>");
             else
                 body->SetInnerRML(nav.keyboard.active() ? nav.keyboard.markup() : nav.alphabet.markup());
         }
@@ -5377,8 +5363,6 @@ bool confirm_library_pick() {
 }
 
 bool confirm_options() {
-    if (games_nav.confirm)
-        return false;
     if (games_nav.picking_library) {
         // confirm_options() returning true asks the shell to quit, which is the
         // launch path. A library pick stays on Options for the chosen card.
@@ -5468,10 +5452,11 @@ bool confirm_options() {
             if (open_folder_options())
                 open_options_draft();
         } else if (delete_row >= 0 && games_nav.options_row == delete_row) {
-            games_nav.confirm = true;
-            games_nav.confirm_delete = true;
-            games_nav.confirm_text = "The ROM, its saves and states, its artwork and its emulator and governor "
-                                     "choices are deleted. Folder and system choices stay.";
+            const GameRow& game = games_nav.confirm_game;
+            if (lstat(game.path.c_str(), &asked_file) == 0)
+                ask(Asked::DeleteGame, "Delete " + display_game_name(game.name, game.relative) + "?",
+                    "The ROM, its saves and states, its artwork and its emulator and governor choices are deleted. "
+                    "Folder and system choices stay.", "Delete");
         }
     }
     return false;
@@ -6795,11 +6780,6 @@ std::string storage_rml() {
     const auto listed = [&roots](const std::string& path) {
         return std::any_of(roots.begin(), roots.end(), [&path](const RootReport& root) { return root.path == path; });
     };
-    // A question belongs to the list it was asked on.
-    if (!storage_ask_root.empty() && !listed(storage_ask_root)) {
-        storage_ask_root.clear();
-        storage_help.clear();
-    }
     if (storage_folders_open && notice != "Reading") {
         const std::string chosen = std::to_string(static_cast<int>(StorageKind::Populate)) + '\t';
         const bool gone = storage_anchor.compare(0, chosen.size(), chosen) == 0 &&
@@ -6813,7 +6793,7 @@ std::string storage_rml() {
         add("Libraries", notice, PresentRole::Status, StorageKind::Status, {}, "Cards with games.");
     } else if (storage_folders_open) {
         for (const RootReport& root : roots)
-            add(library_label(root.path), storage_ask_root == root.path ? "Confirm again" : "", PresentRole::Nav,
+            add(library_label(root.path), {}, PresentRole::Nav,
                 StorageKind::Populate, root.path, "Add the missing folders in " + root.path + "/Roms.");
     } else if (storage_format_open) {
         for (const FormatDevice& device : storage_format)
@@ -6881,28 +6861,57 @@ std::string storage_rml() {
     return present_value_list(visible, help);
 }
 
-// The question was asked about the card seen then. Another card can take its
-// place while Quick Menu covers the page, so it has to be asked again.
-void drop_storage_question() {
+// A question was asked about the cards and the page seen then. Another card can
+// take a place, so it has to be asked again.
+void drop_questions() {
     if (storage_format_open && (storage_action_state == nullptr || storage_action_state->listing))
         storage_format_ready = false;
-    if (storage_ask_root.empty() && storage_ask.empty())
-        return;
-    storage_ask.clear();
-    storage_ask_root.clear();
-    storage_help.clear();
+    if (question.active() && asked != Asked::Notice)
+        question.clear();
+    settings_panel.drop_question();
 }
 
-bool storage_action(Action action, StatusWorker* worker) {
+bool question_action(Action action, StatusWorker* worker) {
+    if (!question.active())
+        return false;
+    const auto answer = question.input(action);
+    if (answer == Question::Result::Cancelled && model.screen == Screen::Storage)
+        storage_help = "Cancelled";
+    if (answer != Question::Result::Accepted)
+        return true;
+    switch (asked) {
+    case Asked::Notice:
+        break;
+    case Asked::DeleteGame: {
+        struct stat st;
+        if (lstat(games_nav.confirm_game.path.c_str(), &st) != 0 || st.st_size != asked_file.st_size ||
+            st.st_mtim.tv_sec != asked_file.st_mtim.tv_sec || st.st_mtim.tv_nsec != asked_file.st_mtim.tv_nsec)
+            notice("The game changed. Nothing was deleted.");
+        else
+            start_game_delete(games_nav.confirm_game);
+        break;
+    }
+    case Asked::Collection:
+        remove_from_collection();
+        break;
+    case Asked::Eject:
+        request_storage_eject(worker);
+        break;
+    case Asked::Format:
+        storage_format_ready = false;
+        request_format(asked_device, worker);
+        break;
+    case Asked::Populate:
+        request_storage_populate(asked_root, worker);
+        break;
+    }
+    return true;
+}
+
+bool storage_action(Action action) {
     if (storage_action_state != nullptr &&
         (action == Action::Confirm || action == Action::Left || action == Action::Right)) {
         storage_help = storage_action_state->working;
-        return true;
-    }
-    if (action == Action::Back && (!storage_ask_root.empty() || !storage_ask.empty())) {
-        storage_ask_root.clear();
-        storage_ask.clear();
-        storage_help = "Cancelled";
         return true;
     }
     if (action == Action::Back && storage_folders_open) {
@@ -6922,8 +6931,6 @@ bool storage_action(Action action, StatusWorker* worker) {
         // A question or a result belongs to the row that produced it.
         if (storage_action_state == nullptr)
             storage_help.clear();
-        storage_ask.clear();
-        storage_ask_root.clear();
         return false;
     }
     // Rows rebuilt behind Quick Menu are not the ones on screen yet.
@@ -6968,24 +6975,24 @@ bool storage_action(Action action, StatusWorker* worker) {
             return true;
         }
         storage_help = "PortMaster location saved";
-        storage_ask_root.clear();
         return true;
     }
     if (row.kind == StorageKind::Eject && action == Action::Confirm) {
-        if (storage_ask != "eject") {
-            storage_ask = "eject";
-            storage_help = "Eject every library card? Confirm again to apply.";
-            return true;
+        std::string cards;
+        {
+            std::lock_guard<std::mutex> lock(library_mu);
+            for (const RootReport& root : library_view.roots) {
+                if (root.path != "/storage")
+                    cards += (cards.empty() ? "" : ", ") + library_label(root.path);
+            }
         }
-        storage_ask.clear();
-        request_storage_eject(worker);
+        ask(Asked::Eject, "Eject library cards?", cards + ". Games on them are not listed until they are back.", "Eject");
         return true;
     }
     if (row.kind == StorageKind::Format && action == Action::Confirm) {
         storage_format_open = true;
         storage_format_ready = false;
         storage_format.clear();
-        storage_ask.clear();
         storage_select({});
         model.row = 0;
         return true;
@@ -6997,41 +7004,26 @@ bool storage_action(Action action, StatusWorker* worker) {
             return true;
         if (action == Action::Left || action == Action::Right) {
             at->ext4 = !at->ext4;
-            storage_ask.clear();
             storage_help.clear();
             return true;
         }
         if (action == Action::Confirm) {
-            const std::string question = at->dev + "\t" + at->id + (at->ext4 ? "\text4" : "\texfat");
-            if (storage_ask != question) {
-                storage_ask = question;
-                storage_help = "Erase " + at->label + " as " + (at->ext4 ? "ext4" : "exFAT") +
-                               "? ALL DATA WILL BE LOST. Confirm again to erase.";
-                return true;
-            }
-            storage_ask.clear();
-            const FormatDevice target = *at;
-            storage_format_ready = false;
-            request_format(target, worker);
+            asked_device = *at;
+            ask(Asked::Format, "Erase " + at->label + "?",
+                at->dev + " becomes an empty " + (at->ext4 ? "ext4" : "exFAT") + " card. ALL DATA WILL BE LOST.", "Erase");
             return true;
         }
     }
     if (row.kind == StorageKind::Folders && action == Action::Confirm) {
         storage_folders_open = true;
         storage_help.clear();
-        storage_ask_root.clear();
         storage_select({});
         model.row = 0;
         return true;
     }
     if (row.kind == StorageKind::Populate && action == Action::Confirm) {
-        if (storage_ask_root != row.path) {
-            storage_ask_root = row.path;
-            storage_help = "Create missing game folders on this card? Confirm again to apply.";
-            return true;
-        }
-        storage_ask_root.clear();
-        request_storage_populate(row.path, worker);
+        asked_root = row.path;
+        ask(Asked::Populate, "Create game folders?", "Missing folders are added on " + library_label(row.path) + ".", "Create");
         return true;
     }
     if (action == Action::Left || action == Action::Right)
@@ -7187,7 +7179,11 @@ bool script_matches(const std::string& cond) {
 #endif
     if (key == "picker")
         return value == (games_nav.keyboard.active() || settings_panel.keyboard_active() ? "keyboard" :
-                         games_nav.alphabet.active() ? "alphabet" : games_nav.confirm ? "confirm" : "none");
+                         games_nav.alphabet.active() ? "alphabet" : open_question() ? "confirm" : "none");
+    if (key == "ask")
+        return open_question() ? open_question()->says(value) : value == "none";
+    if (key == "choice")
+        return open_question() && open_question()->choice() == value;
     if (key == "searchcount") {
         std::lock_guard<std::mutex> lock(library_mu);
         return games_nav.search.serial == library_serial &&
@@ -7219,6 +7215,8 @@ bool script_matches(const std::string& cond) {
         return model.screen == Screen::Storage && model.row >= 0 &&
                static_cast<std::size_t>(model.row) < storage_rows.size() &&
                storage_rows[static_cast<std::size_t>(model.row)].item.detail == value;
+    if (key == "format-list")
+        return value == (storage_format_ready ? "ready" : "reading");
     if (key == "storage-message")
         return value == "none" ? storage_help.empty() : storage_help.find(value) != std::string::npos;
     if (key == "settings-result") {
@@ -8420,7 +8418,7 @@ int shell_main(int argc, char** argv) {
             }
             if (library_refresh.exchange(false)) {
                 library_retry = true;
-                drop_storage_question();
+                drop_questions();
                 storage_pm_ready = false;
             }
             sync_lists();
@@ -8465,15 +8463,18 @@ int shell_main(int argc, char** argv) {
                 settings_boot_captured = false;
                 settings_restart_ask = false;
             }
-            if (model.screen != Screen::Storage) {
+            if (model.screen != Screen::Storage)
                 storage_pm_ready = false;
-                drop_storage_question();
+            // Leaving the page or opening Quick Menu withdraws its question.
+            if (model.screen != asked_screen) {
+                asked_screen = model.screen;
+                drop_questions();
+                if (appearance_panel)
+                    appearance_panel->drop_question();
             }
             if (!in_settings_session() || model.screen == Screen::SettingsPage) {
                 storage_folders_open = false;
                 storage_format_open = false;
-                storage_ask.clear();
-                storage_ask_root.clear();
                 storage_select({});
                 if (storage_action_state == nullptr)
                     storage_help.clear();

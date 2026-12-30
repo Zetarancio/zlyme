@@ -34,6 +34,7 @@ void AppearancePanel::start_visit() {
     draft_ = active_;
     channel_ = 0;
     message_ = load_notice_;
+    question_.clear();
     // Theme discovery is bounded and on demand; it never runs while drawing.
     choices_ = loader_.themes();
 }
@@ -100,6 +101,17 @@ std::vector<AppearanceRow> AppearancePanel::rows() const {
 }
 
 bool AppearancePanel::input(Action action, const std::function<void()>& wake) {
+    if (question_.active()) {
+        const auto answer = question_.input(action);
+        if (answer == Question::Result::Accepted) {
+            draft_ = ShellAppearance{};
+            row_ = AppearanceRow::Theme;
+            channel_ = 0;
+            save(wake);
+        } else if (answer == Question::Result::Cancelled)
+            message_ = "Cancelled";
+        return true;
+    }
     if (action == Action::Up || action == Action::Down) {
         if (same_appearance(draft_, active_) && !thread_.joinable())
             message_.clear();
@@ -128,11 +140,10 @@ bool AppearancePanel::input(Action action, const std::function<void()>& wake) {
         return true;
     if (action == Action::Confirm) {
         if (row_ == AppearanceRow::Reset) {
-            draft_ = ShellAppearance{};
-            row_ = AppearanceRow::Theme;
-            channel_ = 0;
-            message_ = same_appearance(draft_, active_) ? "Appearance already at defaults" :
-                "Defaults staged. Confirm saves. Back restores.";
+            if (same_appearance(ShellAppearance{}, active_) && same_appearance(draft_, active_))
+                message_ = "Appearance already at defaults";
+            else
+                question_.open("Reset Appearance?", "Theme, font and your own colors go back to the defaults.", "Reset");
             return true;
         }
         if (same_appearance(draft_, active_)) {
@@ -140,18 +151,7 @@ bool AppearancePanel::input(Action action, const std::function<void()>& wake) {
                 channel_ = (channel_ + 1) % 3;
             return true;
         }
-        candidate_ = draft_;
-        message_ = "Saving…";
-        done_.store(false);
-        thread_ = std::thread([this, wake] {
-            candidate_theme_ = loader_.resolve(candidate_.theme_id, &error_);
-            if (error_.empty() || candidate_.theme_id == active_.theme_id)
-                saved_ = store_.save(candidate_, &error_);
-            else
-                saved_ = TextResult::Rejected;
-            done_.store(true);
-            wake();
-        });
+        save(wake);
         return true;
     }
     candidate_ = draft_;
@@ -221,6 +221,21 @@ bool AppearancePanel::input(Action action, const std::function<void()>& wake) {
     draft_ = candidate_;
     message_ = "Unsaved. Confirm saves. Back restores the saved value.";
     return true;
+}
+
+void AppearancePanel::save(const std::function<void()>& wake) {
+    candidate_ = draft_;
+    message_ = "Saving…";
+    done_.store(false);
+    thread_ = std::thread([this, wake] {
+        candidate_theme_ = loader_.resolve(candidate_.theme_id, &error_);
+        if (error_.empty() || candidate_.theme_id == active_.theme_id)
+            saved_ = store_.save(candidate_, &error_);
+        else
+            saved_ = TextResult::Rejected;
+        done_.store(true);
+        wake();
+    });
 }
 
 bool AppearancePanel::pump() {

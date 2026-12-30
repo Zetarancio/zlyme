@@ -63,7 +63,7 @@ void SettingsPanel::leave() {
     keyboard_.clear();
     pending_.secret.assign(pending_.secret.size(), '\0');
     pending_ = {};
-    confirm_ask_ = {};
+    drop_question();
     if (job_ && !job_->writing)
         cancel_.store(true);
     category_ = -1;
@@ -125,9 +125,10 @@ bool SettingsPanel::pump(const std::function<void()>& wake) {
             view_ = std::move(job_->result);
             drafts_.assign(view_.rows.size(), -1);
             ready_ = true;
-            if (confirm_ask_.kind != SettingsActionKind::None &&
-                view_.message.find("Confirm again") == std::string::npos)
-                confirm_ask_ = {};
+            if (asked_.kind != SettingsActionKind::None && !view_.question.empty())
+                question_.open(asked_title_, view_.question, view_.accept);
+            else
+                asked_ = {};
             find_anchor();
             reveal();
             if (!view_.session_task.empty()) {
@@ -209,6 +210,11 @@ SettingsActionKind SettingsPanel::take_jump() {
     return jump;
 }
 
+void SettingsPanel::drop_question() {
+    question_.clear();
+    asked_ = {};
+}
+
 bool SettingsPanel::holding() const {
     return job_ && job_->hold;
 }
@@ -229,6 +235,19 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
     // The result of a preloader write decides what is safe next.
     if (holding())
         return true;
+    if (question_.active()) {
+        const auto answer = question_.input(action);
+        if (answer == Question::Result::Accepted) {
+            auto accepted = std::move(asked_);
+            asked_ = {};
+            accepted.confirmed = true;
+            start(std::move(accepted), wake);
+        } else if (answer == Question::Result::Cancelled) {
+            asked_ = {};
+            view_.message = "Cancelled";
+        }
+        return true;
+    }
     if (keyboard_.active()) {
         const auto result = keyboard_.input(action);
         if (result == TextKeyboard::Result::Cancel) {
@@ -260,12 +279,6 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
     if (action == Action::Back && has_draft()) {
         restore_drafts(&view_, &drafts_);
         view_.message = "Unsaved change discarded";
-        confirm_ask_ = {};
-        return true;
-    }
-    if (action == Action::Back && confirm_ask_.kind != SettingsActionKind::None) {
-        confirm_ask_ = {};
-        view_.message = "Cancelled";
         return true;
     }
     if (action == Action::Back && child_) {
@@ -281,6 +294,7 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
         anchor_ = parents_.back().key;
         anchor_ssid_.clear();
         parents_.pop_back();
+        drop_question();
         ++visit_;
         ready_ = false;
         return true;
@@ -324,12 +338,10 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
         row_ += action == Action::Up ? -1 : 1;
         // A question or a result belongs to its row. The next row has its own help.
         view_.message.clear();
-        confirm_ask_ = {};
         reveal();
         return true;
     }
     if (!view_.rows[static_cast<std::size_t>(row_)].options.empty()) {
-        confirm_ask_ = {};
         open_child();
         return true;
     }
@@ -366,7 +378,6 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
         return true;
     }
     if (selected.kind == SettingsActionKind::Dismiss) {
-        confirm_ask_ = {};
         close_child();
         return true;
     }
@@ -407,6 +418,7 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
                selected.kind == SettingsActionKind::GameResetPortmaster ||
                selected.kind == SettingsActionKind::WifiForget ||
                selected.kind == SettingsActionKind::BluetoothForget ||
+               selected.kind == SettingsActionKind::SshClear ||
                selected.kind == SettingsActionKind::UpdateDownload ||
                selected.kind == SettingsActionKind::GamesReset ||
                selected.kind == SettingsActionKind::DisplayReset ||
@@ -419,26 +431,22 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
                selected.kind == SettingsActionKind::RecoveryArm ||
                selected.kind == SettingsActionKind::RecoveryDisarm ||
                selected.kind == SettingsActionKind::RecoveryStock) {
-        if (confirm_ask_.kind == selected.kind && confirm_ask_.value == selected.value) {
-            selected.expected = selected.kind == SettingsActionKind::WifiForget ? selected.expected : "apply";
-            selected.confirmed = true;
-            confirm_ask_ = {};
+        const bool forget = selected.kind == SettingsActionKind::WifiForget ||
+                            selected.kind == SettingsActionKind::BluetoothForget;
+        asked_ = selected;
+        asked_title_ = (forget ? "Forget " + child_title_ : child_ ? child_title_ :
+                                 view_.rows[static_cast<std::size_t>(row_)].title) + "?";
+        // A contextual page asks at once and stays open. Any other action reads
+        // first what it would change.
+        if (forget)
+            question_.open(asked_title_, selected.kind == SettingsActionKind::WifiForget
+                                             ? "The saved password is deleted." : "It has to be paired again.", "Forget");
+        else if (child_)
+            question_.open(asked_title_, "This writes the internal boot memory. It cannot be stopped once it starts.",
+                           "Write");
+        else
             start(selected, wake);
-        } else if (child_) {
-            // The contextual page stays open while it asks.
-            confirm_ask_ = selected;
-            view_.message = selected.kind == SettingsActionKind::WifiForget ||
-                                    selected.kind == SettingsActionKind::BluetoothForget
-                                ? "Forget " + child_title_ + "? Confirm again to apply."
-                                : "Final confirmation: " + child_title_ + "? A writes. B cancels.";
-        } else {
-            confirm_ask_ = selected;
-            if (selected.kind != SettingsActionKind::WifiForget)
-                selected.expected.clear();
-            start(selected, wake);
-        }
     } else if (selected.kind != SettingsActionKind::None) {
-        confirm_ask_ = {};
         start(selected, wake);
     }
     return true;
