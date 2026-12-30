@@ -381,6 +381,16 @@ std::mutex pad_mu;
 std::vector<Note> pad_notes;
 
 struct OpenPad {
+// Deletes one ROM with its saves, artwork, choices and Recents row. The owner
+// checks the card and the file again before it removes anything.
+struct GameDelete {
+    std::atomic<bool> done{false};
+    bool ok = false;
+    bool other_card = false;
+};
+std::thread game_delete_thread;
+std::shared_ptr<GameDelete> game_delete;
+
     SDL_JoystickID id;
     SDL_Gamepad* pad;
 };
@@ -907,6 +917,8 @@ void apply_nav_action(Action action, StatusWorker* worker) {
     }
     if (games_action(action)) {
         dirty = true;
+    if (game_delete != nullptr)
+        return;
         return;
     }
     if (model.screen == Screen::Appearance && content && appearance_panel) {
@@ -1679,6 +1691,8 @@ bool parse_u8(const std::string& text, int* value) {
     int parsed = 0;
     for (char ch : text) {
         if (ch < '0' || ch > '9')
+    if (game_delete_thread.joinable())
+        game_delete_thread.join();
             return false;
         parsed = parsed * 10 + (ch - '0');
     }
@@ -2750,6 +2764,8 @@ void restore_search_context() {
             return false;
         int value = 0;
         for (char ch : digits) {
+    // The question is about the game itself, not about a collection.
+    bool confirm_delete = false;
             if (ch < '0' || ch > '9')
                 return false;
             value = value * 10 + (ch - '0');
@@ -2896,6 +2912,29 @@ bool games_action(Action action) {
             published = collection_remove_at(nav.confirm_owner, nav.confirm_name, nav.confirm_index,
                                              nav.confirm_line, &error, volumes, nav.confirm_owner_volume,
                                              nav.confirm_volume, nav.confirm_game.library);
+bool game_deletable(const GameRow& game) {
+    struct stat st;
+    return durable_volume(game.volume_id) && lstat(game.path.c_str(), &st) == 0 && S_ISREG(st.st_mode);
+}
+
+void start_game_delete(const GameRow& game) {
+    if (game_delete != nullptr)
+        return;
+    auto state = std::make_shared<GameDelete>();
+    game_delete = state;
+    const Uint32 event_type = idle_event_type;
+    game_delete_thread = std::thread([state, game, event_type] {
+        const std::string bin = status_tool("zlyme-game-cleanup");
+        const char* args[] = {bin.c_str(), "rom", game.path.c_str(), "--volume", game.volume_id.c_str(), nullptr};
+        const CommandResult ran = run_to_completion(args, 65536);
+        struct stat st;
+        state->ok = command_complete(ran) && ran.status == 0 && lstat(game.path.c_str(), &st) != 0;
+        state->other_card = ran.output.find("another card") != ran.output.npos;
+        state->done.store(true);
+        wake_shell(event_type);
+    });
+}
+
         else
             published = collection_add_checked(nav.confirm_owner, nav.confirm_name, nav.confirm_game,
                                                nav.confirm_owner_volume, nav.confirm_volume, &error, volumes);
@@ -2934,10 +2973,17 @@ bool games_action(Action action) {
             if (!have || games_nav.system_scope || !collection_name_ok(query)) {
                 nav.confirm = true;
                 nav.confirm_text = "Collection was not saved. The ROM and saves stay.";
+            nav.confirm_delete = false;
                 return true;
             }
             const std::string owner_volume =
                 volume_id_of(library_volumes_path(registry_path()), game.library);
+        if (nav.confirm_delete) {
+            nav.confirm = false;
+            nav.confirm_delete = false;
+            start_game_delete(nav.confirm_game);
+            return true;
+        }
             const auto published =
                 collection_add_checked(game.library, query, game, owner_volume, game.volume_id, nullptr,
                                        library_volumes_path(registry_path()));
@@ -3237,7 +3283,10 @@ void paint_game_picker(Rml::ElementDocument* document) {
             if (settings_keys)
                 body->SetInnerRML(settings_panel.keyboard_markup());
             else if (nav.confirm)
-                body->SetInnerRML("<div class=\"dialog-title\">" + rml_text(nav.confirm_text) +
+                body->SetInnerRML((nav.confirm_delete ? "<div class=\"dialog-title\">Delete " +
+                                       rml_text(display_game_name(nav.confirm_game.name, nav.confirm_game.relative)) +
+                                       "?</div>" : std::string()) +
+                                  "<div class=\"dialog-text\">" + rml_text(nav.confirm_text) +
                                   "</div><div class=\"line\">A confirms · B cancels</div>");
             else
                 body->SetInnerRML(nav.keyboard.active() ? nav.keyboard.markup() : nav.alphabet.markup());
@@ -3701,10 +3750,10 @@ std::string detail_rml() {
     for (int i = games_nav.options_window; i < static_cast<int>(rows.size()) && i < last; ++i)
         visible.push_back(rows[static_cast<size_t>(i)]);
     if (games_nav.system_scope)
-        return present_value_list(visible, "Left and Right change a draft. Save keeps the system override. Inherit clears it. Delete stays unavailable.");
+        return present_value_list(visible, "Left and Right change a draft. Save keeps the system override. Inherit clears it.");
     if (games_nav.folder_scope)
-        return present_value_list(visible, "Left and Right change a draft. Save keeps the folder override. Inherit clears it. Delete stays unavailable.");
-    return present_value_list(visible, "Left and Right change a draft. Save keeps it. Inherit clears the ROM override. Delete stays unavailable.");
+        return present_value_list(visible, "Left and Right change a draft. Save keeps the folder override. Inherit clears it.");
+    return present_value_list(visible, "Left and Right change a draft. Save keeps it. Inherit clears the ROM override.");
 }
 
 bool directory_game(const GameRow& game) {
@@ -3771,11 +3820,15 @@ bool launch_still_valid(const GameRow& game) {
         return false;
     const Publication now = read_publication(registry_path(), generation_path());
     return publication_snapshot_ok(game, library_view.seen, now);
+        if (game_deletable(*game))
+            add("Delete game", {}, PresentRole::Nav, games_nav.options_row == static_cast<int>(rows.size()));
 }
 
 std::string prefs_live_path() {
 #ifdef ZLYME_UI_HOST_TEST
     if (const char* env = std::getenv("ZLYME_UI_PREFS")) {
+    if (games_nav.options_row == static_cast<int>(rows.size()) - 1 && !scoped_pref_page() && rows.back().title == "Delete game")
+        return present_value_list(visible, "Delete the ROM with its saves, artwork and options.");
         if (env[0] != '\0')
             return env;
     }
@@ -5224,6 +5277,8 @@ bool confirm_library_pick() {
                 first = &game;
                 break;
             }
+    if (game_deletable(*game))
+        count += 1;
         }
         if (first == nullptr)
             return false;
@@ -5392,6 +5447,7 @@ bool open_controller_tool(int row) {
     switch (static_cast<ControllerRow>(row)) {
     case ControllerRow::TestSticks: controller_panel.enter(ControllerTool::Sticks); break;
     case ControllerRow::CalibrateLeft: controller_panel.enter(ControllerTool::Calibrate, false); break;
+        int delete_row = -1;
     case ControllerRow::CalibrateRight: controller_panel.enter(ControllerTool::Calibrate, true); break;
     case ControllerRow::TuneLeft: controller_panel.enter(ControllerTool::Deadzone, false); break;
     case ControllerRow::TuneRight: controller_panel.enter(ControllerTool::Deadzone, true); break;
@@ -5399,6 +5455,10 @@ bool open_controller_tool(int row) {
     }
     model.screen = Screen::ControllerTool;
     model.list_count = 0;
+                if (game_deletable(*game)) {
+                    delete_row = (folder_row < 0 ? collection_row : folder_row) + 1;
+                    games_nav.confirm_game = *game;
+                }
     return true;
 }
 
@@ -5407,11 +5467,41 @@ bool controller_tool_action(Action action, StatusWorker* worker) {
         return false;
     const auto event_type = worker ? worker->event_type() : 0;
     if (!controller_panel.input(action, [event_type] { wake_shell(event_type); }))
+        } else if (delete_row >= 0 && games_nav.options_row == delete_row) {
+            games_nav.confirm = true;
+            games_nav.confirm_delete = true;
+            games_nav.confirm_text = "The ROM, its saves and states, its artwork and its emulator and governor "
+                                     "choices are deleted. Folder and system choices stay.";
         return false;
     if (controller_panel.done()) {
         model.screen = Screen::Controllers;
         model.list_count = kControllerCount;
     }
+void take_game_delete() {
+    if (game_delete == nullptr || !game_delete->done.load())
+        return;
+    game_delete_thread.join();
+    const bool ok = game_delete->ok;
+    session_error_text = ok ? "Game deleted" :
+                         game_delete->other_card ? "Another card is in the slot. Nothing was deleted." :
+                         "The game was not fully deleted. The ROM is still on the card, but a save, picture or "
+                         "setting may be gone.";
+    game_delete.reset();
+    {
+        const PrefsFile loaded = load_prefs(prefs_live_path());
+        std::lock_guard<std::mutex> lock(prefs_mu);
+        prefs_cache = loaded;
+    }
+    reload_recents_cache();
+    library_retry = true;
+    if (ok && model.screen == Screen::Details) {
+        clear_options_draft();
+        model.screen = model.back_screen;
+        model.focus = Focus::Content;
+    }
+    dirty = true;
+}
+
     return true;
 }
 
@@ -5956,10 +6046,12 @@ void show_screen(Rml::ElementDocument* document) {
     page("controller-values", model.screen == Screen::ControllerValues || model.screen == Screen::ControllerTool);
     if (Rml::Element* error = document->GetElementById("session-error")) {
         const bool power = power_ask != PowerAsk::None;
-        error->SetClass("hidden", session_error_text.empty() && !power && !settings_restart_ask);
+        error->SetClass("hidden", session_error_text.empty() && !power && !settings_restart_ask && game_delete == nullptr);
         if (Rml::Element* body = document->GetElementById("session-error-body")) {
-            if (!session_error_text.empty())
-                body->SetInnerRML("<div class=\"dialog-title\">" + rml_text(session_error_text) +
+            if (game_delete != nullptr)
+                body->SetInnerRML("<div class=\"dialog-title\">Deleting</div>");
+            else if (!session_error_text.empty())
+                body->SetInnerRML("<div class=\"dialog-text\">" + rml_text(session_error_text) +
                                   "</div><div class=\"detail-hints\">A Close</div>");
             else if (settings_restart_ask)
                 body->SetInnerRML("<div class=\"dialog-title\">Restart to apply changes?</div>"
@@ -8173,6 +8265,7 @@ int shell_main(int argc, char** argv) {
                     if (pad.pad == nullptr)
                         continue;
                     const int ax = SDL_GetGamepadAxis(pad.pad, SDL_GAMEPAD_AXIS_LEFTX);
+            take_game_delete();
                     const int ay = SDL_GetGamepadAxis(pad.pad, SDL_GAMEPAD_AXIS_LEFTY);
                     if (SDL_GetGamepadButton(pad.pad, SDL_GAMEPAD_BUTTON_SOUTH) ||
                         SDL_GetGamepadButton(pad.pad, SDL_GAMEPAD_BUTTON_EAST) ||
@@ -8190,7 +8283,7 @@ int shell_main(int argc, char** argv) {
             idle_event_type = worker.event_type();
             apply_idle_unblank();
             apply_idle_blank();
-            request_idle_suspend(settings_panel.working() || storage_action_state != nullptr ||
+            request_idle_suspend(settings_panel.working() || game_delete != nullptr || storage_action_state != nullptr ||
                                  (overlays_panel != nullptr && overlays_panel->busy()));
             if (model.screen != Screen::About)
                 leave_about();

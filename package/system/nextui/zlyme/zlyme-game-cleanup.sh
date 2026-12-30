@@ -13,9 +13,15 @@ ACTION=${1:-}
 ROM_PATH=
 [ "${2:-}" = "--dry-run" ] && DRY=1
 [ "${1:-}" = "--dry-run" ] && DRY=1 && ACTION=${2:-}
+# The card the caller saw. Another card at the same path is refused.
+ROM_VOLUME=
 if [ "$ACTION" = rom ]; then
 	ROM_PATH=${2:-}
 	[ "${3:-}" = "--dry-run" ] && DRY=1
+	if [ "${3:-}" = "--volume" ]; then
+		ROM_VOLUME=${4:-}
+		[ -n "$ROM_VOLUME" ] || exit 1
+	fi
 fi
 
 LIBRARIES=${ZLYME_LIBRARIES_FILE:-/run/zlyme/libraries}
@@ -1032,7 +1038,7 @@ art_is_shared() {
 	_as_yes=0
 	while IFS= read -r _as_f; do
 		[ "$_as_f" = "$_as_self" ] && continue
-		_as_b=$(basename "$_as_f")
+		_as_b=${_as_f##*/}
 		_as_s=${_as_b%.*}
 		if [ "$_as_s" = "$_as_stem" ]; then
 			_as_yes=1
@@ -1112,7 +1118,7 @@ save_stem_taken() {
 			find "$_ss_dir" -type f ! -path '*/.media/*' ! -name '.*' > "$_ss_files" 2>/dev/null || true
 			while IFS= read -r _ss_f; do
 				[ "$_ss_f" = "$_ss_self" ] && continue
-				_ss_b=$(basename "$_ss_f")
+				_ss_b=${_ss_f##*/}
 				_ss_s=${_ss_b%.*}
 				if [ "$_ss_s" = "$_ss_stem" ]; then
 					_ss_yes=1
@@ -1145,6 +1151,65 @@ drop_recent() {
 		printf '%s\n' "$_rc_line" >> "$_rc_tmp"
 	done < "$_rc_file"
 	same_fs_replace "$_rc_file" "$_rc_tmp"
+}
+
+# The UUID published for one library. Empty when it has none or shares it.
+library_volume_id() {
+	awk -F '\t' -v root="$1" '
+		{ count[$2]++ }
+		$1 == root { id = $2; rows++ }
+		END { if (rows == 1 && count[id] == 1 && id != "-") print id }
+	' "${ZLYME_LIBRARY_VOLUMES:-/run/zlyme/library-volumes}" 2>/dev/null
+}
+
+# Drops the row of one ROM from prefs.tsv or recents.tsv.
+drop_native_row() {
+	_dn_file=$1
+	_dn_kind=$2
+	_dn_volume=$3
+	_dn_rel=$4
+	[ -e "$_dn_file" ] || [ -L "$_dn_file" ] || return 0
+	check=${ZLYME_CONFIG_CHECK:-/usr/sbin/zlyme-config-check}
+	if [ -L "$_dn_file" ] || [ ! -x "$check" ] || ! "$check" "$_dn_kind" "$_dn_file"; then
+		echo "zlyme-game-cleanup: $_dn_kind file is not writable" >&2
+		return 1
+	fi
+	_dn_tmp=$(mktemp "$(dirname "$_dn_file")/.zlyme-$_dn_kind.XXXXXX") || return 1
+	if ! python3 - "$_dn_file" "$_dn_volume" "$_dn_rel" > "$_dn_tmp" << 'PY'
+import sys
+
+path, volume, relative = sys.argv[1:4]
+def escape(text):
+    for old, new in (("\\", "\\\\"), ("\t", "\\t"), ("\n", "\\n"), ("\r", "\\r")):
+        text = text.replace(old, new)
+    return text
+prefix = escape(volume) + "\t" + escape(relative) + "\t"
+with open(path, encoding="utf-8", newline="") as handle:
+    for line in handle:
+        if not line.startswith(prefix):
+            sys.stdout.write(line)
+PY
+	then
+		rm -f "$_dn_tmp"
+		return 1
+	fi
+	if cmp -s "$_dn_file" "$_dn_tmp"; then
+		rm -f "$_dn_tmp"
+		return 0
+	fi
+	same_fs_replace "$_dn_file" "$_dn_tmp"
+}
+
+drop_native_rom() {
+	[ -n "$1" ] || return 0
+	_nr_prefs=$(native_prefs_path)
+	native_prefs_hold "$_nr_prefs" || return 1
+	drop_native_row "$_nr_prefs" prefs "$1" "$2" || {
+		native_prefs_release
+		return 1
+	}
+	native_prefs_release
+	drop_native_row "${ZLYME_UI_RECENTS:-$STORAGE/.config/zlyme-ui/recents.tsv}" recents "$1" "$2"
 }
 
 delete_allowed() {
@@ -1187,6 +1252,11 @@ delete_rom() {
 		echo "zlyme-game-cleanup: library is not available" >&2
 		return 1
 	}
+	_del_volume=$(library_volume_id "$_del_lib")
+	if [ -n "$ROM_VOLUME" ] && [ "$_del_volume" != "$ROM_VOLUME" ]; then
+		echo "zlyme-game-cleanup: another card is in the slot" >&2
+		return 1
+	fi
 	path_walk_file "$_del_lib" "$_del" || {
 		echo "zlyme-game-cleanup: not a game file" >&2
 		return 1
@@ -1261,6 +1331,10 @@ delete_rom() {
 			return 1
 		}
 	done < "$_del_list"
+	drop_native_rom "$_del_volume" "${_del#"$_del_lib"/}" || {
+		rm -f "$_del_list"
+		return 1
+	}
 	drop_rom_pref "$ROM_TAG" "$ROM_REL" || {
 		rm -f "$_del_list"
 		return 1
@@ -1329,7 +1403,7 @@ case "$ACTION" in
 	ra-rom-cfg) n=$(do_ra_rom_cfg) || st=$?; echo "COUNT=$n"; echo "per-ROM RetroArch configs" ;;
 	orphan-prefs) n=$(do_orphan_prefs) || st=$?; echo "COUNT=$n"; echo "orphan game preferences" ;;
 	*)
-		echo "usage: $0 {junk|orphan-saves|orphan-media|recents|ra-cores|ra-cfg|standalones|ra-rom-cfg|orphan-prefs|rom PATH} [--dry-run]" >&2
+		echo "usage: $0 {junk|orphan-saves|orphan-media|recents|ra-cores|ra-cfg|standalones|ra-rom-cfg|orphan-prefs|rom PATH [--volume ID]} [--dry-run]" >&2
 		exit 1
 		;;
 esac

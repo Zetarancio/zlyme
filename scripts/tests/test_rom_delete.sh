@@ -272,4 +272,37 @@ printf 'g' > "$gba/Mario.gba"
 test -f "$work/sd2/Saves/GBA/Mario.srm"
 test -f "$work/sd2/Roms/Game Boy Advance (GBA)/Mario.gba"
 
+# ZlymeUI names the card it saw. Its rows for that game go, all others stay.
+export ZLYME_LIBRARY_VOLUMES="$work/volumes"
+export ZLYME_CONFIG_CHECK=/bin/true
+printf '%s\tuuid-os\n%s\tuuid-two\n' "$work/storage" "$work/sd2" > "$ZLYME_LIBRARY_VOLUMES"
+ui="$work/storage/.config/zlyme-ui"
+mkdir -p "$ui"
+rel='Roms/Game Boy Advance (GBA)/Mario.gba'
+printf 'zlyme-prefs 1\nuuid-os\t%s\tmgba\tplay\nuuid-two\t%s\tmgba\t-\nuuid-os\tRoms/Game Boy Advance (GBA)\tmgba\t-\nend\n' \
+	"$rel" "$rel" > "$ui/prefs.tsv"
+printf 'zlyme-recents 1\nuuid-two\t%s\tb\nuuid-os\t%s\ta\nend\n' "$rel" "$rel" > "$ui/recents.tsv"
+printf 'g' > "$gba/Mario.gba"
+if "$BIN" rom "$gba/Mario.gba" --volume uuid-two > "$work/out" 2>&1; then
+	fail "a game on another card was deleted"
+fi
+grep -q 'another card' "$work/out" || fail "a changed card was not named"
+if "$BIN" rom "$gba/Mario.gba" --volume '' >/dev/null 2>&1; then
+	fail "an empty card identity was accepted"
+fi
+test -f "$gba/Mario.gba"
+grep -q "^uuid-os	$rel	" "$ui/prefs.tsv" || fail "a refused deletion changed the game options"
+"$BIN" rom "$gba/Mario.gba" --volume uuid-os > /dev/null
+test ! -e "$gba/Mario.gba"
+if grep -q "^uuid-os	$rel	" "$ui/prefs.tsv" "$ui/recents.tsv"; then
+	fail "the deleted game kept its options or Recents row"
+fi
+[ "$(wc -l < "$ui/prefs.tsv")" = 4 ] || fail "another row left the game options"
+grep -q "^uuid-two	$rel	b\$" "$ui/recents.tsv" || fail "the other card's Recents row is gone"
+printf '%s\tuuid-os\n%s\tuuid-os\n' "$work/storage" "$work/sd2" > "$ZLYME_LIBRARY_VOLUMES"
+printf 'g' > "$gba/Mario.gba"
+if "$BIN" rom "$gba/Mario.gba" --volume uuid-os >/dev/null 2>&1; then
+	fail "a card identity shared by two cards was accepted"
+fi
+
 echo "rom delete ok"
