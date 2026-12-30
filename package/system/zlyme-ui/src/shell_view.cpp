@@ -5455,12 +5455,12 @@ bool confirm_options() {
 std::string settings_rml() {
     const char* names[] = {"Network", "Games", "Appearance", "System", "Update", "About"};
     const char* help[] = {
-        "Saved networks, Bluetooth devices and service details. Radios stay in Quick Menu.",
-        "RetroAchievements, cleanup, resets and game notifications.",
-        "Theme, font, colors, Recents and button prompts.",
-        "Display, joysticks, storage, advanced, audio, clock and backup.",
-        "Channel, release check, notes and the queued update.",
-        "Installed identity. No password is shown."
+        "Wi-Fi, Bluetooth, proxy and sharing accounts.",
+        "Achievements, notifications, cleanup and resets.",
+        "Theme, font, colors and button prompts.",
+        "Display, sleep, joysticks, storage and backup.",
+        "Check for a newer Zlyme version.",
+        "Version, hardware and network details."
     };
     std::vector<PresentItem> rows;
     // Hidden Settings markup is rebuilt with the rest of the document.
@@ -6514,19 +6514,19 @@ const char* screen_name() {
 std::string controller_menu_rml() {
     struct Entry { ControllerRow row; const char* title; const char* action; const char* help; };
     const Entry entries[] = {
-        {ControllerRow::TestSticks, "Test sticks", "controller", "Live left and right stick plots."},
+        {ControllerRow::TestSticks, "Test sticks", "controller", "See both sticks move."},
         {ControllerRow::CalibrateLeft, "Calibrate left", "calibration-preview",
-         "Range, then center. Save stays unavailable."},
+         "Preview the range and center. Saving is in NextUI Settings for now."},
         {ControllerRow::CalibrateRight, "Calibrate right", "calibration-preview",
-         "Range, then center. Save stays unavailable."},
-        {ControllerRow::TuneLeft, "Tune left deadzone", "controller", "Preview it, then Confirm saves. Back restores."},
-        {ControllerRow::TuneRight, "Tune right deadzone", "controller", "Preview it, then Confirm saves. Back restores."},
-        {ControllerRow::Values, "Values", "controller", "Saved file and active calibration."},
-        {ControllerRow::RumbleStrength, "Rumble strength", "controller", "Confirm steps the saved strength by 10%."},
-        {ControllerRow::TestRumble, "Test rumble", "controller", "Short motor pulse at the saved strength."},
-        {ControllerRow::Reclaim, "Reclaim built-in pad", "controller", "Return the built-in pad to the shell."},
+         "Preview the range and center. Saving is in NextUI Settings for now."},
+        {ControllerRow::TuneLeft, "Tune left deadzone", "controller", "Ignore small movements around the center."},
+        {ControllerRow::TuneRight, "Tune right deadzone", "controller", "Ignore small movements around the center."},
+        {ControllerRow::Values, "Values", "controller", "Saved and active calibration."},
+        {ControllerRow::RumbleStrength, "Rumble strength", "controller", "Vibration strength. Each press adds 10%."},
+        {ControllerRow::TestRumble, "Test rumble", "controller", "Vibrate once at the current strength."},
+        {ControllerRow::Reclaim, "Reclaim built-in pad", "controller", "Use this if the built-in controls stop responding."},
         {ControllerRow::Release, "Release built-in pad", "release-blocked",
-         "Unavailable until reclaim can recover the shell pad."},
+         "Turned off: the built-in controls would stop working here."},
     };
     static_assert(sizeof(entries) / sizeof(entries[0]) == kControllerCount);
     std::vector<PresentItem> rows;
@@ -6767,11 +6767,11 @@ std::string storage_rml() {
         }
     }
     if (storage_folders_open && roots.empty()) {
-        add("Libraries", notice, PresentRole::Status, StorageKind::Status, {}, "Library cards that Zlyme reads.");
+        add("Libraries", notice, PresentRole::Status, StorageKind::Status, {}, "Cards with games.");
     } else if (storage_folders_open) {
         for (const RootReport& root : roots)
             add(library_label(root.path), storage_ask_root == root.path ? "Confirm again" : "", PresentRole::Nav,
-                StorageKind::Populate, root.path, "Create missing system folders in " + root.path + "/Roms.");
+                StorageKind::Populate, root.path, "Add the missing folders in " + root.path + "/Roms.");
     } else {
         const bool extra = std::any_of(roots.begin(), roots.end(),
                                        [](const RootReport& root) { return root.path != "/storage"; });
@@ -6785,11 +6785,11 @@ std::string storage_rml() {
                 "Card for new ports. Installed ports are not moved.");
         if (!roots.empty())
             add("Create game folders", {}, PresentRole::Nav, StorageKind::Folders, {},
-                "Add the missing system folders to one card.");
+                "Add a folder for each system to a card.");
         add("Format removable storage", "Unavailable", PresentRole::Status, StorageKind::Blocked, {},
-            "Format stays in the NextUI recovery frontend.");
+            "Available in NextUI Settings for now.");
         if (!notice.empty())
-            add("Libraries", notice, PresentRole::Status, StorageKind::Status, {}, "Library cards that Zlyme reads.");
+            add("Libraries", notice, PresentRole::Status, StorageKind::Status, {}, "Cards with games.");
         for (std::size_t i = 0; i < roots.size(); ++i) {
             const RootReport& root = roots[i];
             const char* state = root.state == "ok" || root.state == "empty" ? "Available" :
@@ -7011,7 +7011,7 @@ std::string about_rml() {
         rows[static_cast<std::size_t>(i)].selected = i == model.row;
         visible.push_back(rows[static_cast<std::size_t>(i)]);
     }
-    return present_value_list(visible, "Installed identity. No credentials are shown.");
+    return present_value_list(visible, "Version, hardware and network details.");
 }
 
 // Host interaction driver. The product recipe does not define ZLYME_UI_HOST_TEST.

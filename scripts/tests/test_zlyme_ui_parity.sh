@@ -336,7 +336,7 @@ cat > "$work/update-dev.txt" << EOF
 $open_settings
 goto Update
 key confirm
-wait screen=settings-page settings=Update settings-has=development image cannot queue
+wait screen=settings-page settings=Update settings-has=updates from the SD card only
 quit
 EOF
 ZLYME_COEXIST_MARKER="$marker" run_ui update-dev "$work/update-dev.txt"

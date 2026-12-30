@@ -552,7 +552,8 @@ std::string SettingsPanel::markup() const {
             item.unavailable = row.form == SettingsForm::Status && row.detail == "Unavailable";
         }
         if (i == row_) {
-            help = row.help.empty() ? row.detail : row.help;
+            // A short fact is already complete beside its label.
+            help = row.help.empty() && row.detail.size() > 24 ? row.detail : row.help;
             // A network or device name can be longer than its label.
             if (!row.options.empty() && row.title.size() > 20)
                 help = row.title + ". " + help;

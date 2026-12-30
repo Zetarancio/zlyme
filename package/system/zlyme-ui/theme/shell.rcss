@@ -612,6 +612,31 @@ body {
 	margin-left: 12px;
 }
 
+/* DejaVu is about a sixth wider than Atkinson. Every Settings label and value
+   steps down together, so the longest ones still fit in bold. */
+.wide-font #settings-body .row,
+.wide-font #settings-page-body.settings-list .row,
+.wide-font #appearance-body .row,
+.wide-font #storage-body .row,
+.wide-font #controllers-body .row,
+.wide-font #settings-page-body.settings-list .value-label,
+.wide-font #appearance-body .value-label,
+.wide-font #about-body .value-label,
+.wide-font #storage-body .value-label,
+.wide-font #controllers-body .value-label,
+.wide-font #controller-values-body .value-label {
+	font-size: 26px;
+}
+
+.wide-font #settings-page-body.settings-list .value-current,
+.wide-font #appearance-body .value-current,
+.wide-font #about-body .value-current,
+.wide-font #storage-body .value-current,
+.wide-font #controllers-body .value-current,
+.wide-font #controller-values-body .value-current {
+	font-size: 19px;
+}
+
 /* Dimmed text does not read on the selection. The value still says why. */
 #settings-page-body.settings-list .value-row.selected.unavailable,
 #appearance-body .value-row.selected.unavailable,

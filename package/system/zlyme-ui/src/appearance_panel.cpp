@@ -265,7 +265,7 @@ std::string AppearancePanel::markup() const {
     const auto list = rows();
     const int at = static_cast<int>(std::find(list.begin(), list.end(), row_) - list.begin());
     const int first = present_window(at, static_cast<int>(list.size()), visible_rows(Screen::Appearance));
-    std::string help = "Left and Right change a draft. Confirm saves. Back restores.";
+    std::string help;
     std::vector<PresentItem> visible;
     for (int i = first; i < static_cast<int>(list.size()) && i < first + visible_rows(Screen::Appearance); ++i) {
         const auto row = list[static_cast<std::size_t>(i)];
@@ -274,37 +274,51 @@ std::string AppearancePanel::markup() const {
         item.selected = row == row_;
         switch (row) {
         case AppearanceRow::Theme:
+            if (item.selected)
+                help = "Layout and artwork of the interface.";
             item.title = "Theme";
             item.detail = theme_name + (theme_.info().id != draft_.theme_id && draft_.theme_id == active_.theme_id
                                             ? " (fallback)" : "");
             item.pending = draft_.theme_id != active_.theme_id;
             break;
         case AppearanceRow::Font:
+            if (item.selected)
+                help = "Typeface of the interface.";
             item.title = "Font";
             item.detail = debug_font_.empty() ? appearance_font_family(draft_.font) : debug_font_;
             item.pending = draft_.font != active_.font;
             break;
         case AppearanceRow::FontStyle:
+            if (item.selected)
+                help = "Weight of the interface text.";
             item.title = "Font style";
             item.detail = draft_.weight == AppearanceWeight::Bold ? "Bold" : "Normal";
             item.pending = draft_.weight != active_.weight;
             break;
         case AppearanceRow::Palette:
+            if (item.selected)
+                help = "Set of interface colors.";
             item.title = "Color palette";
             item.detail = palette_label(draft_.palette);
             item.pending = draft_.palette != active_.palette;
             break;
         case AppearanceRow::ShowRecents:
+            if (item.selected)
+                help = "Recently played games in the main menu.";
             item.title = "Show Recents";
             item.detail = draft_.show_recents ? "On" : "Off";
             item.pending = draft_.show_recents != active_.show_recents;
             break;
         case AppearanceRow::FolderBackgrounds:
+            if (item.selected)
+                help = "Artwork behind the game folders.";
             item.title = "Folder backgrounds";
             item.detail = draft_.folder_backgrounds ? "On" : "Off";
             item.pending = draft_.folder_backgrounds != active_.folder_backgrounds;
             break;
         case AppearanceRow::PromptStyle:
+            if (item.selected)
+                help = "How buttons are drawn in the hints.";
             item.title = "Input prompt style";
             item.detail = prompts[static_cast<std::size_t>(draft_.prompts)];
             item.pending = draft_.prompts != active_.prompts;
@@ -313,7 +327,7 @@ std::string AppearancePanel::markup() const {
             item.title = "Reset to defaults";
             item.role = PresentRole::Option;
             if (item.selected)
-                help = "Stages the Appearance defaults. Confirm then saves them.";
+                help = "Go back to the default look.";
             break;
         default: {
             // The original labels. The help names the native role they color.
@@ -328,7 +342,7 @@ std::string AppearancePanel::markup() const {
             item.detail = (own.empty() ? theme_.colors()[role] : own) + " · " + channels[channel_];
             item.pending = own != saved;
             if (item.selected)
-                help = std::string(uses[role]) + " Left and Right change the shown channel. A saves, then picks the next.";
+                help = std::string(uses[role]) + " A saves, then picks the next of R, G and B.";
             break;
         }
         }

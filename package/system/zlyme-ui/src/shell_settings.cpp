@@ -540,18 +540,18 @@ void wifi_profiles(SettingsResult& result, LinkState link, std::atomic<bool>* ca
         const bool connected = current && link == LinkState::Connected;
         std::vector<SettingsRow> options;
         if (connected)
-            options.push_back(option(result.section, "Disconnect", "Keep the saved profile.",
+            options.push_back(option(result.section, "Disconnect", "Leave this network. It stays saved.",
                                      SettingsActionKind::WifiDisconnect, id, name));
         else
-            options.push_back(option(result.section, "Connect", "Connect with the saved profile.",
+            options.push_back(option(result.section, "Connect", "Join this network.",
                                      SettingsActionKind::WifiReconnect, id, name));
-        options.push_back(option(result.section, "Forget", "Remove the saved profile after confirmation.",
+        options.push_back(option(result.section, "Forget", "Delete the saved password.",
                                  SettingsActionKind::WifiForget, id, name));
         // Two saved profiles can share an SSID. Only then is the ID needed to
         // tell the rows apart.
         options_row(result, name,
                     std::string(connected ? "Connected" : "Saved") + (names[columns[1]] > 1 ? " · #" + id : ""),
-                    "Saved profile #" + id + ". Open for Connect, Disconnect and Forget.", std::move(options));
+                    "Saved network.", std::move(options));
     }
     if (count == 0)
         row(result, "Saved networks", "None");
@@ -578,9 +578,9 @@ const char* wifi_scan_failure(const CommandResult& response) {
         if (line[0] == "wifi-scan=helper-missing")
             return "Wi-Fi scan helper is missing";
         if (line[0] == "wifi-scan=malformed")
-            return "Wi-Fi scan snapshot was not usable";
+            return "Wi-Fi scan results were not usable";
     }
-    return "Wi-Fi scan snapshot was not usable";
+    return "Wi-Fi scan results were not usable";
 }
 
 bool wifi_scan_rows(SettingsResult& result, const CommandResult& response) {
@@ -626,9 +626,9 @@ bool wifi_scan_rows(SettingsResult& result, const CommandResult& response) {
                              columns[3].find("PSK") != columns[3].npos;
         const std::string name(columns[4]);
         std::vector<SettingsRow> options;
-        options.push_back(secured ? option(result.section, "Enter Wi-Fi passcode", "Typed here. Not shown.",
+        options.push_back(secured ? option(result.section, "Enter Wi-Fi passcode", "Password of this network.",
                                            SettingsActionKind::WifiConnectSecret, name)
-                                  : option(result.section, "Connect", "This network is open.",
+                                  : option(result.section, "Connect", "Open network. No password.",
                                            SettingsActionKind::WifiConnect, name));
         options_row(result, name, secured ? "Secured" : "Open", "Nearby network. Open it to connect.",
                     std::move(options));
@@ -677,12 +677,12 @@ void paired_rows(SettingsResult& result, std::atomic<bool>* cancel) {
         const std::string name = columns[2].empty() ? address : std::string(columns[2]);
         std::vector<SettingsRow> options;
         if (columns[1] == "true")
-            options.push_back(option(result.section, "Disconnect", "Keep the pairing.",
+            options.push_back(option(result.section, "Disconnect", "It stays paired.",
                                      SettingsActionKind::BluetoothDisconnect, address));
         else
-            options.push_back(option(result.section, "Connect", "Connect this paired device.",
+            options.push_back(option(result.section, "Connect", "Connect to this device.",
                                      SettingsActionKind::BluetoothConnect, address));
-        options.push_back(option(result.section, "Forget", "Remove this pairing after confirmation.",
+        options.push_back(option(result.section, "Forget", "Remove this device.",
                                  SettingsActionKind::BluetoothForget, address));
         options_row(devices, name, connection, address + " · paired", std::move(options));
     }
@@ -732,7 +732,7 @@ void audio_rows(SettingsResult& result, std::atomic<bool>* cancel) {
         if (kSinks[i].first == saved)
             selected = static_cast<int>(i);
     }
-    value_row(result, "Output", "Saved preference. Left and Right choose. A saves.", std::move(labels),
+    value_row(result, "Output", "Where sound plays.", std::move(labels),
               std::move(ids), selected, SettingsActionKind::AudioSetSink);
 }
 
@@ -855,7 +855,7 @@ void timezone_rows(SettingsResult& result, std::atomic<bool>* cancel) {
         if (used)
             text_row(result, title, "In use", "This time zone is in use.", SettingsActionKind::SystemSetTimezone);
         else
-            row(result, title, "Set this time zone.", SettingsActionKind::SystemSetTimezone);
+            row(result, title, "Use this time zone.", SettingsActionKind::SystemSetTimezone);
         result.rows.back().action.value = zone;
     };
     if (zone_exists("UTC"))
@@ -918,7 +918,7 @@ void update_rows(SettingsResult& result, std::atomic<bool>* cancel) {
     const auto channel = one_line(command(kCtl, {"get", "update_channel"}, cancel));
     const bool channel_ok = channel == "releases" || channel == "prereleases";
     if (channel_ok)
-        value_row(result, "Channel", "Left and Right choose. A saves.",
+        value_row(result, "Channel", "Releases are final versions. Prereleases are test builds.",
                   {"Releases", "Prereleases"}, {"releases", "prereleases"},
                   channel == "prereleases" ? 1 : 0, SettingsActionKind::UpdateSetChannel);
     else
@@ -943,19 +943,19 @@ void update_rows(SettingsResult& result, std::atomic<bool>* cancel) {
     } else
         row(result, "Available", "Not checked");
     if (channel_ok)
-        row(result, "Check for update", "Reads public release metadata and notes. No download or reboot.",
+        row(result, "Check for update", "Look for a newer version. Needs Wi-Fi.",
             SettingsActionKind::UpdateCheck);
     else
         blocked_row(result, "Check for update", "The update channel is unavailable.");
     if (development_restricted())
         blocked_row(result, "Download and queue",
-                    "A development image cannot queue an online update. Use an authorized SD-card OTA.");
+                    "This test image updates from the SD card only.");
     else if (!selected)
         blocked_row(result, "Download and queue", "Check for an update first.");
     else
         row(result, "Download and queue",
-            std::string(release.kind == "delta" ? "Delta" : "Full OTA") +
-                ". Size and SHA-256 are verified before the queue.",
+            std::string(release.kind == "delta" ? "Delta" : "Full") +
+                " update. It is checked, then installed on restart.",
             SettingsActionKind::UpdateDownload, channel);
     if (!selected)
         row(result, "Notes", "Check for an update first.");
@@ -975,7 +975,7 @@ void update_rows(SettingsResult& result, std::atomic<bool>* cancel) {
             line.form = SettingsForm::Note;
             lines.push_back(std::move(line));
         }
-        options_row(result, "Notes", {}, "Release notes for " + release.name + ".", std::move(lines));
+        options_row(result, "Notes", {}, "What changed in " + release.name + ".", std::move(lines));
         result.rows.back().form = SettingsForm::Nav;
     }
 
@@ -992,14 +992,14 @@ void update_rows(SettingsResult& result, std::atomic<bool>* cancel) {
     if (!field(status, "failed=").empty())
         row(result, "Update status", "Last update failed");
     if (queued == "yes" && !staged) {
-        row(result, "Reboot now", "Restart so the queued update can apply.", SettingsActionKind::UpdateReboot);
-        row(result, "Later", "Keep the queued update. Reboot when ready.", SettingsActionKind::UpdateLater);
-        row(result, "Cancel queued update", "Rename the queued tar so boot will not apply it.",
+        row(result, "Reboot now", "Restart and install the update.", SettingsActionKind::UpdateReboot);
+        row(result, "Later", "Install it the next time you restart.", SettingsActionKind::UpdateLater);
+        row(result, "Cancel queued update", "Keep the current version.",
             SettingsActionKind::UpdateCancel);
     } else if (staged)
-        blocked_row(result, "Cancel queued update", "Unavailable while a pending root is staged.");
+        blocked_row(result, "Cancel queued update", "Too late to cancel. Restart to finish.");
     row(result, "SD-card update", "Available");
-    result.rows.back().help = "An authorized OTA can still be copied to the SD card. NextUI recovery stays.";
+    result.rows.back().help = "You can also copy an update to the SD card.";
 }
 
 SettingsResult refreshed(SettingsSection section, SettingsOutcome outcome, const char* message,
@@ -1024,53 +1024,53 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
     switch (section) {
     case SettingsSection::Network:
         link_row(result, "Wi-Fi", link_label(wifi_link(cancel)), SettingsSection::WifiNetworks,
-                 "Networks, country and diagnostics. Quick Menu turns Wi-Fi on or off.");
+                 "Networks, country and diagnostics.");
         link_row(result, "Bluetooth", link_label(bluetooth_link(cancel)), SettingsSection::Bluetooth,
-                 "Pair and connect devices. Quick Menu turns Bluetooth on or off.");
+                 "Pair controllers and headphones.");
         {
             const auto proxy = command("zlyme-proxy", {"get"}, cancel, kReadMs, 512);
             const auto enabled = field(proxy, "enabled=");
             link_row(result, "Proxy", enabled == "1" ? "On" : enabled == "0" ? "Off" : "Unavailable",
-                     SettingsSection::Proxy, "HTTP or SOCKS5 proxy for Zlyme downloads.");
+                     SettingsSection::Proxy, "HTTP or SOCKS5 proxy for downloads and apps.");
         }
         {
             const auto ssh = command("zlyme-ssh-auth", {"status"}, cancel);
             const bool set = ssh.output.find("set") == 0;
             const bool empty = ssh.output.find("empty") == 0;
             text_row(result, "SSH password", set ? "Set" : empty ? "Empty" : "Unavailable",
-                     "Typed here. Not shown. SSH is turned on from Quick Menu.", SettingsActionKind::SshSet);
-            row(result, "Clear SSH password", "Restore the empty password.", SettingsActionKind::SshClear);
+                     "Password for the root login.", SettingsActionKind::SshSet);
+            row(result, "Clear SSH password", "Go back to an empty password.", SettingsActionKind::SshClear);
         }
         {
             const auto samba = command("zlyme-samba-auth", {"status"}, cancel);
             text_row(result, "Samba password",
                      samba.output.find("set") == 0 ? "Set" :
                      samba.output.find("default") == 0 ? "Default" : "Unavailable",
-                     "Typed here. Not shown. Samba is turned on from Quick Menu.", SettingsActionKind::SambaSet);
+                     "Password for the storage share.", SettingsActionKind::SambaSet);
         }
-        nav_row(result, "Syncthing", "Account details stay in Syncthing", SettingsSection::Syncthing);
+        nav_row(result, "Syncthing", "Web interface account.", SettingsSection::Syncthing);
         break;
     case SettingsSection::Proxy: {
         const auto proxy = command("zlyme-proxy", {"get"}, cancel, kReadMs, 512);
         const auto enabled = field(proxy, "enabled=");
         if (enabled == "0" || enabled == "1")
-            value_row(result, "Proxy", "Left and Right choose. A saves.", {"Off", "On"}, {"0", "1"},
+            value_row(result, "Proxy", "Send downloads and apps through the proxy.", {"Off", "On"}, {"0", "1"},
                       enabled == "1" ? 1 : 0, SettingsActionKind::ProxySetEnabled);
         else
             row(result, "Proxy", "Unavailable");
         const auto protocol = field(proxy, "protocol=");
         if (protocol == "http" || protocol == "socks5")
-            value_row(result, "Protocol", "Left and Right choose. A saves.", {"HTTP", "SOCKS5"},
+            value_row(result, "Protocol", "SOCKS5 also looks up names on the proxy.", {"HTTP", "SOCKS5"},
                       {"http", "socks5"}, protocol == "socks5" ? 1 : 0, SettingsActionKind::ProxyProtocol);
         else
             row(result, "Protocol", "Unavailable");
         const auto host = field(proxy, "host=");
-        text_row(result, "Host", !ok(proxy) ? "Unavailable" : host.empty() ? "Not set" : host, host.empty() ? "Name or address of the proxy." : host,
+        text_row(result, "Host", !ok(proxy) ? "Unavailable" : host.empty() ? "Not set" : host, "Name or address of the proxy.",
                  SettingsActionKind::ProxySetHost);
         const auto port = field(proxy, "port=");
-        text_row(result, "Port", !ok(proxy) ? "Unavailable" : port.empty() ? "Not set" : port, "Port number of the proxy.",
+        text_row(result, "Port", !ok(proxy) ? "Unavailable" : port.empty() ? "Not set" : port, "Port of the proxy, 1 to 65535.",
                  SettingsActionKind::ProxySetPort);
-        row(result, "Test proxy", "Check the saved proxy.", SettingsActionKind::ProxyTest);
+        row(result, "Test proxy", "Try a short download through the proxy.", SettingsActionKind::ProxyTest);
         break;
     }
     case SettingsSection::Syncthing: {
@@ -1097,19 +1097,19 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         row(result, "Wi-Fi", link_label(link));
         const auto saved = country(cancel);
         text_row(result, "Country", saved.empty() ? "Unavailable" : saved == "00" ? "World (00)" : saved,
-                 "Two-letter regulatory domain, or 00 for World.", SettingsActionKind::WifiSetCountry);
+                 "Country where the device is used. 00 is worldwide.", SettingsActionKind::WifiSetCountry);
         if (!radio_up(link)) {
             row(result, "Wi-Fi diagnostics", link == LinkState::Off ? "Wi-Fi is off" : "Unavailable");
             break;
         }
         const auto diag = one_line(command(kWifi, {"log-level"}, cancel));
         if (diag == "debug" || diag == "warning")
-            value_row(result, "Wi-Fi diagnostics", "Left and Right choose. A saves.",
+            value_row(result, "Wi-Fi diagnostics", "More detail in the Wi-Fi log.",
                       {"Off", "On"}, {"warning", "debug"}, diag == "debug" ? 1 : 0,
                       SettingsActionKind::WifiSetLog);
         else
             row(result, "Wi-Fi diagnostics", "Unavailable");
-        row(result, "Scan networks", "Read nearby access points.", SettingsActionKind::WifiScan);
+        row(result, "Scan networks", "Look for nearby networks.", SettingsActionKind::WifiScan);
         wifi_profiles(result, link, cancel);
         break;
     }
@@ -1129,7 +1129,7 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
             const auto audio = command(kAudio, {"status"}, cancel);
             const auto sink = field(audio, "sink: ");
             row(result, "Audio route", sink == "bt" ? "Bluetooth" : sink.empty() ? "Unavailable" : sink);
-            row(result, "Scan devices", "Look for devices in pairing mode. Back cancels.", SettingsActionKind::BluetoothScan);
+            row(result, "Scan devices", "Look for devices in pairing mode. B cancels.", SettingsActionKind::BluetoothScan);
             paired_rows(result, cancel);
         }
         break;
@@ -1138,16 +1138,16 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         audio_rows(result, cancel);
         break;
     case SettingsSection::System: {
-        nav_row(result, "Display", "Panel refresh, screen timeout and display resolution.", SettingsSection::Display);
-        row(result, "Joysticks", "Built-in pad, deadzone and rumble.", SettingsActionKind::OpenControllers);
-        row(result, "Storage", "Libraries, game folders and PortMaster. Format and eject stay unavailable.",
+        nav_row(result, "Display", "Refresh rate, screen timeout and HDMI resolution.", SettingsSection::Display);
+        row(result, "Joysticks", "Stick calibration, deadzone and rumble.", SettingsActionKind::OpenControllers);
+        row(result, "Storage", "Cards, game folders and PortMaster location.",
             SettingsActionKind::OpenStorage);
-        nav_row(result, "Advanced", "GPU, undervolt, ports, boot logs and recovery.", SettingsSection::Advanced);
-        nav_row(result, "Audio", "Output route. Volume stays in Quick Menu.", SettingsSection::Audio);
+        nav_row(result, "Advanced", "Graphics driver, power options, logs and recovery.", SettingsSection::Advanced);
+        nav_row(result, "Audio", "Sound output.", SettingsSection::Audio);
         const auto led = one_line(command(kCtl, {"get", "led"}, cancel));
         if (led == "battery" || led == "off" || led == "green" || led == "red") {
             int selected = led == "green" ? 1 : led == "red" ? 2 : led == "off" ? 3 : 0;
-            value_row(result, "Status LED", "Left and Right choose. A saves.",
+            value_row(result, "Status LED", "Auto follows the battery and charger.",
                       {"Auto", "Green", "Red", "Off"},
                       {"led=battery", "led=green", "led=red", "led=off"}, selected,
                       SettingsActionKind::SystemSetFlag);
@@ -1162,34 +1162,34 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
             row(result, "System settings", "Saved file could not be read");
         } else {
             timeout_row(result, "Suspend timeout", "suspend_timeout",
-                        "After the screen blanks. Charging and USB keep-awake skip mem.",
+                        "Sleep after the screen has been off this long. Not while charging.",
                         prefs.suspend_timeout);
-            value_row(result, "Show clock", "Left and Right choose. A saves.", {"Off", "On"},
+            value_row(result, "Show clock", "Clock in the status bar.", {"Off", "On"},
                       {"clock=0", "clock=1"}, prefs.show_clock ? 1 : 0, SettingsActionKind::GamesSetFlag);
-            value_row(result, "Show 24h time format", "Left and Right choose. A saves.", {"Off", "On"},
+            value_row(result, "Show 24h time format", "24-hour clock instead of AM and PM.", {"Off", "On"},
                       {"clock_24h=0", "clock_24h=1"}, prefs.clock_24h ? 1 : 0, SettingsActionKind::GamesSetFlag);
         }
         const auto zone = timezone();
         link_row(result, "Time zone", zone.empty() ? "Unknown" : zone, SettingsSection::Timezone,
-                 "Open the list of time zones.");
+                 "Local time for the clock.");
         if (readable) {
-            value_row(result, "Haptic feedback", "Pulse at start, restart and power off. There is no pulse at sleep or wake.", {"Off", "On"},
+            value_row(result, "Haptic feedback", "Short vibration at start, wake, restart and power off.", {"Off", "On"},
                       {"haptics=0", "haptics=1"}, prefs.haptics ? 1 : 0, SettingsActionKind::GamesSetFlag);
-            value_row(result, "Keep awake on USB", "Left and Right choose. A saves.", {"Off", "On"},
+            value_row(result, "Keep awake on USB", "Do not sleep while connected to a computer.", {"Off", "On"},
                       {"keep_awake_usb=0", "keep_awake_usb=1"}, prefs.keep_awake_usb ? 1 : 0,
                       SettingsActionKind::GamesSetFlag);
         }
         text_row(result, "Backup now", backup_label(cancel),
-                 "Includes credentials. Not a full-card or ROM backup.", SettingsActionKind::ConfigBackup);
-        blocked_row(result, "Restore backup", "Restore stays in the NextUI recovery frontend.");
-        row(result, "Reset to defaults", "Clock, haptics, suspend timeout, USB keep-awake and LED. Display, volume and time zone stay.",
+                 "Saves settings, including passwords. Not games or the whole card.", SettingsActionKind::ConfigBackup);
+        blocked_row(result, "Restore backup", "Available in NextUI Settings for now.");
+        row(result, "Reset to defaults", "Clock, haptics, sleep, USB and LED. Time zone stays.",
             SettingsActionKind::SystemReset);
         break;
     }
     case SettingsSection::Display: {
         const auto refresh = one_line(command(kCtl, {"get", "refresh"}, cancel));
         if (refresh == "60" || refresh == "50" || refresh == "40")
-            value_row(result, "Panel refresh", "Left and Right choose. A saves.",
+            value_row(result, "Panel refresh", "Screen refresh rate. 50 Hz suits PAL games.",
                       {"60 Hz", "50 Hz (PAL)", "40 Hz"}, {"refresh=60", "refresh=50", "refresh=40"},
                       refresh == "50" ? 1 : refresh == "40" ? 2 : 0, SettingsActionKind::SystemSetFlag);
         else
@@ -1201,11 +1201,12 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         } else {
             const ShellPrefs prefs = loaded.value;
             timeout_row(result, "Screen timeout", "screen_timeout",
-                        "Period of inactivity before the screen turns off.", prefs.screen_timeout);
+                        "Turn the screen off after this long without input.", prefs.screen_timeout);
         }
         {
             const auto modes = command(kCtl, {"hdmi-modes"}, cancel, kReadMs, kListCap);
-            const auto current = one_line(command(kCtl, {"get", "display_mode"}, cancel));
+            const auto saved = command(kCtl, {"get", "display_mode"}, cancel);
+            const auto current = one_line(saved);
             std::vector<std::string> labels;
             std::vector<std::string> ids;
             int selected = -1;
@@ -1230,18 +1231,18 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
                     selected = 0;
                 } else if (selected < 0)
                     selected = 0;
-                value_row(result, "Display resolution", "Left and Right choose. A saves.",
+                value_row(result, "Display resolution", "Picture size on an HDMI screen.",
                           std::move(labels), std::move(ids), selected, SettingsActionKind::SystemSetFlag);
             }
         }
-        row(result, "Reset to defaults", "Screen timeout and panel refresh. HDMI mode stays.",
+        row(result, "Reset to defaults", "Screen timeout and panel refresh.",
             SettingsActionKind::DisplayReset);
         break;
     }
     case SettingsSection::Advanced: {
         const auto gpu = one_line(command(kCtl, {"get", "gpu"}, cancel));
         if (gpu == "libmali" || gpu == "panfrost")
-            value_row(result, "GPU", "Left and Right choose. A saves. Takes effect on next boot.",
+            value_row(result, "GPU", "libmali adds Vulkan. Takes effect on next boot.",
                       {"Panfrost", "libmali"}, {"gpu=panfrost", "gpu=libmali"}, gpu == "libmali" ? 1 : 0,
                       SettingsActionKind::SystemSetFlag);
         else
@@ -1249,7 +1250,7 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         const auto undervolt = one_line(command(kCtl, {"get", "undervolt"}, cancel));
         if (undervolt == "off" || undervolt == "l1" || undervolt == "l2" || undervolt == "l3") {
             int selected = undervolt == "l1" ? 1 : undervolt == "l2" ? 2 : undervolt == "l3" ? 3 : 0;
-            value_row(result, "CPU undervolt", "Left and Right choose. A saves. Takes effect on next boot.",
+            value_row(result, "CPU undervolt", "Lower CPU voltage. Can be unstable. Takes effect on next boot.",
                       {"Off", "L1", "L2", "L3"},
                       {"undervolt=off", "undervolt=l1", "undervolt=l2", "undervolt=l3"}, selected,
                       SettingsActionKind::SystemSetFlag);
@@ -1257,26 +1258,26 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
             row(result, "CPU undervolt", "Unavailable");
         const auto zram = one_line(command(kCtl, {"get", "zram"}, cancel));
         if (zram == "on" || zram == "off")
-            value_row(result, "ZRAM swap", "Left and Right choose. A saves.", {"Off", "On"},
+            value_row(result, "ZRAM swap", "Compressed memory for heavy games. Turn it off if one stutters.", {"Off", "On"},
                       {"zram=off", "zram=on"}, zram == "on" ? 1 : 0, SettingsActionKind::SystemSetFlag);
         else
             row(result, "ZRAM swap", "Unavailable");
         const auto otg = one_line(command(kCtl, {"get", "otg"}, cancel));
         if (otg == "on" || otg == "off")
-            value_row(result, "USB OTG (top)", "Left and Right choose. A saves. Takes effect on next boot.",
+            value_row(result, "USB OTG (top)", "Off saves a little power. Takes effect on next boot.",
                       {"Off", "On"}, {"otg=off", "otg=on"}, otg == "on" ? 1 : 0, SettingsActionKind::SystemSetFlag);
         else
             row(result, "USB OTG (top)", "Unavailable");
         const auto hdmi = one_line(command(kCtl, {"get", "hdmi"}, cancel));
         if (hdmi == "on" || hdmi == "off")
-            value_row(result, "HDMI port", "Left and Right choose. A saves. Takes effect on next boot.",
+            value_row(result, "HDMI port", "Off saves a little power. Takes effect on next boot.",
                       {"Off", "On"}, {"hdmi=off", "hdmi=on"}, hdmi == "on" ? 1 : 0,
                       SettingsActionKind::SystemSetFlag);
         else
             row(result, "HDMI port", "Unavailable");
         const auto sd2 = one_line(command(kCtl, {"get", "sd2"}, cancel));
         if (sd2 == "on" || sd2 == "off")
-            value_row(result, "Second SD slot", "Left and Right choose. A saves. Takes effect on next boot.",
+            value_row(result, "Second SD slot", "",
                       {"Off", "On"}, {"sd2=off", "sd2=on"}, sd2 == "on" ? 1 : 0, SettingsActionKind::SystemSetFlag);
         else
             row(result, "Second SD slot", "Unavailable");
@@ -1284,16 +1285,16 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
                                   (sd2_listed() ? "listed." : "not listed.");
         const auto saved = saved_logs(cancel);
         if (saved)
-            value_row(result, "System logs", "Left and Right choose. A saves.", {"Off", "On"},
+            value_row(result, "System logs", "", {"Off", "On"},
                       {"logs=off", "logs=on"}, *saved ? 1 : 0, SettingsActionKind::SystemSetFlag);
         else
             row(result, "System logs", "Unavailable");
-        result.rows.back().help = std::string("Left and Right choose. A saves. This boot: ") +
+        result.rows.back().help = std::string("Write logs to the card. Takes effect on next boot. This boot: ") +
                                   log_label(effective_logs(cancel)) + ".";
-        nav_row(result, "Recovery", "Preloader status. Arm, disarm and restore stay unavailable.",
+        nav_row(result, "Recovery", "Preloader status and MASKROM recovery.",
                  SettingsSection::Recovery);
-        blocked_row(result, "Reset Settings", "Stays in the NextUI recovery frontend.");
-        blocked_row(result, "Factory Reset", "Stays in the NextUI recovery frontend.");
+        blocked_row(result, "Reset Settings", "Available in NextUI Settings for now.");
+        blocked_row(result, "Factory Reset", "Available in NextUI Settings for now.");
         break;
     }
     case SettingsSection::Timezone:
@@ -1310,32 +1311,32 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
             break;
         }
         const ShellPrefs prefs = loaded.value;
-        nav_row(result, "RetroAchievements", "Account file. A token is not authentication.",
+        nav_row(result, "RetroAchievements", "Achievement account and notices.",
                  SettingsSection::RetroAchievements);
-        row(result, "Clean junk", "Remove desktop metadata and trash folders.",
+        row(result, "Clean junk", "Delete .DS_Store, Thumbs.db and trash folders.",
             SettingsActionKind::GameCleanup, "junk");
-        row(result, "Orphan saves / states", "Remove saves whose ROM is missing from that same card.",
+        row(result, "Orphan saves / states", "Delete saves with no matching game on the same card.",
             SettingsActionKind::GameCleanup, "orphan-saves");
-        row(result, "Orphan boxart", "Remove artwork whose ROM is missing.",
+        row(result, "Orphan boxart", "Delete artwork with no matching game.",
             SettingsActionKind::GameCleanup, "orphan-media");
-        row(result, "Orphan game preferences", "Remove settings for games that no longer exist.",
+        row(result, "Orphan game preferences", "Delete saved options of games that are gone.",
             SettingsActionKind::GameCleanup, "orphan-prefs");
-        row(result, "Clear Recents", "Clear the Recently Played list.",
+        row(result, "Clear Recents", "Empty the Recents list.",
             SettingsActionKind::GameCleanup, "recents");
-        row(result, "Reset RetroArch core options", "Reset per-core RetroArch options.",
+        row(result, "Reset RetroArch core options", "Put RetroArch core options back to defaults.",
             SettingsActionKind::GameCleanup, "ra-cores");
         row(result, "Reset RetroArch configuration",
-            "Restore the stock RetroArch configuration. Core options, cores, saves, and BIOS stay.",
+            "Put RetroArch settings back to defaults. Core options, saves and BIOS stay.",
             SettingsActionKind::GameCleanup, "ra-cfg");
-        row(result, "Reset standalone settings", "Reset standalone emulator settings. Games and saves are kept.",
+        row(result, "Reset standalone settings", "Put other emulators back to defaults. Saves stay.",
             SettingsActionKind::GameCleanup, "standalones");
         row(result, "Reset PortMaster",
-            "Remove PortMaster and its settings. Installed ports stay. Runtimes may download again.",
+            "Delete PortMaster and its settings. Installed ports stay.",
             SettingsActionKind::GameResetPortmaster);
         row(result, "Orphan per-ROM RetroArch configs",
-            "Remove per-ROM RetroArch configs whose ROM is missing.",
+            "Delete RetroArch files for games that are gone.",
             SettingsActionKind::GameCleanup, "ra-rom-cfg");
-        value_row(result, "Show empty systems", "Left and Right choose. A saves.", {"Hide", "Show"},
+        value_row(result, "Show empty systems", "List systems that have no games.", {"Hide", "Show"},
                   {"show_empty=0", "show_empty=1"}, prefs.show_empty ? 1 : 0, SettingsActionKind::GamesSetFlag);
         {
             const RaPolicy policy = read_ra_policy();
@@ -1344,16 +1345,16 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
                                           "Game notification duration"})
                     blocked_row(result, title, "The saved notification settings could not be read.");
             } else {
-                value_row(result, "Save notification", "Left and Right choose. A saves.", {"Off", "On"},
+                value_row(result, "Save notification", "Message when a state is saved.", {"Off", "On"},
                           {"notify_save=0", "notify_save=1"}, policy.notify_save ? 1 : 0, SettingsActionKind::GamesSetFlag);
-                value_row(result, "Load notification", "Left and Right choose. A saves.", {"Off", "On"},
+                value_row(result, "Load notification", "Message when a state is loaded.", {"Off", "On"},
                           {"notify_load=0", "notify_load=1"}, policy.notify_load ? 1 : 0, SettingsActionKind::GamesSetFlag);
-                value_row(result, "Screenshot notification", "Left and Right choose. A saves.", {"Off", "On"},
+                value_row(result, "Screenshot notification", "Message when a screenshot is taken.", {"Off", "On"},
                           {"notify_shot=0", "notify_shot=1"}, policy.notify_shot ? 1 : 0, SettingsActionKind::GamesSetFlag);
                 std::vector<std::string> labels{"Short", "Medium", "Long"};
                 std::vector<std::string> ids{"notifyDuration=0", "notifyDuration=3", "notifyDuration=4"};
                 int selected = policy.notify_duration >= 4 ? 2 : policy.notify_duration == 3 ? 1 : 0;
-                value_row(result, "Game notification duration", "Left and Right choose. A saves.",
+                value_row(result, "Game notification duration", "How long game messages stay on screen.",
                           std::move(labels), std::move(ids), selected, SettingsActionKind::GamesSetFlag);
             }
         }
@@ -1371,31 +1372,31 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
                 blocked_row(result, title, "The saved RetroAchievements settings could not be read.");
             break;
         }
-        value_row(result, "Enable Achievements", "Left and Right choose. A saves.", {"Off", "On"},
+        value_row(result, "Enable Achievements", "Earn achievements in supported games.", {"Off", "On"},
                   {"raEnable=0", "raEnable=1"}, policy.enable ? 1 : 0, SettingsActionKind::RaSetFlag);
         text_row(result, "Username", policy.user.empty() ? "Not set" : policy.user,
-                 "Saving it clears the stored token.", SettingsActionKind::RaSetUser);
-        text_row(result, "Password", policy.password_set ? "Set" : "Empty", "Typed here. Not shown.",
+                 "RetroAchievements account name. Changing it signs you out.", SettingsActionKind::RaSetUser);
+        text_row(result, "Password", policy.password_set ? "Set" : "Empty", "Password of that account.",
                  SettingsActionKind::RaSetPassword);
-        row(result, "Authenticate", "Verify the stored account. The password is not shown.",
+        row(result, "Authenticate", "Sign in with this account.",
             SettingsActionKind::RaAuthenticate);
         row(result, "Status", policy.token_set ? "Token present; verify" : "Not authenticated");
-        value_row(result, "Show notifications", "Left and Right choose. A saves.", {"Off", "On"},
+        value_row(result, "Show notifications", "Message when you unlock an achievement.", {"Off", "On"},
                   {"raShowNotifications=0", "raShowNotifications=1"}, policy.notify ? 1 : 0,
                   SettingsActionKind::RaSetFlag);
-        value_row(result, "Show challenge indicators", "Left and Right choose. A saves.", {"Off", "On"},
+        value_row(result, "Show challenge indicators", "Icon while a challenge is active.", {"Off", "On"},
                   {"raChallengeIndicators=0", "raChallengeIndicators=1"}, policy.challenge ? 1 : 0,
                   SettingsActionKind::RaSetFlag);
         row(result, "Notification duration", "RetroArch managed");
-        value_row(result, "Progress notifications", "Left and Right choose. A saves. RetroArch reads this as on or off.",
+        value_row(result, "Progress notifications", "Show progress toward an achievement.",
                   {"Off", "On"}, {"raProgressNotificationDuration=0", "raProgressNotificationDuration=1"},
                   policy.progress ? 1 : 0, SettingsActionKind::RaSetFlag);
         row(result, "Offline ledger", policy.ledger);
         row(result, "Sync offline unlocks",
-            "Submit inherited pending unlocks. RetroArch 1.22.2 does not keep new offline unlocks.",
+            "Send older unlocks saved offline.",
             SettingsActionKind::RaSync);
         row(result, "Reset to defaults",
-            "Enable, notices, challenge indicators and progress. Account credentials stay.",
+            "Achievement options only. The account stays.",
             SettingsActionKind::RaReset);
         break;
     }
@@ -1426,9 +1427,9 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
                                                                 {"unavailable", "Unavailable"}}, "Unknown"));
             row(page, "Battery", battery.empty() || !display_record(battery, 8) ? "Unknown" :
                                  battery + "%" + (charging ? " · charging" : ""));
-            options_row(result, "Preloader status", mode, "Read only.", std::move(page.rows));
+            options_row(result, "Preloader status", mode, "Internal boot memory state.", std::move(page.rows));
         }
-        const char* held = "No preloader write runs from this screen.";
+        const char* held = "Turned off: this would write the internal boot memory.";
         blocked_row(result, "Arm MASKROM recovery", held);
         blocked_row(result, "Disarm MASKROM recovery", held);
         blocked_row(result, "Restore stock preloader", held);
@@ -1466,7 +1467,7 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
                     result.message = wifi_scan_failure(scan);
                 } else {
                     result.outcome = SettingsOutcome::Verified;
-                    result.message = "Read the current Wi-Fi scan snapshot";
+                    result.message = "Scan finished";
                 }
             }
             return result;
@@ -1521,7 +1522,7 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
                 return finish(SettingsOutcome::Failed, "This network is no longer the connected one");
             const auto changed = command(kWifi, {"disconnect"}, cancel);
             if (ok(changed) && wifi_link(cancel) == LinkState::Disconnected)
-                return finish(SettingsOutcome::Verified, "Disconnected; saved profiles retained");
+                return finish(SettingsOutcome::Verified, "Disconnected. The network stays saved.");
             return finish(SettingsOutcome::Failed, "Wi-Fi disconnect was not confirmed");
         }
         break;
@@ -1568,11 +1569,11 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
                 const auto lines = split(no_final_newline(scan.output), '\n');
                 if (lines.empty() || lines[0] != "address\tpaired\ttrusted\tconnected\tname") {
                     result.outcome = SettingsOutcome::Failed;
-                    result.message = "Bluetooth discovery snapshot unavailable";
+                    result.message = "Scan results are unavailable";
                 } else {
                     result.outcome = SettingsOutcome::Verified;
-                    result.message = lines.size() == 1 ? "Discovery finished; no devices found"
-                                                       : "Discovery finished; pairing is a separate action";
+                    result.message = lines.size() == 1 ? "Scan finished. No devices found."
+                                                       : "Scan finished. Open a new device to pair it.";
                     // Discovered devices come before the paired ones.
                     SettingsResult found;
                     found.section = section;
@@ -1585,7 +1586,7 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
                         const std::string address(columns[0]);
                         options_row(found, columns[4].empty() ? address : std::string(columns[4]), "New",
                                     address + " · discovered. Open it to pair.",
-                                    {option(section, "Pair", "Pair this device.",
+                                    {option(section, "Pair", "Add this device.",
                                             SettingsActionKind::BluetoothPair, address)});
                     }
                     const auto scan_row = std::find_if(result.rows.begin(), result.rows.end(), [](const auto& item) {
@@ -1619,7 +1620,7 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
         if (section == SettingsSection::Bluetooth && bt_address(value)) {
             const auto changed = command(kBluetooth, {"disconnect", value}, cancel, 15000);
             if (ok(changed))
-                return finish(SettingsOutcome::Verified, "Disconnected; pairing retained");
+                return finish(SettingsOutcome::Verified, "Disconnected. The device stays paired.");
             return finish(SettingsOutcome::Failed, "Disconnect was not confirmed");
         }
         break;
