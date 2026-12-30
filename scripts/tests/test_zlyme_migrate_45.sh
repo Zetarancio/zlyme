@@ -238,6 +238,27 @@ st=0
 migrate 2>/dev/null || st=$?
 [ "$st" = 3 ] && [ ! -e "$c/cfg/zlyme-ui/shell.conf" ] || fail "a newer card was changed"
 
+# A damaged completion record must not be treated as a completed conversion
+# or trigger another conversion of a potentially already-migrated card.
+for value in 'schema_version=1' 'schema_version=0\nstatus=committed' \
+	'schema_version=1\nstatus=pending' \
+	'schema_version=1\nstatus=committed\nstatus=pending'; do
+	card bad-marker
+	mkdir -p "$c/cfg/zlyme-ui"
+	printf '%b\n' "$value" > "$c/cfg/zlyme-ui/migration"
+	cp "$c/cfg/zlyme-ui/migration" "$c/original-marker"
+	mkdir -p "$c/cfg/nextui/my355/wine-prefix"
+	st=0
+	result=$(status 2>/dev/null) || st=$?
+	[ "$st" = 1 ] && [ "$result" = corrupt ] || fail "invalid marker accepted"
+	if migrate 2>/dev/null; then
+		fail "invalid marker permitted migration"
+	fi
+	cmp "$c/original-marker" "$c/cfg/zlyme-ui/migration" || fail "invalid marker replaced"
+	[ -d "$c/cfg/nextui/my355/wine-prefix" ] &&
+		[ ! -e "$c/cfg/paks" ] || fail "invalid marker permitted PAK move"
+done
+
 # Game choices and Recents follow the card. NextUI named the second slot SD2.
 card games
 os=$c/storage

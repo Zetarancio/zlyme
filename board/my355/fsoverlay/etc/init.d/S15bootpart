@@ -93,7 +93,9 @@ start() {
 	# frontend's configuration. It has to come before anything below
 	# writes a default into the same files.
 	_migrate=${ZLYME_MIGRATE_BIN:-/usr/sbin/zlyme-migrate-45}
-	if [ -x "$_migrate" ] && [ ! -s "$ZLYME_CFG/zlyme-ui/migration" ]; then
+	# The migrator validates its own completion record. A nonempty file
+	# alone is not evidence that conversion completed.
+	if [ -x "$_migrate" ]; then
 		"$_migrate" >> /tmp/zlyme-migrate.log 2>&1 || echo "configuration upgrade is not complete"
 	fi
 

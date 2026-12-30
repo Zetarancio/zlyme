@@ -428,11 +428,22 @@ def convert_recents(cards):
 def status():
     if not os.path.lexists(MANIFEST):
         return "pending"
-    values = dict(line.split("=", 1) for line in (text(MANIFEST) or "").split("\n") if "=" in line)
-    if not values.get("schema_version", "").isdigit():
+    body = text(MANIFEST)
+    if body is None:
         return "corrupt"
-    if int(values["schema_version"]) > SCHEMA:
+    versions = [line.partition("=")[2] for line in body.split("\n")
+                if line.startswith("schema_version=")]
+    # Refuse a newer schema even if the rest of its record is unfamiliar.
+    # Bound conversion: a damaged card can contain an arbitrarily long number.
+    if len(versions) != 1 or not re.fullmatch(r"[1-9][0-9]*", versions[0]):
+        return "corrupt"
+    version = versions[0]
+    if len(version) > len(str(SCHEMA)) or int(version) > SCHEMA:
         return "higher-schema"
+    states = [line.partition("=")[2] for line in body.split("\n")
+              if line.startswith("status=")]
+    if version != str(SCHEMA) or states != ["committed"]:
+        return "corrupt"
     return "committed"
 
 
@@ -445,6 +456,16 @@ def main():
     if action == "--status":
         print(state)
         return {"higher-schema": 3, "corrupt": 1}.get(state, 0)
+    # Do not silently repeat an already committed conversion or reinterpret
+    # a damaged completion record as a new card. Missing records can resume.
+    if state == "higher-schema":
+        note("this card was used with a newer version")
+        return 3
+    if state == "corrupt":
+        note("migration record is invalid; recover it before retrying")
+        return 1
+    if state == "committed" and action == "--migrate":
+        return 0
     for folder in (CONFIG, LEGACY, UI):
         if os.path.islink(folder):
             note(folder + " is a symlink")
@@ -457,9 +478,12 @@ def main():
         if state == "higher-schema":
             note("this card was used with a newer version")
             return 3
+        if state == "corrupt":
+            note("migration record is invalid; recover it before retrying")
+            return 1
         if (state == "committed") != (action == "--resume-identity"):
             return 0
-        first = state in ("pending", "corrupt")
+        first = state == "pending"
         if first:
             move_pak_state()
             copy_files()
