@@ -236,8 +236,21 @@ inspect_archive() {
 	rm -f "$_seen"
 }
 
+# 0 when the staged copy belongs to the restore that was interrupted.
+partial_resumable() {
+	_pr_gen=$(sed -n 's/^generation=//p' "$BACKUP_ROOT/restore.partial" 2>/dev/null)
+	[ -n "$_pr_gen" ] || return 1
+	grep -qxF "generation=$_pr_gen" "$STAGE_META/generation" 2>/dev/null || return 1
+	grep -qx 'status=staged' "$STAGE_META/generation" || return 1
+	[ -f "$STAGE_META/candidate.tar" ] && [ ! -L "$STAGE_META/candidate.tar" ] || return 1
+	[ "$(file_sha256 "$STAGE_META/candidate.tar")" = "$_pr_gen" ]
+}
+
 cmd_backup() {
 	take_lock
+	# The live files are half restored. A copy of them would replace the backup
+	# that can still finish the restore.
+	[ ! -e "$BACKUP_ROOT/restore.partial" ] || die "an interrupted restore has to be finished first"
 	mkdir -p "$BACKUP_ROOT" || die "cannot create backup root"
 	[ ! -L "$BACKUP_ROOT" ] || die "backup root is a symlink"
 	list=$(mktemp) || die "cannot stage member list"
@@ -265,19 +278,14 @@ cmd_stage() {
 	take_lock
 	[ -f "$ARCHIVE" ] && [ ! -L "$ARCHIVE" ] || die "backup archive is missing"
 	if [ -e "$BACKUP_ROOT/restore.partial" ]; then
-		# A restore of this same backup was interrupted. Its stage still
-		# stands, and commit-restore finishes it.
-		_gen=$(file_sha256 "$ARCHIVE") || die "configuration archive is unreadable"
-		if grep -qxF "generation=$_gen" "$BACKUP_ROOT/restore.partial" 2>/dev/null &&
-			grep -qxF "generation=$_gen" "$STAGE_META/generation" 2>/dev/null &&
-			grep -qx 'status=staged' "$STAGE_META/generation"; then
-			echo "restore=staged"
-			echo "committed=no"
-			echo "generation=$_gen"
-			return 0
-		fi
+		# The staged copy of an interrupted restore still stands, and
+		# commit-restore finishes it.
+		partial_resumable || die "interrupted restore evidence is present"
+		echo "restore=staged"
+		echo "committed=no"
+		echo "generation=$_pr_gen"
+		return 0
 	fi
-	[ ! -e "$BACKUP_ROOT/restore.partial" ] || die "interrupted restore evidence is present"
 	_asz=$(wc -c < "$ARCHIVE" | tr -d ' ')
 	[ "$_asz" -le "$MAX_ARCHIVE" ] || die "archive exceeds ${MAX_ARCHIVE} bytes"
 	_avail=$(available_kb "$(dirname "$STAGE_ROOT")")
@@ -313,7 +321,10 @@ cmd_stage() {
 	rm -f "$_stage_walk"
 	_gen=$(file_sha256 "$STAGE_META/candidate.tar")
 	[ "$(file_sha256 "$ARCHIVE")" = "$_gen" ] || die "archive changed during staging"
+	# A power cut during the commit has to find the whole stage.
+	sync
 	printf 'generation=%s\nstatus=staged\ncommitted=no\n' "$_gen" > "$STAGE_META/generation"
+	sync
 	echo "restore=staged"
 	echo "committed=no"
 	echo "generation=$_gen"
@@ -333,7 +344,6 @@ cmd_commit() {
 	[ -f "$STAGE_META/candidate.tar" ] && [ ! -L "$STAGE_META/candidate.tar" ] ||
 		die "restore candidate is missing"
 	[ "$(file_sha256 "$STAGE_META/candidate.tar")" = "$_want" ] || die "restore candidate changed after staging"
-	[ "$(file_sha256 "$ARCHIVE")" = "$_want" ] || die "archive changed after staging"
 	_partial="$BACKUP_ROOT/restore.partial"
 	_resume=0
 	if [ -e "$_partial" ]; then
@@ -341,6 +351,8 @@ cmd_commit() {
 		grep -qxF "generation=$_want" "$_partial" 2>/dev/null ||
 			die "interrupted restore evidence is present"
 		_resume=1
+	elif [ "$(file_sha256 "$ARCHIVE")" != "$_want" ]; then
+		die "archive changed after staging"
 	fi
 	if [ "${ZLYME_RESTORE_ALLOW_LIVE:-}" != 1 ]; then
 		if pidof zlyme-ui >/dev/null 2>&1; then
@@ -387,16 +399,23 @@ cmd_commit() {
 		[ ! -e "$_quar" ] || die "restore quarantine already exists"
 		mkdir -p "$_quar" || die "cannot create restore quarantine"
 		printf 'status=committing\ngeneration=%s\nquarantine=%s\n' "$_want" "$_quar" > "$_partial"
+		sync
 	fi
 	: > "$RUN_DIR/config-restore"
 	while IFS= read -r member || [ -n "$member" ]; do
-		grep -qxF "published=$member" "$_partial" && continue
 		src="$STAGE_ROOT/$member"
 		dst="$CONFIG_ROOT/$member"
+		# The journal says what an earlier run published. Zlyme may have
+		# started since, or the power may have gone before the data was
+		# written, so the file itself decides.
+		if [ "$_resume" = 1 ] && [ -f "$dst" ] && cmp -s "$src" "$dst"; then
+			continue
+		fi
 		_ddir=$(dirname "$dst")
 		mkdir -p "$_ddir" || die "cannot create destination directory"
 		[ ! -L "$_ddir" ] || die "destination directory is a symlink: $_ddir"
-		if [ -f "$dst" ] && [ ! -L "$dst" ]; then
+		# The first saved copy is the one from before the restore.
+		if [ -f "$dst" ] && [ ! -L "$dst" ] && [ ! -e "$_quar/$member" ]; then
 			mkdir -p "$_quar/$(dirname "$member")" || die "quarantine directory failed: $member"
 			cp "$dst" "$_quar/$member" || die "quarantine copy failed: $member"
 		fi
@@ -407,6 +426,7 @@ cmd_commit() {
 		mv -f "$ready" "$dst" || die "destination publish failed: $member"
 		printf 'published=%s\n' "$member" >> "$_partial"
 	done < "$STAGE_META/members"
+	sync
 	printf 'generation=%s\nstatus=committed\n' "$_want" > "$BACKUP_ROOT/restore.generation"
 	printf 'generation=%s\nstatus=committed\ncommitted=yes\n' "$_want" > "$STAGE_META/generation"
 	rm -f "$_partial" "$RUN_DIR/config-restore"

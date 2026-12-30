@@ -1907,6 +1907,8 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
                 return finish(SettingsOutcome::Failed, "Configuration backup helper is unavailable");
             if (cancelled(cancel) || backed.killed || backed.status == 124)
                 return finish(SettingsOutcome::Failed, "Configuration backup timed out");
+            if (!ok(backed) && field(command(kBackup, {"status"}, cancel, kReadMs, 1024), "partial=") == "yes")
+                return finish(SettingsOutcome::Failed, "A restore was interrupted. Choose Restore backup to finish it.");
             if (!ok(backed) || field(backed, "backup=") != "staged")
                 return finish(SettingsOutcome::Failed, "Configuration backup was not written");
             const auto status = command(kBackup, {"status"}, cancel, kReadMs, 1024);

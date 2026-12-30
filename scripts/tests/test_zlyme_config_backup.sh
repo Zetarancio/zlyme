@@ -161,6 +161,32 @@ grep -qx two "$work/cfg/zzz-last" || fail "the rest of the backup was not restor
 grep -qx 'live one' "$quar/aaa-first" || fail "the first run's saved file was replaced"
 grep -qx 'live two' "$quar/zzz-last" || fail "a replaced live file was not saved"
 [ ! -e "$ZLYME_BACKUP_ROOT/restore.partial" ] || fail "a finished restore left its journal"
+
+# Zlyme can start between the two runs and write a restored file, and a power
+# cut can leave one empty. A backup in between does not replace the one that is
+# still needed, and the staged copy is enough to finish.
+printf 'live one\n' > "$work/cfg/aaa-first"
+sh "$TOOL" stage-restore >/dev/null
+gen=$(sha256sum "$ZLYME_BACKUP_ARCHIVE" | cut -d' ' -f1)
+quar=$ZLYME_BACKUP_ROOT/restore-quarantine.written
+mkdir -p "$quar"
+printf 'live one\n' > "$quar/aaa-first"
+printf 'written after the start\n' > "$work/cfg/aaa-first"
+: > "$work/cfg/zzz-last"
+printf 'status=committing\ngeneration=%s\nquarantine=%s\npublished=aaa-first\npublished=zzz-last\n' "$gen" "$quar" \
+	> "$ZLYME_BACKUP_ROOT/restore.partial"
+if sh "$TOOL" backup >/dev/null 2>&1; then
+	fail "a half restored configuration replaced the backup"
+fi
+[ "$(sha256sum "$ZLYME_BACKUP_ARCHIVE" | cut -d' ' -f1)" = "$gen" ] || fail "a refused backup changed the archive"
+mv "$ZLYME_BACKUP_ARCHIVE" "$work/archive.away"
+printf 'other\n' > "$ZLYME_BACKUP_ARCHIVE"
+sh "$TOOL" stage-restore | grep -qx 'restore=staged' || fail "the staged copy was not enough to continue"
+sh "$TOOL" commit-restore >/dev/null || fail "the staged copy did not finish the restore"
+grep -qx one "$work/cfg/aaa-first" || fail "a file written after the interruption was reported as restored"
+grep -qx two "$work/cfg/zzz-last" || fail "an empty file was reported as restored"
+grep -qx 'live one' "$quar/aaa-first" || fail "the saved file from before the restore was replaced"
+mv "$work/archive.away" "$ZLYME_BACKUP_ARCHIVE"
 rm -f "$work/cfg/aaa-first" "$work/cfg/zzz-last"
 
 # Malformed configuration can be preserved. Restore of invalid critical data is refused.
