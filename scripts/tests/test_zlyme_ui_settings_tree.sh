@@ -208,7 +208,7 @@ run() {
 		ZLYME_UI_SCRIPT="$work/$name.txt" ZLYME_LIBRARIES_FILE="$work/libs" \
 		ZLYME_BIOS_GENERATION="$work/gen" ZLYME_LIBRARY_VOLUMES="$work/vol" ZLYME_UI_CLOCK=14:37 \
 		SHARED_USERDATA_PATH="$work/shared" ZLYME_UI_SESSION_TASK="$work/task" \
-		ZLYME_UI_POWER_DIR="$work/power" \
+		ZLYME_UI_POWER_DIR="$work/power" ZLYME_UI_PRELOADER_RESULT="$work/preloader-result" \
 		timeout --foreground 120 "$work/zlyme-ui" --shell > "$work/$name.out" 2> "$work/$name.err" ||
 		fail "$name failed ($(tail -n 8 "$work/$name.err"))"
 }
@@ -982,6 +982,7 @@ quit
 EOF
 run arm
 is 'arm calls' "$(called preloader)" 'preloader prepare-recovery|preloader arm-recovery'
+rm -f "$work/preloader-result"
 is 'after a write' "$(cut -f3 "$out/recovery-armed.tsv" | grep -c Unavailable)" 3
 printf 'recovery\n' > "$work/preloader-mode"
 for item in 'disarm|Disarm MASKROM recovery|disarm-recovery' 'stock|Restore stock preloader|restore'; do
@@ -1022,6 +1023,15 @@ EOF
 	rm -f "$work/preloader-slow"
 	is "$name calls" "$(called preloader)" "preloader $verb|preloader $verb"
 	is "$name after a critical failure" "$(cut -f3 "$out/recovery-$name.tsv" | grep -c Unavailable)" 3
+	# A game restarts the frontend. The warning stays until the next boot.
+	recovery << EOF > "$work/again.txt"
+wait settings=Recovery settings-message=CRITICAL
+dump $out/recovery-again.tsv
+quit
+EOF
+	run again
+	is "$name after a restart of the frontend" "$(cut -f3 "$out/recovery-again.tsv" | grep -c Unavailable)" 3
+	rm -f "$work/preloader-result"
 done
 # A refusal before any write names its reason and can be tried again.
 printf 'zlyme-preloader: battery 10%% and no charger\n' > "$work/preloader-says"
@@ -1055,7 +1065,7 @@ EOF
 mkdir -p "$work/power"
 run off
 [ -e "$work/power/poweroff" ] || fail "Shut down after a write was not asked for"
-rm -rf "$work/power" "$work/preloader-mode"
+rm -rf "$work/power" "$work/preloader-mode" "$work/preloader-result"
 
 # Calibration saves the captured range and a stable center of that stick.
 : > "$work/calls"

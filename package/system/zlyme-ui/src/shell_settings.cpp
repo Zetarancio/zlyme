@@ -888,9 +888,6 @@ bool parse_release(const CommandResult& records, const std::string& channel, boo
 SettingsResult refreshed(SettingsSection section, SettingsOutcome outcome, const char* message,
                          std::atomic<bool>* cancel);
 
-// One verified preloader write per start. The next one needs a new reading.
-std::atomic<bool> preloader_written{false};
-
 // These write the internal boot memory. Nothing may cut one off.
 CommandResult preloader_command(const char* verb) {
     const std::string bin = status_tool("zlyme-preloader");
@@ -898,13 +895,29 @@ CommandResult preloader_command(const char* verb) {
     return run_to_completion(args, 262144, true);
 }
 
-// What the last write said, for a page that was left before it finished.
+// What the last write of this boot said. The next write needs a new start of
+// the system. The file keeps it when a game or a Tool restarts the frontend.
 std::mutex preloader_note_mu;
 std::string preloader_note;
 
+std::string preloader_note_path() {
+    const char* env = std::getenv("ZLYME_UI_PRELOADER_RESULT");
+    return env && env[0] ? env : "/run/zlyme/preloader-result";
+}
+
 std::string last_preloader_note() {
     const std::lock_guard<std::mutex> lock(preloader_note_mu);
+    if (preloader_note.empty()) {
+        std::ifstream in(preloader_note_path());
+        std::getline(in, preloader_note);
+    }
     return preloader_note;
+}
+
+void keep_preloader_note(const std::string& text) {
+    const std::lock_guard<std::mutex> lock(preloader_note_mu);
+    preloader_note = text;
+    std::ofstream(preloader_note_path()) << text << '\n';
 }
 
 SettingsResult preloader_action(SettingsActionKind kind, std::atomic<bool>* cancel) {
@@ -923,18 +936,14 @@ SettingsResult preloader_action(SettingsActionKind kind, std::atomic<bool>* canc
     const auto failed = [&](const std::string& message) {
         return refreshed(section, SettingsOutcome::Failed, message.c_str(), cancel);
     };
-    if (preloader_written)
-        return failed(last_preloader_note());
+    if (const auto last = last_preloader_note(); !last.empty())
+        return failed(last);
     if (arm) {
         const auto prepared = preloader_command("prepare-recovery");
         if (!ok(prepared))
             return failed(brief(prepared, "Prepare failed. Recovery was not armed."));
     }
     const auto ran = preloader_command(arm ? "arm-recovery" : disarm ? "disarm-recovery" : "restore");
-    const auto note = [](const std::string& text) {
-        const std::lock_guard<std::mutex> lock(preloader_note_mu);
-        preloader_note = text;
-    };
     if (!ok(ran)) {
         const auto said = [&ran](const char* text) { return ran.output.find(text) != std::string::npos; };
         if (said("restored and verified"))
@@ -943,8 +952,7 @@ SettingsResult preloader_action(SettingsActionKind kind, std::atomic<bool>* canc
         if (said("CRITICAL:") || said("write attempt")) {
             const std::string text = "CRITICAL: " + name + " failed and the old preloader could not be verified. "
                                      "MASKROM recovery may be needed.";
-            note(text);
-            preloader_written = true;
+            keep_preloader_note(text);
             return failed(text);
         }
         return failed(brief(ran, name + " failed."));
@@ -958,8 +966,7 @@ SettingsResult preloader_action(SettingsActionKind kind, std::atomic<bool>* canc
     result.message = arm ? "Recovery is armed. To enter MASKROM: shut down, remove the right-hand card, then power on." :
                      disarm ? "The normal preloader was restored and verified." :
                               "The original preloader was restored and verified.";
-    note(result.message);
-    preloader_written = true;
+    keep_preloader_note(result.message);
     return result;
 }
 
@@ -1457,7 +1464,7 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         result.message = note;
         const auto recovery = [&](const char* title, const char* help, const char* warning, SettingsActionKind kind,
                                   bool available, const char* reason) {
-            if (preloader_written)
+            if (!note.empty())
                 return blocked_row(result, title, note.c_str());
             if (!available)
                 return blocked_row(result, title, reason);
