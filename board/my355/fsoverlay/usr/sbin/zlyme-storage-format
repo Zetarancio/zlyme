@@ -7,6 +7,7 @@
 #   ZLYME_FMT_BLKID    "DEV parent= LABEL= TYPE=" lines
 #   ZLYME_FMT_BLOCKS   existing device names, one per line
 #   ZLYME_FMT_LOG      command log
+#   ZLYME_FMT_IDS      "DEV id" lines, the media present now
 #   ZLYME_FMT_UMOUNT_FAIL=1
 #   ZLYME_FMT_MKFS_FAIL=1
 
@@ -121,6 +122,19 @@ validate() {
 	return 0
 }
 
+# Names the medium that is in the slot now. The kernel gives every disk that
+# appears a new sequence number, so another card on the same device path has
+# another id.
+media_id() {
+	if [ -n "${ZLYME_FMT_IDS:-}" ]; then
+		awk -v d="$1" '$1 == d { print $2; exit }' "$ZLYME_FMT_IDS"
+		return
+	fi
+	_mi_disk=/sys/class/block/$(disk_of "$1")
+	[ -r "$_mi_disk/diskseq" ] || return 0
+	printf '%s-%s\n' "$(cat "$_mi_disk/diskseq")" "$(cat "/sys/class/block/${1#/dev/}/size")"
+}
+
 list_devs() {
 	for dev in /dev/mmcblk1p1 /dev/mmcblk2p1 /dev/mmcblk1 \
 		/dev/sda1 /dev/sdb1 /dev/sdc1 /dev/sda /dev/sdb; do
@@ -129,7 +143,7 @@ list_devs() {
 		line=$(blkid_line "$dev")
 		label=$(field_of "$line" LABEL)
 		[ -n "$label" ] || label=$(basename "$dev")
-		printf '%s\t%s\n' "$dev" "$label"
+		printf '%s\t%s\t%s\n' "$dev" "$label" "$(media_id "$dev")"
 	done
 }
 
@@ -181,6 +195,7 @@ format_dev() {
 	dev=$1
 	fs=$2
 	label=$(sanitize_label "${3:-ZLYME-LIB}")
+	want=${4:-}
 	case "$fs" in
 		exfat|ext4) ;;
 		*) echo "zlyme-storage-format: unsupported filesystem" >&2; return 1 ;;
@@ -194,6 +209,10 @@ format_dev() {
 			echo "zlyme-storage-format: media busy" >&2
 			return 1
 		fi
+	fi
+	if [ -n "$want" ] && [ "$(media_id "$dev")" != "$want" ]; then
+		echo "zlyme-storage-format: another card is in the slot" >&2
+		return 1
 	fi
 	if ! do_mkfs "$dev" "$fs" "$label"; then
 		echo "zlyme-storage-format: format failed" >&2
@@ -213,13 +232,13 @@ case "${1:-}" in
 	list) list_devs ;;
 	format)
 		[ $# -ge 3 ] || {
-			echo "usage: $0 format DEV exfat|ext4 [LABEL]" >&2
+			echo "usage: $0 format DEV exfat|ext4 [LABEL [ID]]" >&2
 			exit 2
 		}
-		format_dev "$2" "$3" "${4:-ZLYME-LIB}"
+		format_dev "$2" "$3" "${4:-ZLYME-LIB}" "${5:-}"
 		;;
 	*)
-		echo "usage: $0 {list|format DEV exfat|ext4 [LABEL]}" >&2
+		echo "usage: $0 {list|format DEV exfat|ext4 [LABEL [ID]]}" >&2
 		exit 2
 		;;
 esac

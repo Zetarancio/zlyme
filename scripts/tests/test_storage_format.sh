@@ -83,4 +83,22 @@ if grep -q '^RESCAN ' "$work/log"; then
 	echo "rescan after mkfs failure" >&2
 	exit 1
 fi
+unset ZLYME_FMT_MKFS_FAIL
+# The question named one card. Another card on the same path is not erased.
+export ZLYME_FMT_MOUNTS="$work/mounts"
+export ZLYME_FMT_IDS="$work/ids"
+printf '/dev/mmcblk1p1 7-1000\n' > "$work/ids"
+"$BIN" list | grep -q "^/dev/mmcblk1p1	GAMES	7-1000\$" || { echo "the list does not name the medium" >&2; exit 1; }
+printf '/dev/mmcblk1p1 9-1000\n' > "$work/ids"
+: > "$work/log"
+if "$BIN" format /dev/mmcblk1p1 exfat ZLYME-LIB 7-1000 2>/dev/null; then
+	echo "a different card was formatted" >&2
+	exit 1
+fi
+if grep -q '^MKFS ' "$work/log"; then
+	echo "mkfs ran on a different card" >&2
+	exit 1
+fi
+"$BIN" format /dev/mmcblk1p1 exfat ZLYME-LIB 9-1000
+grep -q '^MKFS exfat ZLYME-LIB /dev/mmcblk1p1$' "$work/log"
 echo "storage format ok"
