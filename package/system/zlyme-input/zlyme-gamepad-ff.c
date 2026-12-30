@@ -96,7 +96,8 @@ static int do_restore(int fd)
 	return set_gain(fd, pct);
 }
 
-static int do_test(int fd)
+/* One bounded rumble. The kernel stops it after length_ms if this process dies. */
+static int do_rumble(int fd, unsigned magnitude, unsigned length_ms)
 {
 	struct ff_effect e;
 	struct input_event ev;
@@ -104,8 +105,8 @@ static int do_test(int fd)
 	memset(&e, 0, sizeof(e));
 	e.type = FF_RUMBLE;
 	e.id = -1;
-	e.u.rumble.strong_magnitude = 0xffff;
-	e.replay.length = 250;
+	e.u.rumble.strong_magnitude = magnitude;
+	e.replay.length = length_ms;
 	if (ioctl(fd, EVIOCSFF, &e) < 0)
 		return -1;
 	memset(&ev, 0, sizeof(ev));
@@ -116,7 +117,7 @@ static int do_test(int fd)
 		ioctl(fd, EVIOCRMFF, e.id);
 		return -1;
 	}
-	usleep(300000);
+	usleep((length_ms + 50) * 1000);
 	ev.value = 0;
 	if (write(fd, &ev, sizeof(ev)) != (ssize_t)sizeof(ev)) {
 		ioctl(fd, EVIOCRMFF, e.id);
@@ -156,7 +157,7 @@ int main(int argc, char **argv)
 	int fd, pct, rc;
 
 	if (argc < 2) {
-		fprintf(stderr, "usage: %s gain PCT | save PCT | show | restore | test\n", argv[0]);
+		fprintf(stderr, "usage: %s gain PCT | save PCT | show | restore | test | pulse\n", argv[0]);
 		return 2;
 	}
 	if (strcmp(argv[1], "show") == 0) {
@@ -256,7 +257,10 @@ int main(int argc, char **argv)
 	} else if (strcmp(argv[1], "restore") == 0) {
 		rc = do_restore(fd);
 	} else if (strcmp(argv[1], "test") == 0) {
-		rc = do_test(fd);
+		rc = do_rumble(fd, 0xffff, 250);
+	} else if (strcmp(argv[1], "pulse") == 0) {
+		/* The frontend notice: half strength for 100 ms. */
+		rc = do_rumble(fd, 0x7fff, 100);
 	} else {
 		rc = 2;
 	}

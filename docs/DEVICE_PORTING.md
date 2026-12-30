@@ -198,7 +198,7 @@ Owns built-in stick calibration and deadzone restore. Verbs: `restore`, `show`, 
 
 ### `zlyme-gamepad-ff`
 
-Owns rumble gain. Verbs: `gain PCT`, `save PCT`, `show`, `restore`, `test`. `show` prints `gain=0..100`. A missing file reports the product default of 40. A malformed file fails closed. `save` writes `rumble.config`, then applies the hardware gain. Status 2 means the preference was saved and the apply was not confirmed.
+Owns rumble gain. Verbs: `gain PCT`, `save PCT`, `show`, `restore`, `test`, `pulse`. `test` plays the full-strength check for 250 ms. `pulse` is the 100 ms, half-strength frontend pulse. `show` prints `gain=0..100`. A missing file reports the product default of 40. A malformed file fails closed. `save` writes `rumble.config`, then applies the hardware gain. Status 2 means the preference was saved and the apply was not confirmed.
 
 ### `zlyme-samba-auth`
 
