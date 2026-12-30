@@ -312,6 +312,7 @@ std::string SettingsPanel::title() const {
     case SettingsSection::Syncthing: return "Syncthing";
     case SettingsSection::Audio: return "Audio";
     case SettingsSection::System: return "System";
+    case SettingsSection::Display: return "Display";
     case SettingsSection::Advanced: return "Advanced";
     case SettingsSection::Timezone: return "Timezone";
     case SettingsSection::Update: return "Update";

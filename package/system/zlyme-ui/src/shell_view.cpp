@@ -6130,7 +6130,7 @@ void show_screen(Rml::ElementDocument* document) {
     else if (model.screen == Screen::Storage)
         heading = "Storage";
     else if (model.screen == Screen::Controllers)
-        heading = "Controllers";
+        heading = "Joysticks";
     else if (model.screen == Screen::ControllerValues)
         heading = "Values";
     else if (model.screen == Screen::ControllerTool)
@@ -6858,23 +6858,23 @@ std::string about_rml() {
     if (std::getline(kernel, kernel_line) && !kernel_line.empty())
         status("Kernel", kernel_line);
     if (!about_helpers_ready) {
-        status("IP address", "Loading");
-        status("BusyBox", "Loading");
         status("SSH account", "root");
         status("SSH password", "Loading");
         status("Samba account", "zlyme");
         status("Samba password", "Loading");
         status("Syncthing account", "Loading");
         status("Syncthing password", "Loading");
+        status("IP address", "Loading");
+        status("BusyBox", "Loading");
     } else {
-        status("IP address", about_helpers.ip);
-        status("BusyBox", about_helpers.busybox);
         status("SSH account", "root");
         status("SSH password", about_helpers.ssh_password);
         status("Samba account", "zlyme");
         status("Samba password", about_helpers.samba_password);
         status("Syncthing account", about_helpers.sync_user);
         status("Syncthing password", about_helpers.sync_password);
+        status("IP address", about_helpers.ip);
+        status("BusyBox", about_helpers.busybox);
     }
     model.list_count = static_cast<int>(rows.size());
     if (model.row >= model.list_count)

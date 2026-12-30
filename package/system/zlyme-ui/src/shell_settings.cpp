@@ -948,33 +948,29 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         audio_rows(result, cancel);
         break;
     case SettingsSection::System: {
+        nav_row(result, "Display", "Panel refresh, screen timeout and display resolution.", SettingsSection::Display);
+        row(result, "Joysticks", "Built-in pad, deadzone and rumble.", SettingsActionKind::OpenControllers);
+        row(result, "Storage", "Libraries, game folders and PortMaster. Format and eject stay unavailable.",
+            SettingsActionKind::OpenStorage);
+        nav_row(result, "Advanced", "GPU, undervolt, ports, boot logs and recovery.", SettingsSection::Advanced);
+        nav_row(result, "Audio", "Output route. Volume stays in Quick Menu.", SettingsSection::Audio);
+        const auto led = one_line(command(kCtl, {"get", "led"}, cancel));
+        if (led == "battery" || led == "off" || led == "green" || led == "red") {
+            int selected = led == "off" ? 1 : led == "green" ? 2 : led == "red" ? 3 : 0;
+            value_row(result, "Status LED", "Left and Right choose. A saves.",
+                      {"Battery", "Off", "Green", "Red"},
+                      {"led=battery", "led=off", "led=green", "led=red"}, selected,
+                      SettingsActionKind::SystemSetFlag);
+        } else
+            row(result, "Status LED", "Unavailable");
         const ShellPrefsFile loaded = load_shell_prefs_file(shell_prefs_path());
-        if (loaded.status == ShellPrefsStatus::Invalid || loaded.status == ShellPrefsStatus::Newer ||
-            loaded.status == ShellPrefsStatus::Unreadable) {
-            row(result, "Display", "Saved file could not be read");
+        const bool readable = loaded.status != ShellPrefsStatus::Invalid &&
+                              loaded.status != ShellPrefsStatus::Newer &&
+                              loaded.status != ShellPrefsStatus::Unreadable;
+        const ShellPrefs& prefs = loaded.value;
+        if (!readable) {
+            row(result, "System settings", "Saved file could not be read");
         } else {
-            const ShellPrefs prefs = loaded.value;
-            value_row(result, "Show clock", "Left and Right choose. A saves.", {"Off", "On"},
-                      {"clock=0", "clock=1"}, prefs.show_clock ? 1 : 0, SettingsActionKind::GamesSetFlag);
-            value_row(result, "24-hour clock", "Left and Right choose. A saves.", {"12-hour", "24-hour"},
-                      {"clock_24h=0", "clock_24h=1"}, prefs.clock_24h ? 1 : 0, SettingsActionKind::GamesSetFlag);
-            value_row(result, "Haptic feedback", "Stored. This shell has no haptic owner.", {"Off", "On"},
-                      {"haptics=0", "haptics=1"}, prefs.haptics ? 1 : 0, SettingsActionKind::GamesSetFlag);
-            std::vector<std::string> screen_choices{"0", "30", "60", "120", "300"};
-            std::vector<std::string> screen_ids{"screen_timeout=0", "screen_timeout=30", "screen_timeout=60",
-                                                "screen_timeout=120", "screen_timeout=300"};
-            int screen_sel = prefs.screen_timeout == 30 ? 1 : prefs.screen_timeout == 60 ? 2
-                                                           : prefs.screen_timeout == 120 ? 3
-                                                           : prefs.screen_timeout == 300 ? 4
-                                                           : prefs.screen_timeout == 0   ? 0
-                                                                                         : -1;
-            if (screen_sel < 0) {
-                screen_choices.insert(screen_choices.begin(), std::to_string(prefs.screen_timeout));
-                screen_ids.insert(screen_ids.begin(), "screen_timeout=" + std::to_string(prefs.screen_timeout));
-                screen_sel = 0;
-            }
-            value_row(result, "Screen timeout", "Left and Right choose. A saves.", std::move(screen_choices),
-                      std::move(screen_ids), screen_sel, SettingsActionKind::GamesSetFlag);
             {
                 std::vector<std::string> suspend_choices{"0", "30", "60", "120", "300"};
                 std::vector<std::string> suspend_ids{"suspend_timeout=0", "suspend_timeout=30",
@@ -996,39 +992,31 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
                           std::move(suspend_choices), std::move(suspend_ids), suspend_sel,
                           SettingsActionKind::GamesSetFlag);
             }
+            value_row(result, "Show clock", "Left and Right choose. A saves.", {"Off", "On"},
+                      {"clock=0", "clock=1"}, prefs.show_clock ? 1 : 0, SettingsActionKind::GamesSetFlag);
+            value_row(result, "24-hour clock", "Left and Right choose. A saves.", {"12-hour", "24-hour"},
+                      {"clock_24h=0", "clock_24h=1"}, prefs.clock_24h ? 1 : 0, SettingsActionKind::GamesSetFlag);
+        }
+        const auto zone = timezone();
+        link_row(result, "Time zone", zone.empty() ? "Current zone name unavailable" : zone,
+                 SettingsSection::Timezone);
+        if (readable) {
+            value_row(result, "Haptic feedback", "Stored. This shell has no haptic owner.", {"Off", "On"},
+                      {"haptics=0", "haptics=1"}, prefs.haptics ? 1 : 0, SettingsActionKind::GamesSetFlag);
             value_row(result, "Keep awake on USB", "Left and Right choose. A saves.", {"Off", "On"},
                       {"keep_awake_usb=0", "keep_awake_usb=1"}, prefs.keep_awake_usb ? 1 : 0,
                       SettingsActionKind::GamesSetFlag);
         }
-        nav_row(result, "Audio", "Output route. Volume stays in Quick Menu.", SettingsSection::Audio);
-        row(result, "Controllers", "Built-in pad, deadzone and rumble.", SettingsActionKind::OpenControllers);
-        row(result, "Storage", "Libraries, game folders and PortMaster. Format and eject stay unavailable.",
-            SettingsActionKind::OpenStorage);
-        const auto zone = timezone();
-        link_row(result, "Time zone", zone.empty() ? "Current zone name unavailable" : zone,
-                 SettingsSection::Timezone);
-        const auto hdmi = one_line(command(kCtl, {"get", "hdmi"}, cancel));
-        if (hdmi == "on" || hdmi == "off")
-            value_row(result, "HDMI", "Left and Right choose. A saves. Takes effect on next boot.",
-                      {"Off", "On"}, {"hdmi=off", "hdmi=on"}, hdmi == "on" ? 1 : 0,
-                      SettingsActionKind::SystemSetFlag);
-        else
-            row(result, "HDMI", "Unavailable");
-        const auto led = one_line(command(kCtl, {"get", "led"}, cancel));
-        if (led == "battery" || led == "off" || led == "green" || led == "red") {
-            int selected = led == "off" ? 1 : led == "green" ? 2 : led == "red" ? 3 : 0;
-            value_row(result, "LED", "Left and Right choose. A saves.",
-                      {"Battery", "Off", "Green", "Red"},
-                      {"led=battery", "led=off", "led=green", "led=red"}, selected,
-                      SettingsActionKind::SystemSetFlag);
-        } else
-            row(result, "LED", "Unavailable");
-        const auto zram = one_line(command(kCtl, {"get", "zram"}, cancel));
-        if (zram == "on" || zram == "off")
-            value_row(result, "ZRAM", "Left and Right choose. A saves.", {"Off", "On"},
-                      {"zram=off", "zram=on"}, zram == "on" ? 1 : 0, SettingsActionKind::SystemSetFlag);
-        else
-            row(result, "ZRAM", "Unavailable");
+        row(result, "Backup", backup_label(cancel));
+        row(result, "Backup now",
+            "Includes credentials. Not a full-card or ROM backup. Restore stays unavailable.",
+            SettingsActionKind::ConfigBackup);
+        row(result, "Restore backup", "Unavailable from this page");
+        row(result, "Reset to defaults", "Clock, haptics, suspend timeout, USB keep-awake and LED. Display, volume and time zone stay.",
+            SettingsActionKind::SystemReset);
+        break;
+    }
+    case SettingsSection::Display: {
         const auto refresh = one_line(command(kCtl, {"get", "refresh"}, cancel));
         if (refresh == "60" || refresh == "50" || refresh == "40")
             value_row(result, "Panel refresh", "Left and Right choose. A saves.",
@@ -1036,6 +1024,28 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
                       refresh == "50" ? 1 : refresh == "40" ? 2 : 0, SettingsActionKind::SystemSetFlag);
         else
             row(result, "Panel refresh", "Unavailable");
+        const ShellPrefsFile loaded = load_shell_prefs_file(shell_prefs_path());
+        if (loaded.status == ShellPrefsStatus::Invalid || loaded.status == ShellPrefsStatus::Newer ||
+            loaded.status == ShellPrefsStatus::Unreadable) {
+            row(result, "Screen timeout", "Saved file could not be read");
+        } else {
+            const ShellPrefs prefs = loaded.value;
+            std::vector<std::string> screen_choices{"0", "30", "60", "120", "300"};
+            std::vector<std::string> screen_ids{"screen_timeout=0", "screen_timeout=30", "screen_timeout=60",
+                                                "screen_timeout=120", "screen_timeout=300"};
+            int screen_sel = prefs.screen_timeout == 30 ? 1 : prefs.screen_timeout == 60 ? 2
+                                                           : prefs.screen_timeout == 120 ? 3
+                                                           : prefs.screen_timeout == 300 ? 4
+                                                           : prefs.screen_timeout == 0   ? 0
+                                                                                         : -1;
+            if (screen_sel < 0) {
+                screen_choices.insert(screen_choices.begin(), std::to_string(prefs.screen_timeout));
+                screen_ids.insert(screen_ids.begin(), "screen_timeout=" + std::to_string(prefs.screen_timeout));
+                screen_sel = 0;
+            }
+            value_row(result, "Screen timeout", "Left and Right choose. A saves.", std::move(screen_choices),
+                      std::move(screen_ids), screen_sel, SettingsActionKind::GamesSetFlag);
+        }
         {
             const auto modes = command(kCtl, {"hdmi-modes"}, cancel, kReadMs, kListCap);
             const auto current = one_line(command(kCtl, {"get", "display_mode"}, cancel));
@@ -1065,15 +1075,8 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
                           std::move(labels), std::move(ids), selected, SettingsActionKind::SystemSetFlag);
             }
         }
-        row(result, "Backup", backup_label(cancel));
-        row(result, "Backup now",
-            "Includes credentials. Not a full-card or ROM backup. Restore stays unavailable.",
-            SettingsActionKind::ConfigBackup);
-        nav_row(result, "Advanced", "GPU, undervolt, ports, boot logs and recovery.", SettingsSection::Advanced);
-        row(result, "Reset Display defaults", "Screen timeout and panel refresh. HDMI mode stays.",
+        row(result, "Reset to defaults", "Screen timeout and panel refresh. HDMI mode stays.",
             SettingsActionKind::DisplayReset);
-        row(result, "Reset System defaults", "Clock, haptics, timeouts and LED. Volume and time zone stay.",
-            SettingsActionKind::SystemReset);
         break;
     }
     case SettingsSection::Advanced: {
@@ -1093,12 +1096,25 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
                       SettingsActionKind::SystemSetFlag);
         } else
             row(result, "CPU undervolt", "Unavailable");
+        const auto zram = one_line(command(kCtl, {"get", "zram"}, cancel));
+        if (zram == "on" || zram == "off")
+            value_row(result, "ZRAM swap", "Left and Right choose. A saves.", {"Off", "On"},
+                      {"zram=off", "zram=on"}, zram == "on" ? 1 : 0, SettingsActionKind::SystemSetFlag);
+        else
+            row(result, "ZRAM swap", "Unavailable");
         const auto otg = one_line(command(kCtl, {"get", "otg"}, cancel));
         if (otg == "on" || otg == "off")
-            value_row(result, "USB OTG", "Left and Right choose. A saves. Takes effect on next boot.",
+            value_row(result, "USB OTG (top)", "Left and Right choose. A saves. Takes effect on next boot.",
                       {"Off", "On"}, {"otg=off", "otg=on"}, otg == "on" ? 1 : 0, SettingsActionKind::SystemSetFlag);
         else
-            row(result, "USB OTG", "Unavailable");
+            row(result, "USB OTG (top)", "Unavailable");
+        const auto hdmi = one_line(command(kCtl, {"get", "hdmi"}, cancel));
+        if (hdmi == "on" || hdmi == "off")
+            value_row(result, "HDMI port", "Left and Right choose. A saves. Takes effect on next boot.",
+                      {"Off", "On"}, {"hdmi=off", "hdmi=on"}, hdmi == "on" ? 1 : 0,
+                      SettingsActionKind::SystemSetFlag);
+        else
+            row(result, "HDMI port", "Unavailable");
         const auto sd2 = one_line(command(kCtl, {"get", "sd2"}, cancel));
         if (sd2 == "on" || sd2 == "off")
             value_row(result, "Second SD slot", "Left and Right choose. A saves. Takes effect on next boot.",
@@ -1108,10 +1124,10 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         row(result, "Second SD", sd2_listed() ? "Listed" : "Not listed");
         const auto saved = saved_logs(cancel);
         if (saved)
-            value_row(result, "Requested boot logs", "Left and Right choose. A saves.", {"Off", "On"},
+            value_row(result, "System logs", "Left and Right choose. A saves.", {"Off", "On"},
                       {"logs=off", "logs=on"}, *saved ? 1 : 0, SettingsActionKind::SystemSetFlag);
         else
-            row(result, "Requested boot logs", "Unavailable");
+            row(result, "System logs", "Unavailable");
         row(result, "Logs this boot", log_label(effective_logs(cancel)));
         nav_row(result, "Recovery", "Preloader status. Arm and restore stay unavailable.",
                  SettingsSection::Recovery);
@@ -1186,17 +1202,6 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
             break;
         }
         const ShellPrefs prefs = loaded.value;
-        value_row(result, "Show empty systems", "Left and Right choose. A saves.", {"Hide", "Show"},
-                  {"show_empty=0", "show_empty=1"}, prefs.show_empty ? 1 : 0, SettingsActionKind::GamesSetFlag);
-        {
-            const RaPolicy policy = read_ra_policy();
-            value_row(result, "Save notification", "Left and Right choose. A saves.", {"Off", "On"},
-                      {"notify_save=0", "notify_save=1"}, policy.notify_save ? 1 : 0, SettingsActionKind::GamesSetFlag);
-            value_row(result, "Load notification", "Left and Right choose. A saves.", {"Off", "On"},
-                      {"notify_load=0", "notify_load=1"}, policy.notify_load ? 1 : 0, SettingsActionKind::GamesSetFlag);
-            value_row(result, "Screenshot notification", "Left and Right choose. A saves.", {"Off", "On"},
-                      {"notify_shot=0", "notify_shot=1"}, policy.notify_shot ? 1 : 0, SettingsActionKind::GamesSetFlag);
-        }
         nav_row(result, "RetroAchievements", "Account file. A token is not authentication.",
                  SettingsSection::RetroAchievements);
         row(result, "Clean junk", "Remove desktop metadata and trash folders.",
@@ -1222,43 +1227,50 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         row(result, "Orphan per-ROM RetroArch configs",
             "Remove per-ROM RetroArch configs whose ROM is missing.",
             SettingsActionKind::GameCleanup, "ra-rom-cfg");
-        row(result, "Reset Games defaults", "Empty systems and save, load and screenshot notices.",
-            SettingsActionKind::GamesReset);
-        break;
-    }
-    case SettingsSection::RetroAchievements: {
-        const auto policy = read_ra_policy();
-        value_row(result, "Achievements", "Left and Right choose. A saves.", {"Off", "On"},
-                  {"raEnable=0", "raEnable=1"}, policy.enable ? 1 : 0, SettingsActionKind::RaSetFlag);
-        row(result, "User name", policy.user.empty() ? "Not set" : policy.user, SettingsActionKind::RaSetUser);
-        row(result, "Password", policy.password_set ? "Set" : "Empty", SettingsActionKind::RaSetPassword);
-        row(result, "Token", policy.token_set ? "Present" : "Absent");
-        row(result, "Account", policy.token_set ? "Token present. Authenticate to verify."
-                                                : "Not authenticated");
-        value_row(result, "Notifications", "Left and Right choose. A saves.", {"Off", "On"},
-                  {"raShowNotifications=0", "raShowNotifications=1"}, policy.notify ? 1 : 0,
-                  SettingsActionKind::RaSetFlag);
-        value_row(result, "Progress notifications", "Left and Right choose. A saves. RetroArch reads this as on or off.",
-                  {"Off", "On"}, {"raProgressNotificationDuration=0", "raProgressNotificationDuration=1"},
-                  policy.progress ? 1 : 0, SettingsActionKind::RaSetFlag);
-        value_row(result, "Challenge indicators", "Left and Right choose. A saves.", {"Off", "On"},
-                  {"raChallengeIndicators=0", "raChallengeIndicators=1"}, policy.challenge ? 1 : 0,
-                  SettingsActionKind::RaSetFlag);
+        value_row(result, "Show empty systems", "Left and Right choose. A saves.", {"Hide", "Show"},
+                  {"show_empty=0", "show_empty=1"}, prefs.show_empty ? 1 : 0, SettingsActionKind::GamesSetFlag);
         {
+            const RaPolicy policy = read_ra_policy();
+            value_row(result, "Save notification", "Left and Right choose. A saves.", {"Off", "On"},
+                      {"notify_save=0", "notify_save=1"}, policy.notify_save ? 1 : 0, SettingsActionKind::GamesSetFlag);
+            value_row(result, "Load notification", "Left and Right choose. A saves.", {"Off", "On"},
+                      {"notify_load=0", "notify_load=1"}, policy.notify_load ? 1 : 0, SettingsActionKind::GamesSetFlag);
+            value_row(result, "Screenshot notification", "Left and Right choose. A saves.", {"Off", "On"},
+                      {"notify_shot=0", "notify_shot=1"}, policy.notify_shot ? 1 : 0, SettingsActionKind::GamesSetFlag);
             std::vector<std::string> labels{"Short", "Medium", "Long"};
             std::vector<std::string> ids{"notifyDuration=0", "notifyDuration=3", "notifyDuration=4"};
             int selected = policy.notify_duration >= 4 ? 2 : policy.notify_duration == 3 ? 1 : 0;
             value_row(result, "Game notification duration", "Left and Right choose. A saves.",
                       std::move(labels), std::move(ids), selected, SettingsActionKind::GamesSetFlag);
         }
-        row(result, "Achievement duration", "RetroArch owns unlock timing. This page does not write a duration.");
+        row(result, "Reset Games defaults", "Empty systems and game notifications.",
+            SettingsActionKind::GamesReset);
+        break;
+    }
+    case SettingsSection::RetroAchievements: {
+        const auto policy = read_ra_policy();
+        value_row(result, "Enable Achievements", "Left and Right choose. A saves.", {"Off", "On"},
+                  {"raEnable=0", "raEnable=1"}, policy.enable ? 1 : 0, SettingsActionKind::RaSetFlag);
+        row(result, "Username", policy.user.empty() ? "Not set" : policy.user, SettingsActionKind::RaSetUser);
+        row(result, "Password", policy.password_set ? "Set" : "Empty", SettingsActionKind::RaSetPassword);
         row(result, "Authenticate", "Verify the stored account. The password is not shown.",
             SettingsActionKind::RaAuthenticate);
+        row(result, "Status", policy.token_set ? "Token present; verify" : "Not authenticated");
+        value_row(result, "Show notifications", "Left and Right choose. A saves.", {"Off", "On"},
+                  {"raShowNotifications=0", "raShowNotifications=1"}, policy.notify ? 1 : 0,
+                  SettingsActionKind::RaSetFlag);
+        value_row(result, "Show challenge indicators", "Left and Right choose. A saves.", {"Off", "On"},
+                  {"raChallengeIndicators=0", "raChallengeIndicators=1"}, policy.challenge ? 1 : 0,
+                  SettingsActionKind::RaSetFlag);
+        row(result, "Notification duration", "RetroArch managed");
+        value_row(result, "Progress notifications", "Left and Right choose. A saves. RetroArch reads this as on or off.",
+                  {"Off", "On"}, {"raProgressNotificationDuration=0", "raProgressNotificationDuration=1"},
+                  policy.progress ? 1 : 0, SettingsActionKind::RaSetFlag);
         row(result, "Offline ledger", policy.ledger);
         row(result, "Sync offline unlocks",
             "Submit inherited pending unlocks. RetroArch 1.22.2 does not keep new offline unlocks.",
             SettingsActionKind::RaSync);
-        row(result, "Reset RetroAchievements defaults",
+        row(result, "Reset to defaults",
             "Enable, notices, challenge indicators and progress. Account credentials stay.",
             SettingsActionKind::RaReset);
         break;
@@ -1593,17 +1605,18 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
         }
         break;
     case SettingsActionKind::SystemSetFlag:
-        if (section == SettingsSection::System || section == SettingsSection::Advanced) {
+        if (section == SettingsSection::System || section == SettingsSection::Advanced ||
+            section == SettingsSection::Display) {
             const auto eq = value.find('=');
             if (eq == std::string::npos)
                 return finish(SettingsOutcome::Failed, "System setting was not accepted");
             const auto name = value.substr(0, eq);
             const auto next = value.substr(eq + 1);
             if (section == SettingsSection::Advanced && name != "logs" && name != "gpu" &&
-                name != "undervolt" && name != "otg" && name != "sd2")
+                name != "undervolt" && name != "otg" && name != "sd2" && name != "zram" && name != "hdmi")
                 return finish(SettingsOutcome::Failed, "System setting was not accepted");
-            if (section == SettingsSection::System && name != "hdmi" && name != "led" && name != "zram" &&
-                name != "logs" && name != "refresh" && name != "display_mode")
+            if ((section == SettingsSection::System && name != "led") ||
+                (section == SettingsSection::Display && name != "refresh" && name != "display_mode"))
                 return finish(SettingsOutcome::Failed, "System setting was not accepted");
             if (name != "hdmi" && name != "led" && name != "zram" && name != "logs" && name != "gpu" &&
                 name != "undervolt" && name != "otg" && name != "sd2" && name != "refresh" &&
@@ -1793,13 +1806,17 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
         break;
     case SettingsActionKind::GamesSetFlag:
         if (section == SettingsSection::Games || section == SettingsSection::System ||
-            section == SettingsSection::RetroAchievements) {
+            section == SettingsSection::Display) {
             const auto eq = value.find('=');
             if (eq == std::string::npos)
                 return finish(SettingsOutcome::Failed, "Game setting was not saved");
             const std::string key = value.substr(0, eq);
             const std::string next = value.substr(eq + 1);
-            if (section == SettingsSection::RetroAchievements && key != "notifyDuration")
+            if ((section == SettingsSection::Display && key != "screen_timeout") ||
+                (section == SettingsSection::System && key != "clock" && key != "clock_24h" &&
+                 key != "haptics" && key != "suspend_timeout" && key != "keep_awake_usb") ||
+                (section == SettingsSection::Games && key != "show_empty" && key != "notify_save" &&
+                 key != "notify_load" && key != "notify_shot" && key != "notifyDuration"))
                 return finish(SettingsOutcome::Failed, "Game setting was not saved");
             if (key == "notifyDuration") {
                 if (next != "0" && next != "3" && next != "4")
@@ -2034,14 +2051,13 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
             next.show_clock = true;
             next.clock_24h = true;
             next.haptics = true;
-            next.screen_timeout = 0;
             next.suspend_timeout = 0;
             next.keep_awake_usb = true;
             if (!save_shell_prefs(next, shell_prefs_path()))
                 return finish(SettingsOutcome::Failed, "System defaults were not saved");
             const ShellPrefsFile after = load_shell_prefs_file(shell_prefs_path());
             if (after.status != ShellPrefsStatus::Ready || !after.value.show_clock || !after.value.clock_24h ||
-                !after.value.haptics || after.value.screen_timeout != 0 || after.value.suspend_timeout != 0 ||
+                !after.value.haptics || after.value.screen_timeout != next.screen_timeout || after.value.suspend_timeout != 0 ||
                 !after.value.keep_awake_usb)
                 return finish(SettingsOutcome::Failed, "System defaults were not verified");
             const auto led = one_line(command(kCtl, {"get", "led"}, cancel));
@@ -2059,7 +2075,7 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
         }
         break;
     case SettingsActionKind::DisplayReset:
-        if (section == SettingsSection::System) {
+        if (section == SettingsSection::Display) {
             if (!action.confirmed)
                 return finish(SettingsOutcome::Read, "Reset Display defaults? Confirm again to apply.");
             if (!update_shell_pref("screen_timeout", "0", shell_prefs_path()))
@@ -2083,12 +2099,10 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
                               "Reset RetroAchievements defaults? Confirm again to apply.");
             if (!write_ra_key("raEnable", "0") || !write_ra_key("raShowNotifications", "1") ||
                 !write_ra_key("raChallengeIndicators", "1") ||
-                !write_ra_key("raProgressNotificationDuration", "1") ||
-                !write_ra_key("notifyDuration", "1"))
+                !write_ra_key("raProgressNotificationDuration", "1"))
                 return finish(SettingsOutcome::Failed, "RetroAchievements defaults were not saved");
             const RaPolicy policy = read_ra_policy();
-            if (policy.enable || !policy.notify || !policy.challenge || !policy.progress ||
-                policy.notify_duration != 1)
+            if (policy.enable || !policy.notify || !policy.challenge || !policy.progress)
                 return finish(SettingsOutcome::Failed, "RetroAchievements defaults were not verified");
             return finish(SettingsOutcome::Verified, "RetroAchievements defaults saved");
         }

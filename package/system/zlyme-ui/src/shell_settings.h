@@ -10,7 +10,7 @@ namespace zlyme {
 
 enum class SettingsSection {
     Network, WifiNetworks, WifiCountry, Bluetooth, Proxy, SshAuth, SambaAuth, Syncthing,
-    Audio, System, Advanced, Timezone, Update, Games, RetroAchievements, Recovery
+    Audio, System, Advanced, Timezone, Update, Games, RetroAchievements, Recovery, Display
 };
 
 enum class SettingsActionKind {

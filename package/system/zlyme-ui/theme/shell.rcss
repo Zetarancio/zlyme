@@ -569,6 +569,26 @@ body {
 	text-align: right;
 }
 
+/* Settings labels keep the ordinary navigation size. Values are secondary. */
+#settings-page-body .value-label,
+#appearance-body .value-label,
+#about-body .value-label,
+#storage-body .value-label,
+#controllers-body .value-label,
+#controller-values-body .value-label {
+	font-size: 30px;
+	width: 320px;
+}
+
+#settings-page-body .value-current,
+#appearance-body .value-current,
+#about-body .value-current,
+#storage-body .value-current,
+#controllers-body .value-current,
+#controller-values-body .value-current {
+	width: 216px;
+}
+
 .value-row.selected .value-label,
 .value-row.selected .value-current {
 	font-weight: var(--selected-font-weight, bold);
