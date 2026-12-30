@@ -39,6 +39,7 @@ empty=$(ZLYME_HDMI_720P=1 ZLYME_HDMI_FIXTURE=$work/empty "$work/zlyme-hdmi" expo
 printf '%s\n' "$empty" | grep -qx 'ZLYME_HDMI_ACTIVE=0' || fail "disconnected HDMI stayed active"
 
 # RetroArch session file, and a user override.
+export ZLYME_RA_POLICY=$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-ra-policy ZLYME_RA_POLICY_FILE=$work/ra-policy
 mkdir -p "$work/cfg/retroarch" "$work/bios" "$work/saves" "$work/sys"
 printf 'core\n' > "$work/sys/mgba_libretro.so"
 : > "$work/bios/.zlyme-ready"

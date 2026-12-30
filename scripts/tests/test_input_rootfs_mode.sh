@@ -36,6 +36,7 @@ install_shared() {
 	cp "$ROOT/package/system/nextui/zlyme/github-release.py" "$tree/usr/share/zlyme/github-release.py"
 	chmod 0755 "$tree/usr/share/zlyme/github-release.py"
 	ln -s ../share/zlyme/github-release.py "$tree/usr/sbin/zlyme-release-preview"
+	cp "$ROOT/package/system/zlyme-session/zlyme-ra-account.py" "$tree/usr/sbin/zlyme-ra-account"
 	cp "$ROOT/package/system/zlyme-session/suspend" "$tree/usr/sbin/zlyme-suspend"
 	cp "$ROOT/package/system/zlyme-session/pak-input.sh" "$tree/usr/share/zlyme/pak-input.sh"
 	cp "$ROOT/package/system/zlyme-session/ppsspp-binds.sh" "$tree/usr/share/zlyme/ppsspp-binds.sh"
