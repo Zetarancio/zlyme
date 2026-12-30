@@ -26,6 +26,7 @@ public:
     bool keyboard_active() const { return keyboard_.active(); }
     std::string keyboard_markup() const { return keyboard_.markup(); }
     bool has_draft() const;
+    bool working() const { return job_ && !job_->done.load(); }
     SettingsActionKind take_jump();
 #ifdef ZLYME_UI_HOST_TEST
     const SettingsResult* settled() const { return ready_ ? &view_ : nullptr; }

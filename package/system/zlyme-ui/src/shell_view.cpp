@@ -108,6 +108,10 @@ void refresh_idle_prefs() {
         idle_blank.timeout_s = 0;
         idle_suspend_timeout_s = 0;
     }
+#ifdef ZLYME_UI_HOST_TEST
+    if (const char* seconds = std::getenv("ZLYME_UI_IDLE_SECONDS"))
+        idle_blank.timeout_s = idle_suspend_timeout_s = std::atoi(seconds);
+#endif
     idle_prefs_loaded = true;
 }
 
@@ -125,12 +129,13 @@ void clear_idle_suspend_request() {
     idle_suspend_requested = false;
 }
 
-void request_idle_suspend() {
+// The screen may go dark over running work, but sleep would cut it off.
+void request_idle_suspend(bool working) {
     if (idle_suspend_timeout_s <= 0 || idle_blank.phase != IdlePhase::Blanked || idle_blank.blanked_at == 0)
         return;
     if (SDL_GetTicks() - idle_blank.blanked_at < static_cast<std::uint32_t>(idle_suspend_timeout_s) * 1000u)
         return;
-    if (idle_suspend_requested)
+    if (idle_suspend_requested || working || scrape_queue_running())
         return;
     const char* path = idle_suspend_path();
     if (std::strcmp(path, "/run/zlyme/idle-suspend") == 0)
@@ -8375,7 +8380,9 @@ int shell_main(int argc, char** argv) {
             idle_event_type = worker.event_type();
             apply_idle_unblank();
             apply_idle_blank();
-            request_idle_suspend();
+            request_idle_suspend(music_panel.playing() || scrape_panel.busy() || settings_panel.working() ||
+                                 moonlight_panel.busy() || storage_action_state != nullptr ||
+                                 (overlays_panel != nullptr && overlays_panel->busy()));
             if (model.screen != Screen::About)
                 leave_about();
             if (in_settings_session())
@@ -8668,10 +8675,14 @@ int shell_main(int argc, char** argv) {
                 if (!deadline || idle_at < *deadline)
                     deadline = idle_at;
             }
-            if (idle_suspend_timeout_s > 0 && idle_blank.phase == IdlePhase::Blanked && idle_blank.blanked_at != 0) {
+            // A request that is written waits for the power owner. One that is held
+            // back by running work is tried again once a second, not in a tight loop.
+            if (idle_suspend_timeout_s > 0 && !idle_suspend_requested && idle_blank.phase == IdlePhase::Blanked &&
+                idle_blank.blanked_at != 0) {
                 const std::uint64_t suspend_at =
-                    static_cast<std::uint64_t>(idle_blank.blanked_at) +
-                    static_cast<std::uint64_t>(idle_suspend_timeout_s) * 1000u;
+                    std::max(static_cast<std::uint64_t>(idle_blank.blanked_at) +
+                                 static_cast<std::uint64_t>(idle_suspend_timeout_s) * 1000u,
+                             start + 1000u);
                 if (!deadline || suspend_at < *deadline)
                     deadline = suspend_at;
             }

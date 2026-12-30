@@ -4,9 +4,12 @@
 #include "present.h"
 #include "shell_model.h"
 
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
+#include <fcntl.h>
 #include <sstream>
+#include <sys/file.h>
 #include <unistd.h>
 
 namespace zlyme {
@@ -67,6 +70,20 @@ bool field_text(const std::string& text, const char* key, std::string* value) {
 }
 
 }  // namespace
+
+bool scrape_queue_running() {
+    const char* path = "/storage/.config/ZcrapeGoat/daemon/daemon.lock";
+#ifdef ZLYME_UI_HOST_TEST
+    if (const char* env = std::getenv("ZLYME_UI_SCRAPE_LOCK"))
+        path = env;
+#endif
+    const int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0)
+        return false;
+    const bool held = flock(fd, LOCK_SH | LOCK_NB) != 0 && errno == EWOULDBLOCK;
+    close(fd);
+    return held;
+}
 
 ScrapePanel::~ScrapePanel() { stop(); }
 

@@ -247,6 +247,15 @@ bool MusicPanel::pump(const std::function<void()>& wake) {
             changed = true;
         }
     }
+    // A helper that died leaves its last status behind, which may say playing.
+    if (helper_ok_ && helper_pid_ > 0 && wait_child(helper_pid_, WNOHANG) == helper_pid_) {
+        helper_pid_ = -1;
+        helper_ok_ = false;
+        state_ = "stopped";
+        bump_art();
+        message_ = "Playback helper stopped. Open Music Player again.";
+        changed = true;
+    }
     if (job_ && job_->done.load() && thread_.joinable()) {
         thread_.join();
         if (active_ && job_->visit == visit_ && !job_->command_result.empty() && job_->command_result != "ok") {
@@ -260,7 +269,7 @@ bool MusicPanel::pump(const std::function<void()>& wake) {
             art_hold_ = false;
             changed = true;
         }
-        if (active_ && job_->visit == visit_ && job_->ok && job_->art_epoch == art_epoch_) {
+        if (active_ && helper_ok_ && job_->visit == visit_ && job_->ok && job_->art_epoch == art_epoch_) {
             if (art_hold_ && !job_has_command_) {
                 job_->artwork.clear();
             } else {

@@ -24,6 +24,7 @@ public:
     bool active() const { return active_; }
     bool done() const { return !active_; }
     bool busy() const { return thread_.joinable(); }
+    bool playing() const { return active_ && state_ == "playing"; }
     bool wants_player() const { return wants_player_; }
     void clear_player() { wants_player_ = false; }
     std::string markup() const;

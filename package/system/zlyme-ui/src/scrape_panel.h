@@ -12,6 +12,9 @@
 
 namespace zlyme {
 
+// True while a queue daemon holds its lock, with or without this page.
+bool scrape_queue_running();
+
 // Native ZcrapeGoat workflow. The engine stays in the existing binary.
 // Standalone SDL2 remains a guarded fallback until native scrape is accepted.
 class ScrapePanel {

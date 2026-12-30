@@ -336,6 +336,61 @@ then
 	fail "rendered covers did not change with the track"
 fi
 
+# The screen goes dark over playing music, but sleep waits for the track to end.
+# The dark shell must not spin while it waits.
+cat > "$work/idle-music.txt" << EOF
+wait screen=library ready=1
+key left
+key down
+key right
+wait screen=tools
+key down
+key down
+key down
+key down
+key down
+key down
+key confirm
+wait screen=music music=library
+key confirm
+wait screen=music music=folder
+key down
+key down
+key confirm
+wait screen=music music=playing
+shell (sleep 5; [ ! -e "$work/idle-request" ] || : > "$work/slept-early") >/dev/null 2>&1 &
+wait idle-suspend=1
+quit
+EOF
+rm -f "$work/idle-request" "$work/slept-early"
+ZLYME_UI_IDLE_SECONDS=1 ZLYME_UI_IDLE_SUSPEND="$work/idle-request" run_ui "$work/idle-music.txt"
+[ ! -e "$work/slept-early" ] || fail "idle sleep was requested while music played"
+
+# A helper that dies while playing leaves "playing" behind. That is not work.
+sed '/^shell /d; /^wait idle-suspend/d; /^quit/d' "$work/idle-music.txt" > "$work/idle-dead.txt"
+cat >> "$work/idle-dead.txt" << EOF
+shell pkill -KILL -f "^$work/zlyme-music --serve"
+wait music=folder
+wait idle-suspend=1
+quit
+EOF
+rm -f "$work/idle-request"
+ZLYME_UI_IDLE_SECONDS=1 ZLYME_UI_IDLE_SUSPEND="$work/idle-request" run_ui "$work/idle-dead.txt"
+
+# A scrape queue runs without its page. Its lock holds sleep back.
+cat > "$work/idle-scrape.txt" << EOF
+wait screen=library ready=1
+shell (sleep 5; [ ! -e "$work/idle-request" ] || : > "$work/slept-early") >/dev/null 2>&1 &
+wait idle-suspend=1
+quit
+EOF
+rm -f "$work/idle-request" "$work/slept-early"
+: > "$work/daemon.lock"
+flock "$work/daemon.lock" sleep 7 &
+ZLYME_UI_SCRAPE_LOCK="$work/daemon.lock" ZLYME_UI_IDLE_SECONDS=1 ZLYME_UI_IDLE_SUSPEND="$work/idle-request" \
+	run_ui "$work/idle-scrape.txt"
+[ ! -e "$work/slept-early" ] || fail "idle sleep was requested while a scrape queue ran"
+
 echo "native-tools-host ok"
 echo "frames $visual_dir"
 if [ -n "${ZLYME_KEEP_FRAMES:-}" ]; then
