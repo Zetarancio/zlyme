@@ -191,6 +191,25 @@ sanitize_label() {
 	printf '%s\n' "$out"
 }
 
+# Mounts the card again and publishes the libraries.
+rescan() {
+	if [ "$FAKE" = 1 ]; then
+		printf 'RESCAN %s\n' "$1" >> "$ZLYME_FMT_LOG"
+		return 0
+	fi
+	if [ -x /usr/sbin/zlyme-storage ]; then
+		/usr/sbin/zlyme-storage add "${1#/dev/}" || true
+		/usr/sbin/zlyme-storage libraries || true
+	fi
+}
+
+same_card() {
+	if [ -n "$2" ] && [ "$(media_id "$1")" != "$2" ]; then
+		echo "zlyme-storage-format: another card is in the slot" >&2
+		return 1
+	fi
+}
+
 format_dev() {
 	dev=$1
 	fs=$2
@@ -203,6 +222,7 @@ format_dev() {
 	validate "$dev" || return 1
 	# Re-check immediately before the destructive call.
 	validate "$dev" || return 1
+	same_card "$dev" "$want" || return 1
 	mp=$(awk -v d="$dev" '$1 == d { print $2; exit }' "$MOUNTS")
 	if [ -n "$mp" ]; then
 		if ! do_umount "$mp"; then
@@ -210,22 +230,17 @@ format_dev() {
 			return 1
 		fi
 	fi
-	if [ -n "$want" ] && [ "$(media_id "$dev")" != "$want" ]; then
-		echo "zlyme-storage-format: another card is in the slot" >&2
+	# The card can change while the unmount waits.
+	if ! same_card "$dev" "$want"; then
+		rescan "$dev"
 		return 1
 	fi
 	if ! do_mkfs "$dev" "$fs" "$label"; then
 		echo "zlyme-storage-format: format failed" >&2
+		rescan "$dev"
 		return 1
 	fi
-	if [ "$FAKE" = 1 ]; then
-		printf 'RESCAN %s\n' "$dev" >> "$ZLYME_FMT_LOG"
-		return 0
-	fi
-	if [ -x /usr/sbin/zlyme-storage ]; then
-		/usr/sbin/zlyme-storage add "${dev#/dev/}" || true
-		/usr/sbin/zlyme-storage libraries || true
-	fi
+	rescan "$dev"
 }
 
 case "${1:-}" in

@@ -79,10 +79,7 @@ if "$BIN" format /dev/sda1 ext4; then
 	echo "mkfs failure reported success" >&2
 	exit 1
 fi
-if grep -q '^RESCAN ' "$work/log"; then
-	echo "rescan after mkfs failure" >&2
-	exit 1
-fi
+grep -q '^RESCAN /dev/sda1$' "$work/log" || { echo "a failed format did not publish the libraries again" >&2; exit 1; }
 unset ZLYME_FMT_MKFS_FAIL
 # The question named one card. Another card on the same path is not erased.
 export ZLYME_FMT_MOUNTS="$work/mounts"
@@ -95,10 +92,7 @@ if "$BIN" format /dev/mmcblk1p1 exfat ZLYME-LIB 7-1000 2>/dev/null; then
 	echo "a different card was formatted" >&2
 	exit 1
 fi
-if grep -q '^MKFS ' "$work/log"; then
-	echo "mkfs ran on a different card" >&2
-	exit 1
-fi
+[ ! -s "$work/log" ] || { echo "a different card was touched" >&2; exit 1; }
 "$BIN" format /dev/mmcblk1p1 exfat ZLYME-LIB 9-1000
 grep -q '^MKFS exfat ZLYME-LIB /dev/mmcblk1p1$' "$work/log"
 echo "storage format ok"
