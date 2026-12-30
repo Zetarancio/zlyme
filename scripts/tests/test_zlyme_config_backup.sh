@@ -132,6 +132,37 @@ fi
 [ -f "$ZLYME_BACKUP_ROOT/restore.partial" ] || fail "interrupted journal was removed"
 rm -f "$ZLYME_BACKUP_ROOT/restore.partial"
 
+# The same backup can finish an interrupted restore. What the first run saved
+# from the live files is kept.
+printf 'zlyme-shell 1\nclock=1\nend\n' > "$work/cfg/zlyme-ui/shell.conf"
+printf 'one\n' > "$work/cfg/aaa-first"
+printf 'two\n' > "$work/cfg/zzz-last"
+sh "$TOOL" backup >/dev/null
+printf 'live one\n' > "$work/cfg/aaa-first"
+printf 'live two\n' > "$work/cfg/zzz-last"
+sh "$TOOL" stage-restore >/dev/null
+rm -f "$work/cfg/zzz-last"
+mkdir "$work/cfg/zzz-last"
+if sh "$TOOL" commit-restore >/dev/null 2>&1; then
+	fail "a restore over a directory succeeded"
+fi
+rmdir "$work/cfg/zzz-last"
+printf 'live two\n' > "$work/cfg/zzz-last"
+gen=$(sha256sum "$ZLYME_BACKUP_ARCHIVE" | cut -d' ' -f1)
+quar=$ZLYME_BACKUP_ROOT/restore-quarantine.interrupted
+mkdir -p "$quar"
+printf 'live one\n' > "$quar/aaa-first"
+printf 'one\n' > "$work/cfg/aaa-first"
+printf 'status=committing\ngeneration=%s\nquarantine=%s\npublished=aaa-first\n' "$gen" "$quar" \
+	> "$ZLYME_BACKUP_ROOT/restore.partial"
+sh "$TOOL" stage-restore | grep -qx 'restore=staged' || fail "an interrupted restore could not be continued"
+sh "$TOOL" commit-restore >/dev/null || fail "an interrupted restore did not finish"
+grep -qx two "$work/cfg/zzz-last" || fail "the rest of the backup was not restored"
+grep -qx 'live one' "$quar/aaa-first" || fail "the first run's saved file was replaced"
+grep -qx 'live two' "$quar/zzz-last" || fail "a replaced live file was not saved"
+[ ! -e "$ZLYME_BACKUP_ROOT/restore.partial" ] || fail "a finished restore left its journal"
+rm -f "$work/cfg/aaa-first" "$work/cfg/zzz-last"
+
 # Malformed configuration can be preserved. Restore of invalid critical data is refused.
 printf 'zlyme-shell 1\nclock=maybe\nend\n' > "$work/cfg/zlyme-ui/shell.conf"
 sh "$TOOL" backup >/dev/null || fail "owner-invalid shell.conf could not be preserved"

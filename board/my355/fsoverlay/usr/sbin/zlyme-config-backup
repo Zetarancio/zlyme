@@ -264,6 +264,19 @@ cmd_backup() {
 cmd_stage() {
 	take_lock
 	[ -f "$ARCHIVE" ] && [ ! -L "$ARCHIVE" ] || die "backup archive is missing"
+	if [ -e "$BACKUP_ROOT/restore.partial" ]; then
+		# A restore of this same backup was interrupted. Its stage still
+		# stands, and commit-restore finishes it.
+		_gen=$(file_sha256 "$ARCHIVE") || die "configuration archive is unreadable"
+		if grep -qxF "generation=$_gen" "$BACKUP_ROOT/restore.partial" 2>/dev/null &&
+			grep -qxF "generation=$_gen" "$STAGE_META/generation" 2>/dev/null &&
+			grep -qx 'status=staged' "$STAGE_META/generation"; then
+			echo "restore=staged"
+			echo "committed=no"
+			echo "generation=$_gen"
+			return 0
+		fi
+	fi
 	[ ! -e "$BACKUP_ROOT/restore.partial" ] || die "interrupted restore evidence is present"
 	_asz=$(wc -c < "$ARCHIVE" | tr -d ' ')
 	[ "$_asz" -le "$MAX_ARCHIVE" ] || die "archive exceeds ${MAX_ARCHIVE} bytes"
@@ -321,7 +334,14 @@ cmd_commit() {
 		die "restore candidate is missing"
 	[ "$(file_sha256 "$STAGE_META/candidate.tar")" = "$_want" ] || die "restore candidate changed after staging"
 	[ "$(file_sha256 "$ARCHIVE")" = "$_want" ] || die "archive changed after staging"
-	[ ! -e "$BACKUP_ROOT/restore.partial" ] || die "interrupted restore evidence is present"
+	_partial="$BACKUP_ROOT/restore.partial"
+	_resume=0
+	if [ -e "$_partial" ]; then
+		# The same staged backup may finish what it began.
+		grep -qxF "generation=$_want" "$_partial" 2>/dev/null ||
+			die "interrupted restore evidence is present"
+		_resume=1
+	fi
 	if [ "${ZLYME_RESTORE_ALLOW_LIVE:-}" != 1 ]; then
 		if pidof zlyme-ui >/dev/null 2>&1 || pidof nextui.elf >/dev/null 2>&1; then
 			die "frontend is still running"
@@ -354,15 +374,23 @@ cmd_commit() {
 		mkdir -p "$CONFIG_ROOT/$rel" || die "cannot restore directory: $rel"
 	done < "$_dir_walk"
 	rm -f "$_dir_walk"
-	_txid=$(date +%Y%m%d%H%M%S).$$
-	_quar="$BACKUP_ROOT/restore-quarantine.$_txid"
-	[ ! -e "$_quar" ] || die "restore quarantine already exists"
-	mkdir -p "$_quar" || die "cannot create restore quarantine"
-	_partial="$BACKUP_ROOT/restore.partial"
-	[ ! -e "$_partial" ] || die "interrupted restore evidence is present"
-	printf 'status=committing\ngeneration=%s\nquarantine=%s\n' "$_want" "$_quar" > "$_partial"
+	if [ "$_resume" = 1 ]; then
+		_quar=$(sed -n 's/^quarantine=//p' "$_partial")
+		case "$_quar" in
+			"$BACKUP_ROOT"/restore-quarantine.*) ;;
+			*) die "restore quarantine is missing" ;;
+		esac
+		[ -d "$_quar" ] && [ ! -L "$_quar" ] || die "restore quarantine is missing"
+	else
+		_txid=$(date +%Y%m%d%H%M%S).$$
+		_quar="$BACKUP_ROOT/restore-quarantine.$_txid"
+		[ ! -e "$_quar" ] || die "restore quarantine already exists"
+		mkdir -p "$_quar" || die "cannot create restore quarantine"
+		printf 'status=committing\ngeneration=%s\nquarantine=%s\n' "$_want" "$_quar" > "$_partial"
+	fi
 	: > "$RUN_DIR/config-restore"
 	while IFS= read -r member || [ -n "$member" ]; do
+		grep -qxF "published=$member" "$_partial" && continue
 		src="$STAGE_ROOT/$member"
 		dst="$CONFIG_ROOT/$member"
 		_ddir=$(dirname "$dst")
