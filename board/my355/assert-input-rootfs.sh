@@ -97,6 +97,7 @@ files=(
 	usr/sbin/zlyme-suspend
 	usr/sbin/zlyme-game-cleanup
 	usr/sbin/zlyme-release-preview
+	usr/sbin/zlyme-ra-account
 	usr/share/zlyme/github-release.py
 	usr/sbin/nextui-session
 	usr/share/zlyme/zlyme-session.sh
@@ -238,6 +239,7 @@ check_copy package/system/zlyme-session/governor.sh usr/sbin/zlyme-governor
 check_copy package/system/zlyme-session/suspend usr/sbin/zlyme-suspend
 check_copy package/system/nextui/zlyme/zlyme-game-cleanup.sh usr/sbin/zlyme-game-cleanup
 check_copy package/system/nextui/zlyme/github-release.py usr/share/zlyme/github-release.py
+check_copy package/system/zlyme-session/zlyme-ra-account.py usr/sbin/zlyme-ra-account
 if [ ! -x "$tmp/usr/share/zlyme/github-release.py" ] ||
    [ "$(readlink "$tmp/usr/sbin/zlyme-release-preview")" != ../share/zlyme/github-release.py ]; then
 	echo "input-rootfs: missing executable release resolver or preview link" >&2

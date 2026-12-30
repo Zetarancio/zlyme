@@ -79,6 +79,8 @@ define ZLYME_SESSION_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_ZLYME_PATH)/package/system/nextui/zlyme/github-release.py \
 		$(TARGET_DIR)/usr/share/zlyme/github-release.py
 	ln -sfn ../share/zlyme/github-release.py $(TARGET_DIR)/usr/sbin/zlyme-release-preview
+	$(INSTALL) -D -m 0755 $(@D)/zlyme-ra-account.py \
+		$(TARGET_DIR)/usr/sbin/zlyme-ra-account
 	ln -sf zlyme-session $(TARGET_DIR)/usr/sbin/nextui-session
 	ln -sf zlyme-session $(TARGET_DIR)/usr/sbin/minui-session
 	# Stock paks still source the NextUI bin directory. These links
