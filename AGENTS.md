@@ -53,7 +53,7 @@ For build/package/toolchain work also read:
 - `docs/DEVELOPMENT.md`
 - `docs/UPSTREAMS.md`
 
-For maintenance, kernel-patch review, package updates, vendored helpers, the NextUI fork, and releases, also read:
+For maintenance, kernel-patch review, package updates, vendored helpers, and releases, also read:
 
 - `docs/MAINTENANCE.md`
 
@@ -95,12 +95,12 @@ Preserve these unless the task explicitly requires changing them:
 - Software that cannot use direct KMS may use an application-scoped compatibility runtime such as Weston/WestonPack.
 - BusyBox init is the normal init system.
 - Optional services must not delay the frontend first frame.
-- One PipeWire daemon is the mixer on both the product image and the minimal image, with WirePlumber and `pipewire-pulse`. ALSA is the hardware backend. PipeWire's BlueZ monitor owns A2DP. `zlyme-audio` chooses the sink. The minimal image omits emulators and NextUI. It does not use a second audio backend.
+- One PipeWire daemon is the mixer on both the product image and the minimal image, with WirePlumber and `pipewire-pulse`. ALSA is the hardware backend. PipeWire's BlueZ monitor owns A2DP. `zlyme-audio` chooses the sink. The minimal image omits emulators and the frontend. It does not use a second audio backend.
 - The root filesystem is read-only squashfs; persistent state belongs under `/storage`.
 - The curated emulator model is intentional. Do not add alternate cores merely because they exist.
 - Hardware safety, thermal protection, and filesystem integrity outrank benchmark results.
 - Do not redistribute ROMs, BIOS files, keys, commercial software, or vendor binaries without a verified right or a named exception in `docs/UPSTREAMS.md`. An unknown license is not that right. See Licensing.
-- Zlyme `main` pins one immutable `NEXTUI_VERSION` commit that is reachable from `Zetarancio/NextUI` branch `zlyme`. Do not point Buildroot at a moving branch or upgrade NextUI silently. A development branch may use a matching NextUI branch temporarily. That commit has to land on NextUI `zlyme` before it is the pin on Zlyme `main`. NextUI `main` stays the separate upstream line. The procedure is in `docs/MAINTENANCE.md`.
+- ZlymeUI (`package/system/zlyme-ui`) is the only frontend. Do not add a second one, a frontend selector, or a hidden fallback. Every capability has one implementation: a page of the shell or a supervised standalone program, not both.
 
 ## Superseded designs
 
@@ -111,7 +111,8 @@ These were replaced. Do not revive them.
 - A mergerfs pool of `/storage/Roms`. Each card is its own library, and the active libraries are listed in `/run/zlyme/libraries`. The mergerfs package is not in the tree.
 - The Artwork Scraper and Cheat Downloader tools. ZcrapeGoat replaced both. `board/my355/post-update.sh` removes old card copies.
 - A cloned PortMaster theme directory (`PortMaster/themes/Zlyme`). Zlyme is a color scheme inside PortMaster's default theme.
-- KNULLI/Batocera `/userdata` paths and NextUI `/mnt/SDCARD/.userdata/shared` paths. `/userdata` does not exist on the read-only root. `/mnt/SDCARD` is a symlink to `/storage`, so a copied `.userdata` path silently writes onto the OS card. Persistent configuration is `/storage/.config/<owner>`. NextUI's own state is `/storage/.config/nextui/shared` and `/storage/.config/nextui/my355`.
+- KNULLI/Batocera `/userdata` paths and NextUI `/mnt/SDCARD/.userdata/shared` paths. `/userdata` does not exist on the read-only root. `/mnt/SDCARD` is a symlink to `/storage`, so a copied `.userdata` path silently writes onto the OS card. Persistent configuration is `/storage/.config/<owner>`. PAK state is `/storage/.config/paks/home` and `/storage/.config/paks/shared`.
+- NextUI, `minui-list`, `minui-presenter`, `libmsettings`, and the coexistence image. `/storage/.config/nextui` is an input of `zlyme-migrate-45`, not live state. Published zlyme44.6 still contains that frontend; `docs/MAINTENANCE.md` has the rule for it.
 - A permanent compositor. Weston runs for one application at a time through `zlyme-weston-run`. WestonPack belongs to PortMaster.
 - Patching `/boot/zlyme` in place. A delta reconstructs a new root under `/storage/.update/reconstruct`, and initramfs copies the verified `pending/zlyme` on reboot. `/boot` stays read-only at runtime. Writes go through `zlyme-boot-write`.
 - Software reboot to MASKROM: `zlyme-maskrom`, the boot-FAT request, and the U-Boot consumer that was meant to call `rbrom`. MASKROM recovery is the one-entry recovery preloader. Erasing the preloader is not that path. Production U-Boot patches stay `001`–`007`. The diagnostic boot-delay patch and the MASKROM-request patches are not in the stack.
@@ -127,7 +128,7 @@ Good boundaries:
 - Board-specific Buildroot hooks belong in the board's make integration, not in the global `external.mk`, when they only apply to that board.
 - Device-specific runtime implementations may expose stable Zlyme commands such as `zlyme-audio`, `zlyme-governor`, `zlyme-led`, and `zlyme-halt`.
 - Generic callers depend on the command contract, not RK817 mixer names, GPIO numbers, DRM connector names, or sysfs paths.
-- NextUI platform selection is a device property, not a universal constant.
+- The PAK platform name is a device property, not a universal constant.
 - Update artifact prefix and DTB name are device properties, not universal constants.
 
 Do not create a generic abstraction solely because a second device might exist someday. Extract an interface only when it cleanly describes the current implementation.

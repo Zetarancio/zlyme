@@ -154,7 +154,7 @@ Do not copy mutable facts into several files when they can be derived from one s
 
 Examples:
 - selected device identity;
-- NextUI platform name;
+- PAK platform name;
 - update prefix;
 - DTB name;
 - patch ordering;
@@ -226,7 +226,7 @@ For a large feature, first prove the complete minimal path.
 Examples:
 
 ```text
-Weston starts -> one app renders -> exits -> NextUI recovers
+Weston starts -> one app renders -> exits -> frontend recovers
 ```
 
 before integrating Wine, Xwayland, PortMaster policy, gamepad routing, and settings UI.

@@ -49,7 +49,7 @@ A later authorized base change uses this order. Confirm the old managed files st
 
 U-Boot 2026.10 is downloaded from `https://git.u-boot-project.org/u-boot/u-boot/-/releases/v2026.10/downloads`. Buildroot 2026.08.2 still names `ftp.denx.de`. `board/my355/board.mk` replaces that site only when the resolved version is 2026.10, and the archive name stays `u-boot-2026.10.tar.bz2`.
 
-Both defconfigs carry the same kernel, U-Boot, and rkbin lines. The kernel pin moved in Phase 12D and to Linux 7.3.7 in Phase 20D. The 7.2.10 preflight is `docs/research/phase-12d-linux-7.2.10-preflight.md` and that host validation is `docs/research/phase-12d-linux-7.2.10-migration.md`. The defconfigs do not pin GCC or binutils, so those stay on the Buildroot 2026.08.2 defaults: GCC 15.3.0 and binutils 2.45.1. glibc is `2.44-57-g34106fee698c83eb0af71d4d0381e66b399be746`. Kernel headers use Buildroot's `7.1.x or later` series because that release has no 7.3 series symbol. `BR2_KERNEL_HEADERS_AS_KERNEL` makes the linux-headers package follow the kernel pin. An earlier 7.3.7 kernel build installed those headers into an AArch64 sysroot whose GCC and glibc had already been built, so that tree was not a consistent userspace baseline. The `zlyme44.6` candidate of 2026-12-05 was configured with `BR2_KERNEL_HEADERS_AS_KERNEL` before GCC final. Its cross compiler was built in the previous container, and the later packages were built after the Dockerfile change. The Phase 20 plan records that split. A later image whose headers move after GCC and glibc starts from a clean output. The ARMHF defconfig keeps `BR2_KERNEL_HEADERS_7_1` and does not follow this pin. The rkbin commit itself comes from the Buildroot version. TPL and BL31 must be a matching pair. On a normal card boot only BL31 from that pair runs, because the Miyoo SPI-NAND preloader has already done DDR init. The product version is the `ZLYME_VERSION` file. The NextUI pin is `NEXTUI_VERSION` (`docs/MAINTENANCE.md`).
+Both defconfigs carry the same kernel, U-Boot, and rkbin lines. The kernel pin moved in Phase 12D and to Linux 7.3.7 in Phase 20D. The 7.2.10 preflight is `docs/research/phase-12d-linux-7.2.10-preflight.md` and that host validation is `docs/research/phase-12d-linux-7.2.10-migration.md`. The defconfigs do not pin GCC or binutils, so those stay on the Buildroot 2026.08.2 defaults: GCC 15.3.0 and binutils 2.45.1. glibc is `2.44-57-g34106fee698c83eb0af71d4d0381e66b399be746`. Kernel headers use Buildroot's `7.1.x or later` series because that release has no 7.3 series symbol. `BR2_KERNEL_HEADERS_AS_KERNEL` makes the linux-headers package follow the kernel pin. An earlier 7.3.7 kernel build installed those headers into an AArch64 sysroot whose GCC and glibc had already been built, so that tree was not a consistent userspace baseline. The `zlyme44.6` candidate of 2026-12-05 was configured with `BR2_KERNEL_HEADERS_AS_KERNEL` before GCC final. Its cross compiler was built in the previous container, and the later packages were built after the Dockerfile change. The Phase 20 plan records that split. A later image whose headers move after GCC and glibc starts from a clean output. The ARMHF defconfig keeps `BR2_KERNEL_HEADERS_7_1` and does not follow this pin. The rkbin commit itself comes from the Buildroot version. TPL and BL31 must be a matching pair. On a normal card boot only BL31 from that pair runs, because the Miyoo SPI-NAND preloader has already done DDR init. The product version is the `ZLYME_VERSION` file.
 
 ## Defconfigs
 
@@ -58,8 +58,6 @@ The Miyoo Flip configurations are device-qualified:
 ```text
 configs/zlyme_my355_minimal_defconfig
 configs/zlyme_my355_defconfig
-configs/zlyme_my355_native_defconfig
-configs/zlyme_my355_coexist_defconfig
 ```
 
 `./build.sh` with no `--config` builds the minimal image unless `ZLYME_DEFCONFIG` is set. That is the bring-up/debug base: the kernel, Wi-Fi, SSH, audio, and Mesa Panfrost, without the frontend, the gamepad module, `zlyme-keylidmon`, or the Mali stack. `post-build.sh` checks a package only when the active config selects it. `storage.sh.example` sets `ZLYME_DEFCONFIG=zlyme_my355_defconfig`.
@@ -72,25 +70,18 @@ To change configuration, edit `configs/*_defconfig` directly, then run `build.sh
 
 `./build.sh --config zlyme_my355_defconfig` is the product image: frontend, emulators, PortMaster, Wine/Box64, and the other services.
 
-`./build.sh --config zlyme_my355_native_defconfig` is the native-only development image. It is not the product image and not a GitHub Build default. A configure-only check is `./build.sh --config zlyme_my355_native_defconfig zlyme_my355_native_defconfig` with a separate `ZLYME_OUTPUT`. A clean native-only candidate uses a dedicated output tree:
+While `ZLYME_DEV_VERSION` exists in the repository root, that image is a development candidate. It stamps the content of the file (`zlyme21-dev`) in `/usr/share/zlyme/version`, and `ZLYME_VERSION` stays the product name. The archived OTA packs `post-update-dev.sh`, which does not arm the zlyme44.6 bootloader write and does not repeat the product clean-up of old card files. Release tooling rejects the development name. Preparing a release removes the file.
+
+An output tree that ever built NextUI is not a candidate. Buildroot does not remove what a deselected package installed, and `assert-input-rootfs.sh` refuses the leftovers. Use a new tree:
 
 ```bash
-ZLYME_OUTPUT=/home/ale/zlyme-native-clean-output \
-./build.sh --config zlyme_my355_native_defconfig
-```
-
-That image stamps `ZLYME_DEV_VERSION` (`zlyme21-dev`) in `/usr/share/zlyme/version`. `ZLYME_VERSION` stays the product name. The archived OTA packs `post-update-dev.sh`, which does not arm the zlyme44.6 bootloader write and does not repeat the product persistent-state cleanup. Release tooling rejects `zlyme21-dev`. A disagreeing configured tree and defconfig name fails the pack. Do not treat a retained incremental target as that candidate. The existing GitHub Build workflow is manual, but it hardcodes `zlyme_my355_defconfig` and does not inspect this native squashfs. Flip acceptance remains a separate authorization.
-
-`./build.sh --config zlyme_my355_coexist_defconfig` is the dev-only coexistence candidate for Phase 21 Flip testing. It enables `BR2_ZLYME_DEV_COEXIST_ZLYME_UI=y`, keeps both `zlyme-ui` and `nextui.elf` installed, stamps `ZLYME_DEV_VERSION` (`zlyme21-dev`), packs `post-update-dev.sh`, omits `zlyme-migrate-45` from boot/OTA, writes `/usr/share/zlyme/coexist-dev` alongside `/usr/share/zlyme/frontend`, and defaults boot to `zlyme-ui` while honoring a verified offline `/storage/.config/zlyme/dev-frontend` override (`nextui.elf` or `zlyme-ui`). Build it only in an isolated output tree:
-
-```bash
-ZLYME_OUTPUT=$PWD/output-coexist \
-./build.sh --config zlyme_my355_coexist_defconfig
+ZLYME_OUTPUT=/path/to/a/new/output \
+./build.sh --config zlyme_my355_defconfig
 ```
 
 Keep shared configuration decisions synchronized deliberately. Do not blindly copy the entire full defconfig over the minimal one.
 
-A later authorized coexistence candidate is inspected from the packed root, not from an incremental `output/target`. The checklist is: `/usr/bin/zlyme-ui`, `/usr/sbin/zlyme-config-check`, `/usr/sbin/zlyme-tar-inspect`, `/usr/sbin/zlyme-config-backup`, no automatic `zlyme-migrate-45` boot or OTA hook, native Music/Moonlight/scraper engines, and `/usr/bin/nextui.elf` for recovery. The isolated archive fixture is `scripts/tests/test_target_archive_fixture.sh`. Flip acceptance, when authorized, is: boot and image identity; native rendering and input; representative emulator launch and return; Quick Menu power, audio and brightness; idle blank, wake and held-input suppression; Wi-Fi and Bluetooth; native Tools; isolated target archive validation; recovery frontend availability.
+A candidate is inspected from the packed root, not from `output/target`. The isolated archive fixture is `scripts/tests/test_target_archive_fixture.sh`.
 
 ## Build commands
 
@@ -188,11 +179,8 @@ Buildroot copies a local package's source once and does not notice a later edit.
 
 | Package | Fingerprinted paths |
 | --- | --- |
-| `nextui` | `package/system/nextui`, `package/system/zlyme-input/virtpad.h`, `package/system/zlyme-input/ff_gain.c`, `package/system/zlyme-input/ff_gain.h`, `package/system/zlyme-systems/rom-dirs.txt`, `package/system/zlyme-systems/rom-exts.txt`, `package/system/zlyme-systems/emu-alts.txt`, `package/system/zlyme-systems/emu-defaults.txt`, `package/system/zlyme-hdmi` |
-| `minui-list` | `package/system/minui-list`, `package/system/nextui/nextui.mk` |
-| `minui-presenter` | `package/system/minui-presenter`, `package/system/minui-list`, `package/system/nextui/nextui.mk` |
 | `zcrapegoat` | `package/system/zcrapegoat` |
-| `zlyme-keylidmon` | `package/system/zlyme-keylidmon`, `package/system/zlyme-input/virtpad.h`, `package/system/nextui/nextui.mk` |
+| `zlyme-keylidmon` | `package/system/zlyme-keylidmon`, `package/system/zlyme-input/virtpad.h` |
 | `openbor` | `package/emulators/openbor` |
 | `ppsspp` | `package/emulators/ppsspp` |
 | `zlyme-input` | `package/system/zlyme-input` |
@@ -213,12 +201,12 @@ Buildroot copies a local package's source once and does not notice a later edit.
 | `zlyme-armhf-probe` | `package/system/zlyme-armhf-probe` |
 | `zlyme-box86` | `package/system/zlyme-box86` |
 | `zlyme-hdmi` | `package/system/zlyme-hdmi` |
-| `zlyme-session` | `package/system/zlyme-session`, `package/system/zlyme-input/virtpad.h`, `package/system/nextui/zlyme/github-release.py`, `package/system/nextui/zlyme/zlyme-game-cleanup.sh`, `package/system/nextui/paks/Tools` |
+| `zlyme-session` | `package/system/zlyme-session`, `package/system/zlyme-input/virtpad.h` |
 | `zlyme-ui` | `package/system/zlyme-ui`, `package/system/rmlui/rmlui.mk`, `package/system/rmlui/rmlui.hash`, `package/system/rmlui/Config.in` |
 | `zlyme-config` | `package/system/zlyme-config` |
 | `zlyme-migrate-45` | `package/system/zlyme-migrate-45` |
 
-When the hash of a package's listed paths changes, `build.sh` runs that package's `-dirclean` before the image build. The downloaded NextUI tree is not fingerprinted. Package-only targets do not run this refresh. A missing fingerprint file also dircleans that package once, so the first image build after the entry is added installs the current files.
+When the hash of a package's listed paths changes, `build.sh` runs that package's `-dirclean` before the image build. Package-only targets do not run this refresh. A missing fingerprint file also dircleans that package once, so the first image build after the entry is added installs the current files.
 
 Every package with `SITE_METHOD = local` is in this table. A local package that must stay out of it is named in `scripts/tests/fingerprint-exceptions.txt` with a rationale. There are no such exceptions. `<pkg>-reinstall` copies the source again but can keep a previously compiled binary.
 
@@ -269,7 +257,7 @@ Hardware facts do not come from KNULLI merely because it has a similar SoC. For 
 
 ## Image date
 
-`build.sh` sets `ZLYME_IMAGE_DATE` once, at the start of a real build, to UTC `YYYY-MM-DD` when the variable is unset. The displayed OS string and the OTA stamp both come from that value. The NextUI package date in `/usr/share/nextui/build-date.txt` is package metadata and is not the OS date. An explicit override must round-trip through `board/my355/image-date.sh` as a real calendar date. `ZLYME_VERSION` stays the product name, such as `zlyme44`, with no date attached. A native-only development image stamps `ZLYME_DEV_VERSION` instead.
+`build.sh` sets `ZLYME_IMAGE_DATE` once, at the start of a real build, to UTC `YYYY-MM-DD` when the variable is unset. The displayed OS string and the OTA stamp both come from that value. An explicit override must round-trip through `board/my355/image-date.sh` as a real calendar date. `ZLYME_VERSION` stays the product name, such as `zlyme44`, with no date attached. A development candidate stamps `ZLYME_DEV_VERSION` instead.
 
 ## Release artifacts
 
@@ -479,7 +467,7 @@ full image build when relevant
 real-device test when hardware behavior changed
 ```
 
-Host-side tests live in `scripts/tests/`. Run one directly, for example `sh scripts/tests/test_delta_stage.sh` or `python3 scripts/tests/test_doc_links.py`. The image build also asserts on its own: `build.sh` fails when a defconfig `=y` line does not survive kconfig, `post-build.sh` checks the radio and gamepad modules and the NextUI platform, and `assert-input-rootfs.sh` checks the packed squashfs.
+Host-side tests live in `scripts/tests/`. Run one directly, for example `sh scripts/tests/test_delta_stage.sh` or `python3 scripts/tests/test_doc_links.py`. The image build also asserts on its own: `build.sh` fails when a defconfig `=y` line does not survive kconfig, `post-build.sh` checks the radio and gamepad modules and the frontend, and `assert-input-rootfs.sh` checks the packed squashfs.
 
 Host radio lifecycle tests must not change the development machine's real radios, network, Bluetooth store, or module state. A temporary directory and a modified `PATH` are not enough: production helpers call absolute paths, `rfkill`, sysfs, module tools, and the system bus. `scripts/tests/zlyme-radio-test-env.sh` runs those tests in the already installed unprivileged `bwrap` binary. The wrapper builds a minimal synthetic root. It does not bind the host root filesystem or the host executable trees under `/usr`, `/bin`, `/sbin`, `/opt`, or their aliases. It copies only the required test tools, binds the required dynamic loader and runtime libraries, and mounts the repository read-only. Writable state stays in an isolated temporary directory. The sandbox has a private network namespace, an empty capability bounding set, a synthetic `/dev`, empty `/sys` and `/run`, and no host D-Bus, home directory, or radio store. Production radio command paths are fail-closed sentinels. Session-bus and home-credential checks use the current uid, `XDG_RUNTIME_DIR`, `HOME`, and `/home/*` or `/root` credential directories. They do not hardcode one workstation uid or home path. An environment marker alone is not that boundary. A missing wrapper, a missing `bwrap`, a missing library, or a missing fixture fails closed. There is no host fallback.
 
@@ -505,7 +493,7 @@ Do not claim hardware validation based on compilation.
 - A behavior change and its test are in one commit. Delete an assertion only when its behavior was retired or a named test still fails for the same reason, and say which in the commit.
 - A wait has an observable condition and a bound. A fixed delay is only for proving that something did not happen.
 
-Existing suites move to this arrangement after NextUI is removed. The [Phase 21 plan](research/phase-21-plan.md#test-grouping-for-gate-3) has the inventory and the order.
+Existing suites move to this arrangement in Phase 21 Gate 3. The [Phase 21 plan](research/phase-21-plan.md#test-grouping-for-gate-3) has the inventory and the order.
 
 An AI-assisted search for a defect follows `docs/AUDITING.md`. The gates above are the ordinary pre-commit checks.
 

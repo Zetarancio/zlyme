@@ -833,7 +833,7 @@ Maintainer direction. This section supersedes the coexistence-first hardware ord
 
 | Gate | Content | Covers |
 | --- | --- | --- |
-| 1 | Offline parity of Settings, Games, Tools, Quick Menu and the runtime, with every deviation recorded. | offline part of 21R1–21R4; 21D–21G source |
+| 1 | Done, 2026-12-30. Offline parity of Settings, Games, Tools, Quick Menu and the runtime, with every deviation recorded. | offline part of 21R1–21R4; 21D–21G source |
 | 2 | Move still-needed shared functions to neutral owners, then remove NextUI. Keep user data, saves, credentials, calibration, configuration, migration inputs, licenses, provenance and recovery evidence. | rest of 21C and 21G; 21H source; 21J1 removal |
 | 3 | Group regression tests by contract and owner, after the removal. Coverage does not shrink. | test part of 21J1 and 21J2 |
 | 4 | Build one consolidated native-only development OTA. Needs its own authorization. | 21I candidate |
@@ -854,7 +854,42 @@ The per-row result is the [parity completion table](phase-21-capability-record.m
 
 Review of the earlier corrections, 2026-12-30. A fresh Git-capable review of `df24166a..943275ea`, with emphasis on `b4ce9259..943275ea`, reported seven defects. Six are corrected with host tests: a folder question that survived a card change behind Quick Menu, an unread HDMI mode that Confirm could save over, a folder result without its card, and three PortMaster location readings. The seventh stays: a session-only rebuild removes the `Overlays.pak/bin` copies that `minui-list` and `minui-presenter` install. The launcher finds both programs in `/usr/bin`, and step 7 removes both packages.
 
+### Gate 2 record
+
+Authorized and carried out on 2026-12-30, from `640a6cd05a3f8c664aefc7b3dca2036f835029ba`. It began with the corrections that Gate 1 had left: the parity verdict was complete enough to fix the scope, but implementation parity still had exceptions. The function by function result is the [Gate 2 disposition](phase-21-capability-record.md#december-30-gate-2-disposition). Everything below is source and host evidence.
+
+Corrections:
+
+- ZcrapeGoat keeps each queued ROM together with its card in `queue.json`. The separate `queue.commit` and `queue.volume` files, which could disagree after an interruption, are gone. The test stops the writer at each publication step. The daemon removes its control and pid files before it releases its lock.
+- Music Player checks certificate dates and uses mbedTLS's own thread locks. The test covers valid, wrong-host, untrusted, expired and not yet valid certificates.
+- `docs/UPSTREAMS.md` states that the optional Music Player helpers are unpinned downloads, not verified artifacts.
+
+Retirement:
+
+- The configured package graph of the product was compared at the baseline and after the change, with Buildroot's `show-targets`: 295 and 293 targets. `nextui`, `minui-list` and `minui-presenter` left, `zlyme-migrate-45` came. Nothing else changed.
+- All changed packages were built for the target in a copy of the last development tree. After the old files were removed, `target-finalize` with `post-build.sh` passed, and `assert-input-rootfs.sh` passed on a scratch archive of that tree. No image or OTA was built. 1830 ELF files were read: none needs `libmsettings`, and the 13 missing libraries belong to optional x86 parts of Wine and Box64, as before.
+- `scripts/tests/test_product_config.py` keeps NextUI programs, paths and selectors out of the source. The remaining readers of `/storage/.config/nextui` are `zlyme-migrate-45`, `zlyme-audio` for a level that was never saved, and `post-update.sh`.
+- State has neutral owners, listed in [Architecture](../ARCHITECTURE.md#6-image-and-storage-model). The migration fixtures cover a new card, a full card, a repeated run, a stop at every write and rename, existing destinations, damaged input, links, a newer schema, a missing second card and a choice that was cleared.
+
+Two open questions of the sequence below are settled. An older NextUI image on a converted card finds its settings, but not the PAK folders, which were moved; `docs/OPERATIONS.md` has the way back. A PAK that calls `show.elf` or `minui-list` without bringing it fails with the tool error.
+
+Tests that were removed, with the reason:
+
+| Test | Reason |
+| --- | --- |
+| `test_settings_layout`, `test_settings_ux`, `test_settings_geometry`, `test_settings_no_reboot_f`, `test_format_native`, `test_list_width`, `test_nextui_icons`, `test_system_visibility`, `test_phase9n_legacy`, `test_pico_art`, `test_prefs_reload` | They read NextUI source. The native pages, scan, preferences and carts have their own suites. |
+| `test_apostrophe_realpath`, `test_my355_pak_pad` | They read the Apostrophe headers, which nothing uses. |
+| `test_coexist_frontend`, `test_native_session_wrappers`, `test_nextui_build_gate`, `test_native_log` | The selector, the second frontend and its card log do not exist. |
+| `test_timezone_selector`, `test_zone_tab_ownership` | They describe NextUI's short zone list and its copy of `zone.tab`. |
+| `test_recent_art` | Nothing reads that override. The composer test still covers the picture. |
+| `test_native_defconfig` | Replaced by `test_product_config.py`. |
+| `test_zlyme_ui_tracer_pak` | The tracer was started from NextUI. |
+
+Dead references in the other tests were changed to the surviving owner. `test_s90_shutdown`, `test_frontend_ready`, `test_orphan_prefs`, `test_rom_delete`, `test_dev_ota` and the USB Transfer suites keep their protection on the native path. The two packed-rootfs tests share one fixture that is built from the checker's own lists.
+
 ### NextUI retirement sequence
+
+This section is the plan as it was written before the work. The record above says what was done.
 
 This is Gate 2. It starts only after the maintainer authorizes it. Each step is one or more single-purpose commits, and the tree builds after each one. Line numbers are left out because they move.
 

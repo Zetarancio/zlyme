@@ -566,3 +566,32 @@ This is the Gate 1 record of the [completion gates](phase-21-plan.md#completion-
 | Quick Menu | Radios, services, volume, brightness and power. Sleep stays on the power button and lid. | intentional; host |
 
 Code scanning at `943275ea`, 17 alerts. MD5 in `zlyme-ra-account.py` is the signature the award request requires. The access-then-unlink in `zlyme-keylidmon.c` uses one fixed path under `/run/zlyme` and is a false positive. Two in `tool_menu.cpp` concern a random launch token in a private 0600 file and are false positives. Thirteen are paths given on the command line of test and developer scripts. No alert is a product vulnerability, and none was suppressed.
+
+### December 30 Gate 2 disposition
+
+This closes the exceptions of the parity completion table above. It is the current disposition of every original my355 function. The reference is the effective behavior of `f0aef33555d64f9ddd3be0e00c1f64a55978d219` on this device. Results are host results. None of these actions has run on a Flip.
+
+| Original function | Disposition | Boundary |
+| --- | --- | --- |
+| Eject library card | Native, `zlyme-storage eject`. | Names the card. Refuses while it is in use. Checks that it is gone. |
+| Format removable storage | Native, `zlyme-storage-format`. exFAT or ext4. | The question shows device, size and label. The helper refuses another card than the one shown. The OS card is never listed. |
+| Restore backup | Native, through the session. | `prepare` validates the archive before anything is replaced. An interrupted restore is finished by running it again. |
+| Reset Settings, Factory Reset | Native, through the session. | Two questions. The RetroAchievements account stays. A failed reset does not arm the PAK refresh. |
+| Preloader arm, disarm, stock restore | Native, `zlyme-preloader`. | Prepare before arm, readback, no interruption after the start, no second write in the same visit. |
+| Calibration Save | Native, `zlyme-gamepad-cal set-calibration`. | The driver has to accept the values before they are saved. |
+| Delete game | Native, on the Options page. | Path and card UUID. Own saves, states, art, options and Recents row only. |
+| Tools that a person installed | Listed and started like the stock ones. | A PAK that needs `show.elf` or `minui-list` has to bring it. |
+| Bluetooth diagnostics | Retired by the maintainer. | It changed NextUI's own log level only. |
+| Maximum sampling rate | Retired by the maintainer. | It set the rate of NextUI's SDL output only. |
+| Display colour controls | Not a defect. | The original offers no colour temperature, contrast, saturation or exposure on my355. `zlyme-bcsh` only wrote the neutral value before a launch. The kernel patch attaches the properties with that neutral value (50) as default, so nothing has to write it. The program is removed. |
+| RetroArch saves on the second card | Same as the original. | A game launch saves on the card that holds the game. RetroArch opened from Tools has no game, so its menu uses `/storage/Saves`, in both frontends. |
+
+| Native addition | Result |
+| --- | --- |
+| Music, Moonlight and scrape pages | Removed. The standalone programs do all of it. The `zlyme-music` helper went with its page. |
+| Moonlight host discovery | Removed. It existed only on the native page. |
+| Bluetooth audio route row, offline ledger row, notification duration row, library status rows, SD-card update rows, Syncthing details row | Removed as repetition of Audio, Status, the notification rows, Storage, Update status and About. |
+| Joystick Release and Reclaim | Removed. The session repairs a released pad before each start. |
+| Keep awake on USB | Kept. The original has the setting in `minuisettings.txt`, and `zlyme-keylidmon` owns it. |
+| Screenshot notification settings | Kept. `zlyme-ra-policy` owns them. |
+| Search, favorites, named collections, themes, on-screen display | Kept. Each has one implementation and an earlier approval. |

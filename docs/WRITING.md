@@ -19,7 +19,7 @@ The README is for users and potential contributors. It says what Zlyme is, why i
 
 ## User guide and how-to material
 
-`docs/USER_GUIDE.md` owns detailed end-user operation. Write task by task: where the setting is, what it does, what it leaves alone. Use the labels the pinned NextUI fork shows on screen. Don't explain internals a user can't act on.
+`docs/USER_GUIDE.md` owns detailed end-user operation. Write task by task: where the setting is, what it does, what it leaves alone. Use the labels ZlymeUI shows on screen. Don't explain internals a user can't act on.
 
 ## Technical documentation
 

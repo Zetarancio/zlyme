@@ -109,7 +109,7 @@ unset PULSE_RUNTIME_PATH || true
 export HOME=$USERDATA_PATH
 export XDG_CONFIG_HOME=/storage/.config
 # S15 creates these directories in a background seed. A pak that cds to
-# HOME must not race that seed. 
+# HOME must not race that seed.
 # A failed create is checked again before a pak starts. Session startup
 # does not exit here: a non-zero session exit leaves the lock owner
 # record, and the next start is reported as unresolved pak cleanup.

@@ -111,6 +111,10 @@ HISTORICAL_OMITTED_LINE = (
     "outside the roadmap, the logbook, and the Phase 10 audit. A new "
     "subdocument is invisible to this test until the list names it."
 )
+# Closed Phase 17 records name files that a session read. NextUI left the
+# tree in Phase 21 Gate 2. A current document may not name that package.
+CLOSED_PLANS = ("docs/research/phase-17-plan.md",)
+RETIRED_PACKAGE = "package/system/nextui/"
 
 
 def exists(path):
@@ -169,6 +173,8 @@ def main():
                     and line == HISTORICAL_OMITTED_LINE
                     and path == HISTORICAL_OMITTED_PATH
                 ):
+                    continue
+                if rel in CLOSED_PLANS and path.startswith(RETIRED_PACKAGE):
                     continue
                 if not exists(path):
                     bad.append("%s:%s `%s`" % (rel, lineno, token))
