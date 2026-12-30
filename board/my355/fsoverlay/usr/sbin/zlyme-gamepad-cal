@@ -336,6 +336,39 @@ set_deadzone() {
 	}
 }
 
+# Applies a new calibration and saves it. The kernel takes it first, so a
+# refused range leaves the saved file alone. 3: applied but not saved.
+set_calibration() {
+	side=$1
+	shift
+	case "$side" in
+	left) file=$LEFT_FILE ;;
+	right) file=$RIGHT_FILE ;;
+	*) return 1 ;;
+	esac
+	dev=$(find_dev) || return 1
+	mkdir -p "$CAL_DIR" || return 1
+	tmp=$(mktemp "$file.XXXXXX") || return 1
+	printf 'x_min=%s\nx_zero=%s\nx_max=%s\ny_min=%s\ny_zero=%s\ny_max=%s\n' "$@" > "$tmp" || {
+		rm -f "$tmp"
+		return 1
+	}
+	line=$(parse_cal "$tmp") || {
+		rm -f "$tmp"
+		return 1
+	}
+	if ! printf 'apply %s\n' "$line" > "$dev/calibration_$side"; then
+		rm -f "$tmp"
+		echo "$side: kernel rejected calibration" >&2
+		return 1
+	fi
+	sync "$tmp" 2>/dev/null || sync 2>/dev/null || true
+	mv -f "$tmp" "$file" || {
+		rm -f "$tmp"
+		return 3
+	}
+}
+
 deadzone_values() {
 	if [ ! -f "$DZ_FILE" ]; then
 		printf '%s\n' '0 0'
@@ -350,7 +383,12 @@ deadzone_values() {
 	printf '%s %s\n' "$2" "$4"
 }
 
+# One line per sample. A capture asks for several, about 50 a second.
 sticks() {
+	count=${1:-1}
+	case "$count" in
+	'' | *[!0-9]*) return 1 ;;
+	esac
 	if [ -n "${ZLYME_STICKS_FILE:-}" ] && [ -r "$ZLYME_STICKS_FILE" ]; then
 		cat "$ZLYME_STICKS_FILE"
 		return 0
@@ -363,7 +401,11 @@ sticks() {
 		echo "stick test unavailable" >&2
 		return 1
 	}
-	cat "$dev/raw_axes"
+	while [ "$count" -gt 0 ]; do
+		cat "$dev/raw_axes" || return 1
+		count=$((count - 1))
+		[ "$count" -eq 0 ] || sleep 0.02
+	done
 }
 
 case "${1:-}" in
@@ -376,10 +418,18 @@ set-deadzone)
 	}
 	set_deadzone "$2" "$3"
 	;;
-sticks) sticks ;;
+set-calibration)
+	[ "$#" -eq 8 ] || {
+		echo "usage: $0 set-calibration left|right X_MIN X_ZERO X_MAX Y_MIN Y_ZERO Y_MAX" >&2
+		exit 1
+	}
+	shift
+	set_calibration "$@"
+	;;
+sticks) sticks "${2:-1}" ;;
 deadzone) deadzone_values ;;
 *)
-	echo "usage: $0 {restore|show|set-deadzone|sticks|deadzone}" >&2
+	echo "usage: $0 {restore|show|set-deadzone|set-calibration|sticks|deadzone}" >&2
 	exit 1
 	;;
 esac

@@ -1,8 +1,8 @@
 #!/bin/sh
-# Host check for independent zlyme-gamepad-cal restore. Not installed.
+# Host check for zlyme-gamepad-cal: restore, a new calibration and samples.
 set -u
 
-helper=$(CDPATH= cd -- "$(dirname "$0")/../../../../../board/my355/fsoverlay/usr/sbin" && pwd)/zlyme-gamepad-cal
+helper=$(CDPATH= cd -- "$(dirname "$0")/../../board/my355/fsoverlay/usr/sbin" && pwd)/zlyme-gamepad-cal
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 cal=$root/cal
@@ -120,4 +120,31 @@ printf 'left=4\nright=abc\n' >"$cal/deadzone.config"
 check $? 1 "right nonnumeric"
 check "$(cat "$sys/deadzone_left")" "4" "left after bad right"
 
+# A new calibration is applied and saved. A refused one leaves the file.
+rm -rf "$sys/calibration_right" "$cal"/*
+: >"$sys/calibration_left"
+: >"$sys/calibration_right"
+"$helper" set-calibration left 2 103 223 25 139 239
+check $? 0 "save left"
+check "$(cat "$sys/calibration_left")" "apply 2 103 223 25 139 239" "left applied"
+"$helper" restore
+check $? 0 "saved file restores"
+check "$(cat "$sys/calibration_left")" "restore 2 103 223 25 139 239" "left restored"
+before=$(cat "$cal/joypad.config")
+"$helper" set-calibration left 2 223 223 25 139 239 2>/dev/null
+check $? 1 "center outside the range"
+"$helper" set-calibration left 2 103 'x' 25 139 239 2>/dev/null
+check $? 1 "not a number"
+rm -f "$sys/calibration_left"
+mkdir "$sys/calibration_left"
+"$helper" set-calibration left 5 103 220 30 139 230 2>/dev/null
+check $? 1 "kernel rejects"
+check "$(cat "$cal/joypad.config")" "$before" "saved file after a reject"
+check "$(ls "$cal" | wc -l)" 1 "temporary files"
+"$helper" set-calibration both 2 103 223 25 139 239 2>/dev/null
+check $? 1 "unknown side"
+printf 'YL=1 XL=2 YR=3 XR=4\n' >"$sys/raw_axes"
+check "$("$helper" sticks 3 | grep -c '^YL=1 XL=2 YR=3 XR=4$')" 3 "sample count"
+
+[ "$fail" != 0 ] || echo "gamepad calibration ok"
 exit "$fail"

@@ -21,7 +21,7 @@ echo other > "$root/Tools/tg5040/Weston.pak/launch.sh"
 echo cht > "$root/Cheats/keep.cht"
 echo goat > "$root/.config/ScrapeGoat/settings"
 echo art > "$root/Roms/Game Boy (GB)/.media/Tetris.png"
-hook=$(CDPATH= cd -- "$(dirname "$0")/../../../../../board/my355" && pwd)/post-update.sh
+hook=$(CDPATH= cd -- "$(dirname "$0")/../../board/my355" && pwd)/post-update.sh
 ZLYME_STORAGE_ROOT="$root" /bin/sh "$hook"
 test ! -e "$root/Tools/my355/Autocal.pak"
 test ! -e "$root/Tools/my355/Weston.pak"
@@ -36,7 +36,7 @@ test "$(cat "$root/Tools/tg5040/Weston.pak/launch.sh")" = other
 test "$(cat "$root/Cheats/keep.cht")" = cht
 test "$(cat "$root/.config/ScrapeGoat/settings")" = goat
 test "$(cat "$root/Roms/Game Boy (GB)/.media/Tetris.png")" = art
-hook=$(CDPATH= cd -- "$(dirname "$0")/../../../../../board/my355" && pwd)/post-update.sh
+hook=$(CDPATH= cd -- "$(dirname "$0")/../../board/my355" && pwd)/post-update.sh
 ZLYME_STORAGE_ROOT="$root" /bin/sh "$hook"
 test "$(cat "$root/.config/zlyme/miyoo-flip-gamepad/rumble.config")" = keep
 echo POST_UPDATE_OK

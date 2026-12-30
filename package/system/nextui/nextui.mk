@@ -108,7 +108,7 @@ define NEXTUI_BUILD_CMDS
 		-DHAS_BTAGENT -pthread \
 		-I$(STAGING_DIR)/usr/include/glib-2.0 \
 		-I$(STAGING_DIR)/usr/lib/glib-2.0/include \
-		-I$(NEXTUI_PKGDIR)/zlyme/joystick-cal \
+		-I$(BR2_EXTERNAL_ZLYME_PATH)/package/system/zlyme-ui/src/joystick-cal \
 		-I$(BR2_EXTERNAL_ZLYME_PATH)/package/system/zlyme-input \
 		-o $(@D)/settings.elf \
 		$(@D)/workspace/all/settings/settings.cpp \
@@ -125,7 +125,7 @@ define NEXTUI_BUILD_CMDS
 		$(@D)/workspace/all/settings/sambasettings.cpp \
 		$(@D)/workspace/all/settings/zlymeupdate.cpp \
 		$(@D)/workspace/all/settings/zlymejoystick.cpp \
-		$(NEXTUI_PKGDIR)/zlyme/joystick-cal/cal_logic.c \
+		$(BR2_EXTERNAL_ZLYME_PATH)/package/system/zlyme-ui/src/joystick-cal/cal_logic.c \
 		$(BR2_EXTERNAL_ZLYME_PATH)/package/system/zlyme-input/ff_gain.c \
 		$(@D)/utils.o $(@D)/api.o $(@D)/config.o $(@D)/scaler.o \
 		$(@D)/palette.o $(@D)/http.o $(@D)/ra_auth.o $(@D)/ra_offline.o \
@@ -175,7 +175,7 @@ define NEXTUI_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/share/nextui/NOTICE
 	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/CREDITS \
 		$(TARGET_DIR)/usr/share/nextui/CREDITS
-	$(INSTALL) -D -m 0644 $(NEXTUI_PKGDIR)/zlyme/joystick-cal/LICENSE \
+	$(INSTALL) -D -m 0644 $(BR2_EXTERNAL_ZLYME_PATH)/package/system/zlyme-ui/src/joystick-cal/LICENSE \
 		$(TARGET_DIR)/usr/share/nextui/joystick-calibration-LICENSE
 	$(INSTALL) -D -m 0755 $(NEXTUI_PKGDIR)/../../../scripts/fetch-test-roms.sh \
 		$(TARGET_DIR)/usr/sbin/fetch-test-roms

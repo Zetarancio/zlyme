@@ -3,6 +3,10 @@
 
 #include <stddef.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define CAL_DEADBAND 2
 #define CAL_MIN_SPAN 40
 #define CAL_CENTER_SAMPLES 12
@@ -62,5 +66,9 @@ int cal_commit(const cal_cfg *cfg, cal_apply_fn apply, void *ud,
 	       const char *path, char *msg, size_t msg_len);
 
 int cal_write_atomic(const char *path, const cal_cfg *cfg);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
