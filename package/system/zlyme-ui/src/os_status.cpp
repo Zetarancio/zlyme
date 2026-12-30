@@ -40,11 +40,19 @@ int rail_interval_ms() {
 
 static CommandResult run_command(const char* const* args, int timeout_ms, int max_bytes,
                                  std::atomic<bool>* cancel, const std::string* stdin_bytes,
-                                 bool finish_started, bool graceful_cancel) {
+                                 bool finish_started, bool graceful_cancel, bool with_errors) {
     CommandResult result;
     if (args == nullptr || args[0] == nullptr || (!finish_started && timeout_ms < 1) || max_bytes < 1)
         return result;
-    SDL_Process* process = SDL_CreateProcess(args, true);
+    const SDL_PropertiesID how = SDL_CreateProperties();
+    if (how == 0)
+        return result;
+    SDL_SetPointerProperty(how, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, const_cast<const char**>(args));
+    SDL_SetNumberProperty(how, SDL_PROP_PROCESS_CREATE_STDIN_NUMBER, SDL_PROCESS_STDIO_APP);
+    SDL_SetNumberProperty(how, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
+    SDL_SetBooleanProperty(how, SDL_PROP_PROCESS_CREATE_STDERR_TO_STDOUT_BOOLEAN, with_errors);
+    SDL_Process* process = SDL_CreateProcessWithProperties(how);
+    SDL_DestroyProperties(how);
     if (process == nullptr)
         return result;
     result.started = true;
@@ -181,11 +189,11 @@ static CommandResult run_command(const char* const* args, int timeout_ms, int ma
 CommandResult run_bounded(const char* const* args, int timeout_ms, int max_bytes,
                           std::atomic<bool>* cancel, const std::string* stdin_bytes,
                           bool graceful_cancel) {
-    return run_command(args, timeout_ms, max_bytes, cancel, stdin_bytes, false, graceful_cancel);
+    return run_command(args, timeout_ms, max_bytes, cancel, stdin_bytes, false, graceful_cancel, false);
 }
 
-CommandResult run_to_completion(const char* const* args, int max_bytes) {
-    return run_command(args, 0, max_bytes, nullptr, nullptr, true, false);
+CommandResult run_to_completion(const char* const* args, int max_bytes, bool with_errors) {
+    return run_command(args, 0, max_bytes, nullptr, nullptr, true, false, with_errors);
 }
 
 std::string status_tool(const char* name) {

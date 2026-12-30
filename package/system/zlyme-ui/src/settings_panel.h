@@ -39,6 +39,8 @@ private:
         std::atomic<bool> done{false};
         unsigned visit = 0;
         bool writing = false;
+        // Input waits for this one.
+        bool hold = false;
         SettingsResult result;
     };
     void start(SettingsAction action, const std::function<void()>& wake);
@@ -46,6 +48,7 @@ private:
     void open_child();
     void close_child();
     bool reading_notes() const;
+    bool holding() const;
     SettingsSection section_ = SettingsSection::Network;
     SettingsResult view_;
     struct Parent {

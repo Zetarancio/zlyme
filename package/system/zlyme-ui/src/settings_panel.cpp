@@ -101,6 +101,8 @@ void SettingsPanel::start(SettingsAction action, const std::function<void()>& wa
                    action.kind != SettingsActionKind::UpdateDownload &&
                    action.kind != SettingsActionKind::RaAuthenticate &&
                    action.kind != SettingsActionKind::RaSync;
+    job->hold = action.kind == SettingsActionKind::RecoveryArm || action.kind == SettingsActionKind::RecoveryDisarm ||
+                action.kind == SettingsActionKind::RecoveryStock;
     job_ = job;
     cancel_.store(false);
     ready_ = false;
@@ -207,6 +209,10 @@ SettingsActionKind SettingsPanel::take_jump() {
     return jump;
 }
 
+bool SettingsPanel::holding() const {
+    return job_ && job_->hold;
+}
+
 bool SettingsPanel::has_draft() const {
     if (!ready_)
         return false;
@@ -220,6 +226,9 @@ bool SettingsPanel::has_draft() const {
 bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
     if (category_ < 0)
         return false;
+    // The result of a preloader write decides what is safe next.
+    if (holding())
+        return true;
     if (keyboard_.active()) {
         const auto result = keyboard_.input(action);
         if (result == TextKeyboard::Result::Cancel) {
@@ -536,7 +545,7 @@ std::string SettingsPanel::markup() const {
                 return present_value_list({}, "Downloading " + percent + "% · " +
                                               (rate.empty() ? "0" : rate) + " B/s. Back cancels.");
         }
-        return present_value_list({}, "Working");
+        return present_value_list({}, holding() ? "Writing internal boot memory. Do not power off." : "Working");
     }
     std::vector<PresentItem> rows;
     std::string help;

@@ -16,6 +16,7 @@ void reload_prefs_cache();
 #include <initializer_list>
 #include <iterator>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -894,7 +895,16 @@ std::atomic<bool> preloader_written{false};
 CommandResult preloader_command(const char* verb) {
     const std::string bin = status_tool("zlyme-preloader");
     const char* args[] = {bin.c_str(), verb, nullptr};
-    return run_to_completion(args, 16384);
+    return run_to_completion(args, 262144, true);
+}
+
+// What the last write said, for a page that was left before it finished.
+std::mutex preloader_note_mu;
+std::string preloader_note;
+
+std::string last_preloader_note() {
+    const std::lock_guard<std::mutex> lock(preloader_note_mu);
+    return preloader_note;
 }
 
 SettingsResult preloader_action(SettingsActionKind kind, std::atomic<bool>* cancel) {
@@ -902,32 +912,43 @@ SettingsResult preloader_action(SettingsActionKind kind, std::atomic<bool>* canc
     const bool arm = kind == SettingsActionKind::RecoveryArm;
     const bool disarm = kind == SettingsActionKind::RecoveryDisarm;
     const std::string name = arm ? "Arm" : disarm ? "Disarm" : "Restore";
-    const auto brief = [](const CommandResult& ran, const std::string& fallback) {
-        const std::string line(split(ran.output, '\n').front());
-        return line.empty() || !display_record(line, 180) ? fallback : line;
+    // The owner names its reason last.
+    const auto brief = [](const CommandResult& ran, const std::string& failure) {
+        constexpr std::string_view prefix = "zlyme-preloader: ";
+        std::string_view line = split(no_final_newline(ran.output), '\n').back();
+        if (line.substr(0, prefix.size()) == prefix)
+            line.remove_prefix(prefix.size());
+        return line.empty() || !display_record(line, 120) ? failure : failure + " " + std::string(line);
     };
     const auto failed = [&](const std::string& message) {
         return refreshed(section, SettingsOutcome::Failed, message.c_str(), cancel);
     };
     if (preloader_written)
-        return failed("The preloader was changed. Restart first.");
+        return failed(last_preloader_note());
     if (arm) {
         const auto prepared = preloader_command("prepare-recovery");
         if (!ok(prepared))
             return failed(brief(prepared, "Prepare failed. Recovery was not armed."));
     }
     const auto ran = preloader_command(arm ? "arm-recovery" : disarm ? "disarm-recovery" : "restore");
+    const auto note = [](const std::string& text) {
+        const std::lock_guard<std::mutex> lock(preloader_note_mu);
+        preloader_note = text;
+    };
     if (!ok(ran)) {
-        if (ran.output.find("CRITICAL:") != std::string::npos) {
-            preloader_written = true;
-            return failed("CRITICAL: " + name + " failed and the old preloader could not be verified. "
-                          "MASKROM recovery may be needed.");
-        }
-        if (ran.output.find("restored and verified") != std::string::npos)
+        const auto said = [&ran](const char* text) { return ran.output.find(text) != std::string::npos; };
+        if (said("restored and verified"))
             return failed(name + " failed. The previous preloader was restored and verified.");
+        // A write that began and did not say how it ended counts as this too.
+        if (said("CRITICAL:") || said("write attempt")) {
+            const std::string text = "CRITICAL: " + name + " failed and the old preloader could not be verified. "
+                                     "MASKROM recovery may be needed.";
+            note(text);
+            preloader_written = true;
+            return failed(text);
+        }
         return failed(brief(ran, name + " failed."));
     }
-    preloader_written = true;
     SettingsResult result;
     result.section = section;
     result.outcome = SettingsOutcome::Verified;
@@ -937,6 +958,8 @@ SettingsResult preloader_action(SettingsActionKind kind, std::atomic<bool>* canc
     result.message = arm ? "Recovery is armed. To enter MASKROM: shut down, remove the right-hand card, then power on." :
                      disarm ? "The normal preloader was restored and verified." :
                               "The original preloader was restored and verified.";
+    note(result.message);
+    preloader_written = true;
     return result;
 }
 
@@ -1430,10 +1453,12 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
                                  battery + "%" + (charging ? " · charging" : ""));
             options_row(result, "Preloader status", mode, "Internal boot memory state.", std::move(page.rows));
         }
+        const std::string note = last_preloader_note();
+        result.message = note;
         const auto recovery = [&](const char* title, const char* help, const char* warning, SettingsActionKind kind,
                                   bool available, const char* reason) {
             if (preloader_written)
-                return blocked_row(result, title, "The preloader was changed. Restart first.");
+                return blocked_row(result, title, note.c_str());
             if (!available)
                 return blocked_row(result, title, reason);
             std::vector<SettingsRow> page;

@@ -2307,7 +2307,7 @@ void request_format(const FormatDevice& target, StatusWorker* worker) {
         const std::string bin = status_tool("zlyme-storage-format");
         const char* args[] = {bin.c_str(), "format", target.dev.c_str(), target.ext4 ? "ext4" : "exfat",
                               "ZLYME-LIB", target.id.c_str(), nullptr};
-        const CommandResult ran = run_to_completion(args, 16384);
+        const CommandResult ran = run_to_completion(args, 65536, true);
         const bool ok = command_complete(ran) && ran.status == 0;
         finish_storage_action(state, ok ? "Format finished" :
                               ran.output.find("another card") != ran.output.npos
@@ -2926,7 +2926,7 @@ void start_game_delete(const GameRow& game) {
     game_delete_thread = std::thread([state, game, event_type] {
         const std::string bin = status_tool("zlyme-game-cleanup");
         const char* args[] = {bin.c_str(), "rom", game.path.c_str(), "--volume", game.volume_id.c_str(), nullptr};
-        const CommandResult ran = run_to_completion(args, 65536);
+        const CommandResult ran = run_to_completion(args, 65536, true);
         struct stat st;
         state->ok = command_complete(ran) && ran.status == 0 && lstat(game.path.c_str(), &st) != 0;
         state->other_card = ran.output.find("another card") != ran.output.npos;

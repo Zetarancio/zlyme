@@ -6473,7 +6473,7 @@ printf '%s\tuuid-del\n' "$work/del-card" > "$work/del-vol"
 cat > "$work/zlyme-game-cleanup" << EOF
 #!/bin/sh
 printf '%s\n' "\$*" >> "$work/del.calls"
-[ ! -e "$work/del-other" ] || { echo "zlyme-game-cleanup: another card is in the slot"; exit 1; }
+[ ! -e "$work/del-other" ] || { echo "zlyme-game-cleanup: another card is in the slot" >&2; exit 1; }
 rm "\$2"
 EOF
 chmod 0755 "$work/zlyme-game-cleanup"

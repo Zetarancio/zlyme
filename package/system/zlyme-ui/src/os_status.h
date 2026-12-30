@@ -34,8 +34,9 @@ CommandResult run_bounded(const char* const* args, int timeout_ms, int max_bytes
 
 // For accepted boot-write operations only, on a worker that is joined on
 // normal frontend exit. Wait for the owner's actual completion; do not
-// cancel or kill an in-flight write at an observer deadline.
-CommandResult run_to_completion(const char* const* args, int max_bytes);
+// cancel or kill an in-flight write at an observer deadline. with_errors adds
+// the error text to the output, for a caller that shows why a write failed.
+CommandResult run_to_completion(const char* const* args, int max_bytes, bool with_errors = false);
 
 // The whole output is the integer, with one optional trailing newline.
 // A truncated buffer, a nonzero exit, or a killed process is rejected.

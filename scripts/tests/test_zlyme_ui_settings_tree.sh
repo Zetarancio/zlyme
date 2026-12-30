@@ -122,13 +122,13 @@ tool zlyme-storage-format << EOF
 #!/bin/sh
 if [ "\$1" = list ]; then cat "$work/media"; exit 0; fi
 printf 'format %s\n' "\$*" >> "$work/calls"
-grep -q "^\$2	.*	\$5\$" "$work/media" || { echo "zlyme-storage-format: another card is in the slot"; exit 1; }
+grep -q "^\$2	.*	\$5\$" "$work/media" || { echo "zlyme-storage-format: another card is in the slot" >&2; exit 1; }
 EOF
 tool zlyme-preloader << EOF
 #!/bin/sh
 printf 'preloader %s\n' "\$1" >> "$work/calls"
 if [ "\$1" != status-machine ]; then
-	[ ! -s "$work/preloader-says" ] || { cat "$work/preloader-says"; exit 3; }
+	[ ! -s "$work/preloader-says" ] || { sleep "\$(cat "$work/preloader-slow" 2>/dev/null || echo 0)"; cat "$work/preloader-says" >&2; exit 3; }
 	exit 0
 fi
 printf 'preloader=ok\nmode=normal\nrecovery=ready\nsource_backup=available\nstock_restore=available\nbattery=82\ncharger=charging\n' | sed "s/^mode=.*/mode=\$(cat "$work/preloader-mode" 2>/dev/null || echo normal)/"
@@ -989,7 +989,7 @@ for item in 'disarm|Disarm MASKROM recovery|disarm-recovery' 'stock|Restore stoc
 $item
 EOF
 	: > "$work/calls"
-	printf 'write failed\nprevious preloader restored and verified.\n' > "$work/preloader-says"
+	printf 'write attempt 1\nprevious preloader restored and verified.\n' > "$work/preloader-says"
 	recovery << EOF > "$work/$name.txt"
 goto $title
 key confirm
@@ -1007,14 +1007,38 @@ key down
 key confirm
 wait settings-message=Final confirmation
 key confirm
-wait settings-result=failed settings-message=CRITICAL
+key back
+wait settings=Recovery settings-result=failed settings-message=CRITICAL
+key back
+wait settings=Advanced
+goto Recovery
+key confirm
+wait settings=Recovery settings-message=CRITICAL
 dump $out/recovery-$name.tsv
 quit
 EOF
+	echo 1 > "$work/preloader-slow"
 	run "$name"
+	rm -f "$work/preloader-slow"
 	is "$name calls" "$(called preloader)" "preloader $verb|preloader $verb"
 	is "$name after a critical failure" "$(cut -f3 "$out/recovery-$name.tsv" | grep -c Unavailable)" 3
 done
+# A refusal before any write names its reason and can be tried again.
+printf 'zlyme-preloader: battery 10%% and no charger\n' > "$work/preloader-says"
+recovery << EOF > "$work/refused.txt"
+goto Disarm MASKROM recovery
+key confirm
+wait at=Cancel
+key down
+key confirm
+wait settings-message=Final confirmation
+key confirm
+wait settings=Recovery settings-result=failed settings-message=Disarm failed. battery 10% and no charger
+dump $out/recovery-refused.tsv
+quit
+EOF
+run refused
+is 'after a refusal' "$(cut -f3 "$out/recovery-refused.tsv" | grep -c Unavailable)" 1
 rm -f "$work/preloader-says"
 recovery << EOF > "$work/off.txt"
 goto Disarm MASKROM recovery
