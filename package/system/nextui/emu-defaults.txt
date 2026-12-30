@@ -1,1 +1,0 @@
-../zlyme-systems/emu-defaults.txt

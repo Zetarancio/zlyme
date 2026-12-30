@@ -330,8 +330,8 @@ run_ui update-stale "$work/update-stale.txt"
 printf 'releases\n' > "$work/ctl/update_channel"
 
 # Development image refuses online download.
-marker=$work/coexist-dev
-printf 'mode=dev-coexist-zlyme-ui\n' > "$marker"
+marker=$work/dev-version
+printf 'zlyme21-dev (2026-12-30)\n' > "$marker"
 cat > "$work/update-dev.txt" << EOF
 $open_settings
 goto Update
@@ -339,7 +339,7 @@ key confirm
 wait screen=settings-page settings=Update settings-has=updates from the SD card only
 quit
 EOF
-ZLYME_COEXIST_MARKER="$marker" run_ui update-dev "$work/update-dev.txt"
+ZLYME_VERSION_FILE="$marker" run_ui update-dev "$work/update-dev.txt"
 [ ! -f "$work/queued" ] || fail "development image queued an online update"
 
 # Appearance reset from a modified theme, cancel, custom palette, bounds.

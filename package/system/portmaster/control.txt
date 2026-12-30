@@ -5,7 +5,7 @@
 # $controlfolder/control.txt. Do not source /etc/profile: that file sets
 # HOME=/storage and would dump ~/.local onto the OS card.
 #
-# HOME / XDG_* stay on the OS card (nextui-session). PORTS.pak bind-mounts
+# HOME / XDG_* stay on the OS card (zlyme-session). PORTS.pak bind-mounts
 # /roms/ports onto that volume's Ports folder for the launch.
 # /opt/system/Tools/PortMaster is the selected library's live tree.
 

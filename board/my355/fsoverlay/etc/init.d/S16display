@@ -21,7 +21,7 @@ start() {
 		printf '%s\n' "$want" > "$c/mode" 2>/dev/null && break
 	done
 	# Replay of the manual Settings cycle. It is not the KMS modeset.
-	# NextUI applies 720p only when ZLYME_HDMI_720P=1, through SDL
+	# The frontend applies 720p only when ZLYME_HDMI_720P=1, through SDL
 	# SetWindowDisplayMode. Until that gate is the normal path, this
 	# write and the saved value stay.
 	if [ -s /storage/.config/zlyme/display_mode ]; then
@@ -54,7 +54,7 @@ start() {
 		echo $! > /tmp/zlyme-splash.pid
 	fi
 	# Do not udevtrigger here. A full add at S16 raced S17, loaded
-	# 8733bu during nextui.elf, and blocked a udev worker for 180 s.
+	# 8733bu during zlyme-ui, and blocked a udev worker for 180 s.
 	# S29 coldplugs after the list (no block devices).
 	return 0
 }

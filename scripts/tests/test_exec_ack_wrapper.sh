@@ -85,13 +85,12 @@ export ZLYME_LIBRARIES_FILE="$work/libs"
 export ZLYME_RUN_DIR="$work/run"
 export ZLYME_BIOS_PY="$ROOT/board/my355/fsoverlay/usr/share/zlyme/bios-union.py"
 export ZLYME_RA_POLICY="$work/bin/zlyme-ra-policy"
-export ZLYME_RA_MINUI="$work/minui-ra.cfg"
+export ZLYME_RA_POLICY_CFG="$work/policy.cfg"
 export USERDATA_PATH="$work/home"
 export XDG_CONFIG_HOME="$work/cfg"
 export CORES_PATH="$work/cores"
 export ZLYME_INPUT_SYS="$work/no-input"
 export ZLYME_UDEV_DATA="$work/no-udev"
-export ZLYME_SESSION_FRONTEND=zlyme-ui
 mkdir -p "$work/no-input" "$work/no-udev" "$work/cfg/retroarch"
 
 pending() {

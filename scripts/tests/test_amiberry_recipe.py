@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[2]
 MK = (ROOT / "package/emulators/libretro-amiberry/libretro-amiberry.mk").read_text()
 HASH = (ROOT / "package/emulators/libretro-amiberry/libretro-amiberry.hash").read_text()
 LAUNCH = (ROOT / "package/system/zlyme-emu-paks/paks/Emus/AMIGA.pak/launch.sh").read_text()
-PAKS = (ROOT / "package/system/nextui/emu-paks.txt").read_text()
+PAKS = (ROOT / "package/system/zlyme-systems/emu-paks.txt").read_text()
 
 required = [
     "LIBRETRO_AMIBERRY_VERSION = v8.5.0",
@@ -55,7 +55,7 @@ if "AMIGA\tamiberry\tlr" not in PAKS:
 for path in (
     "package/emulators/amiberry",
     "package/system/nextui/zlyme/amiberry-whdboot.sh",
-    "package/system/nextui/paks/Tools/Amiga WHDBoot.pak",
+    "package/system/zlyme-session/paks/Tools/Amiga WHDBoot.pak",
     "package/system/zlyme-artbook/tools/Amiga WHDBoot.pak",
 ):
     if (ROOT / path).exists():

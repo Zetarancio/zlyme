@@ -7,7 +7,6 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export ZLYME_RESET_ROOT="$work"
 export ZLYME_RESET_APPLY_LOG="$work/apply.log"
-export ZLYME_CARD_DEFAULTS="$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-card-defaults"
 export ZLYME_TZ_BIN="$TZBIN"
 : > "$work/apply.log"
 mkdir -p "$work/bin"
@@ -30,10 +29,11 @@ export ZLYME_ZONEINFO="$zi"
 unset ZLYME_CFG
 
 cfg=$work/storage/.config
-shared=$cfg/nextui/shared
+old=$cfg/nextui/shared
+shared=$cfg/paks/shared
 zlyme=$cfg/zlyme
 mkdir -p "$zlyme/miyoo-flip-gamepad" "$cfg/ssh" \
-	"$shared/vtree" "$cfg/vtree" "$shared/configs/gzdoom" \
+	"$old" "$cfg/vtree" "$shared/configs/gzdoom" \
 	"$shared/Pico-8-native" \
 	"$work/storage/Roms/Ports" "$work/storage/Saves" "$work/storage/Bios" \
 	"$work/storage/Tools/my355/Extra.pak" \
@@ -42,11 +42,9 @@ mkdir -p "$zlyme/miyoo-flip-gamepad" "$cfg/ssh" \
 	"$cfg/ppsspp" "$cfg/PortMaster" \
 	"$work/storage/.wine"
 
-printf '%s\n' 'color1=0x1' > "$shared/minuisettings.txt"
-printf '%s\n' 'TZifROME' > "$shared/localtime"
-printf '%s\n' 'Europe/Rome' > "$shared/localtime.zone"
-printf '%s\n' 'ShowHidden=false' 'FontFile=custom.ttf' > "$shared/vtree/config.ini"
-: > "$shared/vtree/.zlyme-vtree-v1"
+printf '%s\n' 'color1=0x1' > "$old/minuisettings.txt"
+printf '%s\n' 'TZifROME' > "$zlyme/localtime"
+printf '%s\n' 'Europe/Rome' > "$zlyme/localtime.zone"
 printf '%s\n' 'ShowHidden=false' 'FontFile=custom.ttf' > "$cfg/vtree/config.ini"
 : > "$cfg/vtree/.zlyme-vtree-v1"
 mkdir -p "$cfg/zlyme-ui"
@@ -91,8 +89,6 @@ fi
 test ! -e "$zlyme/ssh"
 test ! -e "$zlyme/ssh.password"
 test ! -e "$zlyme/undervolt"
-test ! -e "$shared/vtree/config.ini"
-test ! -e "$shared/vtree/.zlyme-vtree-v1"
 test ! -e "$cfg/vtree/config.ini"
 test ! -e "$cfg/vtree/.zlyme-vtree-v1"
 for n in "$cfg/zlyme-ui/shell.conf" "$cfg/zlyme-ui/appearance.tsv"; do
@@ -104,17 +100,15 @@ done
 # The account and the RetroAchievements options share one private file.
 printf '%s\n' 'raUsername=player' 'raPassword=pass word' 'raToken=tok' | cmp - "$zlyme/ra-policy"
 test "$(stat -c %a "$zlyme/ra-policy")" = 600
-grep -q '^screentimeout=120$' "$shared/minuisettings.txt"
-grep -q '^suspendTimeout=600$' "$shared/minuisettings.txt"
-grep -q '^batteryperc=1$' "$shared/minuisettings.txt"
-grep -q '^showclock=1$' "$shared/minuisettings.txt"
+# The older frontend's settings are not a live file.
+grep -qx 'color1=0x1' "$old/minuisettings.txt"
 grep -q '/etc/init.d/S30wifi start' "$work/apply.log"
 grep -q '/etc/init.d/S70samba stop' "$work/apply.log"
 grep -q 'zlyme-ctl apply-zram' "$work/apply.log"
 grep -q 'zlyme-ctl apply-led' "$work/apply.log"
 grep -q 'zlyme-ctl apply-overlays' "$work/apply.log"
-cmp "$shared/localtime" "$zi/UTC"
-test ! -e "$shared/localtime.zone"
+cmp "$zlyme/localtime" "$zi/UTC"
+test ! -e "$zlyme/localtime.zone"
 test ! -e "$zlyme/factory-reset"
 
 grep -q 'network={' "$cfg/wpa_supplicant.conf"
@@ -138,7 +132,6 @@ printf '%s' 'secret' > "$zlyme/ssh.password"
 "$BIN" factory
 test ! -e "$zlyme/ssh.password"
 test -f "$zlyme/factory-reset"
-grep -q '^screentimeout=120$' "$shared/minuisettings.txt"
 grep -q extra "$work/storage/Tools/my355/Extra.pak/launch.sh"
 grep -q stock "$work/storage/Tools/my355/Files.pak/launch.sh"
 grep -q 'network={' "$cfg/wpa_supplicant.conf"
@@ -212,7 +205,7 @@ cat > "$work/rmbin/rm" << 'EOF'
 #!/bin/sh
 for a in "$@"; do
 	case "$a" in
-		*/logs|*/minuisettings.txt) exit 1 ;;
+		*/logs|*/shell.conf) exit 1 ;;
 	esac
 done
 exec /bin/rm "$@"
@@ -230,13 +223,13 @@ test -f "$zlyme/factory-reset"
 
 # A failed UI file removal has the same contract. No marker yet.
 rm -f "$zlyme/factory-reset" "$zlyme/logs"
-printf '%s\n' color > "$shared/minuisettings.txt"
+printf '%s\n' color > "$cfg/zlyme-ui/shell.conf"
 set +e
 PATH="$work/rmbin:$PATH" "$BIN" factory
 st=$?
 set -e
 [ "$st" -ne 0 ]
-test -f "$shared/minuisettings.txt"
+test -f "$cfg/zlyme-ui/shell.conf"
 test ! -e "$zlyme/factory-reset"
 
 echo "reset ok"

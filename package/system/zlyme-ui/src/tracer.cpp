@@ -1,5 +1,5 @@
-// Opt-in SDL3/RmlUi tracer. Original work, MIT.
-// NextUI stays the frontend. Nothing in the boot path starts this program.
+// Program entry. --shell runs the frontend. Without it, this draws one
+// document and exits, which the renderer checks use. Original work, MIT.
 
 #include "deadline.h"
 #include "frame_loop.h"

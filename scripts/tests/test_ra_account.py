@@ -321,27 +321,13 @@ class AccountTests(unittest.TestCase):
         with open(self.policy, encoding="utf-8") as handle:
             self.assertIn("raToken=\n", handle.read())
 
-    def test_inherited_minui_credentials_authenticate(self):
-        os.remove(self.policy)
-        minui = os.path.join(self.work, "minuisettings.txt")
-        with open(minui, "w", encoding="utf-8") as handle:
-            handle.write("raUsername=alice\nraPassword=secret\nraToken=\n")
-        self.mod.MINUI_SETTINGS = minui
-        self.mod.authenticate()
-        with open(self.policy, encoding="utf-8") as handle:
-            body = handle.read()
-        self.assertIn("raUsername=alice", body)
-        self.assertIn("raPassword=secret", body)
-        self.assertIn("raToken=tok-1", body)
-
     def test_production_paths_ignore_environment(self):
         fresh = load_helper()
         os.environ["ZLYME_RA_ACCOUNT_TEST"] = "1"
         os.environ["ZLYME_RA_POLICY_FILE"] = self.policy
         os.environ["ZLYME_RA_API"] = self.mod.API_URL
         self.assertEqual(fresh.policy_path(), "/storage/.config/zlyme/ra-policy")
-        self.assertEqual(fresh.ledger_path(),
-                         "/storage/.config/nextui/shared/.ra/offline/ledger.bin")
+        self.assertEqual(fresh.ledger_path(), "/storage/.config/zlyme/ra-offline/ledger.bin")
         self.assertEqual(fresh.api_url(), "https://retroachievements.org/dorequest.php")
         os.environ.pop("ZLYME_RA_POLICY_FILE", None)
         os.environ.pop("ZLYME_RA_API", None)

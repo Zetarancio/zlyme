@@ -3,7 +3,7 @@
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 START="$ROOT/package/emulators/libretro-armsx2/start_armsx2.sh"
-CLEAN="$ROOT/package/system/nextui/zlyme/zlyme-game-cleanup.sh"
+CLEAN="$ROOT/package/system/zlyme-session/zlyme-game-cleanup.sh"
 fail() { echo "armsx2-storage: $*" >&2; exit 1; }
 
 grep -q 'BR2_PACKAGE_LIBRETRO_ARMSX2=y' "$ROOT/configs/zlyme_my355_defconfig" \
@@ -16,15 +16,15 @@ grep -q 'exec start_armsx2' "$ROOT/package/system/zlyme-emu-paks/paks/Emus/PS2.p
 if grep -q 'BIOS_PATH' "$ROOT/package/system/zlyme-emu-paks/paks/Emus/PS2.pak/launch.sh"; then
 	fail "PS2 pak still creates a BIOS directory"
 fi
-grep -q 'PS2	start_armsx2	bin' "$ROOT/package/system/nextui/emu-paks.txt" \
+grep -q 'PS2	start_armsx2	bin' "$ROOT/package/system/zlyme-systems/emu-paks.txt" \
 	|| fail "PS2 pak entry changed"
-grep -q 'PS2 start_armsx2' "$ROOT/package/system/nextui/emu-defaults.txt" \
+grep -q 'PS2 start_armsx2' "$ROOT/package/system/zlyme-systems/emu-defaults.txt" \
 	|| fail "PS2 default changed"
 grep -q 'PS2: iso mdf nrg bin img dump gz cso chd m3u elf' \
-	"$ROOT/package/system/nextui/rom-exts.txt" \
+	"$ROOT/package/system/zlyme-systems/rom-exts.txt" \
 	|| fail "PS2 extensions changed"
 # One system line. The count stays the curated set.
-systems=$(grep -c . "$ROOT/package/system/nextui/rom-dirs.txt")
+systems=$(grep -c . "$ROOT/package/system/zlyme-systems/rom-dirs.txt")
 [ "$systems" = 54 ] || fail "system count is $systems"
 
 if grep -q 'patches.zip' "$START"; then
@@ -178,7 +178,7 @@ ra_out=$(
 	ZLYME_RA_DRY_RUN=1 \
 	ZLYME_RA_SYSTEM_CORES=$sys \
 	ZLYME_RA_USER_CORES=$sys \
-	ZLYME_RA_MINUI=$work/minui.cfg \
+	ZLYME_RA_POLICY_CFG=$work/policy.cfg \
 	ZLYME_RA_SAVES=$work/ps2-saves.cfg \
 	ZLYME_EMU_CORE=aethersx2 \
 	sh "$RA" -L "$sys/armsx2_libretro.so" "$rom"
@@ -199,7 +199,7 @@ ra_out=$(
 	ZLYME_RA_DRY_RUN=1 \
 	ZLYME_RA_SYSTEM_CORES=$sys \
 	ZLYME_RA_USER_CORES=$sys \
-	ZLYME_RA_MINUI=$work/minui.cfg \
+	ZLYME_RA_POLICY_CFG=$work/policy.cfg \
 	ZLYME_RA_SAVES=$work/ps2-saves.cfg \
 	ZLYME_EMU_CORE=aethersx2 \
 	sh "$RA" -L "$sys/armsx2_libretro.so" "$rom"
@@ -215,7 +215,7 @@ ra_out=$(
 	ZLYME_RA_DRY_RUN=1 \
 	ZLYME_RA_SYSTEM_CORES=$sys \
 	ZLYME_RA_USER_CORES=$sys \
-	ZLYME_RA_MINUI=$work/minui.cfg \
+	ZLYME_RA_POLICY_CFG=$work/policy.cfg \
 	ZLYME_RA_SAVES=$work/ps2-saves.cfg \
 	ZLYME_EMU_CORE=custom \
 	sh "$RA" -L "$sys/armsx2_libretro.so" "$rom"
@@ -242,7 +242,7 @@ ra_out=$(
 	ZLYME_RA_DRY_RUN=1 \
 	ZLYME_RA_SYSTEM_CORES=$sys \
 	ZLYME_RA_USER_CORES=$sys \
-	ZLYME_RA_MINUI=$work/minui.cfg \
+	ZLYME_RA_POLICY_CFG=$work/policy.cfg \
 	ZLYME_RA_SAVES=$work/ps2-saves.cfg \
 	ZLYME_OVERLAY_BIN=$ov \
 	ZLYME_OVERLAY_DB=$ovdb \
@@ -300,7 +300,7 @@ ra_out=$(
 	ZLYME_RA_DRY_RUN=1 \
 	ZLYME_RA_SYSTEM_CORES=$sys \
 	ZLYME_RA_USER_CORES=$sys \
-	ZLYME_RA_MINUI=$work/minui.cfg \
+	ZLYME_RA_POLICY_CFG=$work/policy.cfg \
 	ZLYME_RA_SAVES=$work/gba-saves.cfg \
 	sh "$RA" -L "$sys/mgba_libretro.so" "$work/game.gb"
 ) || fail "GBA RetroArch dry run failed"

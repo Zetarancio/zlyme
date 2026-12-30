@@ -41,41 +41,4 @@ do
 	}
 done
 
-# NextUI Settings compiles this neutral source directly. Package selection
-# does not imply Buildroot will rebuild a previously compiled settings.elf.
-# Full-image source fingerprinting must invalidate the NextUI package when
-# either the source or its header changes.
-nextui_inputs=$(sed -n '/^[[:space:]]*refresh_compiled_package nextui /,/^[[:space:]]*refresh_compiled_package minui-list /p' "$build")
-for src in package/system/zlyme-input/ff_gain.c package/system/zlyme-input/ff_gain.h; do
-	printf '%s\n' "$nextui_inputs" | grep -Fq "$src" || {
-		echo "NextUI fingerprint misses directly compiled source $src" >&2
-		exit 1
-	}
-done
-# NextUI installs these through symlinks. The fingerprint must name the
-# regular files, because find does not follow the links.
-for src in package/system/zlyme-systems/rom-dirs.txt \
-	package/system/zlyme-systems/rom-exts.txt \
-	package/system/zlyme-systems/emu-alts.txt \
-	package/system/zlyme-systems/emu-defaults.txt
-do
-	printf '%s\n' "$nextui_inputs" | grep -Fq "$src" || {
-		echo "NextUI fingerprint misses copied system table $src" >&2
-		exit 1
-	}
-done
-
-# The session installs files that live in another package directory.
-session_inputs=$(sed -n '/^[[:space:]]*refresh_compiled_package zlyme-session /,/^[[:space:]]*refresh_compiled_package zlyme-moonlight-ui /p' "$build")
-sed -n 's|.*$(BR2_EXTERNAL_ZLYME_PATH)/\(package/system/nextui/[^ ]*\).*|\1|p' \
-	"$ROOT/package/system/zlyme-session/zlyme-session.mk" > "${TMPDIR:-/tmp}/session-inputs.$$"
-trap 'rm -f "${TMPDIR:-/tmp}/session-inputs.$$"' EXIT
-[ -s "${TMPDIR:-/tmp}/session-inputs.$$" ] || { echo "no session inputs were found" >&2; exit 1; }
-while IFS= read -r src; do
-	printf '%s\n' "$session_inputs" | grep -Fq "$src" || {
-		echo "zlyme-session fingerprint misses installed file $src" >&2
-		exit 1
-	}
-done < "${TMPDIR:-/tmp}/session-inputs.$$"
-
 echo "local fingerprints ok"

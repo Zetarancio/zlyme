@@ -20,9 +20,6 @@ for caller in "$psp" "$pak"; do
 	grep -Fq '/usr/share/zlyme/ppsspp-binds.sh' "$caller" \
 		|| fail "PPSSPP bind helper is not the session path in $caller"
 done
-if grep -q '/usr/share/nextui/bin/ppsspp-binds.sh' "$psp" "$pak"; then
-	fail "a production default still uses the NextUI bind path"
-fi
 grep -q 'ppsspp_bind_release' "$pak" || fail "pak-launch does not release PPSSPP binds"
 awk '
 	/^run_pak_cmd\(\)/ { on = 1 }
@@ -178,9 +175,6 @@ default_trace=$(
 ) || true
 printf '%s\n' "$default_trace" | grep -F '/usr/share/zlyme/ppsspp-binds.sh' >/dev/null \
 	|| fail "unset override did not use /usr/share/zlyme/ppsspp-binds.sh"
-if printf '%s\n' "$default_trace" | grep -F '/usr/share/nextui/bin/ppsspp-binds.sh' >/dev/null; then
-	fail "unset override still consulted the NextUI bind path"
-fi
 
 rm -f "$work/mark"
 set +e

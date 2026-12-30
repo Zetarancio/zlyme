@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# Second SD and USB disks. NextUI scans each root from
+# Second SD and USB disks. The frontend scans each root from
 # /run/zlyme/libraries. No mergerfs, no .roms_base, no Bios bind.
 # The second SD slot is the board's sdmmc1 controller (mmc@fe2c0000,
 # alias mmc1, regulator vcc_sd2). The boot slot is mmc@fe2b0000.
@@ -224,7 +224,7 @@ is_usb_disk() {
 # use. library-generation is a symlink to that name. The whole value
 # must be a decimal integer. Digits pulled out of other text are not a
 # generation. A failed publish leaves the previous value and does not
-# signal NextUI.
+# signal the frontend.
 zlyme_generation_value() {
 	_gf=$1
 	_line=
@@ -322,18 +322,10 @@ notify_library_change() {
 	if [ -x /usr/sbin/zlyme-pico-splore ]; then
 		/usr/sbin/zlyme-pico-splore || true
 	fi
-	[ -f /tmp/zlyme-keep-emu ] && return 0
-	for p in retroarch PPSSPPSDL flycast dsperate moonlight pico8_64 aethersx2; do
-		pidof "$p" >/dev/null 2>&1 && return 0
-	done
-	pid=$(pidof nextui.elf 2>/dev/null) || return 0
-	[ -n "$pid" ] || return 0
-	kill -USR1 $pid 2>/dev/null || true
 }
 
-rescan_nextui() {
-	# Libraries are already current. Sync the Splore row before NextUI
-	# is told to reread the ROM folders.
+rescan_libraries() {
+	# Libraries are already current. The frontend sees the new list.
 	# Bump the BIOS generation. Do not delete a cache or staging tree
 	# a launch may be publishing. The same path can be a different card.
 	if ! publish_library_generation; then

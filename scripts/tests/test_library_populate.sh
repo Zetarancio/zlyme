@@ -8,16 +8,9 @@ trap 'rm -rf "$work"' EXIT
 chmod 0755 "$BIN"
 fail() { echo "library-populate: $*" >&2; exit 1; }
 
-# The default manifest is the neutral systems table. The NextUI copy is
-# a compatibility install and is not this command's default.
+# The default manifest is the shared systems table.
 grep -F 'manifest=${ZLYME_ROM_DIRS:-/usr/share/zlyme/systems/rom-dirs.txt}' "$BIN" >/dev/null \
 	|| fail "the default manifest is not the neutral systems table"
-if grep -F '/usr/share/nextui/rom-dirs.txt' "$BIN" >/dev/null; then
-	fail "the NextUI manifest path is still the default"
-fi
-cmp -s "$ROOT/package/system/zlyme-systems/rom-dirs.txt" \
-	"$ROOT/package/system/nextui/rom-dirs.txt" \
-	|| fail "the neutral and NextUI rom-dirs tables differ"
 
 manifest=$work/rom-dirs.txt
 cat > "$manifest" <<'EOF'

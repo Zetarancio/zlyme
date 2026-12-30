@@ -1,0 +1,8 @@
+Moonlight.pak starts zlyme-moonlight-ui, a menu written for Zlyme (MIT).
+It replaces the menu of the pak this tool started from:
+
+  https://github.com/richieszemeredi/nextui-moonlight-pak
+  Richie Szemeredi, Moonlight.pakz v0.1.0. LICENSE in this directory is
+  that pak's license.
+
+The streamer is moonlight-embedded from this image (/usr/bin/moonlight).

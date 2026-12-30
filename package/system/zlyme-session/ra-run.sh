@@ -1,11 +1,11 @@
 #!/bin/sh
-# NextUI sets HOME to userdata and XDG_CONFIG_HOME to /storage/.config.
+# The session sets HOME to the PAK home and XDG_CONFIG_HOME to /storage/.config.
 # The user configuration is $XDG_CONFIG_HOME/retroarch/retroarch.cfg.
 # zlyme-stock-seed copies the stock file when that file is missing or
 # zero bytes, and when the RetroArch configuration reset runs.
 # This script does not create or edit that file.
 #
-# --appendconfig is session data only: NextUI achievements, the ROM
+# --appendconfig is session data only: achievements, the ROM
 # card's save and BIOS directories, joypad routing, and a content
 # overlay. Theme, automatic savestates, quit-on-close, and
 # config_save_on_exit stay in the user file. The stock file sets
@@ -37,13 +37,12 @@ fi
 unset _zlyme_exec
 
 CFGDIR="${XDG_CONFIG_HOME:-/storage/.config}/retroarch"
-MINUI_RA=${ZLYME_RA_MINUI:-/tmp/zlyme-minui-ra.cfg}
-MINUI_SETTINGS="${SHARED_USERDATA_PATH:-/storage/.config/nextui/shared}/minuisettings.txt"
+RA_POLICY=${ZLYME_RA_POLICY_CFG:-/tmp/zlyme-ra-policy.cfg}
 
 [ -r /etc/zlyme-gpu-env.sh ] && . /etc/zlyme-gpu-env.sh
 
 # Spruce Flip: sdl2 + GameController. Export Flip + Linux Pro GUIDs so
-# MENU is GUIDE (5) and a Switch Pro is the same pad NextUI already sees.
+# MENU is GUIDE (5) and a Switch Pro is the same pad the frontend already sees.
 # Session CONFIG is Flip-only; replace it with the full file.
 export SDL_GAMECONTROLLERCONFIG_FILE=/usr/lib/gamecontrollerdb.txt
 if [ -f "$SDL_GAMECONTROLLERCONFIG_FILE" ]; then
@@ -52,7 +51,7 @@ fi
 
 mkdir -p "$CFGDIR/assets"
 
-# Cores read system_directory (/storage/Bios). MinUI launchers also
+# Cores read system_directory (/storage/Bios). The launchers also
 # mkdir Bios/TAG. Link one level of those files into Bios/ so a dump
 # in Bios/PS/ still counts. Never copy into Roms/.
 BIOS_PATH="${BIOS_PATH:-/storage/Bios}"
@@ -89,26 +88,26 @@ fi
 
 # RetroArch policy comes from zlyme-ra-policy. That command is the
 # reader of the current settings file. This launcher does not parse it.
-write_minui_ra() {
+write_ra_policy() {
 	_policy=${ZLYME_RA_POLICY:-/usr/sbin/zlyme-ra-policy}
 	if [ ! -x "$_policy" ]; then
 		echo "ra-run: zlyme-ra-policy is missing" >&2
 		exit 1
 	fi
 	umask 077
-	_tmp=$(mktemp "${MINUI_RA}.XXXXXX") || exit 1
+	_tmp=$(mktemp "${RA_POLICY}.XXXXXX") || exit 1
 	if ! "$_policy" > "$_tmp"; then
 		rm -f "$_tmp"
 		echo "ra-run: zlyme-ra-policy failed" >&2
 		exit 1
 	fi
-	if ! mv -f "$_tmp" "$MINUI_RA"; then
+	if ! mv -f "$_tmp" "$RA_POLICY"; then
 		rm -f "$_tmp"
 		exit 1
 	fi
 }
 
-write_minui_ra
+write_ra_policy
 
 # Saves follow the ROM's volume. pak-log already called zlyme_library_for.
 _ra_rom=
@@ -120,13 +119,9 @@ for _a in "$@"; do
 done
 unset _a
 if [ -n "$_ra_rom" ] && [ "${ZLYME_RESOLVED_ROM:-}" != "$_ra_rom" ] \
-	&& [ -r /usr/share/zlyme/zlyme-library.sh -o -r /usr/share/nextui/bin/zlyme-library.sh ]; then
+	&& [ -r /usr/share/zlyme/zlyme-library.sh ]; then
 	# shellcheck disable=SC1091
-	if [ -r /usr/share/zlyme/zlyme-library.sh ]; then
-		. /usr/share/zlyme/zlyme-library.sh
-	else
-		. /usr/share/nextui/bin/zlyme-library.sh
-	fi
+	. /usr/share/zlyme/zlyme-library.sh
 	zlyme_library_for "$_ra_rom" || exit 1
 fi
 _ra_tag=${EMU_TAG:-}
@@ -373,7 +368,7 @@ fi
 
 # RA 1.22 splits --appendconfig on '|', not comma.
 APPEND=$RA_AC
-[ -s "$MINUI_RA" ] && APPEND="$MINUI_RA|$APPEND"
+[ -s "$RA_POLICY" ] && APPEND="$RA_POLICY|$APPEND"
 [ -s "${HDMI_RA:-}" ] && APPEND="$APPEND|$HDMI_RA"
 [ -s "${RA_SAVES:-}" ] && APPEND="$APPEND|$RA_SAVES"
 _ovbin=${ZLYME_OVERLAY_BIN:-/usr/sbin/zlyme-overlay}
@@ -400,7 +395,6 @@ if [ -n "$ZLYME_RA_DRY_RUN" ]; then
 	exit 0
 fi
 
-[ "${ZLYME_SESSION_FRONTEND:-}" != zlyme-ui ] && command -v zlyme-bcsh >/dev/null 2>&1 && zlyme-bcsh >/dev/null 2>&1 || true
 
 if command -v zlyme-audio >/dev/null 2>&1; then
 	eval "$(zlyme-audio export 2>/dev/null)" || true

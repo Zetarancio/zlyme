@@ -25,7 +25,6 @@ if ZLYME_SESSION_SCRIPT=$session \
 	ZLYME_SESSION_LOCK=$work/lock \
 	ZLYME_PAK_CLEANUP_FAILED=$work/latch \
 	ZLYME_SESSION_OWNER=$work/owner \
-	ZLYME_UI_SESSION=1 \
 	ZLYME_FRONTEND=$front \
 	ZLYME_SESSION_PROBE=1 \
 	ZLYME_SESSION_ROOT=$work/probe \
@@ -41,7 +40,6 @@ ZLYME_SESSION_SCRIPT=$session \
 	ZLYME_SESSION_LOCK=$work/lock \
 	ZLYME_PAK_CLEANUP_FAILED=$work/latch \
 	ZLYME_SESSION_OWNER=$work/owner \
-	ZLYME_UI_SESSION=1 \
 	ZLYME_FRONTEND=$front \
 	ZLYME_SESSION_PROBE=1 \
 	ZLYME_SESSION_ROOT=$work/probe \
@@ -175,7 +173,7 @@ frontend=$front
 exe=$work/Tools/RetroArch.pak/launch.sh
 native_rom=
 nt_kind=tool
-ensure_compat_home() { return 0; }
+ensure_pak_home() { return 0; }
 ZLYME_TOOLS_ROOT="$work/Tools" zlyme_before_pak "$exe" "" \
 	|| fail "an authorized tool was refused before the pak"
 if ZLYME_TOOLS_ROOT="$work/Tools" zlyme_before_pak "$exe" "$rom"; then
@@ -222,7 +220,7 @@ export PATH="$work/bin:$PATH"
 export XDG_CONFIG_HOME=$work/cfg
 export ZLYME_EMU_CORE=picodrive
 export ZLYME_RA_SYSTEM_CORES=$work/cores
-export ZLYME_RA_MINUI=$work/minui.cfg
+export ZLYME_RA_POLICY_CFG=$work/policy.cfg
 cat > "$work/bin/zlyme-ra-policy" << 'EOF'
 #!/bin/sh
 printf '%s\n' 'video_fullscreen = "true"'

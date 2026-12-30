@@ -32,17 +32,5 @@ if ! grep -q '^BR2_PACKAGE_ZLYME_UI=y' "$ROOT/configs/zlyme_my355_defconfig"; th
 	echo "product defconfig does not select zlyme-ui" >&2
 	exit 1
 fi
-if ! grep -q '^BR2_PACKAGE_NEXTUI=y' "$ROOT/configs/zlyme_my355_defconfig"; then
-	echo "product defconfig dropped NextUI" >&2
-	exit 1
-fi
-if grep -q 'ZlymeUI-tracer' "$ROOT/package/system/zlyme-ui/zlyme-ui.mk"; then
-	echo "the image recipe installs the development pak" >&2
-	exit 1
-fi
-if [ -e "$ROOT/package/system/nextui/paks/Tools/ZlymeUI-tracer.pak" ]; then
-	echo "the development pak is in the stock Tools tree" >&2
-	exit 1
-fi
 
 echo "zlyme-ui deadline ok"

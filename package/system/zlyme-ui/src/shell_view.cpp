@@ -3521,13 +3521,13 @@ std::string list_rml(Screen screen) {
 std::string artbook_dir() {
     if (const char* env = std::getenv("ZLYME_ARTBOOK_DIR"))
         return env;
-    return "/usr/share/nextui/artbook/system";
+    return "/usr/share/zlyme/artbook/system";
 }
 
 std::string pak_root() {
     if (const char* env = std::getenv("ZLYME_EMU_PAK_ROOT"))
         return env;
-    return "/usr/share/nextui/paks/Emus";
+    return "/usr/share/zlyme/paks/Emus";
 }
 
 bool regular_under(const std::string& path, std::uint64_t max_bytes) {

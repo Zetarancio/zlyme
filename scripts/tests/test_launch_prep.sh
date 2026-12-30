@@ -83,8 +83,7 @@ ROM=/storage/Roms/GB/game.gb \
 [ "$rc" -ne 0 ] || fail "a missing library list selected a card"
 grep -q 'library list is not available' "$work/noreg.err" || fail "missing list was reported as a matched card ($(cat "$work/noreg.err"))"
 
-# A native launch governor survives the later NextUI-table lookup.
-printf 'play\n' >/dev/null
+# The governor the frontend chose reaches the emulator.
 gov=$(
 	ZLYME_GOVERNOR=play \
 		ZLYME_LIBRARIES_FILE=$work/libs \

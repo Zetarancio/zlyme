@@ -1,5 +1,5 @@
 #!/bin/sh
-# The OS date is the image build date, not the NextUI package date.
+# The OS date is the image build date, not a package install date.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 post=$ROOT/board/my355/post-build.sh
@@ -10,10 +10,6 @@ helper=$ROOT/board/my355/image-date.sh
 version=$(tr -d ' \t\r\n' < "$ROOT/ZLYME_VERSION")
 python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import zlyme_release; zlyme_release.parse_version(sys.argv[2])' "$ROOT/scripts" "$version"
 
-if grep -q 'build-date.txt' "$post"; then
-	echo "OS version still reads NextUI build-date.txt" >&2
-	exit 1
-fi
 grep -q 'image-date.sh' "$post"
 grep -q 'ZLYME_IMAGE_DATE' "$post"
 grep -q 'image-date.sh' "$tarsh"

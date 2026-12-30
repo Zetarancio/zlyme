@@ -540,8 +540,6 @@ printf 'bios\n' | cmp - "$store/Bios/exec.bin" || fail "BIOS changed"
 printf 'save\n' | cmp - "$store/Saves/slot" || fail "save changed"
 printf 'settings\n' | cmp - "$store/.config/nextui/shared/settings" || fail "settings changed"
 printf 'personalized-art\n' | cmp - "$store/Recently Played/.media/bg.png" || fail "artwork changed"
-[ -f "$store/.config/nextui/shared/artbook/special/recent.png" ] || fail "established artwork keep did not run"
-printf 'personalized-art\n' | cmp - "$store/.config/nextui/shared/artbook/special/recent.png" || fail "kept artwork mismatch"
 if [ -e "$store/Tools/my355/Autocal.pak" ]; then
 	fail "established Autocal removal did not run"
 fi

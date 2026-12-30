@@ -200,8 +200,6 @@ wifi_set_flag() {
 do_enable() {
 	wifi_set_flag on || return 1
 	_s30=$(wifi_s30)
-	# NextUI wifi_init.sh calls this helper. Falling back to that wrapper
-	# would recurse when S30wifi is absent.
 	[ -x "$_s30" ] || return 1
 	"$_s30" start || return 1
 	net_services
@@ -265,7 +263,7 @@ do_log_level() {
 		esac
 		return 0
 	fi
-	# Original NextUI diagnostics: on is DEBUG, off is WARNING.
+	# Original the frontend diagnostics: on is DEBUG, off is WARNING.
 	case "$1" in
 		warning) cli_ok log_level WARNING ;;
 		debug) cli_ok log_level DEBUG ;;

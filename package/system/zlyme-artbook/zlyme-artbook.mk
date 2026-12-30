@@ -24,7 +24,7 @@ define ZLYME_ARTBOOK_BUILD_CMDS
 		--out $(@D)/out \
 		--map $(ZLYME_ARTBOOK_PKGDIR)/systems.txt \
 		--tools $(ZLYME_ARTBOOK_PKGDIR)/tools \
-		--paks $(BR2_EXTERNAL_ZLYME_PATH)/package/system/nextui/paks/Tools \
+		--paks $(BR2_EXTERNAL_ZLYME_PATH)/package/system/zlyme-session/paks/Tools \
 		--font $(@D)/_inc/fonts/ChangaOne-Italic.ttf \
 		--rsvg /usr/bin/rsvg-convert
 endef
@@ -33,17 +33,17 @@ endef
 # tree. A renamed or removed picture must not survive an incremental
 # rebuild. A person's own pictures are not in this tree.
 define ZLYME_ARTBOOK_INSTALL_TARGET_CMDS
-	rm -rf $(TARGET_DIR)/usr/share/nextui/artbook/system
-	rm -rf $(TARGET_DIR)/usr/share/nextui/artbook/tools
-	rm -rf $(TARGET_DIR)/usr/share/nextui/artbook/special
-	$(INSTALL) -d $(TARGET_DIR)/usr/share/nextui/artbook/system
-	$(INSTALL) -d $(TARGET_DIR)/usr/share/nextui/artbook/tools
-	$(INSTALL) -d $(TARGET_DIR)/usr/share/nextui/artbook/special
+	rm -rf $(TARGET_DIR)/usr/share/zlyme/artbook/system
+	rm -rf $(TARGET_DIR)/usr/share/zlyme/artbook/tools
+	rm -rf $(TARGET_DIR)/usr/share/zlyme/artbook/special
+	$(INSTALL) -d $(TARGET_DIR)/usr/share/zlyme/artbook/system
+	$(INSTALL) -d $(TARGET_DIR)/usr/share/zlyme/artbook/tools
+	$(INSTALL) -d $(TARGET_DIR)/usr/share/zlyme/artbook/special
 	$(INSTALL) -D -m 0644 $(ZLYME_ARTBOOK_PKGDIR)/NOTICE.md \
-		$(TARGET_DIR)/usr/share/nextui/artbook/NOTICE.md
-	cp -a $(@D)/out/system/. $(TARGET_DIR)/usr/share/nextui/artbook/system/
-	cp -a $(@D)/out/tools/. $(TARGET_DIR)/usr/share/nextui/artbook/tools/
-	cp -a $(@D)/out/special/. $(TARGET_DIR)/usr/share/nextui/artbook/special/
+		$(TARGET_DIR)/usr/share/zlyme/artbook/NOTICE.md
+	cp -a $(@D)/out/system/. $(TARGET_DIR)/usr/share/zlyme/artbook/system/
+	cp -a $(@D)/out/tools/. $(TARGET_DIR)/usr/share/zlyme/artbook/tools/
+	cp -a $(@D)/out/special/. $(TARGET_DIR)/usr/share/zlyme/artbook/special/
 endef
 
 $(eval $(generic-package))
@@ -58,7 +58,7 @@ $(BUILD_DIR)/zlyme-artbook.local-inputs: zlyme-artbook-local-inputs-check
 	{ \
 		find $(ZLYME_ARTBOOK_PKGDIR) -type f ! -name '.*' -print0 \
 			| LC_ALL=C sort -z | xargs -0 sha256sum; \
-		find $(BR2_EXTERNAL_ZLYME_PATH)/package/system/nextui/paks/Tools \
+		find $(BR2_EXTERNAL_ZLYME_PATH)/package/system/zlyme-session/paks/Tools \
 			-mindepth 1 -maxdepth 1 -type d -printf '%f\n' | LC_ALL=C sort; \
 	} | sha256sum | cut -d' ' -f1 > $@.new
 	if ! cmp -s $@.new $@; then mv $@.new $@; else rm -f $@.new; fi

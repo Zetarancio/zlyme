@@ -1,0 +1,52 @@
+#!/bin/sh
+#
+# Stop the frontend on shutdown (busybox init stops higher S## first).
+# Start is S28zlyme-session so the panel is up before WiFi/BT waits.
+#
+# rcK calls stop while zlyme-session is still in its loop. Drop the
+# relaunch permit first, so that loop ends with the frontend.
+
+EXEC=${ZLYME_SESSION_PERMIT:-/tmp/zlyme-session.run}
+POWER=${ZLYME_POWEROFF_FLAG:-/tmp/poweroff}
+REBOOT=${ZLYME_REBOOT_FLAG:-/tmp/reboot}
+S28=${ZLYME_S28:-/etc/init.d/S28zlyme-session}
+
+start() {
+	return 0
+}
+
+# Session already exec'd zlyme-halt. Killing it mid-unmount leaves
+# squashfs busy and the board never powers off.
+halt_in_progress() {
+	[ -f "$POWER" ] || [ -f "$REBOOT" ]
+}
+
+stop_frontend() {
+	if halt_in_progress; then
+		return 0
+	fi
+	killall -9 zlyme-ui 2>/dev/null || true
+	return 0
+}
+
+case "$1" in
+	start)
+		start
+		;;
+	stop)
+		if halt_in_progress; then
+			exit 0
+		fi
+		rm -f "$EXEC"
+		stop_frontend
+		;;
+	restart|reload)
+		# The running session keeps its frontend. S28 starts one when the
+		# session is gone.
+		"$S28" start
+		;;
+	*)
+		echo "usage: $0 {start|stop|restart|reload}" >&2
+		exit 1
+		;;
+esac

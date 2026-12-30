@@ -3,7 +3,7 @@
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 session=$ROOT/package/system/zlyme-session/zlyme-session
-s28=$ROOT/board/my355/fsoverlay/etc/init.d/S28minui
+s28=$ROOT/board/my355/fsoverlay/etc/init.d/S28zlyme-session
 fail() { echo "session-latch: $*" >&2; exit 1; }
 
 work=$(mktemp -d)
@@ -16,17 +16,17 @@ if [ -e /tmp/zlyme-ota ]; then
 	fail "/tmp/zlyme-ota is present, so S28 would defer for a reason this test does not cover"
 fi
 
-front=$work/nextui.elf
+front=$work/zlyme-ui
 cat > "$front" << EOF
 #!/bin/sh
 printf '%s\n' ran >> "$work/ran"
 EOF
 chmod +x "$front"
 printf '125\n' > "$work/latch"
-ln -s "$session" "$work/nextui-session"
+ln -s "$session" "$work/session-link"
 
 permit_before=0
-[ -e /tmp/nextui_exec ] && permit_before=1
+[ -e /tmp/zlyme-session.run ] && permit_before=1
 ZLYME_FRONTEND=$front \
 ZLYME_PAK_CLEANUP_FAILED=$work/latch \
 ZLYME_SESSION_LOCK=$work/lock \
@@ -34,7 +34,7 @@ ZLYME_SESSION_LOCK=$work/lock \
 if [ -e "$work/ran" ]; then
 	fail "the session started a frontend while cleanup was unresolved"
 fi
-if [ "$permit_before" = 0 ] && [ -e /tmp/nextui_exec ]; then
+if [ "$permit_before" = 0 ] && [ -e /tmp/zlyme-session.run ]; then
 	fail "the session recreated the relaunch permit"
 fi
 
@@ -42,7 +42,7 @@ rm -f "$work/ran"
 ZLYME_FRONTEND=$front \
 ZLYME_PAK_CLEANUP_FAILED=$work/latch \
 ZLYME_SESSION_LOCK=$work/lock \
-	sh "$work/nextui-session"
+	sh "$work/session-link"
 if [ -e "$work/ran" ]; then
 	fail "the compatibility name bypassed the cleanup latch"
 fi
@@ -90,8 +90,6 @@ chmod +x "$fake"
 printf '125\n' > "$work/latch"
 ZLYME_PAK_CLEANUP_FAILED=$work/latch \
 ZLYME_SESSION_BIN=$fake \
-ZLYME_NEXTUI_SESSION_BIN=$work/missing-compat \
-ZLYME_MINUI_SESSION_BIN=$work/missing-legacy \
 	sh "$s28" start > "$work/s28.out"
 if [ -e "$work/s28-ran" ]; then
 	fail "S28 started a session while cleanup was unresolved"

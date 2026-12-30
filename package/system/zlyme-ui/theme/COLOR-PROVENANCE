@@ -1,6 +1,6 @@
 Default shell color roles, 2026-12-15.
 
-The nineteen NextUI palette files stay in package/system/nextui/res/palettes under that package's license. They are not copied here. The optional themes stay deferred.
+The nineteen NextUI palette files stayed in package/system/nextui/res/palettes under that package's license. That package left the tree in Phase 21 Gate 2. They are not copied here. The optional themes stay deferred.
 
 The default roles use the already shipped Zlyme palette, package/system/nextui/res/palettes/Zlyme.txt:
 

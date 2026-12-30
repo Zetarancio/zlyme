@@ -3,7 +3,7 @@
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 src=$ROOT/package/system/zcrapegoat/src
-catalog=$ROOT/package/system/nextui/paks/Tools/ZcrapeGoat.pak/resources/systems.json
+catalog=$ROOT/package/system/zlyme-session/paks/Tools/ZcrapeGoat.pak/resources/systems.json
 
 for tag in GB GBC GBA FC SFC MD PS N64 NDS PSP; do
 	grep -q "\"$tag\":" "$catalog"

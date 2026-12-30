@@ -1,5 +1,5 @@
 #!/bin/sh
-# Coldplug after NextUI is already on screen (S28). No settle.
+# Coldplug after the frontend is already on screen (S28). No settle.
 # No block devices (S17 owns those).
 
 start() {

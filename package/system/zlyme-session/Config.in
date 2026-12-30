@@ -1,6 +1,5 @@
 config BR2_PACKAGE_ZLYME_SESSION
 	bool "zlyme-session"
 	help
-	  Frontend session. NextUI remains the default frontend.
-	  The minimal image does not select this package.
-	  This package does not select NextUI.
+	  Frontend session, PAK launch, and the tool launchers. The minimal
+	  image does not select this package.

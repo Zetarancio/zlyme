@@ -407,14 +407,10 @@ class RepositoryTests(unittest.TestCase):
         self.assertIn("product", item["direct_defconfig_selection"])
         self.assertIn("minimal", item["direct_defconfig_selection"])
 
-    def test_nextui_commit_and_patch(self):
-        item = self.by_name["nextui"]
-        version = _mk_value("package/system/nextui/nextui.mk", "NEXTUI_VERSION")
-        self.assertEqual(item["version"]["kind"], "git-commit")
-        self.assertEqual(item["version"]["value"], version)
-        self.assertEqual(len(version), 40)
-        self.assertIn("0001-logs-take-effect-on-next-boot.patch", item["patches"])
+    def test_commit_pin_and_patches(self):
+        item = self.by_name["rmlui"]
         self.assertEqual(item["dependency_closure"], "not-computed")
+        self.assertNotIn("nextui", self.by_name)
 
     def test_unknown_licenses_stay_unspecified(self):
         rocknix = self.by_name["portmaster-rocknix-compat"]

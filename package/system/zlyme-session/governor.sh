@@ -1,13 +1,13 @@
 #!/bin/sh
-# RK3566 Flip. Spruce smart stays on the NextUI list (2 cores, DMC 324).
+# RK3566 Flip. Spruce smart stays on the frontend list (2 cores, DMC 324).
 # Light paks used to inherit that; GB + A2DP then underruns on USB/DDR.
-# Games get play or heavy. NextUI calls smart again on return.
+# Games get play or heavy. The session calls smart again on return.
 #
-#   smart        NextUI list: 2 cores, schedutil 408-1800, DMC 324
+#   smart        frontend list: 2 cores, schedutil 408-1800, DMC 324
 #   play         Ports/GB/GBA/FC/Pico-8/Moonlight/most RA:
 #                4 cores, schedutil 408-1800, DMC 528-1056
 #   heavy        PSP/NDS/DC/N64/Saturn/PS2/GC/Wii: 4c, schedutil 1104-1800
-#   performance  same as heavy (NextUI CPU_SPEED_PERFORMANCE)
+#   performance  same as heavy (for a PAK that asks for it)
 #   overclock    1992 when ZLYME_CPU_BOOST=1 (serial debug only)
 #   idle         lid: 2 cores, conservative 408-1104, DMC 324
 #   auto         smart

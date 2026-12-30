@@ -2,7 +2,7 @@
 # The launcher must reach the application without building a log path from the binary path.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
-launch=$ROOT/package/system/nextui/paks/Tools/ZcrapeGoat.pak/launch.sh
+launch=$ROOT/package/system/zlyme-session/paks/Tools/ZcrapeGoat.pak/launch.sh
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -29,7 +29,7 @@ ZLYME_ZCRAPEGOAT_BIN=$work/bin/zcrapegoat \
 ZLYME_FAKE_OUT=$out \
 ZLYME_FAKE_EXIT=0 \
 	sh "$launch" --credential-status >"$work/stdout" 2>"$work/stderr"
-test "$(cat "$out")" = "ran catalog=$ROOT/package/system/nextui/paks/Tools/ZcrapeGoat.pak/resources/systems.json args=--credential-status"
+test "$(cat "$out")" = "ran catalog=$ROOT/package/system/zlyme-session/paks/Tools/ZcrapeGoat.pak/resources/systems.json args=--credential-status"
 if grep -q '//usr/lib/zlyme' "$work/stdout" "$work/stderr" "$out"; then
 	echo "launcher built a doubled log path" >&2
 	exit 1
@@ -44,7 +44,7 @@ test "${st:-0}" -eq 7
 
 # Forced pak logging still reaches the app. The helper is sourced only when present;
 # point the launcher at a copy that sources our helper by replacing the path via a wrapper dir.
-# The real script sources /usr/share/nextui/bin/pak-log.sh. If that file exists on the host,
+# The real script sources /usr/share/zlyme/pak-log.sh. If that file exists on the host,
 # sourcing it must not stop the fake app.
 ZLYME_ZCRAPEGOAT_BIN=$work/bin/zcrapegoat ZLYME_FAKE_OUT=$out ZLYME_FAKE_EXIT=0 \
 	sh "$launch" >/dev/null

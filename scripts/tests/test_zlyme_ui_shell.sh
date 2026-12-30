@@ -24,39 +24,21 @@ c++ -std=c++17 -Wall -Wextra -Werror -I"$src" -o "$work/idle-blank" \
 c++ -std=c++17 -Wall -Wextra -Werror -DZLYME_UI_HOST_TEST -I"$src" -o "$work/recents" \
 	"$src/recents.cpp" "$src/text_store.cpp" "$src/prefs.cpp" "$src/recents_test.cpp"
 "$work/recents"
-# The production library preparation applies ZLYME_LAUNCH_EMU over zlyme-prefs.txt.
-mkdir -p "$work/legacy-card/Roms/Game Boy (GB)" "$work/legacy-card/Bios" "$work/legacy-run"
-printf 'x\n' > "$work/legacy-card/Roms/Game Boy (GB)/One.gb"
-printf '%s\n' "$work/legacy-card" > "$work/legacy-libs"
-printf 'rom\tGB\tOne.gb\t\tgambatte\n' > "$work/legacy-prefs.txt"
-(
-	ZLYME_PREFS_FILE=$work/legacy-prefs.txt
-	ZLYME_LIBRARIES_FILE=$work/legacy-libs
-	ZLYME_RUN_DIR=$work/legacy-run
-	ZLYME_BIOS_PY=$ROOT/board/my355/fsoverlay/usr/share/zlyme/bios-union.py
-	ZLYME_LAUNCH_EMU=mgba
-	# shellcheck disable=SC1091
-	. "$ROOT/package/system/zlyme-session/zlyme-library.sh"
-	zlyme_library_for "$work/legacy-card/Roms/Game Boy (GB)/One.gb" || exit 1
-	[ "$ZLYME_EMU_CORE" = mgba ] || exit 1
-) || {
-	echo "explicit emulator did not override the legacy preference" >&2
-	exit 1
-}
-(
-	ZLYME_PREFS_FILE=$work/legacy-prefs.txt
-	ZLYME_LIBRARIES_FILE=$work/legacy-libs
-	ZLYME_RUN_DIR=$work/legacy-run
-	ZLYME_BIOS_PY=$ROOT/board/my355/fsoverlay/usr/share/zlyme/bios-union.py
-	unset ZLYME_LAUNCH_EMU
-	# shellcheck disable=SC1091
-	. "$ROOT/package/system/zlyme-session/zlyme-library.sh"
-	zlyme_library_for "$work/legacy-card/Roms/Game Boy (GB)/One.gb" || exit 1
-	[ "$ZLYME_EMU_CORE" = gambatte ] || exit 1
-) || {
-	echo "the legacy preference was not used when no explicit emulator was set" >&2
-	exit 1
-}
+# The library preparation hands the frontend's emulator choice to the core.
+card="$work/card"
+mkdir -p "$card/Roms/Game Boy (GB)" "$card/Bios" "$work/card-run"
+printf 'x\n' > "$card/Roms/Game Boy (GB)/One.gb"
+printf '%s\n' "$card" > "$work/card-libs"
+for choice in mgba ''; do
+	got=$(ZLYME_LIBRARIES_FILE=$work/card-libs ZLYME_RUN_DIR=$work/card-run \
+		ZLYME_BIOS_PY=$ROOT/board/my355/fsoverlay/usr/share/zlyme/bios-union.py \
+		ZLYME_LAUNCH_EMU=$choice sh -c '. "$1"; zlyme_library_for "$2" && printf "%s" "$ZLYME_EMU_CORE"' \
+		sh "$ROOT/package/system/zlyme-session/zlyme-library.sh" "$card/Roms/Game Boy (GB)/One.gb")
+	[ "$got" = "$choice" ] || {
+		echo "the core got '$got' instead of '$choice'" >&2
+		exit 1
+	}
+done
 c++ -std=c++17 -Wall -Wextra -Werror -I"$src" -o "$work/library" "$src/library.cpp" "$src/library_test.cpp"
 c++ -std=c++17 -Wall -Wextra -Werror -I"$src" -o "$work/pico-probe" \
 	"$src/probe_result.cpp" "$src/probe_result_test.cpp" "$src/tool_parse.cpp"
@@ -70,39 +52,6 @@ printf '%s\n' '#!/bin/sh' 'exit 1' > "$work/bin/mktemp"
 chmod 0755 "$work/bin/mktemp"
 ZLYME_PROBE_ROOT="$ROOT" ZLYME_PROBE_WORK="$work" "$work/pico-probe"
 ZLYME_SYSTEMS_DIR=$ROOT/package/system/zlyme-systems "$work/library"
-mkdir -p "$work/front"
-: > "$work/front/zlyme-ui"
-if ZLYME_FRONTEND="$work/front/zlyme-ui" sh "$ROOT/package/system/zlyme-session/zlyme-session" >/dev/null 2>&1; then
-	echo "zlyme-ui was accepted without the development selection" >&2
-	exit 1
-fi
-if ! ZLYME_UI_SESSION=1 ZLYME_FRONTEND="$work/front/zlyme-ui" \
-	sh "$ROOT/package/system/zlyme-session/zlyme-session" >/dev/null 2>"$work/missing-ui.err"
-then
-	echo "a missing authorized frontend poisoned the session status" >&2
-	exit 1
-fi
-grep -q 'selected frontend is missing' "$work/missing-ui.err" || {
-	echo "a missing authorized frontend was not named" >&2
-	exit 1
-}
-cat > "$work/front/zlyme-ui" << 'EOF'
-#!/bin/sh
-printf '%s\n' "$0" "$@" > "${ZLYME_ARGV_LOG:?}"
-exit 0
-EOF
-chmod +x "$work/front/zlyme-ui"
-mkdir -p "$work/probe"
-if ! ZLYME_UI_SESSION=1 ZLYME_SESSION_PROBE=1 ZLYME_SESSION_ROOT="$work/probe" \
-	ZLYME_ARGV_LOG="$work/probe/argv" ZLYME_FRONTEND="$work/front/zlyme-ui" \
-	sh "$ROOT/package/system/zlyme-session/zlyme-session"; then
-	echo "the native session did not invoke the shell" >&2
-	exit 1
-fi
-grep -q -- '--shell' "$work/probe/argv" || {
-	echo "the native session did not pass --shell ($(cat "$work/probe/argv"))" >&2
-	exit 1
-}
 sh "$ROOT/scripts/tests/test_native_launch.sh"
 theme=$ROOT/package/system/zlyme-ui/theme
 prov=$theme/icons/ICON-PROVENANCE

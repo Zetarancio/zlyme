@@ -21,7 +21,7 @@ notifyLoad=0
 notifyScreenshot=1
 notifyDuration=4
 EOF
-out=$(MINUI_SETTINGS=$work/settings sh "$policy")
+out=$(ZLYME_RA_POLICY_FILE=$work/settings sh "$policy")
 printf '%s\n' "$out" | grep -qx 'cheevos_enable = "true"' || fail "achievements were not enabled"
 printf '%s\n' "$out" | grep -qx 'cheevos_hardcore_mode_enable = "true"' || fail "hardcore was not enabled"
 printf '%s\n' "$out" | grep -qx 'cheevos_verbose_enable = "false"' || fail "notifications stayed on"
@@ -33,7 +33,7 @@ printf '%s\n' "$out" | grep -q 'cheevos_password = "secret-value"' || fail "the 
 printf '%s\n' "$out" | grep -q 'cheevos_token = "token-value"' || fail "the account token was not passed to RetroArch"
 
 printf '%s\n' 'raEnable=1' 'raChallengeIndicators=0' 'raProgressNotificationDuration=0' > "$work/off"
-out=$(MINUI_SETTINGS=$work/off sh "$policy")
+out=$(ZLYME_RA_POLICY_FILE=$work/off sh "$policy")
 printf '%s\n' "$out" | grep -qx 'cheevos_challenge_indicators = "false"' || fail "challenge indicators stayed on"
 printf '%s\n' "$out" | grep -qx 'cheevos_visibility_progress_tracker = "false"' || fail "progress duration 0 stayed on"
 
@@ -52,11 +52,11 @@ mkdir -p "$work/out" "$work/xdg"
 OUT=$work/out
 export OUT
 if PATH="$work:$PATH" XDG_CONFIG_HOME=$work/xdg ZLYME_RA_POLICY=$work/bad-policy \
-	ZLYME_RA_MINUI=$work/minui.cfg sh "$run" -L core /rom; then
+	ZLYME_RA_POLICY_CFG=$work/session.cfg sh "$run" -L core /rom; then
 	fail "a failed policy still launched"
 fi
 [ ! -e "$work/out/ran" ] || fail "retroarch ran after a failed policy"
-if [ -e "$work/minui.cfg" ] && grep -q partial "$work/minui.cfg"; then
+if [ -e "$work/session.cfg" ] && grep -q partial "$work/session.cfg"; then
 	fail "a failed policy left a partial configuration"
 fi
 echo "ra policy ok"

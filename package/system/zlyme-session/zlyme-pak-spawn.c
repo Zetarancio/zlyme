@@ -7,7 +7,7 @@
  * session keeps running. A leader can also exit while a member stays
  * in the session: Abombniball was reparented to init, still in the
  * dead leader's session, and still holding DRM after wait status 0.
- * This process is the one nextui-session waits on. It is not in the
+ * This process is the one zlyme-session waits on. It is not in the
  * pak session, so it can signal that session without signaling the
  * frontend.
  *
@@ -531,7 +531,7 @@ static int child_status(int st)
 		int rc = WEXITSTATUS(st);
 
 		/*
-		 * 125 is the ownership-failure contract with nextui-session.
+		 * 125 is the ownership-failure contract with zlyme-session.
 		 * Do not let a pak's own exit code masquerade as unresolved
 		 * cleanup and permanently suppress the frontend.
 		 */

@@ -6,10 +6,7 @@ rom-exts.txt says its extensions are a trimmed Knulli es_systems.yml list.
 That YAML is not in this package. The comment stays with the table. This
 move does not relicense Knulli's file and does not add a new grant.
 
-package/system/nextui still has symlinks to these files so existing NextUI
-install rules and tests keep one source. The image path
-/usr/share/nextui/*.txt remains the temporary compatibility copy.
-/usr/share/zlyme/systems/ is the neutral install.
+/usr/share/zlyme/systems/ is the only installed copy.
 
 The MIT notice on this package is the Zlyme license for the package
 arrangement and the files as maintained here. It is not a new license

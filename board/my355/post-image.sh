@@ -116,7 +116,6 @@ gzip -9 -n -c "${BINARIES_DIR}/Image" > "${BINARIES_DIR}/Image.gz"
 	{ echo "post-image: rootfs.squashfs is missing" >&2
 	  exit 1; }
 
-# The packed marker and nextui.elf choose the assertion mode.
 run_session_rootfs_gate
 
 # Squashfs lives on FAT as "zlyme" (ROCKNIX SYSTEM / Knulli knulli).

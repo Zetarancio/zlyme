@@ -1,6 +1,6 @@
 #!/bin/sh
 # Neutral overlay catalogue, preview and install. Presentation stays with
-# the caller. NextUI Overlays.pak is not this owner.
+# the caller.
 # Overlay images stay attributed to their original creators. This command
 # does not bundle those assets.
 set -eu

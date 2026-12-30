@@ -6,8 +6,8 @@ version of flycast-binds.sh is 3d6d1e3bffaec0c074fa40a2648ad756a8781435.
 They are not files from LoveRetro/NextUI or from MinUI.
 
 The NextUI package license is PolyForm Noncommercial 1.0.0. That
-license covers the vendored NextUI sources named by
-package/system/nextui/LICENSE and NOTICE. It does not identify these
+license covered the vendored NextUI sources that were in
+package/system/nextui until Phase 21 Gate 2. It does not identify these
 scripts.
 
 They are Zlyme-authored work. The repository LICENSE grants MIT to

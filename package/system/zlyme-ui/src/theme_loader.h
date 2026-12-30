@@ -83,7 +83,7 @@ private:
     ShellTheme default_;
 };
 
-// Named palettes owned by Zlyme. NextUI palette files are not imported.
+// Named palettes owned by Zlyme.
 const ShellTheme* named_palette(std::string_view id);
 const char* named_palette_label(std::string_view id);
 

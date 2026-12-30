@@ -1,5 +1,5 @@
 #!/bin/sh
-# Library generation is one locked identity. The NextUI signal stays.
+# Library generation is one locked identity.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 storage=$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-storage
@@ -194,7 +194,6 @@ fi
 [ -f "$pub/libraries" ] || fail "an empty path list was deleted instead of restored"
 [ ! -s "$pub/libraries" ] || fail "an empty path list was replaced ($(cat "$pub/libraries"))"
 
-grep -q 'kill -USR1' "$storage" || fail "NextUI SIGUSR1 adapter was removed"
 if grep -q 'rm -rf /run/zlyme/bios-cache' "$storage"; then
 	fail "storage deletes the BIOS cache"
 fi

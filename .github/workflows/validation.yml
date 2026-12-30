@@ -36,13 +36,7 @@ jobs:
           python3 scripts/tests/test_systems_table.py
           python3 scripts/tests/test_amiberry_recipe.py
           python3 scripts/tests/test_logbook_order.py
-          if ! python3 -c 'from zoneinfo import ZoneInfo; ZoneInfo("Europe/Rome")' >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y tzdata
-          fi
-          python3 scripts/tests/test_timezone_selector.py
-          python3 scripts/tests/test_zone_tab_ownership.py
-          python3 scripts/tests/test_native_defconfig.py
+          python3 scripts/tests/test_product_config.py
           sh scripts/tests/test_dev_ota.sh
           python3 scripts/tests/test_zlyme_release.py
           python3 scripts/tests/test_ra_account.py
@@ -149,13 +143,12 @@ jobs:
           while IFS= read -r path; do
             case "$path" in
               package/system/zlyme-artbook/*|\
-              package/system/nextui/paks/Tools/*|\
-              package/system/nextui/rom-dirs.txt|\
+              package/system/zlyme-session/paks/Tools/*|\
+              package/system/zlyme-systems/rom-dirs.txt|\
               Dockerfile|\
               scripts/tests/test_artbook.sh|\
               scripts/tests/test_artbook_rootfs.sh|\
               scripts/tests/test_recent_art.sh|\
-              package/system/nextui/nextui.mk|\
               package/system/zlyme-session/zlyme-stock-seed|\
               board/my355/assert-input-rootfs.sh|\
               .github/workflows/artbook.yml|\
@@ -176,14 +169,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Checkout the pinned NextUI
-        run: |
-          set -eu
-          ref=$(sed -n 's/^NEXTUI_VERSION = //p' package/system/nextui/nextui.mk)
-          printf '%s' "$ref" | grep -Eq '^[0-9a-fA-F]{40}$'
-          git clone --filter=blob:none --no-checkout https://github.com/Zetarancio/NextUI.git NextUI
-          git -C NextUI fetch --depth 1 origin "$ref"
-          git -C NextUI checkout FETCH_HEAD
       - name: Build the branch image
         run: |
           set -eu
@@ -200,7 +185,6 @@ jobs:
             -w /zlyme/src \
             -e ZLYME_ARTBOOK_DL=/dl \
             -e ZLYME_ARTBOOK_SHEETS=/sheets \
-            -e ZLYME_NEXTUI_SRC=/zlyme/src/NextUI \
             zlyme-build \
             sh scripts/tests/test_artbook.sh
       - name: Require the contact sheets

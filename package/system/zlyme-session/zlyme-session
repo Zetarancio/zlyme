@@ -1,78 +1,32 @@
 #!/bin/sh
 #
-# Start NextUI against Zlyme. Stock launch.sh exports /mnt/SDCARD,
-# starts miyoo_inputd and writes Playback Path. None of that exists
-# here. Cores are /usr/lib/libretro. nextui.elf exits when it wants a
-# pak: /tmp/next is a ZLYME1 launch file, not a shell command.
+# The frontend session. It prepares the card, starts zlyme-ui, and runs
+# what zlyme-ui asks for. zlyme-ui exits before a game or a tool starts:
+# /tmp/next is a ZLYME1 launch file, not a shell command.
 #
-# Directories come from NextUI's platform.h (SDCARD_PATH /storage).
-# Fonts, icons, version, wifi/bt stubs stay on squashfs. Stock Tools
-# and Emus are copied onto the card from the image glob.
+# Emulator and tool launchers live on the card. The stock ones are copied
+# there from the image.
 
 # Direct SIGTERM. The lock supervisor kills this group itself when
 # the lock holder dies; a shell trap does not run while a command
 # is in the foreground.
 trap 'trap - TERM; kill -- -$$ 2>/dev/null; exit 143' TERM
 
-# The selected frontend. NextUI remains the default. The tracer is not it.
-# NextUI paths and stock-pak preparation below are the compatibility
-# adapter. They retire at 21J1 with the live NextUI dependency.
-# An explicit ZLYME_FRONTEND is the test and development override.
-# Boot does not set it. The immutable marker is the native-only image
-# selection. A missing nextui.elf does not choose zlyme-ui.
-_conf=${ZLYME_CONF:-/etc/zlyme.conf}
-if [ -r "$_conf" ]; then
-	# shellcheck disable=SC1090
-	. "$_conf"
+# ZLYME_FRONTEND is for host tests. A boot does not set it.
+frontend=${ZLYME_FRONTEND:-/usr/bin/zlyme-ui}
+if [ "$(basename "$frontend")" != zlyme-ui ]; then
+	echo "zlyme-session: $frontend is not the frontend" >&2
+	exit 1
 fi
-if [ -n "${ZLYME_FRONTEND:-}" ]; then
-	frontend=$ZLYME_FRONTEND
-elif type zlyme_selected_frontend >/dev/null 2>&1; then
-	frontend=$(zlyme_selected_frontend)
-else
-	frontend=/usr/bin/nextui.elf
-fi
-case $(basename "$frontend") in
-	nextui.elf|minui.elf) ;;
-	# The marker, or an explicit test that sets ZLYME_UI_SESSION, is
-	# the authorization. A path named zlyme-ui is not enough.
-	zlyme-ui)
-		if [ "${ZLYME_UI_SESSION:-}" != 1 ]; then
-			if type zlyme_frontend_marker >/dev/null 2>&1 && zlyme_frontend_marker; then
-				ZLYME_UI_SESSION=1
-			else
-				echo "zlyme-session: frontend $frontend is not the product frontend" >&2
-				exit 1
-			fi
-		fi
-		;;
-	*)
-		echo "zlyme-session: frontend $frontend is not the product frontend" >&2
-		exit 1
-		;;
-esac
-if ! type zlyme_legacy_frontend >/dev/null 2>&1; then
-	zlyme_legacy_frontend() {
-		[ "$(basename "$frontend")" != zlyme-ui ]
-	}
-fi
+# The frontend accepts launch and return records only from a session.
+export ZLYME_UI_SESSION=1
 if [ ! -x "$frontend" ]; then
 	# The message is the failure. Exit 0 so the session lock clears
 	# its owner record. A non-zero exit leaves that record and the
 	# next start in this boot is reported as unresolved pak cleanup.
-	echo "zlyme-session: selected frontend is missing: $frontend" >&2
+	echo "zlyme-session: the frontend is missing: $frontend" >&2
 	exit 0
 fi
-
-# The product frontend is invoked with no arguments. The native shell
-# is opt-in and only starts when the first argument is --shell.
-invoke_frontend() {
-	if [ "$(basename "$1")" = zlyme-ui ]; then
-		"$1" --shell
-	else
-		"$1"
-	fi
-}
 
 # Unresolved pak cleanup. /run is cleared by a reboot, which is the
 # recovery. The lock holder already checked this. Check again before
@@ -87,7 +41,7 @@ fi
 # card paks or loop.
 if [ "${ZLYME_SESSION_PROBE:-}" = 1 ]; then
 	probe_root=${ZLYME_SESSION_ROOT:?}
-	invoke_frontend "$frontend" > "$probe_root/out" 2>&1
+	"$frontend" --shell > "$probe_root/out" 2>&1
 	exit $?
 fi
 # Host tests stop once the lock is held, before any card setup.
@@ -117,11 +71,13 @@ export SDCARD_PATH=/storage
 export BIOS_PATH=/storage/Bios
 export SAVES_PATH=/storage/Saves
 export CHEATS_PATH=/storage/Cheats
-export SYSTEM_PATH=/usr/share/nextui
+export SYSTEM_PATH=/usr/share/zlyme
 export CORES_PATH=/usr/lib/libretro
-export USERDATA_PATH=/storage/.config/nextui/$PLATFORM
-export SHARED_USERDATA_PATH=/storage/.config/nextui/shared
-# NextUI userdata logs, not the system pak log. pak-log.sh replaces
+# HOME of every launcher, and the folder launchers share. The names are
+# what a PAK expects.
+export USERDATA_PATH=/storage/.config/paks/home
+export SHARED_USERDATA_PATH=/storage/.config/paks/shared
+# Not the system pak log. pak-log.sh replaces
 # this with /storage/.logs/paks only while system logs are on.
 # OpenBOR reads it when that pak log is already enabled. Leave it set.
 export LOGS_PATH=$USERDATA_PATH/logs
@@ -129,7 +85,7 @@ export LOGS_PATH=$USERDATA_PATH/logs
 # the boot generation only while System logs are on. LOGS_ON is the
 # value at start. A PAK re-reads the switch itself.
 LOGS_ON=0
-SESSION_LOG=/tmp/nextui-session.txt
+SESSION_LOG=/tmp/zlyme-session.txt
 # Effective state for this boot, latched by S15. The Settings file is
 # the request for the next boot and is not read here.
 _eff=${ZLYME_LOG_EFFECTIVE:-/run/zlyme/logs-effective}
@@ -152,17 +108,14 @@ export PIPEWIRE_RUNTIME_DIR="${PIPEWIRE_RUNTIME_DIR:-/run/zlyme/pipewire}"
 unset PULSE_RUNTIME_PATH || true
 export HOME=$USERDATA_PATH
 export XDG_CONFIG_HOME=/storage/.config
-# Paks read the frontend this session actually selected. The image
-# marker alone is not that selection: ZLYME_FRONTEND can override it.
-export ZLYME_SESSION_FRONTEND=$(basename "$frontend")
 # S15 creates these directories in a background seed. A pak that cds to
-# HOME must not race that seed. The paths stay the compatibility HOME.
+# HOME must not race that seed. 
 # A failed create is checked again before a pak starts. Session startup
 # does not exit here: a non-zero session exit leaves the lock owner
 # record, and the next start is reported as unresolved pak cleanup.
 mkdir -p "$SHARED_USERDATA_PATH" "$USERDATA_PATH" \
 	/storage/.config/zlyme/bin /storage/.config/zlyme/lib
-export PATH=/storage/.config/zlyme/bin:/usr/bin:/usr/sbin:/bin:/sbin:/usr/share/nextui/bin
+export PATH=/storage/.config/zlyme/bin:/usr/bin:/usr/sbin:/bin:/sbin
 export LD_LIBRARY_PATH=/storage/.config/zlyme/lib:/usr/lib
 export IS_NEXT=yes
 [ -r /etc/zlyme-gpu-env.sh ] && . /etc/zlyme-gpu-env.sh
@@ -191,9 +144,6 @@ boot_mark session-start
 mkdir -p /mnt
 [ -e /mnt/SDCARD ] || ln -sfn /storage /mnt/SDCARD
 
-# The native shell does not use the NextUI configuration tree.
-# Emulator HOME stays the exported compatibility path. Session start
-# creates that directory so a pak cd does not race the S15 seed.
 card_root=${ZLYME_CARD_ROOT:-/storage}
 _stock_sh=${ZLYME_STOCK_PAKS_SH:-}
 if [ -z "$_stock_sh" ]; then
@@ -201,11 +151,10 @@ if [ -z "$_stock_sh" ]; then
 fi
 # shellcheck disable=SC1090
 . "$_stock_sh"
-prepare_frontend_dirs "$frontend" "$LOGS_PATH" "$HOOKS_PATH" "$SHARED_USERDATA_PATH"
 mkdir -p /storage/Roms /storage/Saves /storage/Bios
 
-seed=${ZLYME_STOCK_SEED:-/usr/share/nextui}
-# Pak sync uses the stock pak-set hash, not version.txt (the frontend pin).
+seed=${ZLYME_STOCK_SEED:-/usr/share/zlyme}
+# Pak sync uses the stock pak-set hash.
 img_ver=""
 [ -r "$seed/paks-version.txt" ] && img_ver=$(cat "$seed/paks-version.txt")
 stamp=$card_root/.config/zlyme/paks-version
@@ -218,11 +167,6 @@ factory=0
 # includes every card. Calling it here used to run while the list was
 # still only /storage and delete the synthetic row.
 
-# Update lives in NextUI Settings. The native shell does not delete a
-# leftover pak of that name.
-if zlyme_legacy_frontend; then
-	rm -rf "$card_root/Tools/my355/Update.pak"
-fi
 rm -f /storage/.config/zlyme/last-ota
 rm -f /storage/.config/zlyme/.zlyme-update-pak-pruned
 
@@ -248,17 +192,6 @@ fi
 lock=$card_root/.config/zlyme/paks-copying
 interrupted=0
 [ -f "$lock" ] && interrupted=1
-
-apply_card_defaults() {
-	# Native startup does not create or edit NextUI's shared settings.
-	if ! zlyme_legacy_frontend; then
-		return 0
-	fi
-	_defaults=${ZLYME_CARD_DEFAULTS:-/usr/sbin/zlyme-card-defaults}
-	if [ -x "$_defaults" ]; then
-		"$_defaults"
-	fi
-}
 
 ensure_splash() {
 	if [ -f /tmp/zlyme-splash.pid ]; then
@@ -351,16 +284,7 @@ bt_stop_scan() {
 }
 
 # Launch file, process group, proxy, and PortMaster/Wine cleanup.
-# The supervisor still lives with NextUI until 21C3.
-# shellcheck disable=SC1091
-_pak_launch=${ZLYME_PAK_LAUNCH_SH:-}
-if [ -z "$_pak_launch" ]; then
-	if [ -r /usr/share/zlyme/pak-launch.sh ]; then
-		_pak_launch=/usr/share/zlyme/pak-launch.sh
-	else
-		_pak_launch=/usr/share/nextui/bin/pak-launch.sh
-	fi
-fi
+_pak_launch=${ZLYME_PAK_LAUNCH_SH:-/usr/share/zlyme/pak-launch.sh}
 if [ ! -r "$_pak_launch" ]; then
 	echo "zlyme-session: pak supervisor missing" >&2
 	exit 1
@@ -376,34 +300,27 @@ fi
 . "$_native_launch"
 
 # List and return-to-frontend clocks. A pak's launch.sh applies its
-# own profile after nextui.elf has exited, so this cannot race it.
+# own profile after the frontend has exited, so this cannot race it.
 apply_frontend_governor() {
 	if [ -x /usr/sbin/zlyme-governor ]; then
 		/usr/sbin/zlyme-governor smart || true
-	elif [ -x /usr/share/nextui/bin/governor.sh ]; then
-		/usr/share/nextui/bin/governor.sh smart || true
 	fi
 }
 
 # Keep the fb0 spinner up through first-setup copy. Do not exec
-# nextui.elf until stock Tools+Emus are on the card (same idea as
+# the frontend until stock Tools+Emus are on the card (same idea as
 # S18 waiting out OTA). A leftover lock means the last copy died
 # mid-way; overwrite those names and finish before the list.
 ensure_splash
 boot_mark session-copy
 if stock_paks_ready; then
-	apply_card_defaults
 	boot_mark session-paks
 else
 	: > "$lock"
 	sync
 	copy_stock_paks "$seed/paks/Emus" "$card_root/Emus/my355"
 	copy_stock_paks "$seed/paks/Tools" "$card_root/Tools/my355"
-	if zlyme_legacy_frontend; then
-		rm -rf "$card_root/Tools/my355/Update.pak"
-	fi
 	rm -rf "$card_root/Emus/my355/RUFFLE.pak"
-	apply_card_defaults
 	if [ -n "$img_ver" ]; then
 		printf '%s\n' "$img_ver" > "$stamp"
 		card_ver=$img_ver
@@ -428,8 +345,6 @@ else
 	fi
 fi
 
-ensure_tools_map
-
 rm -f /tmp/poweroff /tmp/reboot
 
 # rk3568_dmc is coldplugged after the first frame. Reapply the profile
@@ -446,7 +361,7 @@ rm -f /tmp/poweroff /tmp/reboot
 	fi
 ) &
 
-EXEC_PATH=/tmp/nextui_exec
+EXEC_PATH=/tmp/zlyme-session.run
 NEXT_PATH=/tmp/next
 touch "$EXEC_PATH"
 cd /storage
@@ -485,10 +400,10 @@ clear_ui_token() {
 	fi
 }
 
-# The compatibility HOME has to be a directory before a pak cds there.
+# The launcher HOME has to be a directory before a pak cds there.
 # GB.pak and most Emus launchers do not check that cd. A regular file
 # or a failed mkdir must not let the pak run in the previous directory.
-ensure_compat_home() {
+ensure_pak_home() {
 	mkdir -p "$SHARED_USERDATA_PATH" "$USERDATA_PATH" || return 1
 	[ -d "$SHARED_USERDATA_PATH" ] && [ -d "$USERDATA_PATH" ] || return 1
 	return 0
@@ -497,15 +412,11 @@ ensure_compat_home() {
 # Runs in this shell, immediately before each pak start, including a
 # sink relaunch. The emulator does not inherit the frontend token.
 zlyme_before_pak() {
-	if [ "$(basename "$frontend")" != zlyme-ui ]; then
-		ensure_compat_home || return 1
-		return 0
-	fi
 	if [ "${nt_kind:-}" = tool ]; then
 		[ -z "${native_rom:-}" ] && [ -z "$2" ] || return 1
 		[ "$1" = "${exe:-}" ] || return 1
 		native_tool_ok "$1" || return 1
-		ensure_compat_home || return 1
+		ensure_pak_home || return 1
 		native_started=1
 		return 0
 	fi
@@ -514,14 +425,13 @@ zlyme_before_pak() {
 	nt_check_exe=$1
 	native_identity_ok "$1" "$native_rom" "$native_volume" "$native_generation" \
 		"$native_library" "$native_relative" "$native_emulator" || return 1
-	ensure_compat_home || return 1
+	ensure_pak_home || return 1
 	native_started=1
 	return 0
 }
 
 arm_exec_receipt() {
 	unset ZLYME_EXEC_ACK ZLYME_EXEC_PENDING ZLYME_EXEC_CONFIRMED
-	[ "$(basename "$frontend")" = zlyme-ui ] || return 0
 	[ -n "${native_volume:-}" ] || return 0
 	case "$native_volume" in
 		''|'-'|ambiguous) return 0 ;;
@@ -632,19 +542,31 @@ native_reject_restart() {
 	return 1
 }
 
+# Game choices and Recents from the older frontend wait until their card is
+# known. The frontend is not running here, so nothing else writes its tables.
+migrate_seen=
+resume_migration() {
+	_mg_bin=${ZLYME_MIGRATE_BIN:-/usr/sbin/zlyme-migrate-45}
+	_mg_ui=$card_root/.config/zlyme-ui
+	[ -e "$_mg_ui/prefs-legacy.txt" ] || [ -e "$_mg_ui/recents-legacy.txt" ] || return 0
+	[ -x "$_mg_bin" ] || return 0
+	_mg_vol=${ZLYME_LIBRARY_VOLUMES:-/run/zlyme/library-volumes}
+	# On the first start after an upgrade the card scan can still be running.
+	_mg_n=0
+	while [ -z "$migrate_seen" ] && [ ! -s "$_mg_vol" ] && [ "$_mg_n" -lt 30 ]; do
+		sleep 0.1
+		_mg_n=$((_mg_n + 1))
+	done
+	_mg_now=$(cksum < "$_mg_vol" 2>/dev/null) || _mg_now=none
+	[ "$_mg_now" != "$migrate_seen" ] || return 0
+	migrate_seen=$_mg_now
+	"$_mg_bin" --resume-identity >> "$SESSION_LOG" 2>&1 || true
+}
+
 boot_loop=1
 native_crash_restarts=0
 native_reject_restarts=0
 while [ -f "$EXEC_PATH" ]; do
-	# Tools/paks write /tmp/last.txt. Restoring into a .pak shows launch.sh
-	# and has crashed NextUI after Settings. Stay on the card root.
-	if [ -f /tmp/last.txt ]; then
-		last=$(cat /tmp/last.txt)
-		case "$last" in
-			*/Tools/*|*.pak) last=/storage ;;
-		esac
-		printf '%s' "$last" > /tmp/last.txt
-	fi
 	if [ "$boot_loop" = 0 ]; then
 		killall -9 pico8_64 2>/dev/null || true
 		if command -v zlyme-audio >/dev/null 2>&1; then
@@ -659,14 +581,15 @@ while [ -f "$EXEC_PATH" ]; do
 		stop_splash
 	fi
 	boot_loop=0
-	boot_mark session-nextui
+	resume_migration
+	boot_mark session-frontend
 	# A crash inside Joysticks can leave the built-in composite stopped.
 	# ensure repairs it when InputPlumber is available and is a no-op when
 	# InputPlumber is not up yet, so first-frame startup is not delayed.
 	if [ -x /usr/sbin/zlyme-input ]; then
 		/usr/sbin/zlyme-input ensure || echo "$(/usr/bin/zlyme-logstamp) zlyme-input ensure failed" >> "$SESSION_LOG"
 	fi
-	# Leave fb0 splash running. nextui.elf drops it when KMSDRM
+	# Leave fb0 splash running. The frontend drops it when KMSDRM
 	# takes the panel. Do not replay the gif in SDL.
 	apply_frontend_governor
 	_hdmi_sh=${ZLYME_HDMI_SESSION:-/usr/share/zlyme/hdmi-session.sh}
@@ -679,16 +602,14 @@ while [ -f "$EXEC_PATH" ]; do
 	native_rom=
 	native_started=0
 	token_failed=0
-	if [ "$(basename "$frontend")" = zlyme-ui ]; then
-		if ! mint_ui_token; then
-			echo "zlyme-session: launch authorization was not created" >> "$SESSION_LOG"
-			native_clear_request "$NEXT_PATH"
-			token_failed=1
-		fi
+	if ! mint_ui_token; then
+		echo "zlyme-session: launch authorization was not created" >> "$SESSION_LOG"
+		native_clear_request "$NEXT_PATH"
+		token_failed=1
 	fi
 	front_st=0
 	if [ "$token_failed" -eq 0 ]; then
-		invoke_frontend "$frontend" >> /tmp/nextui.txt 2>&1 || front_st=$?
+		"$frontend" --shell >> /tmp/zlyme-ui.txt 2>&1 || front_st=$?
 	fi
 	clear_ui_token
 	snapshot_logs
@@ -701,44 +622,35 @@ while [ -f "$EXEC_PATH" ]; do
 		rm -f /tmp/poweroff /tmp/reboot
 		if ! read_launch "$NEXT_PATH" 2>>"$SESSION_LOG"; then
 			native_clear_request "$NEXT_PATH"
-			if [ "$(basename "$frontend")" != zlyme-ui ]; then
-				command -v show.elf >/dev/null 2>&1 && show.elf "Launch rejected" 3
-			fi
-			if [ "$(basename "$frontend")" = zlyme-ui ]; then
-				write_ui_error launch-rejected || true
-			fi
+			write_ui_error launch-rejected || true
 			native_launch_rejected=1
-		elif [ "$(basename "$frontend")" = zlyme-ui ] && ! native_launch_ok "$ui_token" "$NEXT_PATH.meta" "$LAUNCH_EXE" "$LAUNCH_ROM"; then
+		elif ! native_launch_ok "$ui_token" "$NEXT_PATH.meta" "$LAUNCH_EXE" "$LAUNCH_ROM"; then
 			echo "$(/usr/bin/zlyme-logstamp) native launch rejected" >> "$SESSION_LOG"
 			native_clear_request "$NEXT_PATH"
 			write_ui_error launch-rejected || true
 			native_launch_rejected=1
 		else
 			native_launch_rejected=0
-			if [ "$(basename "$frontend")" = zlyme-ui ]; then
-				clear_ui_error
-			fi
+			clear_ui_error
 			exe="$LAUNCH_EXE"
 			rom="$LAUNCH_ROM"
-			if [ "$(basename "$frontend")" = zlyme-ui ]; then
-				native_rom=$nt_rom
-				native_volume=$nt_volume
-				native_generation=$nt_generation
-				native_library=$nt_library
-				native_relative=$nt_relative
-				native_emulator=$nt_emulator
-				native_tag=$(basename "$(dirname "$exe")")
-				native_tag=${native_tag%.pak}
-			fi
+			native_rom=$nt_rom
+			native_volume=$nt_volume
+			native_generation=$nt_generation
+			native_library=$nt_library
+			native_relative=$nt_relative
+			native_emulator=$nt_emulator
+			native_tag=$(basename "$(dirname "$exe")")
+			native_tag=${native_tag%.pak}
 			native_clear_request "$NEXT_PATH"
 			unset ZLYME_UI_LAUNCH_TOKEN
 			echo "$(/usr/bin/zlyme-logstamp) RUN $exe" >> "$SESSION_LOG"
 			# Splash still holds fb0 on the first game after boot.
-			# NextUI dropping DRM then lets RA modeset fail with
+			# The frontend dropping DRM then lets RA modeset fail with
 			# "Error when switching mode".
 			stop_splash
 			/usr/bin/zlyme-drm-release
-			# DRM master from nextui.elf is not always gone on the next line.
+			# DRM master from the frontend is not always gone on the next line.
 			sleep 0.4
 			if command -v zlyme-audio >/dev/null 2>&1; then
 				eval "$(zlyme-audio export 2>/dev/null)" || true
@@ -756,16 +668,11 @@ while [ -f "$EXEC_PATH" ]; do
 				snapshot_logs
 				exit 125
 			fi
-			# minui-list B/menu is 2/3, not a crash. 143/137 is MENU+Start.
+			# B and MENU in a PAK are not a crash, and neither is MENU+Start.
 			# shellcheck disable=SC2154 # st is set by run_pak_cmd
 			if ! pak_exit_ok "$st"; then
 				echo "$(/usr/bin/zlyme-logstamp) pak exit $st" >> "$SESSION_LOG"
-				if [ "$(basename "$frontend")" != zlyme-ui ]; then
-					command -v show.elf >/dev/null 2>&1 && show.elf "Pak failed ($st)" 3
-				fi
-				if [ "$(basename "$frontend")" = zlyme-ui ]; then
-					write_ui_error pak-failed || true
-				fi
+				write_ui_error pak-failed || true
 			fi
 			snapshot_logs
 			if [ "$native_started" = 1 ]; then
@@ -774,10 +681,10 @@ while [ -f "$EXEC_PATH" ]; do
 			native_reject_restarts=0
 			# A ZcrapeGoat queue keeps running in the background by choice.
 			# Its window was a member of the pak session that just ended.
-			killall -9 pico8_64 minui-list minui-presenter 2>/dev/null || true
+			killall -9 pico8_64 2>/dev/null || true
 			sleep 0.2
-			# Settings/paks use the same /tmp/reboot flag as nextui.elf.
-			# Honor it here; continue would restart NextUI with the panel off.
+			# A PAK uses the same /tmp/reboot flag as the frontend.
+			# Honor it here; continue would restart the frontend with the panel off.
 			if [ -f /tmp/poweroff ]; then
 				rm -f /tmp/poweroff
 				snapshot_logs
@@ -799,8 +706,7 @@ while [ -f "$EXEC_PATH" ]; do
 		fi
 		# A rejected record never starts a pak. The rejection count is
 		# separate from a crash that left no launch record.
-		if [ "$native_launch_rejected" = 1 ] &&
-			[ "$(basename "$frontend")" = zlyme-ui ]; then
+		if [ "$native_launch_rejected" = 1 ]; then
 			if native_reject_restart; then
 				continue
 			fi
@@ -827,20 +733,14 @@ while [ -f "$EXEC_PATH" ]; do
 		reboot -f
 		break
 	fi
-	if [ "$(basename "$frontend")" = zlyme-ui ]; then
-		if [ "$token_failed" = 1 ]; then
-			rm -f "$EXEC_PATH"
-			exit 1
-		fi
-		# A removed permit is shutdown. Do not treat that exit as a crash.
-		if [ "$front_st" -ne 0 ]; then
-			if native_crash_restart; then
-				continue
-			fi
-			rm -f "$EXEC_PATH"
-			exit 0
-		fi
+	if [ "$token_failed" = 1 ]; then
 		rm -f "$EXEC_PATH"
-		exit 0
+		exit 1
 	fi
+	# A removed permit is shutdown. Do not treat that exit as a crash.
+	if [ "$front_st" -ne 0 ] && native_crash_restart; then
+		continue
+	fi
+	rm -f "$EXEC_PATH"
+	exit 0
 done

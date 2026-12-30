@@ -12,7 +12,7 @@ ROM="$1"
 SDCARD="${SDCARD_PATH:-/storage}"
 BIOS="${BIOS_PATH:-$SDCARD/Bios}"
 SAVES="${SAVES_PATH:-$SDCARD/Saves}"
-USERDATA="${USERDATA_PATH:-$SDCARD/.config/nextui/${PLATFORM:-my355}}"
+USERDATA="${USERDATA_PATH:-$SDCARD/.config/paks/home}"
 
 if [ -z "$ROM" ] || [ ! -e "$ROM" ]; then
 	echo "dolphin: missing ROM" >&2

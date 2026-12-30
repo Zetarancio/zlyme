@@ -3,7 +3,7 @@
 ROM="$1"
 SDCARD="${SDCARD_PATH:-/storage}"
 BIOS="${BIOS_PATH:-$SDCARD/Bios}"
-USERDATA="${USERDATA_PATH:-$SDCARD/.config/nextui/${PLATFORM:-my355}}"
+USERDATA="${USERDATA_PATH:-$SDCARD/.config/paks/home}"
 CFG="$SDCARD/.config/aethersx2"
 BIN=/usr/share/aethersx2/aethersx2
 

@@ -1,4 +1,4 @@
-# NextUI tag -> ROM extensions (Knulli es_systems.yml, trimmed).
+# System tag -> ROM extensions (Knulli es_systems.yml, trimmed).
 # Space-separated, no dots. zip/7z only where Knulli lists them.
 GB: gb zip 7z
 GBC: gbc gb zip 7z

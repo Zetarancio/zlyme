@@ -107,35 +107,4 @@ run_idle lid
 sleep 1.5
 [ ! -e "$work/pulse" ] || fail "wake pulsed with haptic feedback off"
 
-# An image with both frontends has both files. The one in use decides.
-mkdir "$work/stub"
-cat > "$work/stub/msettings.h" << 'EOF'
-static inline void InitSettings(void) {}
-static inline int GetJack(void) { return 0; }
-static inline void SetJack(int on) { (void)on; }
-static inline void PresentVolume(int pct) { (void)pct; }
-static inline int ZLYME_adjustVolume(int step) { return step; }
-static inline int ZLYME_adjustBrightness(int step) { return step; }
-EOF
-"$cc" -Wall -Wextra -Werror -Wno-unused-function -DZLYME_KEYLIDMON_IDLE_TEST -DZLYME_KEYLIDMON_LEGACY \
-	-DZLYME_KEYLID_IDLE_REQ="\"$work/run/idle-suspend\"" \
-	-DZLYME_KEYLID_SHELL_CONF="\"$work/shell.conf\"" \
-	-DZLYME_KEYLID_NEXTUI_CONF="\"$work/minuisettings.txt\"" \
-	-DZLYME_KEYLID_FF="\"$work/ff\"" \
-	-I"$work/stub" -I"$src" -I"$ROOT/package/system/zlyme-input" \
-	-o "$work/idle-legacy" "$src/zlyme-keylidmon.c" -lrt
-printf 'color1=1\nhaptics=0\n' > "$work/minuisettings.txt"
-printf 'zlyme-shell 1\nhaptics=1\nend\n' > "$work/shell.conf"
-"$work/idle-legacy" lid nextui
-sleep 1.5
-[ ! -e "$work/pulse" ] || fail "wake ignored the NextUI haptics setting"
-printf 'color1=1\nhaptics=1\n' > "$work/minuisettings.txt"
-printf 'zlyme-shell 1\nhaptics=0\nend\n' > "$work/shell.conf"
-"$work/idle-legacy" lid
-sleep 1.5
-[ ! -e "$work/pulse" ] || fail "wake in ZlymeUI followed the NextUI setting"
-"$work/idle-legacy" lid nextui
-sleep 1.5
-[ "$(cat "$work/pulse" 2>/dev/null)" = pulse ] || fail "wake did not pulse with NextUI haptics on"
-
 echo "idle suspend ok"

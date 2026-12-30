@@ -14,9 +14,9 @@ mkdir -p "$card/Emus/my355" "$card/.config/zlyme/bin" \
 	"$card/Roms/GB" "$work/GB.pak" "$work/systems" "$work/cores" "$work/run"
 session=$work/zlyme-session
 sed \
-	-e "s|/tmp/nextui_exec|$work/nextui_exec|g" \
-	-e "s|/tmp/nextui.txt|$work/nextui.txt|g" \
-	-e "s|/tmp/nextui-session.txt|$work/session-log|g" \
+	-e "s|/tmp/zlyme-session.run|$work/zlyme-session.run|g" \
+	-e "s|/tmp/zlyme-ui.txt|$work/ui.txt|g" \
+	-e "s|/tmp/zlyme-session.txt|$work/session-log|g" \
 	-e "s|/tmp/next|$work/next|g" \
 	-e "s|/tmp/poweroff|$work/poweroff|g" \
 	-e "s|/tmp/reboot|$work/reboot|g" \
@@ -31,7 +31,6 @@ sed \
 	-e "s|/mnt/SDCARD|$work/SDCARD|g" \
 	-e "s|/mnt|$work/mnt|g" \
 	-e "s|/usr/share/zlyme/pak-launch.sh|$work/pak-launch.sh|g" \
-	-e "s|/usr/share/nextui/bin/pak-launch.sh|$work/pak-launch.sh|g" \
 	-e "s|/usr/share/zlyme/native-launch.sh|$ROOT/package/system/zlyme-session/native-launch.sh|g" \
 	"$ROOT/package/system/zlyme-session/zlyme-session" > "$session"
 cat > "$work/pak-launch.sh" << EOF
@@ -85,7 +84,7 @@ exit 0
 EOF
 chmod +x "$front"
 
-ZLYME_UI_SESSION=1 ZLYME_FRONTEND=$front ZLYME_CARD_ROOT=$card \
+ZLYME_FRONTEND=$front ZLYME_CARD_ROOT=$card \
 ZLYME_STOCK_SEED=$work/seed ZLYME_UI_LAUNCH_TOKEN_FILE=$work/token \
 ZLYME_PAK_CLEANUP_FAILED=$work/latch ZLYME_UI_ERROR=$work/ui-error \
 ZLYME_UI_RETURN=$work/ui-return \
@@ -108,26 +107,26 @@ grep -qx "ROM=$card/Roms/GB/game.gb" "$work/pak-env" || fail "the pak ROM was no
 bios=$(sed -n 's/^BIOS_PATH=//p' "$work/pak-env")
 [ -d "$bios/GB" ] || fail "the GB BIOS directory was not created"
 [ -d "$card/Saves/GB" ] || fail "the GB save directory was not created"
-grep -qx "HOME=$card/.config/nextui/my355" "$work/pak-env" || fail "HOME was not the compatibility userdata path ($(cat "$work/pak-env"))"
-grep -qx "USERDATA_PATH=$card/.config/nextui/my355" "$work/pak-env" || fail "USERDATA_PATH was not the compatibility userdata path ($(cat "$work/pak-env"))"
-grep -qx "PWD=$card/.config/nextui/my355" "$work/pak-env" || fail "the GB pak did not enter HOME ($(cat "$work/pak-env"))"
-[ -d "$card/.config/nextui/my355" ] || fail "the session did not create the compatibility HOME"
-[ -d "$card/.config/nextui/shared" ] || fail "the session did not create the shared userdata directory"
+grep -qx "HOME=$card/.config/paks/home" "$work/pak-env" || fail "HOME was not the PAK home ($(cat "$work/pak-env"))"
+grep -qx "USERDATA_PATH=$card/.config/paks/home" "$work/pak-env" || fail "USERDATA_PATH was not the PAK home ($(cat "$work/pak-env"))"
+grep -qx "PWD=$card/.config/paks/home" "$work/pak-env" || fail "the GB pak did not enter HOME ($(cat "$work/pak-env"))"
+[ -d "$card/.config/paks/home" ] || fail "the session did not create the PAK home"
+[ -d "$card/.config/paks/shared" ] || fail "the session did not create the shared userdata directory"
 grep -qx "library=$card" "$work/ui-return" || fail "the return record did not keep the library"
 grep -qx 'relative=Roms/GB/game.gb' "$work/ui-return" || fail "the return record did not keep the ROM"
 grep -qx 'volume=uuid-a' "$work/ui-return" || fail "the return record did not keep the volume"
 [ ! -e "$work/ui-error" ] || fail "a successful GB launch published a shell error"
 [ ! -e "$work/latch" ] || fail "a successful GB launch set the cleanup latch"
 
-# A regular file at the compatibility HOME must not let the pak run.
+# A regular file at the PAK home must not let the pak run.
 blocked=$work/blocked
 mkdir -p "$blocked/card/Emus/my355" "$blocked/card/.config/zlyme/bin" \
-	"$blocked/card/.config/nextui" "$blocked/card/Roms/GB" \
+	"$blocked/card/.config/paks" "$blocked/card/Roms/GB" \
 	"$blocked/GB.pak" "$blocked/systems" "$blocked/cores" "$blocked/run"
 sed \
-	-e "s|/tmp/nextui_exec|$blocked/nextui_exec|g" \
-	-e "s|/tmp/nextui.txt|$blocked/nextui.txt|g" \
-	-e "s|/tmp/nextui-session.txt|$blocked/session-log|g" \
+	-e "s|/tmp/zlyme-session.run|$blocked/zlyme-session.run|g" \
+	-e "s|/tmp/zlyme-ui.txt|$blocked/ui.txt|g" \
+	-e "s|/tmp/zlyme-session.txt|$blocked/session-log|g" \
 	-e "s|/tmp/next|$blocked/next|g" \
 	-e "s|/tmp/poweroff|$blocked/poweroff|g" \
 	-e "s|/tmp/reboot|$blocked/reboot|g" \
@@ -142,7 +141,6 @@ sed \
 	-e "s|/mnt/SDCARD|$blocked/SDCARD|g" \
 	-e "s|/mnt|$blocked/mnt|g" \
 	-e "s|/usr/share/zlyme/pak-launch.sh|$blocked/pak-launch.sh|g" \
-	-e "s|/usr/share/nextui/bin/pak-launch.sh|$blocked/pak-launch.sh|g" \
 	-e "s|/usr/share/zlyme/native-launch.sh|$ROOT/package/system/zlyme-session/native-launch.sh|g" \
 	"$ROOT/package/system/zlyme-session/zlyme-session" > "$blocked/zlyme-session"
 cat > "$blocked/pak-launch.sh" << EOF
@@ -171,7 +169,7 @@ printf 'PWD=%s\n' "\$PWD" > "$blocked/pak-env"
 exit 0
 EOF
 chmod 0755 "$blocked/card/.config/zlyme/bin/"*
-printf 'blocked\n' > "$blocked/card/.config/nextui/my355"
+printf 'blocked\n' > "$blocked/card/.config/paks/home"
 printf 'game\n' > "$blocked/card/Roms/GB/game.gb"
 printf 'GB gambatte\n' > "$blocked/systems/emu-defaults.txt"
 : > "$blocked/cores/gambatte_libretro.so"
@@ -192,7 +190,7 @@ exit 0
 EOF
 chmod +x "$blocked/zlyme-ui"
 
-ZLYME_UI_SESSION=1 ZLYME_FRONTEND=$blocked/zlyme-ui ZLYME_CARD_ROOT=$blocked/card \
+ZLYME_FRONTEND=$blocked/zlyme-ui ZLYME_CARD_ROOT=$blocked/card \
 ZLYME_STOCK_SEED=$blocked/seed ZLYME_UI_LAUNCH_TOKEN_FILE=$blocked/token \
 ZLYME_PAK_CLEANUP_FAILED=$blocked/latch ZLYME_UI_ERROR=$blocked/ui-error \
 ZLYME_UI_RETURN=$blocked/ui-return \
@@ -208,7 +206,7 @@ ZLYME_RUN_DIR=$blocked/run \
 	timeout 20 sh "$blocked/zlyme-session" >"$blocked/out" 2>"$blocked/err" || fail "an unavailable HOME did not return to the shell ($(cat "$blocked/err"))"
 
 [ ! -e "$blocked/pak-env" ] || fail "the GB pak ran after HOME creation failed ($(cat "$blocked/pak-env"))"
-[ -f "$blocked/card/.config/nextui/my355" ] || fail "the HOME obstruction was replaced"
+[ -f "$blocked/card/.config/paks/home" ] || fail "the HOME obstruction was replaced"
 grep -qx 'kind=pak-failed' "$blocked/ui-error" || fail "an unavailable HOME did not publish pak-failed ($(cat "$blocked/ui-error" 2>/dev/null); $(cat "$blocked/err"))"
 [ ! -e "$blocked/latch" ] || fail "an unavailable HOME set the cleanup latch"
 [ ! -e "$blocked/ui-return" ] || fail "an unavailable HOME wrote a return record"

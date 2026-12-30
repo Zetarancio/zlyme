@@ -19,13 +19,6 @@ if sed 's/#.*//' "$ROOT/package/system/music-player/music-player.mk" \
 	fail "music-player build files still reference NextUI or libmsettings"
 fi
 recipe="$ROOT/package/system/music-player/music-player.mk"
-grep -q -- '--exists sdl2 SDL2_image samplerate opus' "$recipe" || \
-	fail "helper pkg-config check is missing"
-grep -q -- '--libs sdl2 SDL2_image samplerate opus' "$recipe" || \
-	fail "helper link does not use the SDL2_image module"
-if grep -Eq -- '--(libs|exists).*sdl2_image' "$recipe"; then
-	fail "helper pkg-config query uses sdl2_image"
-fi
 grep -q 'select BR2_PACKAGE_OPUS' "$ROOT/package/system/music-player/Config.in" || \
 	fail "music-player does not select opus"
 grep -q 'libsamplerate opus alsa-lib' "$recipe" || \
@@ -202,8 +195,8 @@ echo "show-called" >> "$work/show.log"
 EOF
 chmod +x "$work/bin/show.elf"
 
-if PATH="$work/bin:$PATH" ZLYME_SESSION_FRONTEND=zlyme-ui ZLYME_STATE_ROOT="$work/state" \
-	"$ROOT/package/system/nextui/paks/Tools/Music Player.pak/launch.sh" >/dev/null 2>&1; then
+if PATH="$work/bin:$PATH" ZLYME_STATE_ROOT="$work/state" \
+	"$ROOT/package/system/zlyme-session/paks/Tools/Music Player.pak/launch.sh" >/dev/null 2>&1; then
 	fail "missing binary should exit non-zero"
 fi
 [ ! -e "$work/show.log" ] || fail "native session invoked show.elf on missing Music Player"

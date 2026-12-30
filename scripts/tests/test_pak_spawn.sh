@@ -445,10 +445,10 @@ done < "$OUT/pids"
 # shellcheck disable=SC2016
 grep -q 'if pak_cleanup_failed "$st"; then' \
 	"$ROOT/package/system/zlyme-session/zlyme-session" ||
-	fail "nextui-session does not stop on cleanup failure"
+	fail "zlyme-session does not stop on cleanup failure"
 grep -q 'pak cleanup unresolved; frontend stopped' \
 	"$ROOT/package/system/zlyme-session/zlyme-session" ||
-	fail "nextui-session cleanup failure is not diagnosable"
+	fail "zlyme-session cleanup failure is not diagnosable"
 
 # Hotkey stop while the leader has already become a zombie must still
 # reap session members. The TERM scan warning is not ownership failure

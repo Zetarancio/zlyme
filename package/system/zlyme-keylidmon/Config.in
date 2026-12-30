@@ -2,11 +2,9 @@ config BR2_PACKAGE_ZLYME_KEYLIDMON
 	bool "zlyme-keylidmon"
 	depends on BR2_ZLYME_DEVICE_MY355
 	help
-	  Volume, brightness, lid close, and power while a pak owns
-	  the screen. A running frontend keeps those keys. When NextUI
-	  is selected, this daemon is the SharedSettings host. Without
-	  NextUI it calls zlyme-audio and zlyme-brightness and does not
-	  create that mapping.
+	  Volume, brightness, lid close, and power, in the shell and
+	  while a pak owns the screen. It calls zlyme-audio and
+	  zlyme-brightness.
 
 comment "zlyme-keylidmon needs the Miyoo Flip target"
 	depends on !BR2_ZLYME_DEVICE_MY355

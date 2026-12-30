@@ -67,56 +67,6 @@ grep -q 'not a confidentiality control' "$PROXY" || fail "mode comment missing"
 grep -n '\beval\b' "$PROXY" && fail "proxy helper uses eval"
 grep -q '2>/dev/null' "$PROXY" || fail "proxy test can print the address"
 
-# Settings keeps its visible name and sorts first. Other names stay alpha.
-map=$ROOT/package/system/nextui/paks/Tools/map.txt
-grep -qx 'Settings.pak	000) Settings' "$map" || fail "Settings map line"
-python3 - "$map" << 'PY'
-import sys
-line = open(sys.argv[1], encoding="utf-8").read().strip("\n")
-name, alias = line.split("\t", 1)
-assert name == "Settings.pak"
-assert alias == "000) Settings"
-
-def trim(s):
-    i = 0
-    while i < len(s) and s[i].isdigit():
-        i += 1
-    if i < len(s) and s[i] == ")":
-        i += 1
-        while i < len(s) and s[i] in " \t":
-            i += 1
-        return s[i:]
-    return s
-
-assert trim(alias) == "Settings"
-names = [
-    "Files.pak",
-    "Moonlight.pak",
-    "Music Player.pak",
-    "Overlays.pak",
-    "PortMaster.pak",
-    alias,
-    "ZcrapeGoat.pak",
-]
-ordered = sorted(names, key=str.lower)
-assert ordered[0] == alias, ordered
-rest = [trim(n) if n == alias else n.replace(".pak", "") for n in ordered[1:]]
-assert rest == sorted(rest, key=str.lower)
-PY
-
-# An existing card map keeps other lines and replaces the Settings alias.
-printf '%s\n' 'Files.pak	Files' 'Settings.pak	Settings' 'ZcrapeGoat.pak	Goat' > "$work/card.map"
-line=$(grep '^Settings.pak	' "$map")
-awk -v line="$line" '
-	BEGIN { found = 0 }
-	$0 ~ /^Settings\.pak\t/ { print line; found = 1; next }
-	{ print }
-	END { if (!found) print line }
-' "$work/card.map" > "$work/merged.map"
-grep -qx 'Files.pak	Files' "$work/merged.map"
-grep -qx 'Settings.pak	000) Settings' "$work/merged.map"
-grep -qx 'ZcrapeGoat.pak	Goat' "$work/merged.map"
-grep -q ensure_tools_map "$ROOT/package/system/zlyme-session/zlyme-session"
 grep -q 'pak-launch.sh' "$ROOT/package/system/zlyme-session/zlyme-session"
 grep -q 'zlyme-proxy get' "$ROOT/package/system/zlyme-session/pak-launch.sh"
 
@@ -124,7 +74,7 @@ grep -q 'zlyme-proxy get' "$ROOT/package/system/zlyme-session/pak-launch.sh"
 # The body file is the full text, not a ten-line cut.
 python3 - << PY
 import importlib.util, os, io, contextlib
-p = "$ROOT/package/system/nextui/zlyme/github-release.py"
+p = "$ROOT/package/system/zlyme-session/github-release.py"
 spec = importlib.util.spec_from_file_location("gh", p)
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
@@ -157,51 +107,6 @@ assert "BODY_STATUS=present" in out
 assert "MATCH=same-version" in out
 assert text.count("\n") >= 31
 PY
-
-# The pinned checkout, when present, must not keep the ten-line cut.
-nextui=${ZLYME_NEXTUI_SRC:-/run/media/ale/SPCC/Cursor/MIYOO-FLIP/NextUI}
-notes=$nextui/workspace/all/settings/zlymeupdate.cpp
-list=$nextui/workspace/all/nextui/nextui.c
-if [ -f "$notes" ]; then
-	grep -q 'lines < 10' "$notes" && fail "release notes still truncate at ten lines"
-	grep -q 'The update installs on reboot' "$notes" && fail "notes preamble is still present"
-	grep -q 'B back' "$notes" && fail "notes still draw a plain-text hint"
-	grep -q 'GFX_blitButtonGroup' "$notes" || fail "notes do not use the native hint row"
-	grep -q '"U/D"' "$notes" || fail "notes hint is missing U/D"
-	grep -q '"L1/R1"' "$notes" || fail "notes hint is missing L1/R1"
-	grep -q '"SCROLL"' "$notes" || fail "notes hint is missing SCROLL"
-	grep -q '"PAGE"' "$notes" || fail "notes hint is missing PAGE"
-	grep -q '"B"' "$notes" || fail "notes hint is missing B"
-	grep -q '"BACK"' "$notes" || fail "notes hint is missing BACK"
-	awk '
-		/class ReleaseNotesView/,/^InputReactionHint do_notes/ {
-			if ($0 ~ /BTN_A/) found = 1
-		}
-		END { exit found ? 0 : 1 }
-	' "$notes" && fail "notes view still dismisses on A"
-	awk '
-		/class ReleaseNotesView/,/^InputReactionHint do_notes/ {
-			if ($0 ~ /BTN_B/) b = 1
-			if ($0 ~ /BTN_UP/) u = 1
-			if ($0 ~ /BTN_DOWN/) d = 1
-			if ($0 ~ /BTN_L1/) l = 1
-			if ($0 ~ /BTN_R1/) r = 1
-		}
-		END { exit (b && u && d && l && r) ? 0 : 1 }
-	' "$notes" || fail "notes view lost a scroll or back key"
-	grep -q 'Release notes could not be retrieved.' "$notes" || fail "missing unavailable sentence"
-	grep -q 'No notes in this release.' "$notes" || fail "missing empty-notes sentence"
-	grep -q 'Check for an update first.' "$notes" || fail "missing check-first sentence"
-	grep -q 'This release version is already installed.' "$notes" || fail "missing same-version warning"
-	grep -q 'This exact firmware is already installed.' "$notes" || fail "missing exact-root warning"
-	grep -q 'Download/reinstall it anyway?' "$notes" || fail "reinstall is not offered"
-	grep -q 'BTN_L1' "$notes" || fail "notes view has no page keys"
-	grep -q 'same_running_build' "$notes" && fail "date heuristic is still the decision"
-fi
-if [ -f "$list" ]; then
-	grep -n 'trimSortingMeta(&entry->name)' "$list" && fail "sort key is stripped in place"
-	grep -n 'trimSortingMeta(&entry->unique)' "$list" && fail "unique sort key is stripped in place"
-fi
 
 # Live log: full file kept, console filtered, producer status preserved.
 log=$work/build.log

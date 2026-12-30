@@ -1,6 +1,8 @@
 ################################################################################
 #
-# zlyme-migrate-45 (Phase 21H isolated migration tool; dormant in coexistence)
+# zlyme-migrate-45
+#
+# Converts a zlyme44 card on the first start after the upgrade.
 #
 ################################################################################
 

@@ -1,6 +1,6 @@
 /*
  * Watch MENU+START while one pak process group lives.
- * nextui-session passes the spawn waiter and its published start time.
+ * zlyme-session passes the spawn waiter and its published start time.
  * The helper retains a pidfd and asks that exact waiter to stop the
  * owned session. The waiter performs bounded TERM/KILL cleanup. The
  * frontend group is never a signal target.

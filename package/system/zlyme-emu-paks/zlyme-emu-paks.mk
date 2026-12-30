@@ -2,7 +2,7 @@
 #
 # zlyme-emu-paks
 #
-# One owner for /usr/share/nextui/paks/Emus. The install replaces that
+# One owner for /usr/share/zlyme/paks/Emus. The install replaces that
 # directory. zlyme-session installs the Tools seed.
 #
 ################################################################################
@@ -24,9 +24,9 @@ ZLYME_EMU_PAKS_LICENSE_FILES = \
 
 define ZLYME_EMU_PAKS_INSTALL_TARGET_CMDS
 	set -e; \
-	rm -rf $(TARGET_DIR)/usr/share/nextui/paks/Emus; \
-	mkdir -p $(TARGET_DIR)/usr/share/nextui/paks; \
-	cp -a $(@D)/paks/Emus $(TARGET_DIR)/usr/share/nextui/paks/
+	rm -rf $(TARGET_DIR)/usr/share/zlyme/paks/Emus; \
+	mkdir -p $(TARGET_DIR)/usr/share/zlyme/paks; \
+	cp -a $(@D)/paks/Emus $(TARGET_DIR)/usr/share/zlyme/paks/
 	$(INSTALL) -D -m 0644 $(@D)/NOTICE \
 		$(TARGET_DIR)/usr/share/zlyme/emu-paks/NOTICE
 	$(INSTALL) -D -m 0644 $(@D)/PROVENANCE \

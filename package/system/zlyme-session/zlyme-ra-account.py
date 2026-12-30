@@ -16,17 +16,10 @@ import time
 
 API_URL = "https://retroachievements.org/dorequest.php"
 POLICY_FILE = "/storage/.config/zlyme/ra-policy"
-LEDGER_FILE = "/storage/.config/nextui/shared/.ra/offline/ledger.bin"
+LEDGER_FILE = "/storage/.config/zlyme/ra-offline/ledger.bin"
 OWNER_FILE = "/storage/.config/zlyme/ra-ledger-owner"
 STATUS_FILE = "/run/zlyme/ra-account"
-MINUI_SETTINGS = "/storage/.config/nextui/shared/minuisettings.txt"
-RA_KEYS = (
-    "raEnable", "raUsername", "raPassword", "raToken", "raHardcoreMode",
-    "raShowNotifications", "raNotificationDuration",
-    "raProgressNotificationDuration", "raChallengeIndicators",
-    "notifyManualSave", "notifyLoad", "notifyScreenshot", "notifyDuration",
-)
-# Packed NextUI ledger record: type, timestamp, game, achievement, hardcore,
+# Packed ledger record of the frontend before ZlymeUI: type, timestamp, game, achievement, hardcore,
 # 33-byte hash, previous hash, record hash.
 RECORD = struct.Struct("<BIIIB33s32s32s")
 HASHABLE = RECORD.size - 32
@@ -83,10 +76,6 @@ def status_path():
     return STATUS_FILE
 
 
-def minui_settings_path():
-    return MINUI_SETTINGS
-
-
 def _regular_file(path):
     try:
         st = os.lstat(path)
@@ -114,33 +103,8 @@ def _read_keys(path, data):
 
 def read_policy():
     data = {"raUsername": "", "raPassword": "", "raToken": ""}
-    path = policy_path()
-    if os.path.lexists(path):
-        _read_keys(path, data)
-        return data
-    # Settings and zlyme-ra-policy still show inherited NextUI credentials
-    # when ra-policy is absent. Authenticate and Sync use that same source.
-    _read_keys(minui_settings_path(), data)
+    _read_keys(policy_path(), data)
     return data
-
-
-def _import_minui_lines():
-    lines = []
-    path = minui_settings_path()
-    if not _regular_file(path):
-        return lines
-    try:
-        with open(path, "r", encoding="utf-8") as handle:
-            for raw in handle:
-                line = raw.rstrip("\n")
-                if "=" not in line:
-                    continue
-                key = line.split("=", 1)[0]
-                if key in RA_KEYS:
-                    lines.append(line)
-    except OSError:
-        return []
-    return lines
 
 
 def write_policy_token(token):
@@ -168,16 +132,6 @@ def write_policy_token(token):
                             lines.append(line)
             except OSError as exc:
                 raise ValueError("Account policy is unreadable") from exc
-        else:
-            lines = _import_minui_lines()
-            rewritten = []
-            for line in lines:
-                if line.startswith("raToken="):
-                    rewritten.append("raToken=" + token)
-                    seen = True
-                else:
-                    rewritten.append(line)
-            lines = rewritten
         if not seen:
             lines.append("raToken=" + token)
         body = "\n".join(lines) + "\n"
@@ -440,7 +394,7 @@ def read_ledger():
 
 
 def pending_unlocks(records):
-    # NextUI cancels the earliest unmatched UNLOCK with the same achievement
+    # The writer canceled the earliest unmatched UNLOCK with the same achievement
     # ID. One SYNC_ACK does not retire a later duplicate of that ID.
     cancelled = [False] * len(records)
     for index, (_blob, fields) in enumerate(records):

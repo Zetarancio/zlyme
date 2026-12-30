@@ -19,13 +19,6 @@ br2_selected() {
 	grep -qx "${sym}=y" "${BR2_CONFIG}"
 }
 
-# Opt-in development flags must fail closed (unselected) when BR2_CONFIG is absent.
-br2_explicitly_selected() {
-	local sym=$1
-	[ -n "${BR2_CONFIG:-}" ] && [ -f "${BR2_CONFIG}" ] || return 1
-	grep -qx "${sym}=y" "${BR2_CONFIG}"
-}
-
 chmod_if() {
 	local f
 	for f in "$@"; do
@@ -64,11 +57,8 @@ else
 	fi
 fi
 
-if [ -e "${TARGET_DIR}/usr/bin/nextui.elf" ]; then
-	for b in usr/bin/minui.elf usr/lib/libmsettings.so \
-		usr/sbin/zlyme-session usr/sbin/nextui-session \
-		usr/share/nextui/res/assets@2x.png \
-		usr/share/nextui/res/font1.ttf; do
+if br2_selected BR2_PACKAGE_ZLYME_UI; then
+	for b in usr/bin/zlyme-ui usr/sbin/zlyme-session usr/share/zlyme/ui/shell.rml; do
 		[ -e "${TARGET_DIR}/${b}" ] || note "${b} is missing"
 	done
 fi
@@ -112,7 +102,7 @@ ln -sfn /tmp/samba-lib "${TARGET_DIR}/var/lib/samba"
 mkdir -p "${TARGET_DIR}/mnt/sd2" "${TARGET_DIR}/mnt/media" "${TARGET_DIR}/boot"
 ln -sfn /storage "${TARGET_DIR}/mnt/SDCARD"
 # PortMaster scripts source /roms/ports/PortMaster/control.txt and set
-# GAMEDIR=/$directory/ports/<name> with directory=roms. NextUI's folder
+# GAMEDIR=/$directory/ports/<name> with directory=roms. The card's folder
 # is "Ports (PORTS)". /opt/system/Tools/PortMaster is the other lookup.
 # Overlay still ships the old OS-Roms symlink. mkdir -p cannot replace it.
 if [ -L "${TARGET_DIR}/roms/ports" ] || [ -f "${TARGET_DIR}/roms/ports" ]; then
@@ -135,7 +125,7 @@ chmod_if \
 	"${TARGET_DIR}/etc/init.d/S25jackd" \
 	"${TARGET_DIR}/etc/init.d/S26keylidmon" \
 	"${TARGET_DIR}/etc/init.d/S27led" \
-	"${TARGET_DIR}/etc/init.d/S90minui"
+	"${TARGET_DIR}/etc/init.d/S90zlyme-session"
 # BusyBox wget has no TLS. Pico-8 Splore uses wget https:// so force
 # the curl wrapper even if busybox.links recreated the applet.
 wget_wrap="$(cd "$(dirname "$0")" && pwd)/fsoverlay/usr/bin/wget"
@@ -203,9 +193,6 @@ for l in var/cache var/log var/spool var/tmp var/run var/lock var/lib/dbus \
 	 var/lib/bluetooth var/lib/samba; do
 	[ -L "${TARGET_DIR}/${l}" ] || note "/${l} is not a symlink"
 done
-if [ -e "${TARGET_DIR}/usr/share/minui" ] && [ ! -L "${TARGET_DIR}/usr/share/minui" ]; then
-	note "/usr/share/minui must stay a symlink to nextui"
-fi
 if grep -qE '^[^#]*[[:space:]]/var[[:space:]]' "${TARGET_DIR}/etc/fstab"; then
 	note "/etc/fstab mounts /var"
 fi
@@ -227,7 +214,6 @@ pm_short_version() {
 	# shellcheck disable=SC1091
 	. "$(cd "$(dirname "$0")" && pwd)/image-version.sh"
 	zver=$(zlyme_image_version "$root") || return 1
-	# The NextUI package install date is not the OS image date.
 	# This string uses the date from this build.sh invocation.
 	# shellcheck disable=SC1091
 	. "$(cd "$(dirname "$0")" && pwd)/image-date.sh"
@@ -260,14 +246,7 @@ pm_os_release() {
 	# shellcheck disable=SC1091
 	. "${TARGET_DIR}/usr/share/zlyme/device.conf"
 	: "${ZLYME_PORTMASTER_HW_DEVICE:?}"
-	: "${ZLYME_NEXTUI_PLATFORM:?}"
-	if [ -n "${BR2_CONFIG:-}" ] && [ -f "${BR2_CONFIG}" ]; then
-		want="BR2_PACKAGE_NEXTUI_PLATFORM=\"${ZLYME_NEXTUI_PLATFORM}\""
-		grep -qx "${want}" "${BR2_CONFIG}" || {
-			echo "post-build: device.conf platform is not ${want}" >&2
-			exit 1
-		}
-	fi
+	: "${ZLYME_PAK_PLATFORM:?}"
 	if grep -q '^HW_DEVICE=' "$src"; then
 		sed -i "s/^HW_DEVICE=.*/HW_DEVICE=\"${ZLYME_PORTMASTER_HW_DEVICE}\"/" "$src"
 	else
@@ -365,7 +344,7 @@ if br2_selected BR2_PACKAGE_SDL3 && [ -n "${HOST_DIR:-}" ] && [ -x "${HOST_DIR}/
 	rm -f "${sdl3nm}"
 fi
 
-# Class B after NextUI. Keep generated getty/sysinit; only add ::once.
+# Class B after the frontend. Keep generated getty/sysinit; only add ::once.
 if [ -f "${TARGET_DIR}/etc/inittab" ]; then
 	if ! grep -q '/etc/init.d/rc.late' "${TARGET_DIR}/etc/inittab"; then
 		if grep -q '::sysinit:/etc/init.d/rcS' "${TARGET_DIR}/etc/inittab"; then
@@ -379,7 +358,7 @@ fi
 
 # glibc reads /etc/localtime. The squashfs cannot be updated at runtime,
 # so this is a symlink to the zone file on /storage. S15 seeds UTC.
-ln -sfn /storage/.config/nextui/shared/localtime "${TARGET_DIR}/etc/localtime"
+ln -sfn /storage/.config/zlyme/localtime "${TARGET_DIR}/etc/localtime"
 rm -f "${TARGET_DIR}/etc/timezone"
 
 # cheat-downloader was removed. Buildroot has no uninstall step, so an
@@ -387,12 +366,11 @@ rm -f "${TARGET_DIR}/etc/timezone"
 rm -rf "${TARGET_DIR}/usr/lib/zlyme/scrapegoat"
 rm -rf "${TARGET_DIR}/usr/lib/zlyme/cheat-downloader"
 rm -rf "${TARGET_DIR}/usr/share/licenses/cheat-downloader"
-# minui-list used to install into Artwork Scraper after NextUI copied
-# the pak tree. These exact stock paths must not survive that order.
-rm -rf "${TARGET_DIR}/usr/share/nextui/paks/Tools/Artwork Scraper.pak"
-rm -rf "${TARGET_DIR}/usr/share/nextui/paks/Tools/Cheat Downloader.pak"
-rm -rf "${TARGET_DIR}/usr/share/nextui/paks/Tools/Weston.pak"
-rm -rf "${TARGET_DIR}/usr/share/nextui/paks/Tools/ScrapeGoat.pak"
+# These retired stock PAKs must not survive in one either.
+rm -rf "${TARGET_DIR}/usr/share/zlyme/paks/Tools/Artwork Scraper.pak"
+rm -rf "${TARGET_DIR}/usr/share/zlyme/paks/Tools/Cheat Downloader.pak"
+rm -rf "${TARGET_DIR}/usr/share/zlyme/paks/Tools/Weston.pak"
+rm -rf "${TARGET_DIR}/usr/share/zlyme/paks/Tools/ScrapeGoat.pak"
 # Phase 13B1 stopped installing the Zlyme RGUI palette. Buildroot does
 # not delete a file whose install line is gone, so an incremental
 # target would still pack these three. Leave every other RetroArch
@@ -401,37 +379,16 @@ rm -f "${TARGET_DIR}/usr/share/retroarch/rgui-theme.cfg"
 rm -f "${TARGET_DIR}/usr/share/retroarch/assets/rgui/zlyme.cfg"
 rm -f "${TARGET_DIR}/usr/share/zlyme/retroarch/rgui-theme.cfg"
 
-# nextui.mk hashes the PAK tree when calibrate.elf is installed.
-# Target finalize strips that ELF afterward, so recompute the stamp
-# from the binaries that actually ship.
-# Native-only and dev-coexistence images name zlyme-ui here. The product
-# image selects NextUI and must not keep stale frontend or coexist markers.
-_frontend_marker="${TARGET_DIR}/usr/share/zlyme/frontend"
-_coexist_marker="${TARGET_DIR}/usr/share/zlyme/coexist-dev"
-if br2_explicitly_selected BR2_ZLYME_DEV_COEXIST_ZLYME_UI; then
-	if ! br2_selected BR2_PACKAGE_NEXTUI || ! br2_selected BR2_PACKAGE_ZLYME_UI; then
-		note "BR2_ZLYME_DEV_COEXIST_ZLYME_UI requires both NEXTUI and ZLYME_UI"
-	else
-		mkdir -p "${TARGET_DIR}/usr/share/zlyme"
-		printf '%s\n' 'name=zlyme-ui' > "${_frontend_marker}"
-		printf '%s\n' 'mode=dev-coexist-zlyme-ui' > "${_coexist_marker}"
-	fi
-elif br2_selected BR2_PACKAGE_NEXTUI || ! br2_selected BR2_PACKAGE_ZLYME_UI; then
-	rm -f "${_frontend_marker}" "${_coexist_marker}"
-else
-	mkdir -p "${TARGET_DIR}/usr/share/zlyme"
-	printf '%s\n' 'name=zlyme-ui' > "${_frontend_marker}"
-	rm -f "${_coexist_marker}"
-fi
-
+# Target finalize strips the PAK binaries, so the stamp comes from the
+# files that ship.
 if br2_selected BR2_PACKAGE_ZLYME_SESSION; then
-	paks_ver="$(cd "$(dirname "$0")/../../package/system/nextui" && pwd)/paks-version.sh"
+	paks_ver="$(cd "$(dirname "$0")/../../package/system/zlyme-session" && pwd)/paks-version.sh"
 	sh "$paks_ver" \
-		"${TARGET_DIR}/usr/share/nextui/paks" \
-		"${TARGET_DIR}/usr/share/nextui/paks-version.txt"
+		"${TARGET_DIR}/usr/share/zlyme/paks" \
+		"${TARGET_DIR}/usr/share/zlyme/paks-version.txt"
 fi
 # zlyme-core-sync belongs to zlyme-session. The stamp is the shipped
-# core set, not a NextUI pak version. The minimal image selects neither
+# core set, not the PAK version. The minimal image selects neither
 # this package nor the libretro cores.
 if br2_selected BR2_PACKAGE_ZLYME_SESSION; then
 	core_sync="$(cd "$(dirname "$0")/../../package/system/zlyme-session" && pwd)/zlyme-core-sync"

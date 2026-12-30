@@ -18,45 +18,19 @@ fi
 
 APP=/usr/share/zlyme/rufflehandheld
 
-native_frontend() {
-	if [ -n "${ZLYME_SESSION_FRONTEND:-}" ]; then
-		[ "$ZLYME_SESSION_FRONTEND" = zlyme-ui ]
-		return
-	fi
-	_marker=${ZLYME_FRONTEND_MARKER:-/usr/share/zlyme/frontend}
-	[ -r "$_marker" ] && grep -qx 'name=zlyme-ui' "$_marker"
-}
-
-pak_error() {
-	echo "$1" >&2
-	# Native launches use the session ui-error contract. NextUI still
-	# shows the toast when show.elf is present.
-	if native_frontend; then
-		return 0
-	fi
-	command -v show.elf >/dev/null 2>&1 && show.elf "$2" 3
-}
-
 if [ -z "$ROM" ] || [ ! -f "$ROM" ]; then
-	pak_error "ruffle: no swf" "No SWF selected"
+	echo "ruffle: no swf" >&2
 	exit 1
 fi
 if [ "${ZLYME_RUFFLE_DRY:-}" != 1 ] && [ ! -f "$APP/runtime/entrypoint.sh" ]; then
-	pak_error "ruffle: runtime missing" "Ruffle is not installed"
+	echo "ruffle: runtime missing" >&2
 	exit 1
 fi
 
 command -v zlyme-governor >/dev/null 2>&1 && zlyme-governor emu "$EMU_TAG" >/dev/null 2>&1 || true
 
 if [ -z "${library:-}" ]; then
-	libsh=${ZLYME_LIBRARY_SH:-}
-	if [ -z "$libsh" ]; then
-		if [ -r /usr/share/zlyme/zlyme-library.sh ]; then
-			libsh=/usr/share/zlyme/zlyme-library.sh
-		else
-			libsh=/usr/share/nextui/bin/zlyme-library.sh
-		fi
-	fi
+	libsh=${ZLYME_LIBRARY_SH:-/usr/share/zlyme/zlyme-library.sh}
 	if [ -r "$libsh" ]; then
 		# shellcheck disable=SC1090
 		. "$libsh"

@@ -96,11 +96,6 @@ def main():
         if not row or row.group(1) != pins[name]:
             bad.append("docs/DEVELOPMENT.md pinned baseline row %s" % name)
 
-    nextui = source("package/system/nextui/nextui.mk", r"^NEXTUI_VERSION = ([0-9a-f]{40})$")
-    row = re.search(r"^\| NextUI fork \|[^\n]*`([0-9a-f]{40})`", read("docs/UPSTREAMS.md"), re.M)
-    if not row or row.group(1) != nextui:
-        bad.append("docs/UPSTREAMS.md NextUI fork row is not NEXTUI_VERSION")
-
     conf = "board/my355/fsoverlay/usr/share/zlyme/device.conf"
     want = sorted(
         line.strip()

@@ -389,37 +389,10 @@ refresh_compiled_package() {
 # Every SITE_METHOD=local package. A full image build is the only caller.
 # Package-only targets do not refresh. dirclean is that package alone.
 refresh_local_packages() {
-    # settings.elf compiles ff_gain.c from zlyme-input; its source and
-    # header must invalidate NextUI even when NextUI's own tree is unchanged.
-    # NextUI install copies the system tables through symlinks. find
-    # does not follow those links, so the real table files are inputs.
-    refresh_compiled_package nextui BR2_PACKAGE_NEXTUI \
-        package/system/nextui package/system/zlyme-input/virtpad.h \
-        package/system/zlyme-input/ff_gain.c \
-        package/system/zlyme-input/ff_gain.h \
-        package/system/zlyme-systems/rom-dirs.txt \
-        package/system/zlyme-systems/rom-exts.txt \
-        package/system/zlyme-systems/emu-alts.txt \
-        package/system/zlyme-systems/emu-defaults.txt \
-        package/system/zlyme-hdmi
-    # Helpers link objects built from the NextUI pin in nextui.mk.
-    # Presenter also compiles minui-list's vendored parson.c.
-    # Do not fingerprint output/build or the downloaded NextUI tree.
-    refresh_compiled_package minui-list BR2_PACKAGE_MINUI_LIST \
-        package/system/minui-list \
-        package/system/nextui/nextui.mk
-    refresh_compiled_package minui-presenter BR2_PACKAGE_MINUI_PRESENTER \
-        package/system/minui-presenter \
-        package/system/minui-list \
-        package/system/nextui/nextui.mk
-    # keylidmon compiles the msettings.h that the nextui package
-    # installs into staging. The pin lives in nextui.mk. Do not
-    # fingerprint the downloaded NextUI tree.
     refresh_compiled_package zcrapegoat BR2_PACKAGE_ZCRAPEGOAT \
         package/system/zcrapegoat
     refresh_compiled_package zlyme-keylidmon BR2_PACKAGE_ZLYME_KEYLIDMON \
-        package/system/zlyme-keylidmon package/system/zlyme-input/virtpad.h \
-        package/system/nextui/nextui.mk
+        package/system/zlyme-keylidmon package/system/zlyme-input/virtpad.h
     refresh_compiled_package openbor BR2_PACKAGE_OPENBOR package/emulators/openbor
     refresh_compiled_package ppsspp BR2_PACKAGE_PPSSPP package/emulators/ppsspp
     # Local patches apply once. A later edit of 0001/0002 must rebuild.
@@ -478,13 +451,8 @@ refresh_local_packages() {
         package/system/zlyme-box86
     refresh_compiled_package zlyme-hdmi BR2_PACKAGE_ZLYME_HDMI \
         package/system/zlyme-hdmi
-    # The session installs the shared release resolver, the cleanup helper
-    # and the Tools paks from the NextUI package directory.
     refresh_compiled_package zlyme-session BR2_PACKAGE_ZLYME_SESSION \
-        package/system/zlyme-session package/system/zlyme-input/virtpad.h \
-        package/system/nextui/zlyme/github-release.py \
-        package/system/nextui/zlyme/zlyme-game-cleanup.sh \
-        package/system/nextui/paks/Tools
+        package/system/zlyme-session package/system/zlyme-input/virtpad.h
     refresh_compiled_package zlyme-moonlight-ui BR2_PACKAGE_ZLYME_MOONLIGHT_UI \
         package/system/zlyme-moonlight-ui
     refresh_compiled_package zlyme-migrate-45 BR2_PACKAGE_ZLYME_MIGRATE_45 \

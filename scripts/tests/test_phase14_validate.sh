@@ -132,7 +132,7 @@ export ZLYME_PHASE14_TEST_GPU=libmali
 export ZLYME_PHASE14_TEST_BOOT_ID=bootA
 export ZLYME_PHASE14_TEST_SQUASHFS=sqA
 export ZLYME_PHASE14_TEST_LIBRARIES=/storage
-export ZLYME_PHASE14_TEST_NEXTUI=yes
+export ZLYME_PHASE14_TEST_FRONTEND=yes
 export ZLYME_PHASE14_OWNED_MOUNTS=$work/owned-mounts
 export ZLYME_PHASE14_DRM_CLIENTS=$work/drm-clients
 export ZLYME_PHASE14_PAK_CLEANUP_FAILED=$work/pak-cleanup-failed
@@ -250,12 +250,12 @@ wait "$holder" || true
 [ ! -d "/proc/$holder" ] || sleep 1
 
 # Claimer ended; observe + complete path.
-export ZLYME_PHASE14_TEST_NEXTUI=yes
+export ZLYME_PHASE14_TEST_FRONTEND=yes
 rm -f "$work/owned-mounts" "$work/pak-cleanup-failed"
 run_validate observe 1 >/dev/null
 run_log=$(awk -F= '/^run_log=/{print $2; exit}' "$cdir/active-run")
 grep -q 'OBSERVE time=' "$run_log" || fail "observe did not append evidence"
-grep -q 'NEXTUI_RESTORED process=yes' "$run_log" || fail "observe missing NextUI yes"
+grep -q 'FRONTEND_RESTORED process=yes' "$run_log" || fail "observe missing the frontend yes"
 grep -q 'OWNED_MOUNTS_REMAIN none' "$run_log" || fail "observe missing mounts none"
 grep -q 'PAK_CLEANUP_FAILED no' "$run_log" || fail "observe missing cleanup flag"
 

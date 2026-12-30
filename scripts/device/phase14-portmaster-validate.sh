@@ -3,7 +3,7 @@
 # Opt-in Phase 14 PortMaster validation.
 #
 # The Tools PAK claims one queue entry and execs the canonical
-# PORTS.pak/launch.sh. nextui-session classifies that Tools path as a
+# PORTS.pak/launch.sh. zlyme-session classifies that Tools path as a
 # PortMaster launch (launch_is_ports) so real cleanup runs.
 #
 # No in-session timeout watchdog and no in-session post-observer.
@@ -18,7 +18,7 @@ set -eu
 root_state=${ZLYME_PHASE14_VALIDATE_DIR:-/storage/.config/zlyme/phase14-validate}
 inventory_bin=${ZLYME_PHASE14_INVENTORY:-/usr/libexec/zlyme-tests/phase14-portmaster-inventory}
 observer_bin=${ZLYME_PHASE14_OBSERVER:-/usr/libexec/zlyme-tests/phase14-port-observer}
-ports_launch=${ZLYME_PORTS_LAUNCH:-/usr/share/nextui/paks/Emus/PORTS.pak/launch.sh}
+ports_launch=${ZLYME_PORTS_LAUNCH:-/usr/share/zlyme/paks/Emus/PORTS.pak/launch.sh}
 suite_budget=${ZLYME_PHASE14_SUITE_BUDGET:-3600}
 owned_mounts_path=${ZLYME_PHASE14_OWNED_MOUNTS:-/run/zlyme-portmaster/owned-mounts}
 drm_clients_path=${ZLYME_PHASE14_DRM_CLIENTS:-/sys/kernel/debug/dri/0/clients}
@@ -261,16 +261,16 @@ require_claimer_ended() {
 	fi
 }
 
-nextui_restored() {
-	if [ -n "${ZLYME_PHASE14_TEST_NEXTUI:-}" ]; then
-		[ "${ZLYME_PHASE14_TEST_NEXTUI}" = yes ]
+frontend_restored() {
+	if [ -n "${ZLYME_PHASE14_TEST_FRONTEND:-}" ]; then
+		[ "${ZLYME_PHASE14_TEST_FRONTEND}" = yes ]
 		return $?
 	fi
-	pidof nextui.elf >/dev/null 2>&1
+	pidof zlyme-ui >/dev/null 2>&1
 }
 
 foreign_drm_clients() {
-	# Prints foreign (non-nextui) DRM client PIDs. Empty means clean.
+	# Prints foreign (non-frontend) DRM client PIDs. Empty means clean.
 	if [ ! -r "$drm_clients_path" ]; then
 		# Host tests without DRM: treat as clean unless a fixture says otherwise.
 		if [ -n "${ZLYME_PHASE14_DRM_CLIENTS:-}" ]; then
@@ -284,7 +284,7 @@ foreign_drm_clients() {
 		[ -n "$p" ] || continue
 		cmd=$(tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null || true)
 		case "$cmd" in
-			*nextui.elf* | '') ;;
+			*zlyme-ui* | '') ;;
 			*)
 				printf '%s\n' "$p"
 				;;
@@ -305,12 +305,12 @@ require_completion_evidence() {
 	if ! grep -q '^OBSERVE time=' "$run_log"; then
 		missing="$missing observe"
 	fi
-	if ! grep -q '^NEXTUI_RESTORED process=yes$' "$run_log"; then
-		# Live check may still pass if observe ran before NextUI returned.
-		if nextui_restored; then
-			echo "NEXTUI_RESTORED process=yes (live-check)" >> "$run_log"
+	if ! grep -q '^FRONTEND_RESTORED process=yes$' "$run_log"; then
+		# Live check may still pass if observe ran before the frontend returned.
+		if frontend_restored; then
+			echo "FRONTEND_RESTORED process=yes (live-check)" >> "$run_log"
 		else
-			missing="$missing nextui"
+			missing="$missing frontend"
 		fi
 	fi
 	if [ -r "$owned_mounts_path" ] && [ -s "$owned_mounts_path" ]; then
@@ -443,7 +443,7 @@ find_ports_launch() {
 		return 0
 	fi
 	for cand in \
-		/usr/share/nextui/paks/Emus/PORTS.pak/launch.sh \
+		/usr/share/zlyme/paks/Emus/PORTS.pak/launch.sh \
 		/storage/Emus/PORTS.pak/launch.sh \
 		/mnt/sd2/Emus/PORTS.pak/launch.sh
 	do
@@ -539,7 +539,7 @@ cmd_run() {
 			[ "$p" = "$$" ] && continue
 			cmd=$(tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null || true)
 			case "$cmd" in
-				*nextui.elf* | '') ;;
+				*zlyme-ui* | '') ;;
 				*)
 					echo "DRM_PRECHECK foreign_pid=$p cmd=$cmd" >> "$run_log"
 					printf 'unresolved DRM client pid %s before launch\n' "$p" | atomic_write "$cdir/blocked"
@@ -558,10 +558,10 @@ append_observe() {
 	run_log=$1
 	{
 		echo "OBSERVE time=$(stamp)"
-		if nextui_restored; then
-			echo "NEXTUI_RESTORED process=yes"
+		if frontend_restored; then
+			echo "FRONTEND_RESTORED process=yes"
 		else
-			echo "NEXTUI_RESTORED process=no"
+			echo "FRONTEND_RESTORED process=no"
 		fi
 		if [ -r "$drm_clients_path" ]; then
 			awk '{ print "DRM_CLIENT " $0 }' "$drm_clients_path"

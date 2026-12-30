@@ -49,7 +49,6 @@ BR2_PACKAGE_RTL8723FU_FIRMWARE=y
 BR2_PACKAGE_WIRELESS_REGDB=y
 BR2_PACKAGE_OPENSSH=y
 BR2_PACKAGE_ZLYME_JACKD=y
-BR2_PACKAGE_NEXTUI_PLATFORM="my355"
 EOF
 
 seed_target "$work/minimal"
@@ -71,7 +70,7 @@ cat "$minimal_cfg" > "$product_cfg"
 cat >> "$product_cfg" <<'EOF'
 BR2_PACKAGE_MIYOO_FLIP_GAMEPAD=y
 BR2_PACKAGE_ZLYME_KEYLIDMON=y
-BR2_PACKAGE_NEXTUI=y
+BR2_PACKAGE_ZLYME_UI=y
 BR2_PACKAGE_GPUDRIVER=y
 BR2_PACKAGE_LIBMALI=y
 EOF
@@ -93,6 +92,10 @@ if ! grep -q 'zlyme-keylidmon is missing' "$work/product.err"; then
 	echo "product failure did not name keylidmon" >&2
 	exit 1
 fi
+grep -q 'usr/bin/zlyme-ui is missing' "$work/product.err" || {
+	echo "product failure did not name the frontend" >&2
+	exit 1
+}
 if [ ! -f "$work/product/etc/modprobe.d/zlyme-gpu.conf" ]; then
 	echo "product image dropped the panfrost blacklist" >&2
 	exit 1

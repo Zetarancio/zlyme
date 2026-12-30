@@ -28,7 +28,7 @@ grep -q 'BR2_PACKAGE_MTD_FLASH_ERASE=y' "$DEF" || fail "flash_erase is off"
 grep -q 'BR2_PACKAGE_MTD_NANDWRITE=y' "$DEF" || fail "nandwrite is off"
 grep -q 'BR2_PACKAGE_MTD_MTDINFO=y' "$DEF" || fail "mtdinfo is off"
 grep -q '# BR2_PACKAGE_MTD_NANDDUMP is not set' "$DEF" || fail "nanddump is not disabled"
-if [ -e "$ROOT/package/system/nextui/paks/Tools/Preloader Recovery.pak" ]; then
+if [ -e "$ROOT/package/system/zlyme-session/paks/Tools/Preloader Recovery.pak" ]; then
 	fail "Preloader Recovery pak is still in the tree"
 fi
 grep -q 'erase-preloader) cmd_erase' "$PRE" || fail "erase-preloader missing"
@@ -883,66 +883,6 @@ if [ -f "$DTSI" ]; then
 	sdmmc=$(sed -n 's/^[[:space:]]*mmc\([0-9][0-9]*\)[[:space:]]*=[[:space:]]*&sdmmc0;.*/\1/p' "$DTSI")
 	[ "$sdmmc" = "1" ] || fail "staged sdmmc0 alias is mmc${sdmmc:-missing}"
 fi
-grep -q 'Settings -> System -> Advanced -> Recovery' "$ROOT/package/system/nextui/nextui.mk" || fail "pin does not name the native Recovery page"
-pin=$(sed -n 's/^NEXTUI_VERSION = //p' "$ROOT/package/system/nextui/nextui.mk")
-if [ -d /home/ale/NextUI/.git ]; then
-	head=$(git -C /home/ale/NextUI rev-parse HEAD)
-	[ "$head" = "$pin" ] || fail "NextUI checkout $head is not the pin $pin"
-	git -C /home/ale/NextUI grep -q 'RESTORE STOCK PRELOADER' "$head" -- workspace/all/settings/zlymemenu.cpp || fail "pinned NextUI has no restore confirmation"
-	git -C /home/ale/NextUI grep -q 'ARM MASKROM RECOVERY' "$head" -- workspace/all/settings/zlymemenu.cpp || fail "pinned NextUI has no arm confirmation"
-	git -C /home/ale/NextUI grep -q 'DISARM MASKROM RECOVERY' "$head" -- workspace/all/settings/zlymemenu.cpp || fail "pinned NextUI has no disarm confirmation"
-	git -C /home/ale/NextUI grep -q 'prepare-recovery' "$head" -- workspace/all/settings/zlymemenu.cpp || fail "pinned NextUI does not prepare"
-	git -C /home/ale/NextUI grep -q 'arm-recovery' "$head" -- workspace/all/settings/zlymemenu.cpp || fail "pinned NextUI does not arm"
-	git -C /home/ale/NextUI grep -q 'disarm-recovery' "$head" -- workspace/all/settings/zlymemenu.cpp || fail "pinned NextUI does not disarm"
-	if git -C /home/ale/NextUI grep -q 'zlyme-maskrom' "$head" -- workspace/all/settings/zlymemenu.cpp; then
-		fail "pinned NextUI still calls zlyme-maskrom"
-	fi
-	if git -C /home/ale/NextUI grep -q 'Reboot to MASKROM' "$head" -- workspace/all/settings/zlymemenu.cpp; then
-		fail "pinned NextUI still offers Reboot to MASKROM"
-	fi
-	git -C /home/ale/NextUI grep -q 'A bootable card in the right slot still boots.' "$head" -- workspace/all/settings/zlymemenu.cpp || fail "pinned NextUI arm text is not generic"
-	git -C /home/ale/NextUI grep -q 'Without one, startup enters MASKROM.' "$head" -- workspace/all/settings/zlymemenu.cpp || fail "pinned NextUI arm text dropped the MASKROM sentence"
-	git -C /home/ale/NextUI grep -q 'Could not be read.' "$head" -- workspace/all/settings/zlymemenu.cpp || fail "pinned NextUI has no status error value"
-	if git -C /home/ale/NextUI grep -q 'A failed write is not success' "$head" -- workspace/all/settings/zlymemenu.cpp; then
-		fail "pinned NextUI still says a failed write is not success"
-	fi
-	if git -C /home/ale/NextUI grep -q 'boots Zlyme' "$head" -- workspace/all/settings/zlymemenu.cpp; then
-		fail "pinned NextUI still says only Zlyme boots from the right slot"
-	fi
-	git -C /home/ale/NextUI grep -q 'status-machine' "$head" -- workspace/all/settings/zlymemenu.cpp || fail "pinned NextUI does not call status-machine"
-	git -C /home/ale/NextUI grep -q 'StaticMenuItem' "$head" -- workspace/all/settings/zlymemenu.cpp || fail "pinned NextUI status is not a fixed page"
-	git -C /home/ale/NextUI grep -q '"Stock restore"' "$head" -- workspace/all/settings/zlymemenu.cpp || fail "pinned NextUI has no stock restore row"
-	git -C /home/ale/NextUI grep -q 'Recovery armed' "$head" -- workspace/all/settings/zlymemenu.cpp || fail "pinned NextUI has no armed label"
-	if git -C /home/ale/NextUI show "$head:workspace/all/settings/zlymemenu.cpp" | awk '
-		/^static InputReactionHint recovery_status/,/^static InputReactionHint recovery_restore_now/
-	' | grep -q showOverlay; then
-		fail "preloader status still uses an overlay"
-	fi
-	if git -C /home/ale/NextUI grep -q 'erase-preloader' "$head" -- workspace/all/settings/zlymemenu.cpp; then
-		fail "pinned NextUI exposes erase-preloader"
-	fi
-	arm=$(git -C /home/ale/NextUI show "$head:workspace/all/settings/zlymemenu.cpp" | awk '
-		/^static InputReactionHint recovery_arm_now/,/^static InputReactionHint recovery_disarm_now/
-	')
-	printf '%s\n' "$arm" | grep -q 'prepare-recovery' || fail "arm UI does not prepare"
-	printf '%s\n' "$arm" | grep -q 'arm-recovery' || fail "arm UI does not arm"
-	printf '%s\n' "$arm" | awk '
-		/prepare-recovery/ { p=NR }
-		/arm-recovery/ { a=NR }
-		END { exit !(p && a && p < a) }
-	' || fail "arm UI calls arm before prepare"
-	disarm=$(git -C /home/ale/NextUI show "$head:workspace/all/settings/zlymemenu.cpp" | awk '
-		/^static InputReactionHint recovery_disarm_now/,/^static MenuList \*recovery_final/
-	')
-	printf '%s\n' "$disarm" | grep -q 'disarm-recovery' || fail "disarm UI does not disarm"
-	if printf '%s\n' "$disarm" | grep -q '"restore"'; then
-		fail "disarm UI calls stock restore"
-	fi
-	git -C /home/ale/NextUI show "$head:workspace/all/settings/zlymemenu.cpp" | awk '
-		/rows.push_back\(new MenuItem\{ListItemType::Button, "Cancel"/ { print; exit }
-	' | grep -q Cancel || fail "native confirmation does not start on Cancel"
-fi
-
 # Recovery preloader reversal. Fixtures only. restore stays fail-closed.
 RECOVERY_SHA=f7d9a25255080ac19e88df88d1232bf45a90bdf2e86c9f7e23b73d32a003f367
 BANNER='U-Boot SPL 2017.09 (Nov 02 2024 - 15:59:04)'

@@ -6,7 +6,7 @@ set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 HELPER=$ROOT/package/system/zlyme-usb-transfer/zlyme-usb-transfer
-PAK="$ROOT/package/system/nextui/paks/Tools/USB Transfer.pak/launch.sh"
+PAK="$ROOT/package/system/zlyme-session/paks/Tools/USB Transfer.pak/launch.sh"
 
 fail() {
 	printf 'usb transfer: %s\n' "$*" >&2
@@ -497,273 +497,6 @@ MODE=ready
 POLLS=15
 SLEEP=0
 
-# The PAK starts transfer only after confirm, and exit stops it.
-cat > "$work/bin/presenter" << 'EOF'
-#!/bin/sh
-log=$ZLYME_PRESENTER_LOG
-codes=$ZLYME_PRESENTER_CODES
-countf=$ZLYME_PRESENTER_COUNT
-n=0
-if [ -f "$countf" ]; then
-	read -r n < "$countf" || n=0
-fi
-n=$((n + 1))
-printf '%s\n' "$n" > "$countf"
-if [ "$n" -eq 1 ]; then
-	: > "$log.pages"
-fi
-# The message contains newlines. Keep one log line per invocation.
-printf '%s\n' "$*" | tr '\n' ' ' >> "$log"
-printf '\n' >> "$log"
-prev=
-for a in "$@"; do
-	if [ "$prev" = "--message" ]; then
-		printf '%s\n---\n' "$a" >> "$log.pages"
-	fi
-	prev=$a
-done
-code=$(sed -n "${n}p" "$codes")
-[ -n "$code" ] || code=0
-exit "$code"
-EOF
-cat > "$work/bin/transfer" << 'EOF'
-#!/bin/sh
-printf '%s\n' "$1" >> "$ZLYME_TRANSFER_LOG"
-case "$1" in
-	start)
-		if [ "${ZLYME_FAKE_TRANSFER_FAIL:-}" = 1 ]; then
-			printf '%s\n' "lower USB-C controller name is unset" >&2
-			exit 1
-		fi
-		exit 0
-		;;
-	status)
-		state=bound
-		if [ -n "${ZLYME_FAKE_STATES:-}" ]; then
-			sn=0
-			if [ -f "${ZLYME_FAKE_STATE_COUNT:-}" ]; then
-				read -r sn < "$ZLYME_FAKE_STATE_COUNT" || sn=0
-			fi
-			sn=$((sn + 1))
-			printf '%s\n' "$sn" > "$ZLYME_FAKE_STATE_COUNT"
-			state=$(sed -n "${sn}p" "$ZLYME_FAKE_STATES")
-			[ -n "$state" ] || state=bound
-		fi
-		printf '%s\n' "state=$state"
-		printf '%s\n' "host=${ZLYME_FAKE_HOST:-not attached}"
-		printf '%s\n' "export=/storage"
-		printf '%s\n' "export_name=SDCARD1"
-		printf '%s\n' "export=/mnt/sd2"
-		printf '%s\n' "export_name=SDCARD2"
-		printf '%s\n' "export=/mnt/media/Stick"
-		printf '%s\n' "export_name=OTG"
-		printf '%s\n' "export=/mnt/media/Other"
-		printf '%s\n' "export_name=OTG 2"
-		exit 0
-		;;
-	stop)
-		if [ "${ZLYME_FAKE_STOP_FAIL:-}" = 1 ]; then
-			printf '%s\n' "owned responder 9 is still running" >&2
-			exit 1
-		fi
-		exit 0
-		;;
-esac
-exit 0
-EOF
-chmod 755 "$work/bin/presenter" "$work/bin/transfer"
-
-printf '%s\n' 0 0 > "$work/presenter.codes"
-: > "$work/presenter.log"
-: > "$work/transfer.log"
-rm -f "$work/presenter.count"
-ZLYME_USB_TRANSFER="$work/bin/transfer" \
-ZLYME_USB_PRESENTER="$work/bin/presenter" \
-ZLYME_PRESENTER_LOG="$work/presenter.log" \
-ZLYME_PRESENTER_CODES="$work/presenter.codes" \
-ZLYME_PRESENTER_COUNT="$work/presenter.count" \
-ZLYME_TRANSFER_LOG="$work/transfer.log" \
-"$PAK"
-grep -qx start "$work/transfer.log" || fail "pak did not start"
-grep -qx status "$work/transfer.log" || fail "pak did not read status"
-grep -qx stop "$work/transfer.log" || fail "pak exit did not stop"
-grep -qx 'Connect your computer to the lower USB-C port.' "$work/presenter.log.pages" || fail "pak intro is not the one instruction"
-if grep -E 'whole data card|Settings and updates|boot partition|trusted computer|A starts|B goes back|B stops' "$work/presenter.log.pages"; then
-	fail "pak intro still explains the share or the buttons"
-fi
-grep -q 'Session is open.' "$work/presenter.log.pages" || fail "pak did not say the session is open"
-grep -q 'Storage: SDCARD1, SDCARD2, OTG, OTG 2.' "$work/presenter.log.pages" || fail "pak did not summarize storage"
-if grep -q 'USB:' "$work/presenter.log.pages"; then
-	fail "pak printed a raw USB state"
-fi
-if grep -q 'MENU+START' "$work/presenter.log.pages"; then
-	fail "pak explained the emergency stop"
-fi
-if grep -q '/mnt/' "$work/presenter.log.pages"; then
-	fail "pak printed a full export path"
-fi
-if grep -q 'connected' "$work/presenter.log.pages"; then
-	fail "pak called the host connected"
-fi
-# Intro still offers A. The running page does not.
-intro_call=$(sed -n '1p' "$work/presenter.log")
-run_call=$(sed -n '2p' "$work/presenter.log")
-printf '%s\n' "$intro_call" | grep -q -- '--confirm-show' || fail "intro hid A"
-printf '%s\n' "$intro_call" | grep -q -- '--confirm-text Start' || fail "intro A is not Start"
-printf '%s\n' "$run_call" | grep -q -- '--confirm-show' && fail "running page showed A"
-printf '%s\n' "$run_call" | grep -q -- '--confirm-button' && fail "running page named A"
-printf '%s\n' "$run_call" | grep -q -- '--cancel-button B' || fail "running page did not bind B"
-printf '%s\n' "$run_call" | grep -q -- '--cancel-text Stop' || fail "running page B is not Stop"
-printf '%s\n' "$run_call" | grep -q -- '--cancel-show' || fail "running page hid B"
-grep -q 'confirm_show = false' "$ROOT/package/system/minui-presenter/src/minui-presenter.c" || fail "presenter no longer ignores a hidden A"
-check_presenter_pages "$work/presenter.log.pages"
-
-printf '%s\n' 0 0 > "$work/presenter.codes"
-: > "$work/presenter.log"
-: > "$work/transfer.log"
-rm -f "$work/presenter.count"
-ZLYME_USB_TRANSFER="$work/bin/transfer" \
-ZLYME_USB_PRESENTER="$work/bin/presenter" \
-ZLYME_PRESENTER_LOG="$work/presenter.log" \
-ZLYME_PRESENTER_CODES="$work/presenter.codes" \
-ZLYME_PRESENTER_COUNT="$work/presenter.count" \
-ZLYME_TRANSFER_LOG="$work/transfer.log" \
-ZLYME_FAKE_HOST=configured \
-"$PAK"
-if grep -q 'USB:' "$work/presenter.log.pages"; then
-	fail "configured screen printed a raw USB state"
-fi
-if grep -q 'not attached' "$work/presenter.log.pages"; then
-	fail "configured screen still says not attached"
-fi
-if grep -q 'connected' "$work/presenter.log.pages"; then
-	fail "configured screen says connected"
-fi
-grep -q 'Session is open.' "$work/presenter.log.pages" || fail "configured screen did not say the session is open"
-check_presenter_pages "$work/presenter.log.pages"
-
-# B while the PHY is not a data cable stops a prepared session.
-# The screen does not say the computer is connected.
-printf '%s\n' 0 2 > "$work/presenter.codes"
-printf '%s\n' waiting waiting > "$work/fake.states"
-: > "$work/presenter.log"
-: > "$work/transfer.log"
-rm -f "$work/presenter.count" "$work/state.count"
-set +e
-ZLYME_USB_TRANSFER="$work/bin/transfer" \
-ZLYME_USB_PRESENTER="$work/bin/presenter" \
-ZLYME_PRESENTER_LOG="$work/presenter.log" \
-ZLYME_PRESENTER_CODES="$work/presenter.codes" \
-ZLYME_PRESENTER_COUNT="$work/presenter.count" \
-ZLYME_TRANSFER_LOG="$work/transfer.log" \
-ZLYME_FAKE_STATES="$work/fake.states" \
-ZLYME_FAKE_STATE_COUNT="$work/state.count" \
-"$PAK"
-pak_rc=$?
-set -e
-[ "$pak_rc" -eq 2 ] || fail "waiting B rc=$pak_rc"
-grep -qx start "$work/transfer.log" || fail "waiting B did not start"
-grep -qx stop "$work/transfer.log" || fail "waiting B did not stop"
-grep -q 'Waiting for a USB data connection.' "$work/presenter.log.pages" || fail "waiting screen missing"
-if grep -q 'Session is open.' "$work/presenter.log.pages"; then
-	fail "waiting B showed the open session"
-fi
-if grep -q 'connected' "$work/presenter.log.pages"; then
-	fail "waiting screen says connected"
-fi
-wait_call=$(sed -n '2p' "$work/presenter.log")
-printf '%s\n' "$wait_call" | grep -q -- '--confirm-show' && fail "waiting page showed A"
-printf '%s\n' "$wait_call" | grep -q -- '--cancel-text Stop' || fail "waiting B is not Stop"
-printf '%s\n' "$wait_call" | grep -q -- '--timeout 1' || fail "waiting page did not refresh"
-check_presenter_pages "$work/presenter.log.pages"
-
-# A data cable after the wait replaces that page with the open session.
-printf '%s\n' 0 124 0 > "$work/presenter.codes"
-printf '%s\n' waiting waiting bound > "$work/fake.states"
-: > "$work/presenter.log"
-: > "$work/transfer.log"
-rm -f "$work/presenter.count" "$work/state.count"
-ZLYME_USB_TRANSFER="$work/bin/transfer" \
-ZLYME_USB_PRESENTER="$work/bin/presenter" \
-ZLYME_PRESENTER_LOG="$work/presenter.log" \
-ZLYME_PRESENTER_CODES="$work/presenter.codes" \
-ZLYME_PRESENTER_COUNT="$work/presenter.count" \
-ZLYME_TRANSFER_LOG="$work/transfer.log" \
-ZLYME_FAKE_STATES="$work/fake.states" \
-ZLYME_FAKE_STATE_COUNT="$work/state.count" \
-"$PAK"
-grep -q 'Waiting for a USB data connection.' "$work/presenter.log.pages" || fail "transition missed the wait"
-grep -q 'Session is open.' "$work/presenter.log.pages" || fail "transition missed the open session"
-if grep -q 'connected' "$work/presenter.log.pages"; then
-	fail "transition says connected"
-fi
-open_call=$(sed -n '3p' "$work/presenter.log")
-printf '%s\n' "$open_call" | grep -q -- '--confirm-show' && fail "open page showed A after waiting"
-printf '%s\n' "$open_call" | grep -q -- '--timeout 0' || fail "open page kept refreshing"
-check_presenter_pages "$work/presenter.log.pages"
-unset ZLYME_FAKE_STATES ZLYME_FAKE_STATE_COUNT
-
-# Cancel before start still runs stop, and does not start.
-printf '%s\n' 2 > "$work/presenter.codes"
-: > "$work/presenter.log"
-: > "$work/transfer.log"
-rm -f "$work/presenter.count"
-set +e
-ZLYME_USB_TRANSFER="$work/bin/transfer" \
-ZLYME_USB_PRESENTER="$work/bin/presenter" \
-ZLYME_PRESENTER_LOG="$work/presenter.log" \
-ZLYME_PRESENTER_CODES="$work/presenter.codes" \
-ZLYME_PRESENTER_COUNT="$work/presenter.count" \
-ZLYME_TRANSFER_LOG="$work/transfer.log" \
-"$PAK"
-pak_rc=$?
-set -e
-[ "$pak_rc" -eq 2 ] || fail "cancel exit is $pak_rc"
-grep -q '^start$' "$work/transfer.log" && fail "cancel started transfer"
-grep -qx stop "$work/transfer.log" || fail "cancel did not stop"
-
-# A failed start is shown and still stopped.
-printf '%s\n' 0 0 > "$work/presenter.codes"
-: > "$work/presenter.log"
-: > "$work/transfer.log"
-rm -f "$work/presenter.count"
-set +e
-ZLYME_USB_TRANSFER="$work/bin/transfer" \
-ZLYME_USB_PRESENTER="$work/bin/presenter" \
-ZLYME_PRESENTER_LOG="$work/presenter.log" \
-ZLYME_PRESENTER_CODES="$work/presenter.codes" \
-ZLYME_PRESENTER_COUNT="$work/presenter.count" \
-ZLYME_TRANSFER_LOG="$work/transfer.log" \
-ZLYME_FAKE_TRANSFER_FAIL=1 \
-"$PAK"
-pak_rc=$?
-set -e
-[ "$pak_rc" -eq 1 ] || fail "start-failure exit is $pak_rc"
-grep -qx start "$work/transfer.log" || fail "start-failure did not try start"
-grep -qx stop "$work/transfer.log" || fail "start-failure did not stop"
-grep -q 'did not start' "$work/presenter.log" || fail "start-failure was not shown"
-
-# A normal exit reports a teardown failure instead of claiming success.
-printf '%s\n' 0 0 0 > "$work/presenter.codes"
-: > "$work/presenter.log"
-: > "$work/transfer.log"
-rm -f "$work/presenter.count"
-set +e
-ZLYME_USB_TRANSFER="$work/bin/transfer" \
-ZLYME_USB_PRESENTER="$work/bin/presenter" \
-ZLYME_PRESENTER_LOG="$work/presenter.log" \
-ZLYME_PRESENTER_CODES="$work/presenter.codes" \
-ZLYME_PRESENTER_COUNT="$work/presenter.count" \
-ZLYME_TRANSFER_LOG="$work/transfer.log" \
-ZLYME_FAKE_STOP_FAIL=1 \
-"$PAK"
-pak_rc=$?
-set -e
-[ "$pak_rc" -eq 1 ] || fail "stop-failure exit is $pak_rc"
-grep -qx stop "$work/transfer.log" || fail "stop-failure did not stop"
-grep -q 'did not stop' "$work/presenter.log" || fail "stop-failure was not shown"
-unset ZLYME_FAKE_STOP_FAIL
-
 # A mounted configfs with no usb_gadget directory cannot be completed.
 reset_tree
 printf 'configfs %s configfs rw 0 0\n' "$work/configfs" >> "$work/mounts"
@@ -878,8 +611,6 @@ if run_helper start >"$work/out" 2>"$work/err"; then
 fi
 grep -q 'primary storage contains a nested mount' "$work/err" || fail "nested reason: $(cat "$work/err")"
 grep -q "nested mount $work/storage/Roms/hidden" "$work/err" || fail "nested path: $(cat "$work/err")"
-grep -q 'USB transfer cannot start.' "$PAK" || fail "pak has no short nested title"
-grep -q 'Another filesystem is mounted inside storage.' "$PAK" || fail "pak has no short nested body"
 [ -d "$work/storage/Roms/hidden" ] || fail "nested mount test removed the directory"
 if [ -f "$work/run/umtprd.conf" ] && grep -q hidden "$work/run/umtprd.conf"; then
 	fail "nested path exported"
@@ -1214,27 +945,18 @@ our_pgrp=$(
 	set -- $rest
 	printf '%s\n' "$3"
 )
-cat > "$work/bin/hold-presenter" << 'EOF'
+# Stands in for the USB Transfer screen, which the PAK runs in its own group.
+cat > "$work/bin/hold-ui" << 'EOF'
 #!/bin/sh
-countf=${ZLYME_PRESENTER_COUNT:?}
-n=0
-if [ -f "$countf" ]; then
-	read -r n < "$countf" || n=0
-fi
-n=$((n + 1))
-printf '%s\n' "$n" > "$countf"
-if [ "$n" -eq 1 ]; then
-	exit 0
-fi
+"$ZLYME_USB_TRANSFER" start-owned || exit 1
 sleep 60
 EOF
-chmod 755 "$work/bin/hold-presenter"
+chmod 755 "$work/bin/hold-ui"
 cat > "$work/bin/run-pak" << EOF
 #!/bin/sh
 printf '%s\\n' "\$\$" > "$work/pak.pid"
 export ZLYME_USB_TRANSFER="$HELPER"
-export ZLYME_USB_PRESENTER="$work/bin/hold-presenter"
-export ZLYME_PRESENTER_COUNT="$work/presenter.count"
+export ZLYME_USB_NATIVE_LAUNCH="$work/bin/hold-ui"
 export ZLYME_USB_RUN="$work/run"
 export ZLYME_USB_CONFIGFS="$work/configfs"
 export ZLYME_USB_UDC_CLASS="$work/udc"
@@ -1263,7 +985,7 @@ export ZLYME_FAKE_UMTP=ready
 exec "$PAK"
 EOF
 chmod 755 "$work/bin/run-pak"
-rm -f "$work/pak.pid" "$work/presenter.count"
+rm -f "$work/pak.pid"
 setsid "$work/bin/run-pak" >"$work/pak.out" 2>&1 < /dev/null &
 i=0
 while [ "$i" -lt 50 ]; do
@@ -1292,7 +1014,7 @@ printf '%s\n' configured > "$work/udc/fcc00000.usb/state"
 sed 's/ZLYME_FAKE_UMOUNT_DELAY=2/ZLYME_FAKE_UMOUNT_DELAY=0/' \
 	"$work/bin/run-pak" > "$work/bin/run-pak-fast"
 chmod 755 "$work/bin/run-pak-fast"
-rm -f "$work/pak.pid" "$work/presenter.count" "$work/umount-delay.mark"
+rm -f "$work/pak.pid" "$work/umount-delay.mark"
 setsid "$work/bin/run-pak-fast" >"$work/pak.out" 2>&1 < /dev/null &
 i=0
 while [ "$i" -lt 50 ]; do
@@ -1317,7 +1039,7 @@ prove_group_reaper "early cleanup" "$work/run" "$gadget" "$work/mounts" \
 # MENU+START while the gadget is prepared and the PHY is still DCP.
 reset_tree
 set_cables USB=0 USB-HOST=0 SDP=0 CDP=0 DCP=1 SLOW-CHARGER=0
-rm -f "$work/pak.pid" "$work/presenter.count" "$work/umount-delay.mark"
+rm -f "$work/pak.pid" "$work/umount-delay.mark"
 setsid "$work/bin/run-pak-fast" >"$work/pak.out" 2>&1 < /dev/null &
 i=0
 while [ "$i" -lt 50 ]; do

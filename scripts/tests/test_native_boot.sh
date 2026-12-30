@@ -1,5 +1,5 @@
 #!/bin/sh
-# Native development boot selection and clean-card stock copy.
+# Session start, frontend readiness, and the clean-card stock copy.
 # Scratch directories only. This does not touch /storage.
 # shellcheck disable=SC1007
 set -eu
@@ -11,74 +11,41 @@ stock=$ROOT/package/system/zlyme-session/stock-paks.sh
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# Product selection: no marker, explicit override wins, missing NextUI
-# does not become the native shell.
-printf '%s\n' 'name=zlyme-ui' > "$work/marker"
-if ZLYME_FRONTEND_MARKER=$work/absent \
-	sh -c '. "$1"; zlyme_selected_frontend' _ "$conf" | grep -qx /usr/bin/nextui.elf
-then
-	:
-else
-	fail "the product default was not nextui.elf"
-fi
-got=$(ZLYME_FRONTEND_MARKER=$work/marker sh -c '. "$1"; zlyme_selected_frontend' _ "$conf")
-[ "$got" = /usr/bin/zlyme-ui ] || fail "the marker did not select zlyme-ui ($got)"
-got=$(ZLYME_FRONTEND=/usr/bin/nextui.elf ZLYME_FRONTEND_MARKER=$work/marker \
-	sh -c '. "$1"; zlyme_selected_frontend' _ "$conf")
-[ "$got" = /usr/bin/nextui.elf ] || fail "an explicit frontend lost to the marker"
-printf '%s\n' 'name=zlyme-ui' 'extra' > "$work/bad-marker"
-got=$(ZLYME_FRONTEND_MARKER=$work/bad-marker sh -c '. "$1"; zlyme_selected_frontend' _ "$conf")
-[ "$got" = /usr/bin/nextui.elf ] || fail "a malformed marker selected the shell"
-ln -s marker "$work/marker-link"
-got=$(ZLYME_FRONTEND_MARKER=$work/marker-link sh -c '. "$1"; zlyme_selected_frontend' _ "$conf")
-[ "$got" = /usr/bin/nextui.elf ] || fail "a symlink marker selected the shell"
-
-# Session authorization and a missing selected binary.
+# Only a program named zlyme-ui is a session frontend.
 printf '%s\n' '#!/bin/sh' 'printf "%s\n" "$@"' > "$work/zlyme-ui"
 chmod +x "$work/zlyme-ui"
-if ZLYME_FRONTEND=$work/zlyme-ui sh "$session" >"$work/rej.out" 2>"$work/rej.err"; then
-	fail "a zlyme-ui path without authorization was accepted"
+cp "$work/zlyme-ui" "$work/other"
+if ZLYME_FRONTEND=$work/other sh "$session" >/dev/null 2>&1; then
+	fail "another program was accepted as the frontend"
 fi
 mkdir -p "$work/probe"
-if ! ZLYME_UI_SESSION=1 ZLYME_SESSION_PROBE=1 ZLYME_SESSION_ROOT="$work/probe" \
+if ! ZLYME_SESSION_PROBE=1 ZLYME_SESSION_ROOT="$work/probe" \
 	ZLYME_FRONTEND=$work/zlyme-ui sh "$session" >"$work/probe.out" 2>"$work/probe.err"
 then
-	fail "an authorized shell probe did not run ($(cat "$work/probe.err"))"
+	fail "the shell probe did not run ($(cat "$work/probe.err"))"
 fi
 grep -qx -- '--shell' "$work/probe/out" || fail "the session did not pass --shell"
-if [ -x /usr/bin/zlyme-ui ]; then
-	fail "refusing to run the marker path while /usr/bin/zlyme-ui is executable"
-fi
 rc=0
-ZLYME_CONF=$conf ZLYME_FRONTEND_MARKER=$work/marker \
-	sh "$session" >"$work/mark.out" 2>"$work/mark.err" || rc=$?
+ZLYME_FRONTEND=$work/absent/zlyme-ui sh "$session" >/dev/null 2>"$work/mark.err" || rc=$?
 [ "$rc" -eq 0 ] || fail "a missing shell left a non-zero status for the session lock ($rc)"
-grep -q '/usr/bin/zlyme-ui' "$work/mark.err" || fail "the missing shell was not named"
+grep -q "$work/absent/zlyme-ui" "$work/mark.err" || fail "the missing shell was not named"
 
-# NextUI timing is not native readiness. A real record is.
+# Only a matching record is readiness.
 printf '%s\n' '#!/bin/sh' 'exit 0' > "$work/ui"
 chmod +x "$work/ui"
-printf '%s\n' '1.0 nextui-first-flip' > "$work/timing"
-if ZLYME_FRONTEND=$work/ui ZLYME_FRONTEND_READY=$work/ready \
-	ZLYME_BOOT_TIMING=$work/timing ZLYME_FRONTEND_READY_TRIES=1 \
-	sh -c '. "$1"; wait_boot_list' _ "$conf"
-then
-	fail "the NextUI timing marker was accepted for zlyme-ui"
-fi
-[ ! -e "$work/ready" ] || fail "the NextUI marker published native readiness"
 printf '%s\n' "frontend=$work/ui" 'signal=software-ready' 'not-physical-scanout' > "$work/ready"
 if ! ZLYME_FRONTEND=$work/ui ZLYME_FRONTEND_READY=$work/ready \
-	ZLYME_BOOT_TIMING=$work/timing ZLYME_FRONTEND_READY_TRIES=1 \
+	ZLYME_FRONTEND_READY_TRIES=1 \
 	sh -c '. "$1"; wait_boot_list' _ "$conf"
 then
 	fail "a matching native record was rejected"
 fi
-printf '%s\n' 'frontend=/usr/bin/nextui.elf' 'signal=software-ready' 'not-physical-scanout' > "$work/ready"
+printf '%s\n' 'frontend=/usr/bin/other' 'signal=software-ready' 'not-physical-scanout' > "$work/ready"
 if ZLYME_FRONTEND=$work/ui ZLYME_FRONTEND_READY=$work/ready \
-	ZLYME_BOOT_TIMING=$work/timing ZLYME_FRONTEND_READY_TRIES=1 \
+	ZLYME_FRONTEND_READY_TRIES=1 \
 	sh -c '. "$1"; wait_boot_list' _ "$conf"
 then
-	fail "a NextUI readiness record was accepted for the shell"
+	fail "a record of another program was accepted for the shell"
 fi
 
 # Clean card: Emus seed only. User Tools and an extra Emus pak stay.
@@ -99,7 +66,7 @@ seed=$work/seed card_root=$work/card factory=0 interrupted=0 img_ver= card_ver= 
 [ -f "$work/card/Emus/my355/GB.pak/launch.sh" ] || fail "the Emus seed was not copied"
 [ -f "$work/card/Emus/my355/EXTRA.pak/launch.sh" ] || fail "a user Emus pak was removed"
 grep -q user-tool "$work/card/Tools/my355/Mine.pak/launch.sh" || fail "a user Tools pak was replaced"
-[ ! -d "$work/card/Tools/my355/Settings.pak" ] || fail "Tools were created from a missing seed"
+[ "$(ls "$work/card/Tools/my355")" = Mine.pak ] || fail "Tools were created from a missing seed"
 
 # Interrupted copy rewrites the stock Emus pak and leaves the user pak.
 printf '%s\n' '#!/bin/sh' 'echo replaced' > "$work/seed/paks/Emus/GB.pak/launch.sh"
@@ -134,25 +101,15 @@ seed=$work/seed card_root=$work/card factory=0 interrupted=0 img_ver=new \
 grep -q stamped "$work/card/Emus/my355/GB.pak/launch.sh" || fail "a stamp mismatch did not refresh stock Emus"
 grep -q user-tool "$work/card/Tools/my355/Mine.pak/launch.sh" || fail "a stamp mismatch touched user Tools"
 
-# Legacy image with a Tools seed still requires that tree.
-mkdir -p "$work/seed/paks/Tools/Settings.pak"
-printf '%s\n' '#!/bin/sh' 'echo settings' > "$work/seed/paks/Tools/Settings.pak/launch.sh"
+# A Tools seed has to reach the card too.
+mkdir -p "$work/seed/paks/Tools/Files.pak"
+printf '%s\n' '#!/bin/sh' 'echo files' > "$work/seed/paks/Tools/Files.pak/launch.sh"
 if seed=$work/seed card_root=$work/card factory=0 interrupted=0 img_ver= card_ver= \
 	lock=$work/no-lock \
 	sh -c '. "$1"; stock_paks_ready' _ "$stock"
 then
 	fail "a missing Tools copy was ready while the image ships Tools"
 fi
-
-# Native startup does not create the NextUI configuration directory.
-seed=$work/seed card_root=$work/card \
-	sh -c '. "$1"; prepare_frontend_dirs /usr/bin/zlyme-ui "$2/logs" "$2/hooks" "$2/shared"' \
-	_ "$stock" "$work/native-config"
-[ ! -d "$work/native-config" ] || fail "native startup created the NextUI configuration tree"
-seed=$work/seed card_root=$work/card \
-	sh -c '. "$1"; prepare_frontend_dirs /usr/bin/nextui.elf "$2/logs" "$2/hooks" "$2/shared"' \
-	_ "$stock" "$work/legacy-config"
-[ -d "$work/legacy-config/shared/.minui" ] || fail "NextUI startup skipped its configuration directories"
 
 c++ -std=c++17 -Wall -Wextra -Werror -I"$ROOT/package/system/zlyme-ui/src" \
 	-o "$work/ready-test" \

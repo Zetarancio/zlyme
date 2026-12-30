@@ -25,7 +25,7 @@ if [ "$ident" != 7f454c460101 ] || [ "$machine" != 0300 ]; then
 	exit 126
 fi
 
-# nextui-session's LD_LIBRARY_PATH contains AArch64 directories. Never
+# zlyme-session's LD_LIBRARY_PATH contains AArch64 directories. Never
 # pass those to this native ARMHF process. A port with private ARMHF
 # libraries names them explicitly; guest x86 paths use Box86's own
 # BOX86_LD_LIBRARY_PATH contract.

@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# Mount a library card (second SD / OTG) into NextUI. Hotplug is eudev;
+# Mount a library card (second SD / OTG) into the frontend. Hotplug is eudev;
 # this covers devices that were already present before udevd started.
 
 start() {

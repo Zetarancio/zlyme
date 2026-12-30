@@ -6,7 +6,7 @@ PAK=$ROOT/package/system/zlyme-session/pak-log.sh
 RA=$ROOT/package/system/zlyme-session/ra-run.sh
 export ZLYME_RA_POLICY=$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-ra-policy
 EMUS=$ROOT/package/system/zlyme-emu-paks/paks/Emus
-TOOLS=$ROOT/package/system/nextui/paks/Tools
+TOOLS=$ROOT/package/system/zlyme-session/paks/Tools
 
 fail() {
 	echo "pak logging: $*" >&2
@@ -14,20 +14,11 @@ fail() {
 }
 
 work=$(mktemp -d)
-last=/tmp/last.txt
-ra_cfg=/tmp/zlyme-minui-ra.cfg
-if [ -e "$last" ]; then
-	cp -a "$last" "$work/last-save"
-fi
+ra_cfg=/tmp/zlyme-ra-policy.cfg
 if [ -e "$ra_cfg" ]; then
 	cp -a "$ra_cfg" "$work/ra-cfg-save"
 fi
 restore() {
-	if [ -e "$work/last-save" ]; then
-		cp -a "$work/last-save" "$last"
-	else
-		rm -f "$last"
-	fi
 	if [ -e "$work/ra-cfg-save" ]; then
 		cp -a "$work/ra-cfg-save" "$ra_cfg"
 	else
@@ -121,7 +112,7 @@ copy_launch() {
 	src=$1
 	dest_dir=$2
 	mkdir -p "$dest_dir"
-	sed -e "s|/usr/share/zlyme/pak-log.sh|$PAK|g" -e "s|/usr/share/nextui/bin/pak-log.sh|$PAK|g" "$src" > "$dest_dir/launch.sh"
+	sed -e "s|/usr/share/zlyme/pak-log.sh|$PAK|g" "$src" > "$dest_dir/launch.sh"
 	chmod 0755 "$dest_dir/launch.sh"
 }
 
@@ -132,12 +123,7 @@ printf '%s\n' "$*" > "$OUT/args"
 printf '%s\n' "${ZLYME_PAK_LOG:-}" > "$OUT/paklog"
 exit 0
 EOF
-cat > "$work/bin/show.elf" << 'EOF'
-#!/bin/sh
-printf '%s\n' "$*" >> "$OUT/show"
-exit 0
-EOF
-chmod 0755 "$work/bin/ra-run" "$work/bin/show.elf"
+chmod 0755 "$work/bin/ra-run"
 
 gb=$work/GB.pak
 copy_launch "$EMUS/GB.pak/launch.sh" "$gb"
@@ -383,7 +369,7 @@ set -e
 grep -q 'pico-stdout' "$OUT/stdout" || fail "pico8 logs-off hid stdout"
 [ ! -e "$work/p8-off-logs/paks/P8.log" ] || fail "pico8 logs-off created a pak log"
 
-# Moonlight: the old private log is not created or truncated. The UI error still shows.
+# Moonlight: the old private log is not created or truncated. The error is still printed.
 card=$work/card-logs
 mkdir -p "$card"
 printf '%s\n' KEEP > "$card/moonlight-pak.txt"
@@ -392,87 +378,24 @@ copy_launch "$TOOLS/Moonlight.pak/launch.sh" "$ml"
 OUT=$work/ml-off
 mkdir -p "$OUT"
 export OUT
-: > "$OUT/show"
 set +e
 LOGS_PATH=$card ZLYME_LOG_ROOT=$work/ml-off-logs \
 	sh "$ml/launch.sh" > "$OUT/stdout" 2>"$OUT/stderr"
 ml_st=$?
 set -e
 [ "$ml_st" -ne 0 ] || fail "moonlight succeeded without its UI"
-grep -q 'Moonlight UI missing' "$OUT/show" || fail "moonlight hid the missing-UI error"
+grep -q '^missing ' "$OUT/stderr" || fail "moonlight hid the missing-program error"
 grep -q KEEP "$card/moonlight-pak.txt" || fail "moonlight truncated its old log while logging was off"
 [ ! -e "$work/ml-off-logs/paks/Moonlight.log" ] || fail "moonlight created a pak log while logging was off"
 OUT=$work/ml-on
 mkdir -p "$OUT"
 export OUT
-: > "$OUT/show"
 set +e
 LOGS_PATH=$card ZLYME_LOG_ROOT=$work/ml-on-logs ZLYME_LOG_FORCE=1 \
 	sh "$ml/launch.sh" > "$OUT/stdout" 2>"$OUT/stderr"
 set -e
-grep -q 'Moonlight UI missing' "$OUT/show" || fail "moonlight hid the error while logging was on"
 grep -q KEEP "$card/moonlight-pak.txt" || fail "moonlight truncated moonlight-pak.txt"
 [ -s "$work/ml-on-logs/paks/Moonlight.log" ] || fail "moonlight did not use the pak log"
-grep -q 'missing moonlight-pak' "$work/ml-on-logs/paks/Moonlight.log" \
-	|| grep -q '=== Moonlight' "$work/ml-on-logs/paks/Moonlight.log" \
-	|| fail "moonlight pak log was empty"
-
-# Overlays: no private log, no trace, and the fetch error is still printed.
-cat > "$work/bin/curl" << 'EOF'
-#!/bin/sh
-exit 1
-EOF
-chmod 0755 "$work/bin/curl"
-ov=$work/Overlays.pak
-copy_launch "$TOOLS/Overlays.pak/launch.sh" "$ov"
-sed -i "s|export PATH=\"/usr/bin:|export PATH=\"$work/bin:/usr/bin:|" "$ov/launch.sh"
-printf '%s\n' KEEP > "$card/Overlays.txt"
-OUT=$work/ov-off
-mkdir -p "$OUT" "$work/ov-data" "$work/ov-sd"
-export OUT
-LOGS_PATH=$card SHARED_USERDATA_PATH=$work/ov-data SDCARD_PATH=$work/ov-sd \
-	PLATFORM=my355 DEVICE=my355 ZLYME_LOG_ROOT=$work/ov-off-logs \
-	sh "$ov/launch.sh" > "$OUT/stdout" 2>"$OUT/stderr" || true
-grep -q 'Could not fetch' "$OUT/stdout" || fail "overlays hid the fetch error"
-grep -q KEEP "$card/Overlays.txt" || fail "overlays removed its old log while logging was off"
-[ ! -e "$work/ov-off-logs/paks/Overlays.log" ] || fail "overlays created a pak log while logging was off"
-if grep -q '^+ ' "$OUT/stdout" "$OUT/stderr"; then
-	fail "overlays traced while logging was off"
-fi
-OUT=$work/ov-on
-mkdir -p "$OUT"
-export OUT
-LOGS_PATH=$card SHARED_USERDATA_PATH=$work/ov-data SDCARD_PATH=$work/ov-sd \
-	PLATFORM=my355 DEVICE=my355 ZLYME_LOG_ROOT=$work/ov-on-logs ZLYME_LOG_FORCE=1 \
-	sh "$ov/launch.sh" > "$OUT/stdout" 2>"$OUT/stderr" || true
-grep -q KEEP "$card/Overlays.txt" || fail "overlays truncated Overlays.txt"
-[ -s "$work/ov-on-logs/paks/Overlays.log" ] || fail "overlays did not use the pak log"
-grep -q 'Could not fetch' "$work/ov-on-logs/paks/Overlays.log" || fail "overlays log dropped the error"
-if grep -q '^+ ' "$work/ov-on-logs/paks/Overlays.log" "$OUT/stdout"; then
-	fail "overlays traced while logging was on"
-fi
-
-# Settings still reaches settings.elf. Logging off does not create a pak log.
-cat > "$work/bin/settings.elf" << 'EOF'
-#!/bin/sh
-printf '%s\n' ran > "$OUT/settings"
-exit 0
-EOF
-chmod 0755 "$work/bin/settings.elf"
-st=$work/Settings.pak
-copy_launch "$TOOLS/Settings.pak/launch.sh" "$st"
-sed -i "s|/usr/bin/settings.elf|$work/bin/settings.elf|" "$st/launch.sh"
-OUT=$work/settings-off
-mkdir -p "$OUT"
-export OUT
-LOGS_PATH=$card ZLYME_LOG_ROOT=$work/settings-off-logs sh "$st/launch.sh"
-[ "$(cat "$OUT/settings")" = ran ] || fail "settings did not start"
-[ ! -e "$work/settings-off-logs/paks/Settings.log" ] || fail "settings created a log while logging was off"
-OUT=$work/settings-on
-mkdir -p "$OUT"
-export OUT
-LOGS_PATH=$card ZLYME_LOG_ROOT=$work/settings-on-logs ZLYME_LOG_FORCE=1 sh "$st/launch.sh"
-[ -s "$work/settings-on-logs/paks/Settings.log" ] || fail "settings did not log when logging was on"
-[ "$(cat "$OUT/settings")" = ran ] || fail "settings logging blocked the program"
+grep -q '^missing ' "$work/ml-on-logs/paks/Moonlight.log" || fail "moonlight dropped the error from its log"
 
 echo "pak logging ok"

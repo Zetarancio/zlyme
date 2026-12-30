@@ -464,9 +464,9 @@ printf '%s\n' \
 	'/dev/sdb1 /mnt/media/USB\040Games ext4 rw 0 0' \
 	> "$ZLYME_PM_MOUNTS"
 printf '%s\n' /storage "/mnt/media/USB Games" > "$ZLYME_PM_REGISTRY"
-"$EXEC" mount --bind /src /storage/.config/nextui/my355/godot || fail "godot mount failed"
+"$EXEC" mount --bind /src /storage/.config/paks/home/godot || fail "godot mount failed"
 "$CLEAN" || fail "protected cleanup failed"
-grep -Fxq /storage/.config/nextui/my355/godot "$ZLYME_FAKE_UMOUNT_LOG" \
+grep -Fxq /storage/.config/paks/home/godot "$ZLYME_FAKE_UMOUNT_LOG" \
 	|| fail "owned path under /storage was not unmounted"
 if grep -Fxq /storage "$ZLYME_FAKE_UMOUNT_LOG"; then
 	fail "cleanup unmounted /storage"
@@ -829,7 +829,7 @@ reset
 base_storage
 "$CLEAN" || fail "game pre-cleanup failed"
 printf '%s\n' \
-	'live /storage/.config/nextui/my355/godot ext4 rw 0 0' \
+	'live /storage/.config/paks/home/godot ext4 rw 0 0' \
 	'live /storage/.config/game\040dir ext4 rw 0 0' \
 	>> "$ZLYME_PM_MOUNTS"
 "$EXEC" mount --bind /src /storage/.config/played || fail "played mount failed"
@@ -837,11 +837,11 @@ printf '%s\n' \
 if grep -F -q ' /storage/.config/played ' "$ZLYME_PM_MOUNTS"; then
 	fail "recorded mount stayed after the game"
 fi
-grep -F -q 'my355/godot' "$ZLYME_PM_MOUNTS" \
+grep -F -q 'home/godot' "$ZLYME_PM_MOUNTS" \
 	|| fail "unrelated mount created during play was removed"
 grep -F -q 'game\040dir' "$ZLYME_PM_MOUNTS" \
 	|| fail "escaped unrelated mount was removed"
-not_unmounted /storage/.config/nextui/my355/godot
+not_unmounted /storage/.config/paks/home/godot
 
 # One recorded layer on top of an unrelated layer at the same target.
 reset

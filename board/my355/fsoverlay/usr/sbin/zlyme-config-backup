@@ -54,7 +54,7 @@ excluded_rel() {
 		zlyme-ui/.staging|zlyme-ui/.staging/*)
 			return 0
 			;;
-		nextui/*/wine-prefix/dosdevices|nextui/*/wine-prefix/dosdevices/*)
+		paks/*/wine-prefix/dosdevices|paks/*/wine-prefix/dosdevices/*)
 			return 0
 			;;
 		*.ready.*|*/.ready.*)
@@ -191,7 +191,7 @@ validate_critical() {
 				die "recents.tsv owner validator is missing"
 			fi
 			;;
-		zlyme/localtime|nextui/shared/localtime)
+		zlyme/localtime)
 			_magic=$(dd if="$_path" bs=4 count=1 2>/dev/null || true)
 			[ "$_magic" = "TZif" ] || die "localtime is not TZif: $_rel"
 			;;
@@ -343,7 +343,7 @@ cmd_commit() {
 		_resume=1
 	fi
 	if [ "${ZLYME_RESTORE_ALLOW_LIVE:-}" != 1 ]; then
-		if pidof zlyme-ui >/dev/null 2>&1 || pidof nextui.elf >/dev/null 2>&1; then
+		if pidof zlyme-ui >/dev/null 2>&1; then
 			die "frontend is still running"
 		fi
 	fi

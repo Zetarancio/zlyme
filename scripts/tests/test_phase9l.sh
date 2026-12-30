@@ -4,7 +4,7 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 LIB="$ROOT/package/system/zlyme-session/zlyme-library.sh"
 PY="$ROOT/board/my355/fsoverlay/usr/share/zlyme/bios-union.py"
-DEF="$ROOT/package/system/nextui/emu-defaults.txt"
+DEF="$ROOT/package/system/zlyme-systems/emu-defaults.txt"
 td=$(mktemp -d)
 trap 'rm -rf "$td"' EXIT
 
@@ -93,11 +93,7 @@ for pak in "$ROOT"/package/system/zlyme-emu-paks/paks/Emus/*.pak/launch.sh; do
 	fi
 done
 
-# --- menu copy is explicitly two lines ---
-ui=$ROOT/../zlyme-nextui/workspace/all/settings/zlymemenu.cpp
-grep -q 'Reset standalone emulator settings.\\nGames and saves are kept.' "$ui"
-
-# The nested minui format UI is gone. Native Settings is test_format_native.sh.
+# The nested format UI is gone. Settings runs zlyme-storage-format.
 if [ -e "$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-format-ui" ]; then
 	echo "zlyme-format-ui still shipped" >&2
 	exit 1

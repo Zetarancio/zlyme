@@ -2,10 +2,6 @@
 # Phase 9 state paths. Pre-release trees are not migrated.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
-if [ -e "$ROOT/package/system/nextui/zlyme/zlyme-migrate-tree.sh" ]; then
-	echo "migrate helper is still in the tree" >&2
-	exit 1
-fi
 if grep -R -n 'zlyme_migrate_tree' "$ROOT/package" "$ROOT/board" >/dev/null; then
 	echo "a production file still calls the migrate helper" >&2
 	exit 1
@@ -40,7 +36,7 @@ grep -q 'RUFFLE_DATA_DIR' \
 
 # Music state is the config directory. auto_update is forced off.
 out=$(ZLYME_MUSIC_DRY=1 ZLYME_STATE_ROOT=$work/music \
-	"$ROOT/package/system/nextui/paks/Tools/Music Player.pak/launch.sh")
+	"$ROOT/package/system/zlyme-session/paks/Tools/Music Player.pak/launch.sh")
 printf '%s\n' "$out" | grep -F -q "state=$work/music/.config/music-player"
 grep -q '^auto_update=0$' "$work/music/.config/music-player/settings.cfg"
 test ! -d "$work/music/.userdata"
@@ -49,7 +45,7 @@ grep -q 'bestaudio\[ext=m4a\]/bestaudio' \
 grep -q '/dev/null' \
 	"$ROOT/package/system/music-player/0002-audio-fallback-and-silent-cfg.patch"
 grep -q 'auto_update=0' \
-	"$ROOT/package/system/nextui/paks/Tools/Music Player.pak/launch.sh"
+	"$ROOT/package/system/zlyme-session/paks/Tools/Music Player.pak/launch.sh"
 
 # GZDoom config follows HOME and does not hardcode a card path.
 mkdir -p "$work/doom/Saves"
@@ -76,8 +72,8 @@ if grep -q '/mnt/SDCARD' "$ROOT/package/emulators/gzdoom/0001-Fix-file-paths.pat
 fi
 
 if [ -d "$ROOT/package/system/cheat-downloader" ] || \
-	[ -d "$ROOT/package/system/nextui/paks/Tools/Cheat Downloader.pak" ] || \
-	[ -d "$ROOT/package/system/nextui/paks/Tools/Artwork Scraper.pak" ]; then
+	[ -d "$ROOT/package/system/zlyme-session/paks/Tools/Cheat Downloader.pak" ] || \
+	[ -d "$ROOT/package/system/zlyme-session/paks/Tools/Artwork Scraper.pak" ]; then
 	echo "removed tool is still in the tree" >&2
 	exit 1
 fi

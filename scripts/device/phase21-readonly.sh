@@ -53,7 +53,7 @@ say "root=$got"
 ls /boot/*.dtb 2>/dev/null || true
 
 say "-- session"
-ps | awk '/zlyme-ui|nextui|zlyme-session|zlyme-keylidmon|pipewire|inputplumber|sshd/ && !/awk/ { print }'
+ps | awk '/zlyme-ui|zlyme-session|zlyme-keylidmon|pipewire|inputplumber|sshd/ && !/awk/ { print }'
 if [ -r /run/zlyme/frontend-ready ]; then
 	say "frontend-ready=$(tr '\n' ' ' < /run/zlyme/frontend-ready)"
 else

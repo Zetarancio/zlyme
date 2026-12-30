@@ -7,36 +7,6 @@
 # still be running.
 # shellcheck shell=sh
 
-check_presenter_pages() {
-	_pages=$1
-	[ -s "$_pages" ] || fail "presenter recorded no pages"
-	_bad=$(
-		awk '
-			function flush(   i) {
-				if (n == 0) return
-				if (n > 6) {
-					printf "page has %d lines\n", n
-					bad = 1
-				}
-				for (i = 1; i <= n; i++) {
-					if (line[i] == "") {
-						printf "page has a blank line\n"
-						bad = 1
-					}
-					if (length(line[i]) > 38 && line[i] != "Connect your computer to the lower USB-C port.") {
-						printf "line has %d characters\n", length(line[i])
-						bad = 1
-					}
-				}
-				n = 0
-			}
-			/^---$/ { flush(); next }
-			{ n++; line[n] = $0 }
-			END { flush(); if (bad) exit 1 }
-		' "$_pages"
-	) || fail "presenter layout: $_bad"
-}
-
 _leftover_state() {
 	_ls_gadget=$1
 	_ls_mounts=$2

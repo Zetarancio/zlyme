@@ -145,8 +145,8 @@ append_since() {
 }
 
 session_sources() {
-	WRAP=${ZLYME_SESSION_WRAP:-/tmp/nextui-session.log}
-	TEXT=${ZLYME_SESSION_TEXT:-/tmp/nextui-session.txt}
+	WRAP=${ZLYME_SESSION_WRAP:-/tmp/zlyme-session.log}
+	TEXT=${ZLYME_SESSION_TEXT:-/tmp/zlyme-session.txt}
 	if [ -n "${ZLYME_LOG_ROOT:-}" ] && [ -z "${ZLYME_SESSION_WRAP:-}" ]; then
 		WRAP=
 	fi
@@ -256,8 +256,8 @@ for_streams() {
 	[ -z "${ZLYME_LOG_ROOT:-}" ] || return 0
 	apply_stream /tmp/boot-timing "$LOGDIR/system-0/boot-timing.txt" \
 		"$MARK.boot-timing" "$_act"
-	apply_stream /tmp/nextui.txt "$LOGDIR/system-0/nextui.txt" \
-		"$MARK.nextui" "$_act"
+	apply_stream /tmp/zlyme-ui.txt "$LOGDIR/system-0/zlyme-ui.txt" \
+		"$MARK.zlyme-ui" "$_act"
 	apply_stream /tmp/zlyme-input-late.log \
 		"$LOGDIR/system-0/services/input-late.log" \
 		"$MARK.svc.input-late" "$_act"
@@ -359,7 +359,7 @@ refresh_snapshots() {
 	if [ -f /boot/zlyme-dmesg.txt ] && [ ! -L /boot/zlyme-dmesg.txt ]; then
 		cp -f /boot/zlyme-dmesg.txt "$cur/dmesg-boot.txt" 2>/dev/null || true
 	fi
-	# boot-timing, nextui.txt, and the service files are copied by
+	# boot-timing, zlyme-ui.txt, and the service files are copied by
 	# for_streams, and only for bytes written while logging is on.
 	# syslogd and klogd are not here: Zlyme does not own a file for
 	# them, and the stream is not known to be free of unrelated messages.
@@ -383,7 +383,7 @@ rotate_system() {
 # Names zlyme-logs itself writes. A user file with another name is not
 # part of the budget and is not deleted.
 snapshot_names() {
-	printf '%s\n' dmesg.txt dmesg-boot.txt boot-timing.txt nextui.txt \
+	printf '%s\n' dmesg.txt dmesg-boot.txt boot-timing.txt zlyme-ui.txt nextui.txt \
 		session.txt next.txt
 }
 

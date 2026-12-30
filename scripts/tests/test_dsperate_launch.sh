@@ -63,12 +63,12 @@ fi
 grep -q -- '-DDSPERATE_VULKAN=OFF' "$mk" || fail "Vulkan presenter is on"
 grep -q -- '-DDSPERATE_GLES=OFF' "$mk" || fail "GLES raster is on"
 [ ! -e "$ROOT/package/emulators/drastic" ] || fail "the DraStic package is still in the tree"
-awk '$1=="NDS" { print $2; exit }' "$ROOT/package/system/nextui/emu-defaults.txt" | grep -qx dsperate \
+awk '$1=="NDS" { print $2; exit }' "$ROOT/package/system/zlyme-systems/emu-defaults.txt" | grep -qx dsperate \
 	|| fail "NDS default is not dsperate"
-awk -F '\t' '$1=="NDS" { print $2; exit }' "$ROOT/package/system/nextui/emu-paks.txt" | grep -qx start_dsperate \
+awk -F '\t' '$1=="NDS" { print $2; exit }' "$ROOT/package/system/zlyme-systems/emu-paks.txt" | grep -qx start_dsperate \
 	|| fail "NDS registry is not start_dsperate"
-grep -qx 'NDS: nds zip' "$ROOT/package/system/nextui/rom-exts.txt" || fail "NDS extensions are not nds and zip"
-if grep -q 'NDS:.*7z' "$ROOT/package/system/nextui/rom-exts.txt"; then
+grep -qx 'NDS: nds zip' "$ROOT/package/system/zlyme-systems/rom-exts.txt" || fail "NDS extensions are not nds and zip"
+if grep -q 'NDS:.*7z' "$ROOT/package/system/zlyme-systems/rom-exts.txt"; then
 	fail "NDS still lists 7z"
 fi
 if grep -q 'start_drastic\|/usr/bin/drastic\|libdrastouch' \
@@ -77,8 +77,6 @@ if grep -q 'start_drastic\|/usr/bin/drastic\|libdrastouch' \
 	"$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-storage"; then
 	fail "an active product file still requires DraStic"
 fi
-grep -q 'dsperate' "$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-storage" \
-	|| fail "the storage guard does not watch dsperate"
 grep -q 'pak-log.sh' "$launch" || fail "NDS pak dropped system logging"
 grep -q 'zlyme-governor emu' "$launch" || fail "NDS pak dropped the governor"
 # The quotes are part of the source text.

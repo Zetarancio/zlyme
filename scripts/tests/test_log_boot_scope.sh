@@ -84,8 +84,8 @@ awk '
 ' "$S15" || fail "S15 latches logs after the seed returns"
 
 # Settings text says the switch waits for restart.
-grep -q 'Takes effect on next boot. Recording continues until you restart.' \
-	"$ROOT/package/system/nextui/0001-logs-take-effect-on-next-boot.patch" \
+grep -q 'Takes effect on next boot' \
+	"$ROOT/package/system/zlyme-ui/src/shell_settings.cpp" \
 	|| fail "settings description does not say restart"
 
 # Stamps carry a wall clock and a monotonic value. A later wall-clock
@@ -329,10 +329,6 @@ awk '
 	in_seed && /zlyme-logs start boot/ && seen && seen < NR { ok = 1 }
 	END { exit ok ? 0 : 1 }
 ' "$S15" || fail "seed does not reconcile before start boot"
-
-grep -q 'Early boot log was not updated.' \
-	"$ROOT/package/system/nextui/0001-logs-take-effect-on-next-boot.patch" \
-	|| fail "settings does not report a failed boot write"
 
 # Saved on and the marker already present: the locked command does not
 # rewrite the file. The writer still runs, so the lock is not skipped.

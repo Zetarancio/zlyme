@@ -12,7 +12,7 @@ if grep -rn 'apostrophe\.h\|apostrophe_widgets\.h' "$ROOT/package/system/zcrapeg
 	fail "ZcrapeGoat sources still include Apostrophe headers"
 fi
 if grep -q '/usr/share/nextui/res/font1\.ttf' \
-	"$ROOT/package/system/nextui/paks/Tools/ZcrapeGoat.pak/launch.sh"; then
+	"$ROOT/package/system/zlyme-session/paks/Tools/ZcrapeGoat.pak/launch.sh"; then
 	fail "ZcrapeGoat.pak launcher still copies NextUI font1.ttf"
 fi
 

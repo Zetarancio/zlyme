@@ -1,11 +1,11 @@
 #!/bin/sh
-# Direct shutdown must not let nextui-session start the frontend again.
-# restart and reload still leave the relaunch permit for the running session.
+# Direct shutdown must not let zlyme-session start the frontend again.
+# restart and reload leave a running session and its frontend alone.
 # killall, reboot, poweroff, and umount are mocks or absent. Nothing here
 # shuts down the host.
 set -eu
 ROOT=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)
-S90=$ROOT/board/my355/fsoverlay/etc/init.d/S90minui
+S90=$ROOT/board/my355/fsoverlay/etc/init.d/S90zlyme-session
 fail() { echo "s90-shutdown: $*" >&2; exit 1; }
 
 work=$(mktemp -d)
@@ -22,7 +22,7 @@ mkdir -p "$work/bin"
 log=$work/session.log
 kill_log=$work/kill.log
 s28_log=$work/s28.log
-exec_file=$work/nextui_exec
+exec_file=$work/zlyme-session.run
 alive=$work/frontend-alive
 power=$work/poweroff
 reboot=$work/reboot
@@ -42,7 +42,7 @@ chmod 0755 "$work/bin/killall" "$work/bin/s28"
 
 run_s90() {
 	PATH="$work/bin:$PATH" \
-	ZLYME_NEXTUI_EXEC="$exec_file" \
+	ZLYME_SESSION_PERMIT="$exec_file" \
 	ZLYME_POWEROFF_FLAG="$power" \
 	ZLYME_REBOOT_FLAG="$reboot" \
 	ZLYME_S28="$work/bin/s28" \
@@ -50,7 +50,7 @@ run_s90() {
 		"$S90" "$@"
 }
 
-# Models the session loop: while /tmp/nextui_exec exists, start the frontend
+# Models the session loop: while /tmp/zlyme-session.run exists, start the frontend
 # and wait until that frontend exits. A later loop is a relaunch.
 session() {
 	: >"$exec_file"
@@ -111,51 +111,22 @@ done
 grep -qx session-done "$log" || fail "shutdown stop left the session running ($(cat "$log"))"
 count=$(launch_count)
 [ "$count" = 1 ] || fail "shutdown stop relaunched the frontend ($count launches)"
-grep -q nextui.elf "$kill_log" || fail "shutdown stop did not stop the frontend"
-grep -q zlyme-ui "$kill_log" || fail "shutdown stop did not stop the native frontend"
+grep -q zlyme-ui "$kill_log" || fail "shutdown stop did not stop the frontend"
 if [ -f "$exec_file" ]; then
 	fail "shutdown stop left the relaunch permit"
 fi
 stop_session
 
-# Restart leaves the permit. The same session starts the frontend again.
-start_session
-run_s90 restart
-wait_for exited
-n=0
-while [ "$n" -lt 100 ]; do
-	count=$(launch_count)
-	[ "$count" -ge 2 ] && break
-	n=$((n + 1))
-	sleep 0.02
+# Restart and reload start a missing session. A running one stays.
+for verb in restart reload; do
+	start_session
+	run_s90 "$verb"
+	[ -f "$exec_file" ] || fail "$verb removed the relaunch permit"
+	[ -f "$alive" ] || fail "$verb stopped the running frontend"
+	[ ! -s "$kill_log" ] || fail "$verb killed a process ($(cat "$kill_log"))"
+	grep -qx start "$s28_log" || fail "$verb did not start S28 ($(cat "$s28_log"))"
+	stop_session
 done
-count=$(launch_count)
-[ "$count" -ge 2 ] || fail "restart did not let the session relaunch ($(cat "$log"))"
-[ -f "$exec_file" ] || fail "restart removed the relaunch permit"
-grep -qx start "$s28_log" || fail "restart did not start S28 ($(cat "$s28_log"))"
-if grep -q zlyme-ui "$kill_log"; then
-	fail "restart stopped the native frontend ($(cat "$kill_log"))"
-fi
-stop_session
-
-# Reload is the same session contract as restart.
-start_session
-run_s90 reload
-n=0
-while [ "$n" -lt 100 ]; do
-	count=$(launch_count)
-	[ "$count" -ge 2 ] && break
-	n=$((n + 1))
-	sleep 0.02
-done
-count=$(launch_count)
-[ "$count" -ge 2 ] || fail "reload did not let the session relaunch ($(cat "$log"))"
-[ -f "$exec_file" ] || fail "reload removed the relaunch permit"
-grep -qx start "$s28_log" || fail "reload did not start S28 ($(cat "$s28_log"))"
-if grep -q zlyme-ui "$kill_log"; then
-	fail "reload stopped the native frontend ($(cat "$kill_log"))"
-fi
-stop_session
 
 # A halt flag means the session owns the shutdown. Do not kill or drop it.
 start_session

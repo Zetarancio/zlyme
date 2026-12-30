@@ -106,7 +106,7 @@ fi
 
 # 3. Launcher routing: native session uses zlyme-moonlight-ui without font1.ttf or show.elf.
 mkdir -p "$work/bin" "$work/pak"
-cp "$ROOT/package/system/nextui/paks/Tools/Moonlight.pak/launch.sh" "$work/pak/launch.sh"
+cp "$ROOT/package/system/zlyme-session/paks/Tools/Moonlight.pak/launch.sh" "$work/pak/launch.sh"
 chmod +x "$work/pak/launch.sh"
 cat > "$work/bin/fake-moonlight" << 'EOF'
 #!/bin/sh
@@ -119,15 +119,13 @@ exit 0
 EOF
 chmod +x "$work/bin/fake-moonlight" "$work/bin/fake-ui"
 
-ZLYME_SESSION_FRONTEND=zlyme-ui \
-	ZLYME_MOONLIGHT_BIN="$work/bin/fake-moonlight" \
+ZLYME_MOONLIGHT_BIN="$work/bin/fake-moonlight" \
 	ZLYME_MOONLIGHT_UI_BIN="$work/bin/fake-ui" \
 	"$work/pak/launch.sh" >/dev/null
 grep -qx 'native-ui-ran' "$work/ui.log" || fail "native session did not launch zlyme-moonlight-ui"
 [ ! -e "$work/pak/font.ttf" ] || fail "native session copied NextUI font.ttf"
 
-if ZLYME_SESSION_FRONTEND=zlyme-ui \
-	ZLYME_MOONLIGHT_BIN="$work/missing-moonlight" \
+if ZLYME_MOONLIGHT_BIN="$work/missing-moonlight" \
 	ZLYME_MOONLIGHT_UI_BIN="$work/bin/fake-ui" \
 	"$work/pak/launch.sh" >/dev/null 2>&1; then
 	fail "missing moonlight binary should fail"

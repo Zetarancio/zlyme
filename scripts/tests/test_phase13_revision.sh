@@ -13,7 +13,7 @@ SEED=$ROOT/package/system/zlyme-session/zlyme-stock-seed
 SYNC=$ROOT/package/system/zlyme-session/zlyme-core-sync
 RA=$ROOT/package/system/zlyme-session/ra-run.sh
 export ZLYME_RA_POLICY=$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-ra-policy
-CLEAN=$ROOT/package/system/nextui/zlyme/zlyme-game-cleanup.sh
+CLEAN=$ROOT/package/system/zlyme-session/zlyme-game-cleanup.sh
 STOCK=$ROOT/board/my355/fsoverlay/usr/share/zlyme/retroarch/retroarch.cfg
 FLY=$ROOT/board/my355/fsoverlay/usr/share/zlyme/emu-defaults/flycast/emu.cfg
 SHARE=$ROOT/board/my355/fsoverlay/usr/share/zlyme
@@ -48,15 +48,12 @@ grep -q '^Dreamcast.AutoSaveState = yes$' "$FLY" || fail "flycast stock missed a
 grep -q '^Dreamcast.AutoLoadState = yes$' "$FLY" || fail "flycast stock missed auto load"
 for launcher in \
 	"$ROOT/package/system/zlyme-emu-paks/paks/Emus/FBNEO.pak/launch.sh" \
-	"$ROOT/package/system/zlyme-emu-paks/paks/Emus/MAME.pak/launch.sh" \
-	"$ROOT/package/system/nextui/nextui.mk"
+	"$ROOT/package/system/zlyme-emu-paks/paks/Emus/MAME.pak/launch.sh"
 do
 	if grep -q 'zlyme-arcade-stage' "$launcher"; then
 		fail "arcade staging is still referenced in $launcher"
 	fi
 done
-[ ! -e "$ROOT/package/system/nextui/zlyme/arcade-stage.sh" ] \
-	|| fail "arcade-stage.sh is still in the tree"
 if grep -q 'stages BIOS\|Bios/FBNEO/' "$ROOT/docs/USER_GUIDE.md"; then
 	fail "the user guide still describes staged or uppercase FBNeo BIOS"
 fi
@@ -93,7 +90,7 @@ out=$(
 		ZLYME_RA_DRY_RUN=1 \
 		ZLYME_RA_SYSTEM_CORES=$work/sys \
 		ZLYME_RA_USER_CORES=$work/user-cores \
-		ZLYME_RA_MINUI=$work/minui.cfg \
+		ZLYME_RA_POLICY_CFG=$work/policy.cfg \
 		ZLYME_RA_SAVES=$work/ra-saves.cfg \
 		sh "$RA" -L "$work/sys/mgba_libretro.so" "$work/game.gb"
 )
@@ -105,7 +102,7 @@ core=$(printf '%s\n' "$out" | awk -F= '/^CORE=/ { print substr($0, index($0, "="
 [ "$core" = "$work/sys/mgba_libretro.so" ] || fail "packaged fallback was $core"
 grep -q "$work/saves/GB" "$work/ra-saves.cfg" || fail "session save path was not appended"
 if grep -q 'savestate_auto_save\|quit_on_close_content\|rgui_menu_color_theme\|config_save_on_exit' \
-	"$work/ra-saves.cfg" "$work/minui.cfg" /tmp/zlyme-ra-ac.cfg; then
+	"$work/ra-saves.cfg" "$work/policy.cfg" /tmp/zlyme-ra-ac.cfg; then
 	fail "a session file forced a user preference"
 fi
 append=$(printf '%s\n' "$out" | awk -F= '/^APPEND=/ { print substr($0, index($0, "=") + 1) }')
@@ -122,7 +119,7 @@ XDG_CONFIG_HOME=$work/card/.config \
 	ZLYME_RA_DRY_RUN=1 \
 	ZLYME_RA_SYSTEM_CORES=$work/sys \
 	ZLYME_RA_USER_CORES=$work/user-cores \
-	ZLYME_RA_MINUI=$work/minui.cfg \
+	ZLYME_RA_POLICY_CFG=$work/policy.cfg \
 	ZLYME_RA_SAVES=$work/ra-saves.cfg \
 	sh "$RA" -L "$work/sys/mgba_libretro.so" "$work/game.gb" >/dev/null
 cmp -s "$work/ra-user" "$work/card/.config/retroarch/retroarch.cfg" \
@@ -136,7 +133,7 @@ out=$(
 		ZLYME_RA_DRY_RUN=1 \
 		ZLYME_RA_SYSTEM_CORES=$work/sys \
 		ZLYME_RA_USER_CORES=$work/user-cores \
-		ZLYME_RA_MINUI=$work/minui.cfg \
+		ZLYME_RA_POLICY_CFG=$work/policy.cfg \
 		ZLYME_RA_SAVES=$work/ra-saves.cfg \
 		sh "$RA" -L "$work/sys/mgba_libretro.so" "$work/game.gb"
 )
@@ -150,7 +147,7 @@ out=$(
 		ZLYME_RA_DRY_RUN=1 \
 		ZLYME_RA_SYSTEM_CORES=$work/sys \
 		ZLYME_RA_USER_CORES=$work/user-cores \
-		ZLYME_RA_MINUI=$work/minui.cfg \
+		ZLYME_RA_POLICY_CFG=$work/policy.cfg \
 		ZLYME_RA_SAVES=$work/ra-saves.cfg \
 		sh "$RA" -L "$work/sys/mgba_libretro.so" "$work/game.gb"
 )

@@ -92,9 +92,9 @@ if [ -n "${TARGET_DIR:-}" ] && [ -f "${TARGET_DIR}/usr/share/zlyme/version" ]; t
 		exit 1
 	fi
 fi
-# Development candidates (native-only and coexistence) pack a hook that does
-# not touch persistent state and cannot arm the historical 44.6 bootloader write.
-if zlyme_native_dev_candidate; then
+# A development candidate packs a hook that does not
+# touch persistent state and cannot arm the historical 44.6 bootloader write.
+if zlyme_dev_candidate "$ROOT"; then
 	if [ "$image_ver" = zlyme44.6 ] || [ "$image_ver" = zlyme45 ]; then
 		echo "make-update-tar: development identity is a release name" >&2
 		exit 1

@@ -1,11 +1,11 @@
 # shellcheck shell=sh
-# Sourced by nextui-session. The file /tmp/next is a ZLYME1 launch
+# Sourced by zlyme-session. The file /tmp/next is a ZLYME1 launch
 # record. This script turns that record into an argv. It does not
 # evaluate the executable path or the ROM as shell source.
 #
 # A path that contains a newline cannot be one field of this record.
 # The reader rejects a split or truncated file instead of running a
-# piece of it. The writer in NextUI refuses those paths before exit.
+# piece of it. The frontend refuses those paths before exit.
 
 # $1 is the launch.sh path. A ROM is never an argument of these checks.
 launch_is_ports() {
@@ -52,14 +52,7 @@ launch_is_pico() {
 
 launch_skip_bt() {
 	case "$1" in
-		*/Tools/*|*settings.elf*) return 0 ;;
-	esac
-	return 1
-}
-
-launch_skip_filter() {
-	case "$1" in
-		*Settings.pak*|*settings.elf*) return 0 ;;
+		*/Tools/*) return 0 ;;
 	esac
 	return 1
 }
@@ -72,7 +65,8 @@ field_text_ok() {
 	return 0
 }
 
-# minui-list B/menu is 2/3. 143/137 is MENU+START (TERM then KILL).
+# 2 and 3 are B and MENU in minui-list, which a user PAK can bundle.
+# 143/137 is MENU+START (TERM then KILL).
 pak_exit_ok() {
 	case "$1" in
 		0|2|3|137|143) return 0 ;;
@@ -168,7 +162,7 @@ read_launch() {
 		echo "launch rejected: $_lf_err" >&2
 		return 1
 	fi
-	# nextui-session reads these. They stay shell variables, not the pak environment.
+	# zlyme-session reads these. They stay shell variables, not the pak environment.
 	# shellcheck disable=SC2034
 	LAUNCH_EXE="$_lf_exe"
 	if [ "$_lf_argc" = 2 ]; then
@@ -362,12 +356,10 @@ pak_trace_leader() {
 
 # Runs inside the setsid child. $1 is launch.sh. $2 is the ROM or empty.
 exec_pak() {
-	if ! launch_skip_filter "$1"; then
-		_in=${ZLYME_PAK_INPUT:-/usr/share/zlyme/pak-input.sh}
-		if [ -r "$_in" ]; then
-			# shellcheck disable=SC1090
-			. "$_in" || true
-		fi
+	_in=${ZLYME_PAK_INPUT:-/usr/share/zlyme/pak-input.sh}
+	if [ -r "$_in" ]; then
+		# shellcheck disable=SC1090
+		. "$_in" || true
 	fi
 	launch_apply_proxy
 	_hdmi_sh=${ZLYME_HDMI_SESSION:-/usr/share/zlyme/hdmi-session.sh}
@@ -397,14 +389,8 @@ exec_pak() {
 spawn_pak() {
 	_exe=$1
 	_rom=${2-}
-	if [ -n "${ZLYME_PAK_LAUNCH_SH:-}" ]; then
-		_helper=$ZLYME_PAK_LAUNCH_SH
-	elif [ -r /usr/share/zlyme/pak-launch.sh ]; then
-		_helper=/usr/share/zlyme/pak-launch.sh
-	else
-		_helper=/usr/share/nextui/bin/pak-launch.sh
-	fi
-	_log=${SESSION_LOG:-/tmp/nextui-session.txt}
+	_helper=${ZLYME_PAK_LAUNCH_SH:-/usr/share/zlyme/pak-launch.sh}
+	_log=${SESSION_LOG:-/tmp/zlyme-session.txt}
 	_pak_pid=
 	_pak_waiter=
 	_pak_leader_file=
@@ -591,7 +577,7 @@ unset _ppsspp_binds_sh
 
 # The pak session is created by zlyme-pak-spawn. BlueZ work stays in
 # this shell so a hung bluetoothctl cannot become the session leader.
-# ZLYME_PAK_BT=0 is a host-test seam. nextui-session unsets it.
+# ZLYME_PAK_BT=0 is a host-test seam. zlyme-session unsets it.
 run_pak_cmd() {
 	_exe=$1
 	_rom=${2-}
@@ -655,7 +641,7 @@ run_pak_cmd() {
 		if [ -x "$_hotkey" ]; then
 			"$_hotkey" "$_pak_waiter" "$_pak_waiter_starttime" \
 				"$_pak_pid" "$_pak_starttime" \
-				>> "${SESSION_LOG:-/tmp/nextui-session.txt}" 2>&1 &
+				>> "${SESSION_LOG:-/tmp/zlyme-session.txt}" 2>&1 &
 			_hk=$!
 			if [ "$_trace" = 1 ]; then
 				pak_trace_line "helper pid=${_hk}"
@@ -669,7 +655,7 @@ run_pak_cmd() {
 		sleep 0.3
 		modprobe hid-nintendo >/dev/null 2>&1 || true
 		# bluetoothctl connect on an already-live HID drops
-		# the 8733bu link (status 0x04). Skip pads NextUI is using.
+		# the 8733bu link (status 0x04). Skip pads the frontend is using.
 		run_timed_to 3 /tmp/zlyme-bt-paired bluetoothctl devices Paired
 		while read -r _ mac rest; do
 			[ -n "$mac" ] || continue
@@ -683,7 +669,7 @@ run_pak_cmd() {
 		rm -f /tmp/zlyme-bt-paired
 		sleep 0.6
 	fi
-	# nextui-session reads st after launch_with_reload returns.
+	# zlyme-session reads st after launch_with_reload returns.
 	# Wait for the spawn helper, which returns only after the pak
 	# session is empty. Waiting on the leader misses a member that
 	# outlives it.

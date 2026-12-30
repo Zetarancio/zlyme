@@ -58,7 +58,7 @@ out=$(
 		ZLYME_RA_DRY_RUN=1 \
 		ZLYME_RA_SYSTEM_CORES=$work/sys \
 		ZLYME_RA_USER_CORES=$work/sys \
-		ZLYME_RA_MINUI=$work/minui.cfg \
+		ZLYME_RA_POLICY_CFG=$work/policy.cfg \
 		ZLYME_RA_SAVES=$work/saves.cfg \
 		sh "$ROOT/package/system/zlyme-session/ra-run.sh" -L "$work/sys/mgba_libretro.so" "$work/game.gb"
 )
@@ -82,7 +82,7 @@ XDG_CONFIG_HOME=$work/cfg \
 	ZLYME_RA_DRY_RUN=1 \
 	ZLYME_RA_SYSTEM_CORES=$work/sys \
 	ZLYME_RA_USER_CORES=$work/sys \
-	ZLYME_RA_MINUI=$work/minui.cfg \
+	ZLYME_RA_POLICY_CFG=$work/policy.cfg \
 	ZLYME_RA_SAVES=$work/saves.cfg \
 	sh "$ROOT/package/system/zlyme-session/ra-run.sh" -L "$work/sys/mgba_libretro.so" "$work/game.gb" >/dev/null
 [ ! -s "$work/hdmi.cfg" ] || fail "user fullscreen size was replaced"
@@ -100,7 +100,7 @@ XDG_CONFIG_HOME=$work/cfg \
 	ZLYME_RA_DRY_RUN=1 \
 	ZLYME_RA_SYSTEM_CORES=$work/sys \
 	ZLYME_RA_USER_CORES=$work/sys \
-	ZLYME_RA_MINUI=$work/minui.cfg \
+	ZLYME_RA_POLICY_CFG=$work/policy.cfg \
 	ZLYME_RA_SAVES=$work/saves.cfg \
 	ZLYME_HDMI_RA_CFG=$work/hdmi.cfg \
 	sh "$ROOT/package/system/zlyme-session/ra-run.sh" -L "$work/sys/mgba_libretro.so" "$work/game.gb" >/dev/null

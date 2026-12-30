@@ -19,9 +19,9 @@ mkdir -p "$card/Emus/my355" "$card/.config/zlyme/bin" "$work/GB.pak" "$card/Roms
 	"$work/systems" "$work/cores"
 session=$work/zlyme-session
 sed \
-	-e "s|/tmp/nextui_exec|$work/nextui_exec|g" \
-	-e "s|/tmp/nextui.txt|$work/nextui.txt|g" \
-	-e "s|/tmp/nextui-session.txt|$work/session-log|g" \
+	-e "s|/tmp/zlyme-session.run|$work/zlyme-session.run|g" \
+	-e "s|/tmp/zlyme-ui.txt|$work/ui.txt|g" \
+	-e "s|/tmp/zlyme-session.txt|$work/session-log|g" \
 	-e "s|/tmp/next|$work/next|g" \
 	-e "s|/tmp/poweroff|$work/poweroff|g" \
 	-e "s|/tmp/reboot|$work/reboot|g" \
@@ -36,7 +36,6 @@ sed \
 	-e "s|/mnt/SDCARD|$work/SDCARD|g" \
 	-e "s|/mnt|$work/mnt|g" \
 	-e "s|/usr/share/zlyme/pak-launch.sh|$work/pak-launch.sh|g" \
-	-e "s|/usr/share/nextui/bin/pak-launch.sh|$work/pak-launch.sh|g" \
 	-e "s|/usr/share/zlyme/native-launch.sh|$ROOT/package/system/zlyme-session/native-launch.sh|g" \
 	"$ROOT/package/system/zlyme-session/zlyme-session" > "$session"
 cat > "$work/pak-launch.sh" << EOF
@@ -74,8 +73,8 @@ printf '#!/bin/sh\nexit 0\n' > "$work/GB.pak/launch.sh"
 chmod +x "$work/GB.pak/launch.sh"
 
 run_session() {
-	rm -f "$work/next" "$work/next.meta" "$work/nextui_exec" "$work/ui-error"
-	ZLYME_UI_SESSION=1 ZLYME_FRONTEND=$front ZLYME_CARD_ROOT=$card \
+	rm -f "$work/next" "$work/next.meta" "$work/zlyme-session.run" "$work/ui-error"
+	ZLYME_FRONTEND=$front ZLYME_CARD_ROOT=$card \
 	ZLYME_STOCK_SEED=$work/seed ZLYME_UI_LAUNCH_TOKEN_FILE=$work/token \
 	ZLYME_PAK_CLEANUP_FAILED=$work/latch ZLYME_UI_ERROR=$work/ui-error \
 	ZLYME_STORAGE_MOUNTS=$work/mounts \
@@ -118,9 +117,9 @@ rm -f "$work/seen"
 printf 'zlyme-ui-error 1\nkind=pak-failed\nend\n' > "$work/ui-error"
 # run_session removes ui-error. Publish the stale record after that removal
 # by calling the session directly.
-rm -f "$work/next" "$work/next.meta" "$work/nextui_exec"
+rm -f "$work/next" "$work/next.meta" "$work/zlyme-session.run"
 printf 'zlyme-ui-error 1\nkind=pak-failed\nend\n' > "$work/ui-error"
-ZLYME_UI_SESSION=1 ZLYME_FRONTEND=$front ZLYME_CARD_ROOT=$card \
+ZLYME_FRONTEND=$front ZLYME_CARD_ROOT=$card \
 ZLYME_STOCK_SEED=$work/seed ZLYME_UI_LAUNCH_TOKEN_FILE=$work/token \
 ZLYME_PAK_CLEANUP_FAILED=$work/latch ZLYME_UI_ERROR=$work/ui-error \
 ZLYME_STORAGE_MOUNTS=$work/mounts \
@@ -148,24 +147,5 @@ run_session || rc=$?
 [ "$rc" -eq 125 ] || fail "status 125 returned $rc"
 [ ! -e "$work/ui-error" ] || fail "status 125 published a shell error"
 [ -e "$work/latch" ] || fail "status 125 did not set the cleanup latch"
-
-# The NextUI frontend still uses show.elf for a rejected launch.
-legacy=$work/nextui.elf
-cat > "$legacy" << EOF
-#!/bin/sh
-if [ ! -f "$work/legacy-seen" ]; then
-	: > "$work/legacy-seen"
-	printf 'not-a-launch\n' > "$work/next"
-	exit 0
-fi
-rm -f "$work/nextui_exec"
-exit 0
-EOF
-chmod +x "$legacy"
-rm -f "$work/legacy-seen" "$work/show-called" "$work/next" "$work/next.meta" "$work/nextui_exec" "$work/ui-error" "$work/latch"
-ZLYME_FRONTEND=$legacy ZLYME_CARD_ROOT=$card \
-ZLYME_STOCK_SEED=$work/seed ZLYME_PAK_CLEANUP_FAILED=$work/latch \
-	timeout 20 sh "$session" >"$work/out" 2>"$work/err" || fail "a rejected NextUI launch did not return ($(cat "$work/err"))"
-grep -q 'Launch rejected' "$work/show-called" || fail "the NextUI session did not invoke show.elf"
 
 echo "native error handoff ok"

@@ -5,8 +5,8 @@ ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 fail=0
 for f in \
 	"$ROOT/package/system/zlyme-emu-paks/paks/Emus/FLASH.pak/launch.sh" \
-	"$ROOT/package/system/nextui/paks/Tools/Music Player.pak/launch.sh" \
-	"$ROOT/package/system/nextui/paks/Tools/ZcrapeGoat.pak/launch.sh" \
+	"$ROOT/package/system/zlyme-session/paks/Tools/Music Player.pak/launch.sh" \
+	"$ROOT/package/system/zlyme-session/paks/Tools/ZcrapeGoat.pak/launch.sh" \
 	"$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-pico-bbs"
 do
 	if grep -E -q 'scaling_governor|scaling_min_freq|scaling_max_freq|scaling_setspeed' "$f"; then
@@ -14,11 +14,11 @@ do
 		fail=1
 	fi
 done
-if [ -d "$ROOT/package/system/nextui/paks/Tools/Update.pak" ]; then
+if [ -d "$ROOT/package/system/zlyme-session/paks/Tools/Update.pak" ]; then
 	echo "Update.pak is back" >&2
 	fail=1
 fi
-if [ -d "$ROOT/package/system/nextui/paks/Tools/Weston.pak" ]; then
+if [ -d "$ROOT/package/system/zlyme-session/paks/Tools/Weston.pak" ]; then
 	echo "Weston test pak is back" >&2
 	fail=1
 fi
@@ -27,16 +27,16 @@ if [ -e "$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-weston-test" ] || \
 	echo "zlyme-weston-test is back" >&2
 	fail=1
 fi
-if [ -d "$ROOT/package/system/nextui/paks/Tools/Artwork Scraper.pak" ]; then
+if [ -d "$ROOT/package/system/zlyme-session/paks/Tools/Artwork Scraper.pak" ]; then
 	echo "Artwork Scraper is back" >&2
 	fail=1
 fi
-if [ -d "$ROOT/package/system/nextui/paks/Tools/Cheat Downloader.pak" ] || \
+if [ -d "$ROOT/package/system/zlyme-session/paks/Tools/Cheat Downloader.pak" ] || \
 	[ -d "$ROOT/package/system/cheat-downloader" ]; then
 	echo "Cheat Downloader is back" >&2
 	fail=1
 fi
-if [ -e "$ROOT/package/system/nextui/paks/Tools/Joystick Calibration.pak" ]; then
+if [ -e "$ROOT/package/system/zlyme-session/paks/Tools/Joystick Calibration.pak" ]; then
 	echo "standalone joystick pak is back" >&2
 	fail=1
 fi
@@ -44,7 +44,7 @@ if [ -d "$ROOT/package/system/zlyme-emu-paks/paks/Emus/RUFFLE.pak" ]; then
 	echo "RUFFLE.pak is back" >&2
 	fail=1
 fi
-grep -F -q 'rm -rf $(TARGET_DIR)/usr/share/nextui/paks/Emus' \
+grep -F -q 'rm -rf $(TARGET_DIR)/usr/share/zlyme/paks/Emus' \
 	"$ROOT/package/system/zlyme-emu-paks/zlyme-emu-paks.mk"
 grep -F -q 'zlyme44' "$ROOT/ZLYME_VERSION" || {
 	echo "product version file is not zlyme44" >&2
@@ -52,14 +52,10 @@ grep -F -q 'zlyme44' "$ROOT/ZLYME_VERSION" || {
 }
 grep -F -q 'RUFFLE_PERFORMANCE=0' \
 	"$ROOT/package/system/zlyme-emu-paks/paks/Emus/FLASH.pak/launch.sh"
-grep -F -q 'Flash (FLASH)' "$ROOT/package/system/nextui/rom-dirs.txt"
-grep -F -q 'FLASH: swf' "$ROOT/package/system/nextui/rom-exts.txt"
+grep -F -q 'Flash (FLASH)' "$ROOT/package/system/zlyme-systems/rom-dirs.txt"
+grep -F -q 'FLASH: swf' "$ROOT/package/system/zlyme-systems/rom-exts.txt"
 grep -F -q 'auto_update=0' \
-	"$ROOT/package/system/nextui/paks/Tools/Music Player.pak/launch.sh"
-if grep -F -q 'paks/Emus' "$ROOT/package/system/nextui/nextui.mk"; then
-	echo "nextui.mk still installs or deletes Emus" >&2
-	fail=1
-fi
+	"$ROOT/package/system/zlyme-session/paks/Tools/Music Player.pak/launch.sh"
 if [ "$fail" -ne 0 ]; then
 	exit 1
 fi

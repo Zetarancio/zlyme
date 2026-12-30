@@ -131,7 +131,7 @@ BR2_PACKAGE_WPA_SUPPLICANT_PASSPHRASE=y
 # iw, for bring-up.
 BR2_PACKAGE_IW=y
 
-# SSH (SFTP). Host key on tmpfs; S27sshd starts before NextUI.
+# SSH (SFTP). Host key on tmpfs; rc.late starts S50sshd.
 # The openssl CLI is required for `openssl passwd -6`. Without it the
 # library is built with no-apps and a set password cannot be hashed.
 BR2_PACKAGE_OPENSSL=y

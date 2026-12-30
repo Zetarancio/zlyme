@@ -717,8 +717,8 @@ active_level_key() {
 }
 
 # Fill a missing level once. An existing key is never replaced.
-# A valid 36-byte legacy settings record may supply the first value.
-# That read retires with zlyme-migrate-45. It is not a permanent search.
+# On an upgraded card, the older frontend's 36-byte record supplies the
+# first value. It is only read.
 # A read failure is not a missing key, so it cannot replace a newer value.
 seed_levels() {
 	sp=$(read_level ZLYME_VOLUME_SPEAKER) || return 1
@@ -726,7 +726,7 @@ seed_levels() {
 	if [ -n "$sp" ] && [ -n "$hp" ]; then
 		return 0
 	fi
-	path=${ZLYME_MSETTINGS:-${USERDATA_PATH:-/storage/.config/nextui/my355}/msettings.bin}
+	path=${ZLYME_MSETTINGS:-/storage/.config/nextui/my355/msettings.bin}
 	if [ -f "$path" ] && [ ! -L "$path" ]; then
 		legacy=$(python3 - "$path" << 'PY'
 import struct, sys

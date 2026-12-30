@@ -13,7 +13,7 @@ fi
 [ -r /usr/share/zlyme/pak-log.sh ] && . /usr/share/zlyme/pak-log.sh
 [ -r /usr/share/zlyme/pak-input.sh ] && . /usr/share/zlyme/pak-input.sh
 SDCARD_PATH="${SDCARD_PATH:-/storage}"
-USERDATA_PATH="${USERDATA_PATH:-$SDCARD_PATH/.config/nextui/${PLATFORM:-my355}}"
+USERDATA_PATH="${USERDATA_PATH:-$SDCARD_PATH/.config/paks/home}"
 XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$SDCARD_PATH/.config}"
 export USERDATA_PATH XDG_CONFIG_HOME
 # SDL3 names the video-driver hint SDL_VIDEO_DRIVER. Direct KMS only.
@@ -57,7 +57,6 @@ then
 fi
 unset _ppsspp_binds
 command -v zlyme-governor >/dev/null 2>&1 && zlyme-governor emu "$EMU_TAG" >/dev/null 2>&1 || true
-[ "${ZLYME_SESSION_FRONTEND:-}" != zlyme-ui ] && command -v zlyme-bcsh >/dev/null 2>&1 && zlyme-bcsh >/dev/null 2>&1 || true
 # Assets live next to this prefix; cwd USERDATA_PATH has none.
 if [ -d /usr/share/ppsspp/assets ]; then
 	cd /usr/share/ppsspp || true

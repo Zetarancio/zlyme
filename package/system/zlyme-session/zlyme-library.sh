@@ -2,30 +2,8 @@
 # Which library root a ROM lives on. Sourced by paks (via pak-log.sh)
 # or invoked as: zlyme-library {root|for} <path>
 #
-# Sets: library, BIOS_PATH, SAVES_PATH, ZLYME_GOVERNOR, ZLYME_EMU_CORE
+# Sets: library, BIOS_PATH, SAVES_PATH, ZLYME_EMU_CORE
 # HOME / XDG stay whatever the session exported (OS card).
-
-# ZLYME_PREFS_FILE, else the OS file when it exists, else an existing
-# NextUI file, else the OS file for a new write. The same order is in
-# zlyme_prefs.c and zlyme-game-cleanup.sh. The legacy file retires at 21H.
-zlyme_prefs_file() {
-	_pf_canon=${ZLYME_CFG:-/storage/.config/zlyme}/zlyme-prefs.txt
-	_pf_legacy=${SHARED_USERDATA_PATH:-/storage/.config/nextui/shared}/zlyme-prefs.txt
-	if [ -n "${ZLYME_PREFS_FILE:-}" ]; then
-		printf '%s\n' "$ZLYME_PREFS_FILE"
-		return 0
-	fi
-	if [ -f "$_pf_canon" ]; then
-		printf '%s\n' "$_pf_canon"
-		return 0
-	fi
-	if [ -f "$_pf_legacy" ]; then
-		printf '%s\n' "$_pf_legacy"
-		return 0
-	fi
-	printf '%s\n' "$_pf_canon"
-}
-ZLYME_PREFS=$(zlyme_prefs_file)
 
 zlyme_library_root() {
 	p=$1
@@ -340,50 +318,6 @@ zlyme_library_tag_rel() {
 	printf '%s\t%s\n' "$tag" "$rel"
 }
 
-zlyme_pref_field() {
-	kind=$1
-	tag=$2
-	rel=$3
-	want=$4
-	[ -f "$ZLYME_PREFS" ] || return 0
-	awk -F '\t' -v k="$kind" -v t="$tag" -v r="$rel" -v w="$want" '
-		tolower($1) == tolower(k) && tolower($2) == tolower(t) && $3 == r {
-			if (w == "gov") print $4
-			else print $5
-			exit
-		}
-	' "$ZLYME_PREFS"
-}
-
-zlyme_pref_lookup() {
-	tag=$1
-	rel=$2
-	rom_key=${3:-$rel}
-	gov=
-	emu=
-	if [ -n "$rom_key" ]; then
-		gov=$(zlyme_pref_field rom "$tag" "$rom_key" gov)
-		emu=$(zlyme_pref_field rom "$tag" "$rom_key" emu)
-	fi
-	if [ -n "$rel" ]; then
-		pref_work=$rel
-		while [ -z "$gov" ] && [ -z "$emu" ] && [ -n "$pref_work" ]; do
-			gov=$(zlyme_pref_field folder "$tag" "$pref_work" gov)
-			emu=$(zlyme_pref_field folder "$tag" "$pref_work" emu)
-			case "$pref_work" in
-				*/*) pref_work=${pref_work%/*} ;;
-				*) pref_work= ;;
-			esac
-		done
-	fi
-	if [ -z "$gov" ] && [ -z "$emu" ]; then
-		gov=$(zlyme_pref_field tag "$tag" "" gov)
-		emu=$(zlyme_pref_field tag "$tag" "" emu)
-	fi
-	ZLYME_GOVERNOR=$gov
-	ZLYME_EMU_CORE=$emu
-}
-
 zlyme_library_for() {
 	rom=$1
 	[ -n "$rom" ] || return 0
@@ -404,27 +338,6 @@ zlyme_library_for() {
 	tr=$(zlyme_library_tag_rel "$rom") || tr=
 	if [ -n "$tr" ]; then
 		tag=${tr%%	*}
-		rel=${tr#*	}
-		rom_key=$rel
-		case "$library" in
-			/mnt/sd2) [ -n "$rel" ] && rom_key="SD2/$rel" ;;
-			/mnt/media/*)
-				if [ -n "$rel" ]; then
-					rom_key="$(basename "$library")/$rel"
-				fi
-				;;
-		esac
-		_explicit_emu=${ZLYME_LAUNCH_EMU:-}
-		_explicit_gov=${ZLYME_GOVERNOR:-}
-		zlyme_pref_lookup "$tag" "$rel" "$rom_key"
-		if [ -n "$_explicit_emu" ]; then
-			ZLYME_EMU_CORE=$_explicit_emu
-		fi
-		# Native launch already resolved the frontend preference. A later
-		# NextUI-table lookup must not replace that governor.
-		if [ -n "$_explicit_gov" ]; then
-			ZLYME_GOVERNOR=$_explicit_gov
-		fi
 		[ -n "${EMU_TAG:-}" ] || EMU_TAG=$tag
 		export EMU_TAG
 	fi
@@ -440,8 +353,9 @@ zlyme_library_for() {
 		return 1
 	}
 	export SAVES_PATH
-	[ -n "${ZLYME_GOVERNOR:-}" ] && export ZLYME_GOVERNOR
-	[ -n "${ZLYME_EMU_CORE:-}" ] && export ZLYME_EMU_CORE
+	# The frontend resolved both choices before this launch.
+	ZLYME_EMU_CORE=${ZLYME_LAUNCH_EMU:-}
+	export ZLYME_EMU_CORE
 	ZLYME_RESOLVED_ROM=$rom
 	export ZLYME_RESOLVED_ROM
 	ZLYME_RESOLVE_COUNT=$(( ${ZLYME_RESOLVE_COUNT:-0} + 1 ))
@@ -450,7 +364,7 @@ zlyme_library_for() {
 }
 
 # Image /roms/ports used to be a symlink to OS Roms. mount --bind follows
-# that and overlays /storage/Roms/Ports (PORTS), so NextUI lists every
+# that and overlays /storage/Roms/Ports (PORTS), so the frontend lists every
 # port twice (OS path + SD2 path). Cover /roms with a tmpfs when needed.
 # ZLYME_PM_MOUNTS is a test seam. Production uses mountpoint(1).
 zlyme_path_mounted() {
@@ -528,9 +442,8 @@ zlyme-library)
 			;;
 		for)
 			zlyme_library_for "$2"
-			printf 'library=%s\nBIOS_PATH=%s\nSAVES_PATH=%s\nZLYME_GOVERNOR=%s\nZLYME_EMU_CORE=%s\n' \
-				"${library:-}" "${BIOS_PATH:-}" "${SAVES_PATH:-}" \
-				"${ZLYME_GOVERNOR:-}" "${ZLYME_EMU_CORE:-}"
+			printf 'library=%s\nBIOS_PATH=%s\nSAVES_PATH=%s\n' \
+				"${library:-}" "${BIOS_PATH:-}" "${SAVES_PATH:-}"
 			;;
 		*)
 			echo "usage: $0 {root|for} <path>" >&2

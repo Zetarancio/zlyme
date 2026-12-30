@@ -285,65 +285,6 @@ got=$(tr -d '[:space:]' < "$base/configfs/usb_gadget/other/UDC")
 [ "$got" = fcc00000.usb ] || fail "foreign UDC changed to $got"
 rm -rf "$base/configfs/usb_gadget/other"
 
-# Normal PAK exit stops the jailed session. The kernel state is
-# "not attached", so the running screen must not say connected.
-printf '%s\n' 'not attached' > "$base/udc/fcc00000.usb/state"
-printf '%s\n' 0 0 > "$WORK/presenter.codes"
-: > "$WORK/presenter.log"
-rm -f "$WORK/presenter.count"
-ZLYME_USB_TRANSFER=$HELPER \
-ZLYME_USB_PRESENTER=$WORK/bin/presenter \
-ZLYME_PRESENTER_LOG=$WORK/presenter.log \
-ZLYME_PRESENTER_CODES=$WORK/presenter.codes \
-ZLYME_PRESENTER_COUNT=$WORK/presenter.count \
-ZLYME_USB_RUN=$base/run \
-ZLYME_USB_CONFIGFS=$base/configfs \
-ZLYME_USB_UDC_CLASS=$base/udc \
-ZLYME_USB_MOUNTS=$base/mounts \
-ZLYME_USB_FFS=$base/ffs \
-ZLYME_USB_UMTPRD=$RESP \
-ZLYME_USB_ENTER=$ENTER \
-ZLYME_USB_JAIL=1 \
-ZLYME_USB_UDC_NAME=fcc00000.usb \
-	ZLYME_LIBRARIES_FILE=$base/libraries \
-	ZLYME_USB_STORAGE=$base/storage \
-	ZLYME_USB_SD2=$base/sd2 \
-	ZLYME_USB_MEDIA=$base/media \
-	ZLYME_USB_BOOT=$base/boot \
-	ZLYME_USB_MOUNT=$WORK/bin/mount \
-ZLYME_USB_UMOUNT=$WORK/bin/umount \
-ZLYME_USB_TEST_LAYOUT=1 \
-ZLYME_USB_READY_SLEEP=0.05 \
-ZLYME_USB_SPAWN_SLEEP=0.05 \
-ZLYME_USB_REAP_SLEEP=0.05 \
-ZLYME_USB_REAP_WAIT=0.05 \
-ZLYME_USB_LINK_SLEEP=0.05 \
-ZLYME_USB_EXTCON=$base/extcon \
-ZLYME_USB_DMESG=$base/dmesg \
-"$PAK" >"$base/pak.out" 2>&1 || fail "pak exit is nonzero: $(cat "$base/pak.out")"
-grep -qx 'Connect your computer to the lower USB-C port.' "$WORK/presenter.log.pages" || fail "pak intro is not the one instruction"
-if grep -E 'whole data card|Settings and updates|boot partition|trusted computer|A starts|B goes back|B stops' "$WORK/presenter.log.pages"; then
-	fail "pak intro still explains the share or the buttons"
-fi
-check_presenter_pages "$WORK/presenter.log.pages"
-if grep -q 'USB:' "$WORK/presenter.log.pages"; then
-	fail "pak printed a raw USB state"
-fi
-if grep -q 'MENU+START' "$WORK/presenter.log.pages"; then
-	fail "pak explained the emergency stop"
-fi
-grep -q 'Storage: SDCARD1.' "$WORK/presenter.log.pages" || fail "pak did not summarize storage"
-grep -q 'Session is open.' "$WORK/presenter.log.pages" || fail "pak did not say the session is open"
-run_page=$(sed -n '2p' "$WORK/presenter.log")
-printf '%s\n' "$run_page" | grep -q -- '--confirm-show' && fail "running page showed A"
-if grep -q "$base/" "$WORK/presenter.log.pages"; then
-	fail "pak printed a full export path"
-fi
-if grep -q 'connected' "$WORK/presenter.log.pages"; then
-	fail "pak called the host connected"
-fi
-[ ! -d "$base/configfs/usb_gadget/zlyme-mtp" ] || fail "pak stop left the gadget"
-
 # MENU+START against a jailed responder in another process group.
 our_pgrp=$(
 	line=$(cat /proc/$$/stat)
@@ -357,8 +298,7 @@ cat > "$WORK/bin/run-pak-jail" << EOF
 #!/bin/sh
 printf '%s\\n' "\$\$" > "$base/pak.pid"
 export ZLYME_USB_TRANSFER="$HELPER"
-export ZLYME_USB_PRESENTER="$WORK/bin/hold-presenter"
-export ZLYME_PRESENTER_COUNT="$base/presenter.count"
+export ZLYME_USB_NATIVE_LAUNCH="$WORK/bin/hold-ui"
 export ZLYME_USB_RUN="$base/run"
 export ZLYME_USB_CONFIGFS="$base/configfs"
 export ZLYME_USB_UDC_CLASS="$base/udc"
@@ -386,7 +326,7 @@ export ZLYME_FAKE_UMOUNT_MARK="$base/umount-delay.mark"
 exec "$PAK"
 EOF
 chmod 755 "$WORK/bin/run-pak-jail"
-rm -f "$base/pak.pid" "$base/presenter.count"
+rm -f "$base/pak.pid"
 setsid "$WORK/bin/run-pak-jail" >"$base/group.out" 2>&1 < /dev/null &
 i=0
 while [ "$i" -lt 50 ]; do

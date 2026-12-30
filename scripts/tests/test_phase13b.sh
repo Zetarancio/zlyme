@@ -12,7 +12,7 @@ fail() {
 
 RA=$ROOT/package/system/zlyme-session/ra-run.sh
 export ZLYME_RA_POLICY=$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-ra-policy
-LAUNCH=$ROOT/package/system/nextui/paks/Tools/RetroArch.pak/launch.sh
+LAUNCH=$ROOT/package/system/zlyme-session/paks/Tools/RetroArch.pak/launch.sh
 ETC=$ROOT/board/my355/fsoverlay/etc/retroarch.cfg
 SEED=$ROOT/board/my355/fsoverlay/usr/share/zlyme/retroarch/retroarch.cfg
 PAD=$ROOT/package/emulators/retroarch/zlyme/autoconfig/sdl2/Microsoft\ X-Box\ 360\ pad.cfg
@@ -136,7 +136,7 @@ run_ra() {
 		ZLYME_RA_CORES_CFG=${ZLYME_RA_CORES_CFG:-$work/ra-cores.cfg} \
 		ZLYME_RA_SYSTEM_CORES=${ZLYME_RA_SYSTEM_CORES:-$work/sys-cores} \
 		ZLYME_RA_USER_CORES=${ZLYME_RA_USER_CORES:-$xdg/retroarch/cores} \
-		ZLYME_RA_MINUI=${ZLYME_RA_MINUI:-$work/minui.cfg} \
+		ZLYME_RA_POLICY_CFG=${ZLYME_RA_POLICY_CFG:-$work/policy.cfg} \
 		ZLYME_RA_SAVES=${ZLYME_RA_SAVES:-$work/ra-saves.cfg} \
 		SAVES_PATH="${SAVES_PATH:-}" \
 		EMU_TAG="${EMU_TAG:-}" \
@@ -298,12 +298,12 @@ fi
 readme=$(head -n 3 "$ROOT/README.md")
 expected=$(cat << 'EOF'
 <p align="center">
-  <img src="package/system/nextui/res/branding/zlyme_slime_loop.gif" alt="Zlyme" width="333">
+  <img src="tools/branding/source/zlyme_slime_loop.gif" alt="Zlyme" width="333">
 </p>
 EOF
 )
 [ "$readme" = "$expected" ] || fail "README lockup is not centered"
-gif=$ROOT/package/system/nextui/res/branding/zlyme_slime_loop.gif
+gif=$ROOT/tools/branding/source/zlyme_slime_loop.gif
 sum=$(sha256sum "$gif" | awk '{print $1}')
 [ "$sum" = "7d6e7534f4ee965ab266ec6e04bf7be3b5bb4dd175e03b6745c6a8c2cc7f960c" ] \
 	|| fail "README GIF hash changed"

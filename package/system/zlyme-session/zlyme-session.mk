@@ -2,8 +2,7 @@
 #
 # zlyme-session
 #
-# Frontend lifecycle. NextUI-specific setup inside the script is the
-# compatibility adapter and retires at 21J1.
+# Frontend lifecycle, PAK launch, and the tool launchers.
 #
 ################################################################################
 
@@ -50,7 +49,6 @@ define ZLYME_SESSION_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/sbin/zlyme-core-sync
 	$(INSTALL) -D -m 0755 $(@D)/governor.sh \
 		$(TARGET_DIR)/usr/sbin/zlyme-governor
-	rm -f $(TARGET_DIR)/usr/share/nextui/bin/governor.sh
 	$(INSTALL) -D -m 0755 $(@D)/suspend \
 		$(TARGET_DIR)/usr/sbin/zlyme-suspend
 	$(INSTALL) -D -m 0755 $(@D)/drm-release.py \
@@ -65,42 +63,23 @@ define ZLYME_SESSION_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/share/zlyme/ppsspp-binds.sh
 	$(INSTALL) -D -m 0644 $(@D)/flycast-binds.sh \
 		$(TARGET_DIR)/usr/share/zlyme/flycast-binds.sh
-	rm -f $(TARGET_DIR)/usr/share/nextui/bin/ppsspp-binds.sh \
-		$(TARGET_DIR)/usr/share/nextui/bin/flycast-binds.sh
 	$(INSTALL) -D -m 0644 $(@D)/zlyme-library.sh \
 		$(TARGET_DIR)/usr/share/zlyme/zlyme-library.sh
 	$(INSTALL) -D -m 0644 $(@D)/native-launch.sh \
 		$(TARGET_DIR)/usr/share/zlyme/native-launch.sh
 	$(INSTALL) -D -m 0755 $(@D)/zlyme-library.sh \
 		$(TARGET_DIR)/usr/sbin/zlyme-library
-	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_ZLYME_PATH)/package/system/nextui/zlyme/zlyme-game-cleanup.sh \
+	$(INSTALL) -D -m 0755 $(@D)/zlyme-game-cleanup.sh \
 		$(TARGET_DIR)/usr/sbin/zlyme-game-cleanup
-	# The same release resolver serves native Settings and retained NextUI.
-	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_ZLYME_PATH)/package/system/nextui/zlyme/github-release.py \
+	$(INSTALL) -D -m 0755 $(@D)/github-release.py \
 		$(TARGET_DIR)/usr/share/zlyme/github-release.py
 	ln -sfn ../share/zlyme/github-release.py $(TARGET_DIR)/usr/sbin/zlyme-release-preview
 	$(INSTALL) -D -m 0755 $(@D)/zlyme-ra-account.py \
 		$(TARGET_DIR)/usr/sbin/zlyme-ra-account
-	ln -sf zlyme-session $(TARGET_DIR)/usr/sbin/nextui-session
-	ln -sf zlyme-session $(TARGET_DIR)/usr/sbin/minui-session
-	# Stock paks still source the NextUI bin directory. These links
-	# retire at 21J1 with that pak tree.
-	$(INSTALL) -d $(TARGET_DIR)/usr/share/nextui/bin
-	ln -sfn ../../zlyme/pak-log.sh \
-		$(TARGET_DIR)/usr/share/nextui/bin/pak-log.sh
-	ln -sfn ../../zlyme/pak-launch.sh \
-		$(TARGET_DIR)/usr/share/nextui/bin/pak-launch.sh
-	ln -sfn ../../zlyme/zlyme-library.sh \
-		$(TARGET_DIR)/usr/share/nextui/bin/zlyme-library.sh
-	# One Tools seed for both images. The source tree stays with the
-	# existing pak files; NextUI no longer installs them.
-	$(INSTALL) -d $(TARGET_DIR)/usr/share/nextui/paks
-	rm -rf $(TARGET_DIR)/usr/share/nextui/paks/Tools
-	cp -a $(BR2_EXTERNAL_ZLYME_PATH)/package/system/nextui/paks/Tools \
-		$(TARGET_DIR)/usr/share/nextui/paks/
-	rm -rf $(TARGET_DIR)/usr/share/nextui/paks/Tools/Update.pak \
-		$(TARGET_DIR)/usr/share/nextui/paks/Tools/Autocal.pak \
-		"$(TARGET_DIR)/usr/share/nextui/paks/Tools/Joystick Calibration.pak"
+	$(INSTALL) -d $(TARGET_DIR)/usr/share/zlyme/paks
+	rm -rf $(TARGET_DIR)/usr/share/zlyme/paks/Tools
+	cp -a $(@D)/paks/Tools \
+		$(TARGET_DIR)/usr/share/zlyme/paks/
 endef
 
 $(eval $(generic-package))

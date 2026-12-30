@@ -16,9 +16,9 @@ mkdir -p "$card/Emus/my355" "$card/.config/zlyme/bin" "$work/bin" "$work/pak"
 session=$work/zlyme-session
 # Keep the production control flow. Only the host paths change.
 sed \
-	-e "s|/tmp/nextui_exec|$work/nextui_exec|g" \
-	-e "s|/tmp/nextui.txt|$work/nextui.txt|g" \
-	-e "s|/tmp/nextui-session.txt|$work/session-log|g" \
+	-e "s|/tmp/zlyme-session.run|$work/zlyme-session.run|g" \
+	-e "s|/tmp/zlyme-ui.txt|$work/ui.txt|g" \
+	-e "s|/tmp/zlyme-session.txt|$work/session-log|g" \
 	-e "s|/tmp/next|$work/next|g" \
 	-e "s|/tmp/poweroff|$work/poweroff|g" \
 	-e "s|/tmp/reboot|$work/reboot|g" \
@@ -34,7 +34,6 @@ sed \
 	-e "s|/mnt|$work/mnt|g" \
 	-e "s|ZLYME_PAK_LAUNCH_SH:-}|ZLYME_PAK_LAUNCH_SH:-$ROOT/package/system/zlyme-session/pak-launch.sh}|g" \
 	-e "s|/usr/share/zlyme/pak-launch.sh|$ROOT/package/system/zlyme-session/pak-launch.sh|g" \
-	-e "s|/usr/share/nextui/bin/pak-launch.sh|$ROOT/package/system/zlyme-session/pak-launch.sh|g" \
 	-e "s|/usr/share/zlyme/native-launch.sh|$ROOT/package/system/zlyme-session/native-launch.sh|g" \
 	-e "s|$ROOT/package/system/zlyme-session/pak-launch.sh|$work/pak-launch.sh|g" \
 	"$src" > "$session"
@@ -91,9 +90,9 @@ EOF
 }
 
 run_session() {
-	rm -f "$runs" "$work/run-log" "$work/next" "$work/next.meta" "$work/nextui_exec"
+	rm -f "$runs" "$work/run-log" "$work/next" "$work/next.meta" "$work/zlyme-session.run"
 	: > "$work/session-log"
-	ZLYME_UI_SESSION=1 \
+	\
 	ZLYME_FRONTEND=$front \
 	ZLYME_CARD_ROOT=$card \
 	ZLYME_STOCK_SEED=$work/seed \
@@ -134,11 +133,11 @@ run_session || fail "a zero exit did not end the session"
 
 # Shutdown removes the permit. The stub watches that scratch permit and
 # exits itself. This test does not signal a process.
-write_front 'while [ -f "'"$work"'/nextui_exec" ]; do sleep 0.05; done
+write_front 'while [ -f "'"$work"'/zlyme-session.run" ]; do sleep 0.05; done
 exit 9'
-rm -f "$runs" "$work/run-log" "$work/nextui_exec"
+rm -f "$runs" "$work/run-log" "$work/zlyme-session.run"
 : > "$work/session-log"
-ZLYME_UI_SESSION=1 ZLYME_FRONTEND=$front ZLYME_CARD_ROOT=$card \
+ZLYME_FRONTEND=$front ZLYME_CARD_ROOT=$card \
 	ZLYME_STOCK_SEED=$work/seed ZLYME_UI_LAUNCH_TOKEN_FILE=$work/token \
 	ZLYME_PAK_CLEANUP_FAILED=$work/latch \
 	timeout 20 sh "$session" >"$work/out" 2>"$work/err" &
@@ -150,7 +149,7 @@ while [ "$n" -lt 50 ]; do
 	sleep 0.05
 done
 [ -f "$work/run-log" ] || fail "the shutdown case did not start the shell"
-rm -f "$work/nextui_exec"
+rm -f "$work/zlyme-session.run"
 wait "$session_pid" || fail "shutdown exit did not end the session cleanly"
 [ "$(launch_count)" = 1 ] || fail "shutdown restarted the shell"
 
@@ -221,16 +220,10 @@ rm -f "$work/latch"
 
 rm -f "$front"
 rc=0
-ZLYME_UI_SESSION=1 ZLYME_FRONTEND=$front ZLYME_CARD_ROOT=$card \
+ZLYME_FRONTEND=$front ZLYME_CARD_ROOT=$card \
 	timeout 20 sh "$session" >"$work/out" 2>"$work/err" || rc=$?
 [ "$rc" -eq 0 ] || fail "a missing shell returned $rc"
-grep -q 'selected frontend is missing' "$work/err" || fail "the missing shell was not named"
-
-write_front 'exit 0'
-rc=0
-ZLYME_FRONTEND=$front ZLYME_CARD_ROOT=$card timeout 20 sh "$session" >"$work/out" 2>"$work/err" || rc=$?
-[ "$rc" -ne 0 ] || fail "a shell without launch authorization was accepted"
-[ "$(launch_count)" = 0 ] || fail "an unauthorized shell ran"
+grep -q 'the frontend is missing' "$work/err" || fail "the missing shell was not named"
 
 # Normal launch and return. The stub writes the token it was given.
 mkdir -p "$work/systems" "$work/cores" "$card/Roms/GB" "$work/GB.pak"

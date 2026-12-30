@@ -323,16 +323,16 @@ grep -q 'SAVE' "$ob/saves/slot"
 grep -q 'SHOT' "$ob/state/ScreenShots/a.png"
 
 # The session process is not pointed at the card log.
-s28=$ROOT/board/my355/fsoverlay/etc/init.d/S28minui
+s28=$ROOT/board/my355/fsoverlay/etc/init.d/S28zlyme-session
 # The seed asks for one boot capture. S28 does not call zlyme-logs.
 grep -q 'zlyme-logs start boot' "$ROOT/board/my355/fsoverlay/etc/init.d/S15bootpart"
 grep -q '/usr/sbin/zlyme-logs' "$s28" && exit 1
 grep -q 'ZLYME_BOOT_WRITE:-/usr/sbin/zlyme-boot-write' "$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-ctl"
 grep -F -q '"$writer" "$0" apply-logs-locked' "$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-ctl"
 grep -q 'zlyme-boot-write' "$LOGS" && exit 1
-grep -q '/tmp/nextui-session.log' "$s28"
+grep -q '/tmp/zlyme-session.log' "$s28"
 grep -q 'session.txt' "$s28" && exit 1
-grep -q 'SESSION_LOG=/tmp/nextui-session.txt' \
+grep -q 'SESSION_LOG=/tmp/zlyme-session.txt' \
 	"$ROOT/package/system/zlyme-session/zlyme-session"
 grep -F -q 'SESSION_LOG=$_cur/next.txt' \
 	"$ROOT/package/system/zlyme-session/zlyme-session" && exit 1

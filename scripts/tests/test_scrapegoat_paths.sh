@@ -3,7 +3,7 @@
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 src=$ROOT/package/system/zcrapegoat/src/src
-launch=$ROOT/package/system/nextui/paks/Tools/ZcrapeGoat.pak/launch.sh
+launch=$ROOT/package/system/zlyme-session/paks/Tools/ZcrapeGoat.pak/launch.sh
 
 grep -q '/usr/lib/zlyme/zcrapegoat/zcrapegoat' "$launch"
 grep -q 'SCRAPEGOAT_SYSTEMS_JSON=' "$launch"

@@ -16,18 +16,8 @@ log() {
 	echo "zlyme-wine-prefix: $*" >&2
 }
 
-platform() {
-	plat=my355
-	if [ -r /usr/share/zlyme/device.conf ]; then
-		# shellcheck disable=SC1091
-		. /usr/share/zlyme/device.conf
-		plat=${ZLYME_NEXTUI_PLATFORM:-my355}
-	fi
-	printf '%s' "$plat"
-}
-
 prefix_dir() {
-	printf '%s\n' "/storage/.config/nextui/$(platform)/wine-prefix"
+	printf '%s\n' /storage/.config/paks/home/wine-prefix
 }
 
 dosdevices_dir() {

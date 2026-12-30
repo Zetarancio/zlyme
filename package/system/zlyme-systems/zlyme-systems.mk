@@ -2,8 +2,7 @@
 #
 # zlyme-systems
 #
-# One copy of the system, extension, and emulator tables. NextUI's
-# package installs compatibility copies from the symlinks beside it.
+# The one copy of the system, extension, and emulator tables.
 #
 ################################################################################
 

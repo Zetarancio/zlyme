@@ -10,8 +10,7 @@ config BR2_PACKAGE_ZLYME_UI
 	select BR2_PACKAGE_SDL3
 	select BR2_PACKAGE_SDL3_IMAGE
 	help
-	  Opt-in SDL3/RmlUi tracer. NextUI remains the frontend.
-	  No boot script starts this program.
+	  The Zlyme frontend, on SDL3 and RmlUi. zlyme-session starts it.
 
 comment "zlyme-ui needs a C++ toolchain"
 	depends on !BR2_INSTALL_LIBSTDCPP

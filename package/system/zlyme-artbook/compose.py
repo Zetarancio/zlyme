@@ -23,8 +23,7 @@ WIDTH = 640
 HEIGHT = 480
 # Native ZlymeUI keeps a 64 px rail, an 8 px page inset, and a 320 px
 # list. The name column ends at 392. An 8 px gap keeps the styled logo
-# off that column. NextUI has no rail, so the same bound still clears
-# its names.
+# off that column.
 SAFE_X = 400
 LOGO_MAX_W = 228
 SHADOW = 16
@@ -465,7 +464,7 @@ def main() -> None:
         tools_logo = logo_dir / "tools.svg"
         if not tools_art.is_file() or not tools_logo.is_file():
             fail("upstream tools category art is missing")
-        # The nine pak pictures stay in tools/. This is the root category.
+        # The pak pictures stay in tools/. This is the root category.
         category = compose_system(tools_art, tools_logo, args.font, args.rsvg, work)
         save_png(category, (work / "special") / "tools.png")
         specials.append(("Tools", category))

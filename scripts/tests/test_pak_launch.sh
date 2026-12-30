@@ -6,14 +6,6 @@ LAUNCH=$ROOT/package/system/zlyme-session/pak-launch.sh
 SESSION=$ROOT/package/system/zlyme-session/zlyme-session
 AUDIO=$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-audio
 RA=$ROOT/package/system/zlyme-session/ra-run.sh
-if [ -n "${NEXTUI_ROOT:-}" ]; then
-	NROOT=$NEXTUI_ROOT
-else
-	NROOT=$(CDPATH= cd -- "$ROOT/../NextUI" && pwd)
-fi
-LQ=$NROOT/workspace/all/nextui/launch_queue.c
-LQT=$NROOT/workspace/all/nextui/launch_queue_test.c
-NUI=$NROOT/workspace/all/nextui/nextui.c
 
 fail() {
 	echo "pak launch: $*" >&2
@@ -21,11 +13,9 @@ fail() {
 }
 
 [ -f "$LAUNCH" ] || fail "missing pak-launch.sh"
-[ -f "$LQ" ] || fail "missing $LQ"
-[ -f "$LQT" ] || fail "missing $LQT"
 
 work=$(mktemp -d)
-ra_cfg=/tmp/zlyme-minui-ra.cfg
+ra_cfg=/tmp/zlyme-ra-policy.cfg
 if [ -e "$ra_cfg" ]; then
 	cp -a "$ra_cfg" "$work/ra-cfg-save"
 fi
@@ -124,20 +114,20 @@ export ZLYME_PROXY_GET=$work/proxy-get
 cc=${CC:-gcc}
 "$cc" -std=gnu99 -Wall -Wextra -Werror -o "$work/bin/zlyme-pak-spawn" \
 	"$ROOT/package/system/zlyme-session/zlyme-pak-spawn.c"
-"$cc" -std=gnu99 -Wall -Wextra -Werror -o "$work/lq" "$LQT" "$LQ"
-"$work/lq" >/dev/null
+cat > "$work/lq.cpp" << 'END'
+#include "launch_record.h"
+#include <iostream>
+int main(int, char** argv) {
+    std::string error;
+    if (zlyme::write_launch_record(argv[1], argv[2], argv[3], &error))
+        return 0;
+    std::cerr << error << "\n";
+    return 1;
+}
+END
+src=$ROOT/package/system/zlyme-ui/src
+c++ -std=c++17 -Wall -Wextra -Werror -I"$src" -o "$work/lq" "$work/lq.cpp" "$src/launch_record.cpp"
 
-target_cc=$ROOT/output/host/bin/aarch64-buildroot-linux-gnu-gcc
-if [ -x "$target_cc" ]; then
-	"$target_cc" -std=gnu99 -Wall -Wextra -Werror -c -o "$work/lq-target.o" "$LQ"
-fi
-
-if grep -n 'escapeSingleQuotes' "$NUI"; then
-	fail "NextUI still builds a quoted command"
-fi
-if grep -n 'queueNext' "$NUI"; then
-	fail "NextUI still queues a command string"
-fi
 if grep -F 'eval "$1"' "$SESSION" "$LAUNCH"; then
 	fail "launch still evaluates the payload"
 fi
@@ -226,7 +216,6 @@ roundtrip() {
 
 emu=$work/tree/Emus/my355/GB.pak/launch.sh
 tool=$work/tree/Tools/my355/Files.pak/launch.sh
-settings=$work/tree/Tools/my355/Settings.pak/launch.sh
 fn=$work/tree/Tools/my355/Moonlight.pak/launch.sh
 resume=$work/tree/Emus/my355/GBA.pak/launch.sh
 ports=$work/tree/Emus/my355/PORTS.pak/launch.sh
@@ -240,11 +229,6 @@ roundtrip tool "$tool"
 launch_skip_bt "$tool" || fail "tool should skip bluetooth"
 launch_skip_bt "$emu" && fail "emulator skipped bluetooth" || true
 [ "$(cat "$work/ctool/filter")" = 1 ] || fail "tool filter was off"
-
-roundtrip settings "$settings"
-[ "$(cat "$work/csettings/filter")" = "" ] || fail "settings got the input filter"
-launch_skip_filter "$settings" || fail "settings was not excluded"
-launch_skip_bt "$settings" || fail "settings should skip bluetooth"
 
 roundtrip fn "$fn"
 launch_skip_bt "$fn" || fail "assigned button should skip bluetooth"
@@ -261,18 +245,18 @@ roundtrip hyphen "$emu" "-leading.gb"
 # emu already exists from the first install. hyphen reuses it.
 [ "$(cat "$work/chyphen/arg1")" = "-leading.gb" ] || fail "leading hyphen"
 
-# C writer bytes survive the shell reader and the exec.
+# The frontend's own bytes survive the shell reader and the exec.
 case_dir cwriter
 install_at "$emu"
 crom="/storage/Roms/GB/from writer ${q}${dq}\$x"
-if ! "$work/lq" write "$OUT/msg" "$emu" "$crom"; then
-	fail "C writer rejected a legal rom"
+if ! "$work/lq" "$OUT/msg" "$emu" "$crom"; then
+	fail "the frontend rejected a legal rom"
 fi
-read_launch "$OUT/msg" || fail "shell rejected the C writer file"
-[ "$LAUNCH_ROM" = "$crom" ] || fail "C writer rom mismatch"
+read_launch "$OUT/msg" || fail "shell rejected the the frontend file"
+[ "$LAUNCH_ROM" = "$crom" ] || fail "the frontend rom mismatch"
 run_pak_cmd "$LAUNCH_EXE" "$LAUNCH_ROM"
 printf '%s' "$crom" > "$OUT/expect"
-cmp -s "$OUT/expect" "$OUT/arg1" || fail "C writer argv mismatch"
+cmp -s "$OUT/expect" "$OUT/arg1" || fail "the frontend argv mismatch"
 
 expect_reject empty ""
 expect_reject magic "NOPE
@@ -334,8 +318,8 @@ fi
 
 # Spaces and shell globs stay one argument. A control byte is rejected.
 pad=" /r/pad .gb "
-if ! "$work/lq" write "$work/padmsg" "$emu" "$pad"; then
-	fail "C writer rejected surrounding spaces"
+if ! "$work/lq" "$work/padmsg" "$emu" "$pad"; then
+	fail "the frontend rejected surrounding spaces"
 fi
 read_launch "$work/padmsg" || fail "shell rejected surrounding spaces"
 [ "$LAUNCH_ROM" = "$pad" ] || fail "spaces were trimmed"
@@ -353,8 +337,8 @@ if read_launch "$work/ctl" 2>"$work/err"; then
 	fail "control rom was accepted"
 fi
 grep -q 'launch rejected: control' "$work/err" || fail "control reason"
-if "$work/lq" write "$work/cr-c" "$emu" "$(printf '/r/a\rb')"; then
-	fail "C writer accepted a carriage return"
+if "$work/lq" "$work/cr-c" "$emu" "$(printf '/r/a\rb')"; then
+	fail "the frontend accepted a carriage return"
 fi
 
 # Newline in a field splits the record. Neither piece is executed.
@@ -362,10 +346,10 @@ printf 'ZLYME1\n2\n%s\nfoo\nbar\n' "$emu" > "$work/nl"
 if read_launch "$work/nl" 2>"$work/err"; then
 	fail "newline rom was accepted"
 fi
-if ! "$work/lq" write "$work/nl-c" "$emu" "$(printf '/r/a\nb')"; then
+if ! "$work/lq" "$work/nl-c" "$emu" "$(printf '/r/a\nb')"; then
 	:
 else
-	fail "C writer accepted a newline"
+	fail "the frontend accepted a newline"
 fi
 [ ! -e "$work/pwned" ] || fail "rejected launch created pwned"
 

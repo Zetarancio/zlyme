@@ -9,6 +9,3 @@ does not include msettings.h and does not link libmsettings.
 gamecontrollerdb.MIT is the repository MIT grant for this original
 Zlyme work. The GPL-2.0-or-later license of zlyme-input.c does not
 cover these files. The NextUI package LICENSE does not name them.
-
-settings.elf compiles the same ff_gain.c. That is one implementation,
-not a second copy.

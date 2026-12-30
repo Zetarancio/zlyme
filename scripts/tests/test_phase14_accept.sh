@@ -41,26 +41,21 @@ need "$ROOT/board/my355/fsoverlay/usr/share/wireplumber/wireplumber.conf.d/51-zl
 	"codec match uses alsa.id"
 need "$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-pipewire-launch" 'pipewire-pulse' \
 	"pipewire-pulse is started as its own argv"
-need "$ROOT/package/system/nextui/nextui.mk" 'f0aef33555d64f9ddd3be0e00c1f64a55978d219' \
-	"NextUI pin separates a radio link from the playing sink"
 need "$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-audio" '@DEFAULT_AUDIO_SINK@' \
 	"route reads the PipeWire default"
-NEXT=${ZLYME_NEXTUI_SRC:-$ROOT/../NextUI}
-need "$NEXT/workspace/all/nextui/nextui.c" 'zlyme_recent_bg_choice' \
-	"Recently Played resolves without the folder"
 if [ -e "$ROOT/board/my355/fsoverlay/etc/init.d/S50pulseaudio" ]; then
 	row "no Pulse init script in the overlay" FAIL FAIL n/a n/a
 	fail=1
 else
 	row "no Pulse init script in the overlay" PASS PASS n/a n/a
 fi
-if [ -d "$ROOT/package/system/nextui/paks/Tools/USB Transfer.pak" ]; then
+if [ -d "$ROOT/package/system/zlyme-session/paks/Tools/USB Transfer.pak" ]; then
 	row "USB Transfer pak is the stock name" PASS PASS n/a n/a
 else
 	row "USB Transfer pak is the stock name" FAIL FAIL n/a n/a
 	fail=1
 fi
-if [ -d "$ROOT/package/system/nextui/paks/Tools/USB File Transfer.pak" ]; then
+if [ -d "$ROOT/package/system/zlyme-session/paks/Tools/USB File Transfer.pak" ]; then
 	row "old USB File Transfer pak is gone" FAIL FAIL n/a n/a
 	fail=1
 else
@@ -131,7 +126,7 @@ sh "$ROOT/scripts/tests/test_pulse_card.sh"
 sh "$ROOT/scripts/tests/test_pak_launch.sh"
 sh "$ROOT/scripts/tests/test_pak_spawn.sh"
 sh "$ROOT/package/system/zlyme-session/hotkey_logic_test.sh"
-sh "$ROOT/package/system/nextui/zlyme/app_pad_abi_test.sh"
+sh "$ROOT/package/system/zlyme-session/app_pad_abi_test.sh"
 sh "$ROOT/scripts/tests/test_box86_package.sh"
 sh "$ROOT/scripts/tests/test_graphics_compat.sh"
 sh "$ROOT/scripts/tests/test_phase14_validate.sh"

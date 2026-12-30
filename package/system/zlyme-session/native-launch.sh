@@ -301,7 +301,7 @@ native_backend_ok() {
 	if native_core_file "$_id" "$(native_system_cores)"; then
 		return 0
 	fi
-	_pak=${ZLYME_EMU_PAK_ROOT:-/usr/share/nextui/paks/Emus}/$_tag.pak/launch.sh
+	_pak=${ZLYME_EMU_PAK_ROOT:-/usr/share/zlyme/paks/Emus}/$_tag.pak/launch.sh
 	[ -f "$_pak" ] && [ ! -L "$_pak" ] || return 1
 	if pak_invokes_ra_run "$_pak"; then
 		return 1

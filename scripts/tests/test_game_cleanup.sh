@@ -2,7 +2,7 @@
 # Host checks for zlyme-game-cleanup. Does not touch /storage.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
-CLEAN="$ROOT/package/system/nextui/zlyme/zlyme-game-cleanup.sh"
+CLEAN="$ROOT/package/system/zlyme-session/zlyme-game-cleanup.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 src=$ROOT/package/system/zlyme-ui/src
@@ -60,18 +60,18 @@ test -f "$libB/Roms/GBA/OnlyB.gba"
 
 # Standalone settings reset. Sentinels are user data.
 os=$work/os
-pico=$os/.config/nextui/shared/Pico-8-native
+pico=$os/.config/paks/shared/Pico-8-native
 mkdir -p "$pico/carts" "$pico/cdata" "$pico/bbs" "$pico/data" "$pico/config" \
-	"$os/.config/nextui/my355" \
+	"$os/.config/paks/home" \
 	"$os/.config/ppsspp/PSP/SYSTEM" \
 	"$os/.config/ppsspp/PSP/SAVEDATA" \
 	"$os/.config/ppsspp/PSP/PPSSPP_STATE" \
 	"$os/.config/gzdoom/soundfonts" \
 	"$os/.config/gzdoom/fm_banks" \
 	"$os/.config/flycast" \
-	"$os/.config/nextui/my355/.local/share/flycast" \
+	"$os/.config/paks/home/.local/share/flycast" \
 	"$os/.config/dolphin-emu" \
-	"$os/.config/nextui/my355/.local/share/dolphin-emu/GC" \
+	"$os/.config/paks/home/.local/share/dolphin-emu/GC" \
 	"$os/.config/drastic" \
 	"$os/.config/dsperate" \
 	"$os/.config/aethersx2/inis" \
@@ -86,9 +86,9 @@ printf 'data\n' >"$pico/data/keep"
 printf 'cfg\n' >"$pico/config/config.txt"
 printf 'pad\n' >"$pico/sdl_controllers.txt"
 printf 'marker\n' >"$pico/splore-installed"
-printf 'wine-image\n' >"$os/.config/nextui/my355/wine-prefix.ext4"
-mkdir -p "$os/.config/nextui/my355/wine"
-printf 'unclear\n' >"$os/.config/nextui/my355/wine/keep"
+printf 'wine-image\n' >"$os/.config/paks/home/wine-prefix.ext4"
+mkdir -p "$os/.config/paks/home/wine"
+printf 'unclear\n' >"$os/.config/paks/home/wine/keep"
 printf 'sav\n' >"$os/.config/ppsspp/PSP/SAVEDATA/GAME"
 printf 'state\n' >"$os/.config/ppsspp/PSP/PPSSPP_STATE/slot"
 printf 'ini\n' >"$os/.config/ppsspp/PSP/SYSTEM/ppsspp.ini"
@@ -97,9 +97,9 @@ printf 'fm\n' >"$os/.config/gzdoom/fm_banks/user.opn"
 printf 'ini\n' >"$os/.config/gzdoom/gzdoom.ini"
 printf 'exec\n' >"$os/.config/gzdoom/autoexec.cfg"
 printf 'cfg\n' >"$os/.config/flycast/emu.cfg"
-printf 'vmu\n' >"$os/.config/nextui/my355/.local/share/flycast/vmu.bin"
+printf 'vmu\n' >"$os/.config/paks/home/.local/share/flycast/vmu.bin"
 printf 'ini\n' >"$os/.config/dolphin-emu/Dolphin.ini"
-printf 'mem\n' >"$os/.config/nextui/my355/.local/share/dolphin-emu/GC/card.raw"
+printf 'mem\n' >"$os/.config/paks/home/.local/share/dolphin-emu/GC/card.raw"
 printf 'cfg\n' >"$os/.config/drastic/drastic.cfg"
 printf 'cfg\n' >"$os/.config/dsperate/dsperate.ini"
 printf 'ini\n' >"$os/.config/aethersx2/inis/PCSX2.ini"
@@ -111,7 +111,7 @@ printf 'card\n' >"$os/Saves/PS2/Mcd001.ps2"
 dry=$(run standalones --dry-run)
 printf '%s\n' "$dry" | awk -F= '/^COUNT=/{if ($2+0 < 1) exit 1}'
 test -f "$pico/carts/user.p8"
-test -f "$os/.config/nextui/my355/wine-prefix.ext4"
+test -f "$os/.config/paks/home/wine-prefix.ext4"
 test -f "$os/.config/ppsspp/PSP/SYSTEM/ppsspp.ini"
 
 run standalones >/dev/null
@@ -122,8 +122,8 @@ test -f "$pico/data/keep"
 test -f "$pico/splore-installed"
 test ! -e "$pico/config"
 test ! -e "$pico/sdl_controllers.txt"
-test -f "$os/.config/nextui/my355/wine-prefix.ext4"
-test -f "$os/.config/nextui/my355/wine/keep"
+test -f "$os/.config/paks/home/wine-prefix.ext4"
+test -f "$os/.config/paks/home/wine/keep"
 test -f "$os/.config/ppsspp/PSP/SAVEDATA/GAME"
 test -f "$os/.config/ppsspp/PSP/PPSSPP_STATE/slot"
 test ! -e "$os/.config/ppsspp/PSP/SYSTEM"
@@ -132,9 +132,9 @@ test -f "$os/.config/gzdoom/fm_banks/user.opn"
 test -f "$os/.config/gzdoom/autoexec.cfg"
 test ! -e "$os/.config/gzdoom/gzdoom.ini"
 test ! -e "$os/.config/flycast"
-test -f "$os/.config/nextui/my355/.local/share/flycast/vmu.bin"
+test -f "$os/.config/paks/home/.local/share/flycast/vmu.bin"
 test ! -e "$os/.config/dolphin-emu"
-test -f "$os/.config/nextui/my355/.local/share/dolphin-emu/GC/card.raw"
+test -f "$os/.config/paks/home/.local/share/dolphin-emu/GC/card.raw"
 test -f "$os/.config/drastic/drastic.cfg"
 test ! -e "$os/.config/dsperate"
 test ! -e "$os/.config/aethersx2/inis"
@@ -374,11 +374,11 @@ test -f "$code/Roms/Nintendo DS (NDS)/Other.nds"
 test -f "$code/Saves/NDS/dsperate/Other.sav"
 test -f "$code/Saves/NDS/dsperate/states/ABCD.0.dss"
 
-# Native Recents and the coexistence NextUI list both clear.
+# Recents and the rows that wait for an absent card both clear.
 recents_os=$work/recents-os
-mkdir -p "$recents_os/.config/zlyme-ui" "$recents_os/.config/nextui/shared/.minui"
+mkdir -p "$recents_os/.config/zlyme-ui"
 printf 'zlyme-recents 1\nuuid\tRoms/GBA/Mario.gba\tabc\nend\n' >"$recents_os/.config/zlyme-ui/recents.tsv"
-printf 'Mario\n' >"$recents_os/.config/nextui/shared/.minui/recent.txt"
+printf 'Mario\n' >"$recents_os/.config/zlyme-ui/recents-legacy.txt"
 printf '%s\n' "$libA" >"$work/recents-libs"
 dry=$(ZLYME_LIBRARIES_FILE="$work/recents-libs" ZLYME_CLEANUP_ROOT="$recents_os" \
 	ZLYME_DEVICE_CONF= "$CLEAN" recents --dry-run)
@@ -392,7 +392,7 @@ if grep -q Mario.gba "$recents_os/.config/zlyme-ui/recents.tsv"; then
 	echo "native recents survived Clear Recents" >&2
 	exit 1
 fi
-[ ! -s "$recents_os/.config/nextui/shared/.minui/recent.txt" ] || {
+[ ! -s "$recents_os/.config/zlyme-ui/recents-legacy.txt" ] || {
 	echo "legacy recents survived Clear Recents" >&2
 	exit 1
 }
@@ -499,47 +499,6 @@ grep -q Gone.gba "$prefs_os/.config/zlyme-ui/prefs.tsv" || {
 	exit 1
 }
 
-# An unwritable NextUI list must not empty a valid native table.
-legacy_os=$work/legacy-os
-mkdir -p "$legacy_os/.config/zlyme-ui" "$legacy_os/.config/nextui/shared/.minui"
-printf 'zlyme-recents 1\nuuid\tRoms/GBA/Mario.gba\tabc\nend\n' >"$legacy_os/.config/zlyme-ui/recents.tsv"
-printf 'Mario\n' >"$legacy_os/.config/nextui/shared/.minui/recent.txt"
-chmod 444 "$legacy_os/.config/nextui/shared/.minui/recent.txt"
-if ZLYME_LIBRARIES_FILE="$work/recents-libs" ZLYME_CLEANUP_ROOT="$legacy_os" \
-	ZLYME_DEVICE_CONF= "$CLEAN" recents >/dev/null; then
-	echo "unwritable legacy recents were treated as cleared" >&2
-	exit 1
-fi
-grep -q Mario.gba "$legacy_os/.config/zlyme-ui/recents.tsv" || {
-	echo "native recents were emptied after a legacy write failure" >&2
-	exit 1
-}
-chmod 644 "$legacy_os/.config/nextui/shared/.minui/recent.txt"
-
-# A failed legacy prefs lock must not rewrite native prefs.tsv.
-lock_os=$work/lock-os
-mkdir -p "$lock_os/.config/zlyme-ui" "$lock_os/.config/zlyme/.zlyme-prefs.lock" "$libA/Roms/GBA"
-printf 'rom\n' >"$libA/Roms/GBA/Keep.gba"
-printf '%s\n' "$libA" >"$work/lock-libs"
-printf '%s\tuuid-a\n' "$libA" >"$work/lock-vols"
-cat >"$lock_os/.config/zlyme-ui/prefs.tsv" << EOF
-zlyme-prefs 1
-uuid-a	Roms/GBA/Keep.gba	mgba
-uuid-a	Roms/GBA/Gone.gba	mgba
-end
-EOF
-printf 'rom\tGBA\tGone.gba\tidle\tmgba\n' >"$lock_os/.config/zlyme/zlyme-prefs.txt"
-if ZLYME_LIBRARIES_FILE="$work/lock-libs" ZLYME_LIBRARY_VOLUMES="$work/lock-vols" \
-	ZLYME_CLEANUP_ROOT="$lock_os" ZLYME_CFG="$lock_os/.config/zlyme" \
-	ZLYME_DEVICE_CONF= "$CLEAN" orphan-prefs >/dev/null; then
-	echo "a failed legacy prefs lock was treated as success" >&2
-	exit 1
-fi
-grep -q Gone.gba "$lock_os/.config/zlyme-ui/prefs.tsv" || {
-	echo "native prefs were rewritten after a legacy lock failure" >&2
-	exit 1
-}
-
 # A delayed native orphan rewrite must not drop a concurrent Options save.
 race_os=$work/race-os
 mkdir -p "$race_os/.config/zlyme-ui" "$libA/Roms/GBA"
@@ -624,19 +583,5 @@ if grep -q 'uuid-a	Roms/GBA/Gone.gba' "$race_os/.config/zlyme-ui/prefs.tsv"; the
 	echo "native orphan preference survived the locked rewrite" >&2
 	exit 1
 fi
-
-ui=${ZLYME_NEXTUI_SRC:-$ROOT/../NextUI}/workspace/all/settings/zlymemenu.cpp
-if grep -n 'strncat(ask, extra' "$ui"; then
-	echo "the reset dialog still appends the path list" >&2
-	exit 1
-fi
-grep -q 'zlyme_cleanup_ask' "$ui" || {
-	echo "the reset dialog is not count-only" >&2
-	exit 1
-}
-cc -std=c11 -Wall -Wextra -Werror \
-	-I"$ROOT/../NextUI/workspace/all/common" \
-	-o "$work/textrow" "$ROOT/scripts/tests/test_textrow.c"
-"$work/textrow" | grep -qx 'text row ok'
 
 echo "game cleanup ok"

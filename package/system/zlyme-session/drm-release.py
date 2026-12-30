@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-# NextUI can leave DRM master in a state where RetroArch/SDL then fail
+# The frontend can leave DRM master in a state where RetroArch/SDL then fail
 # with "Error when switching mode". Become master and drop it so the
 # pak can set the CRTC.
 import fcntl

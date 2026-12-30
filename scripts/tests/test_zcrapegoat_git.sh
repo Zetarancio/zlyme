@@ -3,7 +3,7 @@
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 src=$ROOT/package/system/zcrapegoat/src
-pak=$ROOT/package/system/nextui/paks/Tools/ZcrapeGoat.pak
+pak=$ROOT/package/system/zlyme-session/paks/Tools/ZcrapeGoat.pak
 daemon=$src/src/daemon.c
 
 test -x "$pak/resources/bin/git"

@@ -1,7 +1,7 @@
 #!/bin/sh
 #
 # Start udevd so later USB/BT/OTG events have a daemon. Class A, before
-# NextUI: the pad is a platform device but SDL still wants /dev/input
+# the frontend: the pad is a platform device but SDL still wants /dev/input
 # nodes. Do not coldplug here — S29udevtrigger after first-flip.
 
 DAEMON="udevd"

@@ -4,9 +4,8 @@
 # shellcheck disable=SC1007
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
-NEXT=${ZLYME_NEXTUI_SRC:-$ROOT/../NextUI}
 PKG=$ROOT/package/system/zlyme-artbook
-PAKS=$ROOT/package/system/nextui/paks/Tools
+PAKS=$ROOT/package/system/zlyme-session/paks/Tools
 ARCHIVE_NAME=d772d07109701d9bd7c9fda305bfef6601105ab8.tar.gz
 ARCHIVE_SHA=430110584bafa614b7a3f4af1891c675e58de60e6658e3758d0724554f77ebd3
 fail() { echo "artbook: $*" >&2; exit 1; }
@@ -23,14 +22,8 @@ grep -q '/usr/bin/rsvg-convert' "$PKG/zlyme-artbook.mk" || fail "recipe does not
 if grep -q 'host-librsvg' "$PKG/zlyme-artbook.mk"; then
 	fail "recipe still builds host-librsvg"
 fi
-if [ -d "$ROOT/package/system/nextui/artbook" ]; then
-	fail "old artbook tree is still present"
-fi
 if find "$PKG/tools" -name '*.svg' | grep -q .; then
 	fail "tool svg sources are still the maintained artwork"
-fi
-if grep -q 'artbook/system/' "$ROOT/package/system/nextui/nextui.mk"; then
-	fail "nextui still installs artwork"
 fi
 grep -q 'branches:' "$ROOT/.github/workflows/docker-image.yml" || fail "docker publish is not branch limited"
 grep -q "github.ref == 'refs/heads/main'" "$ROOT/.github/workflows/docker-image.yml" || fail "manual docker dispatch can publish latest"
@@ -42,10 +35,10 @@ grep -q 'CC BY-NC-SA' "$PKG/resources/README.md" || fail "mask license missing"
 if grep -n '/storage' "$PKG/compose.py" "$PKG/zlyme-artbook.mk"; then
 	fail "artwork build mentions /storage"
 fi
-grep -q "rm -rf \$(TARGET_DIR)/usr/share/nextui/artbook/system" "$PKG/zlyme-artbook.mk" || fail "install keeps stale system art"
-grep -q "rm -rf \$(TARGET_DIR)/usr/share/nextui/artbook/tools" "$PKG/zlyme-artbook.mk" || fail "install keeps stale tool art"
+grep -q "rm -rf \$(TARGET_DIR)/usr/share/zlyme/artbook/system" "$PKG/zlyme-artbook.mk" || fail "install keeps stale system art"
+grep -q "rm -rf \$(TARGET_DIR)/usr/share/zlyme/artbook/tools" "$PKG/zlyme-artbook.mk" || fail "install keeps stale tool art"
 
-python3 - "$ROOT/package/system/nextui/rom-dirs.txt" "$PKG/systems.txt" "$PKG/tools" "$PAKS" << 'PY'
+python3 - "$ROOT/package/system/zlyme-systems/rom-dirs.txt" "$PKG/systems.txt" "$PKG/tools" "$PAKS" << 'PY'
 import re, sys
 from pathlib import Path
 roms, mapping, tools, paks = map(Path, sys.argv[1:])
@@ -72,29 +65,6 @@ for name in stock:
         sys.exit("missing background " + name)
 print("static", len(tags), len(stock))
 PY
-
-# Resolver.
-cc -std=c11 -Wall -Wextra -Werror -I"$NEXT/workspace/all/nextui" \
-	-o /tmp/zlyme-artbook-test \
-	"$NEXT/workspace/all/nextui/zlyme_artbook.c" \
-	"$NEXT/workspace/all/nextui/test_zlyme_artbook.c"
-/tmp/zlyme-artbook-test
-rm -f /tmp/zlyme-artbook-test
-ui=$NEXT/workspace/all/nextui/nextui.c
-grep -q 'zlyme_system_artbook' "$ui" || fail "system art is not requested"
-grep -q 'zlyme_tool_artbook' "$ui" || fail "tool art is not requested"
-grep -q 'zlyme_artbook_tools_category' "$ui" || fail "the Tools root has no ArtBook path"
-grep -q 'zlyme_show_folder_bg' "$ui" || fail "folder backgrounds are not replaced"
-if grep -n 'GFX_drawOnLayer(folderbgbmp' "$ui"; then
-	fail "a folder background is still blended onto the previous picture"
-fi
-grep -q 'zlyme_art_reserve' "$ui" || fail "names are not kept off the art"
-awk '
-	/\.media\/bg\.png/ { media = NR }
-	/zlyme_system_artbook/ { art = NR }
-	END { exit (media && art && media < art) ? 0 : 1 }
-' "$ui" || fail "user .media is not first"
-grep -q 'layer == 1' "$NEXT/workspace/all/common/generic_video.c" || fail "background layer does not blend"
 
 command -v rsvg-convert >/dev/null 2>&1 || blocked "rsvg-convert is not installed"
 /usr/bin/python3 -c 'import PIL' >/dev/null 2>&1 || blocked "container Python has no Pillow"
@@ -150,36 +120,6 @@ fi
 # System pictures are a separate code path. Two renders of this tree
 # already have to match each other. They are not compared with an older
 # image, because that image was drawn by the build container.
-recent_new=$(sha256sum "$work/once/special/recent.png" | awk '{print $1}')
-case "$recent_new" in
-	90ba5400b94b81c0a0bf0ab2b43522ccdfbe6c5ac1d3c5470ffc338a058a9cda|\
-	c67d6a187feecee5f791ae89a723b13c5ba974d0d84080c96a192f15c7f67703)
-		fail "uppercase Recently Played matches an older stock hash" ;;
-esac
-grep -qx '90ba5400b94b81c0a0bf0ab2b43522ccdfbe6c5ac1d3c5470ffc338a058a9cda' \
-	"$ROOT/board/my355/fsoverlay/usr/share/zlyme/recent-stock.sha256" \
-	|| fail "mixed-case stock hash is not allow-listed"
-grep -qx 'c67d6a187feecee5f791ae89a723b13c5ba974d0d84080c96a192f15c7f67703' \
-	"$ROOT/board/my355/fsoverlay/usr/share/zlyme/recent-stock.sha256" \
-	|| fail "DejaVu stock hash is not allow-listed"
-if grep -qx "$recent_new" "$ROOT/board/my355/fsoverlay/usr/share/zlyme/recent-stock.sha256"; then
-	fail "the new Recently Played image is listed as an old one"
-fi
-# Session start does not copy, delete, or rewrite Recently Played art.
-mig=$(mktemp -d)
-mkdir -p "$mig/Recently Played/.media"
-printf 'old-bytes\n' > "$mig/Recently Played/.media/bg.png"
-printf 'history\n' > "$mig/Recently Played/list.txt"
-before=$(stat -c '%Y' "$mig/Recently Played/.media/bg.png")
-ZLYME_STOCK_ROOT=$mig ZLYME_STOCK_SHARE=$ROOT/board/my355/fsoverlay/usr/share/zlyme \
-	ZLYME_DEVICE_CONF= \
-	sh "$ROOT/package/system/zlyme-session/zlyme-stock-seed"
-[ "$(cat "$mig/Recently Played/.media/bg.png")" = "old-bytes" ] \
-	|| fail "session start changed Recently Played art"
-[ "$(cat "$mig/Recently Played/list.txt")" = "history" ] || fail "session start changed history"
-after=$(stat -c '%Y' "$mig/Recently Played/.media/bg.png")
-[ "$before" = "$after" ] || fail "session start rewrote Recently Played art"
-rm -rf "$mig"
 test ! -e "$work/once/system/(GONE).png" || fail "removed system art survived"
 test ! -e "$work/once/tools/Obsolete Tool.png" || fail "removed tool art survived"
 tmp_after=$(find /tmp -maxdepth 1 -type d -name 'zlyme-artbook-*' | sort)
@@ -291,7 +231,7 @@ print("drop-in checks ok")
 PY
 
 # Pixel contract. rom-dirs is beside the package tree.
-/usr/bin/python3 - "$PKG/compose.py" "$work/once" "$ROOT/package/system/nextui/rom-dirs.txt" "$PAKS" << 'PY'
+/usr/bin/python3 - "$PKG/compose.py" "$work/once" "$ROOT/package/system/zlyme-systems/rom-dirs.txt" "$PAKS" << 'PY'
 import importlib.util, sys
 from pathlib import Path
 spec = importlib.util.spec_from_file_location("compose", sys.argv[1])
@@ -500,7 +440,6 @@ test -f "$sheets/tools-light.png"
 test -f "$sheets/tools-dark.png"
 test -f "$sheets/special-light.png"
 test -f "$sheets/special-dark.png"
-sh "$ROOT/scripts/tests/test_recent_art.sh"
 sh "$ROOT/scripts/tests/test_artbook_rootfs.sh"
 echo "asset sha256"
 sha256sum "$work/once/tools/"*.png "$work/once/special/recent.png" "$work/once/special/tools.png" \

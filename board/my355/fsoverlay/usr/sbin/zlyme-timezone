@@ -6,7 +6,7 @@
 # ZLYME_ZONEINFO and ZLYME_TZ_FILE are test seams.
 
 ZONEINFO=${ZLYME_ZONEINFO:-/usr/share/zoneinfo}
-TZFILE=${ZLYME_TZ_FILE:-/storage/.config/nextui/shared/localtime}
+TZFILE=${ZLYME_TZ_FILE:-/storage/.config/zlyme/localtime}
 RESTORE_MARKER=${ZLYME_CONFIG_RESTORE:-/run/zlyme/config-restore}
 
 utc_source() {

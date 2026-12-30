@@ -3,9 +3,8 @@
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 LIB="$ROOT/package/system/zlyme-session/zlyme-library.sh"
-CLEAN="$ROOT/package/system/nextui/zlyme/zlyme-game-cleanup.sh"
+CLEAN="$ROOT/package/system/zlyme-session/zlyme-game-cleanup.sh"
 SPLORE="$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-pico-splore"
-CARD="$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-card-defaults"
 RT="$ROOT/board/my355/fsoverlay/usr/share/zlyme/pico-runtime.sh"
 td=$(mktemp -d)
 trap 'rm -rf "$td"' EXIT
@@ -173,48 +172,5 @@ printf 'dat' > "$main/Bios/PICO/pico8.dat"
 printf '%s\n' "$main" > "$td/pico-libs"
 "$SPLORE"
 cmp -s "$art" "$main/Roms/Pico-8 (PICO)/000) Splore.p8"
-
-# --- Clock ---
-export SHARED_USERDATA_PATH=$td/ui
-export BIOS_PATH=$td/bios
-export SAVES_PATH=$td/saves
-export CHEATS_PATH=$td/cheats
-mkdir -p "$td/ui"
-"$CARD"
-grep -q '^showclock=1$' "$td/ui/minuisettings.txt"
-test -f "$td/ui/.zlyme-clock-on-default"
-sed -i 's/^showclock=.*/showclock=0/' "$td/ui/minuisettings.txt"
-"$CARD"
-grep -q '^showclock=0$' "$td/ui/minuisettings.txt"
-rm -f "$td/ui/minuisettings.txt" "$td/ui/.zlyme-clock-on-default"
-"$CARD"
-grep -q '^showclock=1$' "$td/ui/minuisettings.txt"
-
-# --- Source regressions that are not separate binaries ---
-wifi=$ROOT/../zlyme-nextui/workspace/all/settings/wifimenu.cpp
-if [ -f "$wifi" ]; then
-	grep -q 'i == countryItem' "$wifi"
-	grep -q 'items.push_back(countryItem)' "$wifi"
-fi
-ui=$ROOT/../zlyme-nextui/workspace/all/nextui/nextui.c
-if [ -f "$ui" ]; then
-	awk '
-		/currentScreen == SCREEN_EDITPREFS/ { on = 1 }
-		on && /currentScreen == SCREEN_QUICKMENU/ { on = 0 }
-		on && /PAD_tappedMenu/ { bad = 1 }
-		END { exit bad ? 1 : 0 }
-	' "$ui" || {
-		echo "edit prefs still treats menu release as back" >&2
-		exit 1
-	}
-	grep -q 'show_setting == 1' "$ui"
-	grep -q 'Pico-8-native/bbs/carts' "$ui"
-fi
-plat=$ROOT/../zlyme-nextui/workspace/my355/platform/platform.h
-if [ -f "$plat" ]; then
-	grep -q 'define JOY_A' "$plat"
-	awk '/define JOY_A/ { print $3 }' "$plat" | grep -qx 0
-	awk '/define JOY_B/ { print $3 }' "$plat" | grep -qx 1
-fi
 
 echo "phase9k ok"

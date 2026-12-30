@@ -1,5 +1,5 @@
 #!/bin/sh
-# NextUI PICO-8 pak. Binary is user-supplied pico8_64 (Lexaloffle).
+# PICO-8 pak. Binary is user-supplied pico8_64 (Lexaloffle).
 # A cart named Splore launches pico8 -splore (same as ROCKNIX / minui-pico-8-pak).
 PAK_DIR="$(dirname "$0")"
 EMU_TAG=$(basename "$PAK_DIR" .pak)
@@ -13,8 +13,8 @@ if [ -n "${ROM:-}" ]; then
 fi
 [ -r /usr/share/zlyme/pak-log.sh ] && . /usr/share/zlyme/pak-log.sh
 SDCARD_PATH="${SDCARD_PATH:-/storage}"
-SHARED_USERDATA_PATH="${SHARED_USERDATA_PATH:-$SDCARD_PATH/.config/nextui/shared}"
-USERDATA_PATH="${USERDATA_PATH:-$SDCARD_PATH/.config/nextui/${PLATFORM:-my355}}"
+SHARED_USERDATA_PATH="${SHARED_USERDATA_PATH:-$SDCARD_PATH/.config/paks/shared}"
+USERDATA_PATH="${USERDATA_PATH:-$SDCARD_PATH/.config/paks/home}"
 mkdir -p "$BIOS_PATH/$EMU_TAG" "$SAVES_PATH/$EMU_TAG" \
 	"$USERDATA_PATH/Pico-8-native" "$SHARED_USERDATA_PATH/Pico-8-native"
 

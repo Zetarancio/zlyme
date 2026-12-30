@@ -4,4 +4,4 @@ v0.2.0
 MIT
 Copyright (c) 2026 Kevin Vranken
 Workflow adapted for the Zlyme sysfs calibration ABI.
-Apostrophe: package/system/nextui/apostrophe (Zlyme tree, not Joe's submodule).
+Only the capture and range checks are used. The upstream Apostrophe screen is not here.

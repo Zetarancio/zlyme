@@ -1,4 +1,4 @@
-# SDL2 apps (RetroArch, MinUI, later ports) go straight to KMS. Without this
+# SDL2 apps (RetroArch, the frontend, later ports) go straight to KMS. Without this
 # SDL2 may try a dummy video device and appear to start while drawing nowhere.
 export SDL_VIDEODRIVER=kmsdrm
 

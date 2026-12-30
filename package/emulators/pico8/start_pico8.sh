@@ -10,7 +10,7 @@
 STATIC_BIN="pico8_64"
 SDCARD="${SDCARD_PATH:-/storage}"
 BIOS="${BIOS_PATH:-$SDCARD/Bios}"
-SHARED="${SHARED_USERDATA_PATH:-$SDCARD/.config/nextui/shared}"
+SHARED="${SHARED_USERDATA_PATH:-$SDCARD/.config/paks/shared}"
 HOME_DIR="${SHARED}/Pico-8-native"
 ROM="$1"
 DB="${SDL_GAMECONTROLLERCONFIG_FILE:-/usr/lib/gamecontrollerdb.txt}"

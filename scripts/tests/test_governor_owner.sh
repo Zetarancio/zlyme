@@ -18,7 +18,7 @@ fi
 awk '
 	/apply_frontend_governor\(\)/ { def = NR }
 	/^[[:space:]]*apply_frontend_governor$/ { call = NR }
-	/nextui\.elf/ { elf = NR }
+	/"\$frontend" --shell >>/ { elf = NR }
 	END {
 		if (!def || !call || !elf || !(call < elf)) {
 			print "smart apply is not on the frontend start path" > "/dev/stderr"

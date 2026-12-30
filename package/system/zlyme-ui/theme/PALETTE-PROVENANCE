@@ -1,7 +1,7 @@
 Named Zlyme palettes, 2026-12-20.
 
-The nineteen NextUI palette files stay in package/system/nextui/res/palettes.
-That package is PolyForm Noncommercial 1.0.0. Those files are not copied into
+The nineteen NextUI palette files were in package/system/nextui/res/palettes
+until Phase 21 Gate 2 removed that package. It is PolyForm Noncommercial 1.0.0. Those files are not copied into
 zlyme-ui, and their color tables are not redistributed here.
 
 Night reuses published Tokyo Night colors from Enkia's Tokyo Night theme,

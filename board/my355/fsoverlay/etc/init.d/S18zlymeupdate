@@ -1,5 +1,5 @@
 #!/bin/sh
-# Apply a queued OS tar from /storage/.update *before* NextUI.
+# Apply a queued OS tar from /storage/.update *before* the frontend.
 # rcS waits for this (does not fork it) so the list never comes up
 # while the tar is still copying; success reboots and does not return.
 #
@@ -41,7 +41,7 @@ start() {
 		rm -f /tmp/zlyme-ota
 		# Success reboots and does not return. Failure leaves
 		# the old squashfs in place so boot can continue. Keep
-		# galaxy up until NextUI; drop the FAT flag so the next
+		# galaxy up until the frontend; drop the FAT flag so the next
 		# cold boot is slime.
 		if [ -x /usr/sbin/zlyme-splash-progress ]; then
 			zlyme-splash-progress keep

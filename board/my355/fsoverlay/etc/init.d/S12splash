@@ -26,7 +26,7 @@ start_splash() {
 	if [ -f /tmp/zlyme-splash.progress ] || [ -f /boot/zlyme-splash.progress ]; then
 		mode=progress
 		: > /tmp/zlyme-splash.progress
-		# One-shot. NextUI also unlinks this path; that fails once
+		# One-shot. the frontend also unlinks this path; that fails once
 		# /boot is read-only, so consume it here.
 		if [ -e /boot/zlyme-splash.progress ] && [ -x /usr/sbin/zlyme-boot-write ]; then
 			zlyme-boot-write rm -f /boot/zlyme-splash.progress || true

@@ -27,33 +27,25 @@ static void service(struct zlyme_lid_policy *p, int ev, int guard, int suspend_o
 	zlyme_lid_suspend_done(p, suspend_ok);
 }
 
+/* The shell does not read the lid, so a close there is one request. */
 static void test_frontend(void)
 {
-	expect("frontend close", zlyme_frontend_lid_wants_mem(1, 1, 0, 0), 1);
-	expect("frontend second close", zlyme_frontend_lid_wants_mem(1, 1, 0, 1), 0);
-	expect("frontend guard", zlyme_frontend_lid_wants_mem(1, 1, 1, 0), 0);
-	expect("frontend already open", zlyme_frontend_lid_wants_mem(1, 0, 0, 0), 0);
-	expect("frontend no edge", zlyme_frontend_lid_wants_mem(0, 1, 0, 0), 0);
+	struct zlyme_lid_policy p = {0};
 
-	/* keylidmon stays quiet while the frontend owns the screen. */
-	{
-		struct zlyme_lid_policy p = {0};
-
-		service(&p, ZLYME_LID_EV_MENU, 0, 1);
-		p.lid_closed = 1;
-		service(&p, ZLYME_LID_EV_CLOSE, 0, 1);
-		expect("frontend owner mem", p.mem_requests, 0);
-		expect("frontend owner lid", p.lid_requests, 0);
-		expect("one mem between owners",
-			p.mem_requests + zlyme_frontend_lid_wants_mem(1, 1, 0, 0), 1);
-	}
+	service(&p, ZLYME_LID_EV_SHELL, 0, 1);
+	expect("showing the shell", p.mem_requests, 0);
+	service(&p, ZLYME_LID_EV_CLOSE, 0, 1);
+	service(&p, ZLYME_LID_EV_CLOSE, 0, 1);
+	expect("shell close", p.mem_requests, 1);
+	service(&p, ZLYME_LID_EV_PAK, 0, 1);
+	expect("pak after a shell close", p.mem_requests, 1);
 }
 
 static void test_pak(void)
 {
 	struct zlyme_lid_policy p = {0};
 
-	service(&p, ZLYME_LID_EV_MENU, 0, 1);
+	service(&p, ZLYME_LID_EV_SHELL, 0, 1);
 	p.lid_closed = 1;
 	service(&p, ZLYME_LID_EV_PAK, 0, 1);
 	expect("pak launch closed", p.mem_requests, 1);
@@ -80,24 +72,24 @@ static void test_power(void)
 	expect("power count", p.power_requests, 1);
 	expect("power is not a lid request", p.lid_requests, 0);
 
-	service(&p, ZLYME_LID_EV_MENU, 0, 1);
+	service(&p, ZLYME_LID_EV_SHELL, 0, 1);
 	service(&p, ZLYME_LID_EV_POWER, 0, 1);
-	expect("power while frontend owns", p.power_requests, 1);
+	expect("power in the shell", p.power_requests, 2);
 
 	service(&p, ZLYME_LID_EV_PAK, 0, 1);
 	p.lid_closed = 1;
 	service(&p, ZLYME_LID_EV_POWER, 0, 1);
-	expect("power with lid closed", p.power_requests, 2);
+	expect("power with lid closed", p.power_requests, 3);
 	expect("power did not add a lid request", p.lid_requests, 0);
 	service(&p, ZLYME_LID_EV_CLOSE, 0, 1);
-	expect("close after power wake", p.mem_requests, 2);
+	expect("close after power wake", p.mem_requests, 3);
 }
 
 static void test_guard_and_failure(void)
 {
 	struct zlyme_lid_policy p = {0};
 
-	service(&p, ZLYME_LID_EV_MENU, 0, 1);
+	service(&p, ZLYME_LID_EV_SHELL, 0, 1);
 	service(&p, ZLYME_LID_EV_PAK, 0, 1);
 	service(&p, ZLYME_LID_EV_CLOSE, 0, 0);
 	expect("failed suspend once", p.mem_requests, 1);
@@ -116,7 +108,7 @@ static void test_busy_transition(void)
 {
 	struct zlyme_lid_policy p = {0};
 
-	service(&p, ZLYME_LID_EV_MENU, 0, 1);
+	service(&p, ZLYME_LID_EV_SHELL, 0, 1);
 	p.lid_closed = 1;
 	expect("enter", zlyme_lid_apply(&p, ZLYME_LID_EV_PAK, 0), 1);
 	expect("busy close", zlyme_lid_apply(&p, ZLYME_LID_EV_CLOSE, 0), 0);
@@ -132,7 +124,7 @@ static void test_observed_open(void)
 	struct zlyme_lid_policy p = {0};
 	int before;
 
-	service(&p, ZLYME_LID_EV_MENU, 0, 1);
+	service(&p, ZLYME_LID_EV_SHELL, 0, 1);
 	service(&p, ZLYME_LID_EV_PAK, 0, 1);
 	service(&p, ZLYME_LID_EV_CLOSE, 0, 1);
 	expect("close once", p.mem_requests, 1);

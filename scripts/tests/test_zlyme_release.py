@@ -19,7 +19,7 @@ import zlyme_release as rel  # noqa: E402
 
 def _load_github_release():
     path = os.path.join(
-        ROOT, "package", "system", "nextui", "zlyme", "github-release.py"
+        ROOT, "package", "system", "zlyme-session", "github-release.py"
     )
     spec = importlib.util.spec_from_file_location("github_release", path)
     module = importlib.util.module_from_spec(spec)
@@ -835,16 +835,6 @@ class NativeDownloadTests(unittest.TestCase):
                 self.gh.native_download("releases")
         self.assert_not_queued()
 
-    def test_coexist_marker_refuses_queue(self):
-        marker = os.path.join(self.work, "coexist-dev")
-        with open(marker, "w", encoding="utf-8") as handle:
-            handle.write("mode=dev-coexist-zlyme-ui\n")
-        self.gh.COEXIST_MARKER_FILE = marker
-        with mock.patch.object(self.gh, "curl_download", side_effect=self.fake_download) as download:
-            with self.assertRaises(ValueError):
-                self.gh.native_download("releases")
-        download.assert_not_called()
-
     def test_download_curl_never_uses_insecure(self):
         captured = []
 
@@ -1011,7 +1001,7 @@ class NativeDownloadTests(unittest.TestCase):
             env.update(extra_env)
         return subprocess.Popen(
             [sys.executable, runner,
-             os.path.join(ROOT, "package", "system", "nextui", "zlyme", "github-release.py"),
+             os.path.join(ROOT, "package", "system", "zlyme-session", "github-release.py"),
              self.gh.SELECTION_FILE, self.gh.PROGRESS_FILE, self.stage,
              self.gh.BATTERY_FILE, self.gh.POWER_SUPPLY_ROOT, self.queued_flag],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,

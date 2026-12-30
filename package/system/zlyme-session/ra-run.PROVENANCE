@@ -5,8 +5,8 @@ ae9164c94fde24791d3c66511d0e80d7d726f6f3. It is not a file from
 LoveRetro/NextUI or from MinUI.
 
 The NextUI package license is PolyForm Noncommercial 1.0.0. That
-license covers the vendored NextUI sources named by
-package/system/nextui/LICENSE and NOTICE. It does not identify this
+license covered the vendored NextUI sources that were in
+package/system/nextui until Phase 21 Gate 2. It does not identify this
 script as NextUI upstream source.
 
 The script is Zlyme-authored work. It is distributed under the MIT

@@ -18,7 +18,7 @@ struct StickNav {
 
 constexpr int kStickPress = 16000;
 constexpr int kStickRelease = 10000;
-// Original NextUI PAD_REPEAT_DELAY and PAD_REPEAT_INTERVAL.
+// The same delay and interval the earlier frontend used.
 constexpr std::uint64_t kDirRepeatDelayMs = 300;
 constexpr std::uint64_t kDirRepeatMs = 100;
 constexpr std::uint64_t kStickRepeatDelayMs = kDirRepeatDelayMs;

@@ -1,4 +1,4 @@
-# Sourced by nextui-session, ra-run, and login shells.
+# Sourced by zlyme-session, ra-run, and login shells.
 # vulkan-loader reads VK_DRIVER_FILES, then the older VK_ICD_FILENAMES.
 # libmali ships mali_icd.json. Mesa PanVK ships
 # panfrost_icd.cortex-a55.json (the manifest is named for the

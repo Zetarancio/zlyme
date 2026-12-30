@@ -27,7 +27,7 @@ grep -q 'S33pipewire' "$LATE" || fail "rc.late does not start pipewire"
 # before WirePlumber, one that appears after PipeWire is ready, and one
 # that appears after that frame all use the same device rule.
 awk '
-	/nextui-first-flip/ && !frame { frame = NR }
+	/wait_boot_list \|\|/ && !frame { frame = NR }
 	/S40bluetoothd/ && !bt { bt = NR }
 	/S33pipewire/ && !pw { pw = NR }
 	END {
@@ -55,7 +55,7 @@ awk '
 		if (!(pipe && inp)) exit 1
 	}
 ' "$LATE" || fail "rc.late lost a service"
-if ! timeout 3 sh -c '. "$1"; ZLYME_FRONTEND=/no/such/nextui.elf; wait_boot_list' _ \
+if ! timeout 3 sh -c '. "$1"; ZLYME_FRONTEND=/no/such/zlyme-ui; wait_boot_list' _ \
 	"$ROOT/board/my355/fsoverlay/etc/zlyme.conf"; then
 	fail "minimal boot waited for a frontend"
 fi

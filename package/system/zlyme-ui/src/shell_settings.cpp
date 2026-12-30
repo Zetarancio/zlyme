@@ -95,12 +95,6 @@ bool sd2_listed() {
     return false;
 }
 
-std::string minui_settings_path() {
-    const char* shared = std::getenv("SHARED_USERDATA_PATH");
-    return std::string(shared && shared[0] ? shared : "/storage/.config/nextui/shared") +
-           "/minuisettings.txt";
-}
-
 struct RaPolicy {
     bool enable = false;
     bool notify = true;
@@ -128,9 +122,7 @@ bool ra_policy_key(const std::string& key) {
 RaPolicy read_ra_policy() {
     RaPolicy policy;
     std::string body;
-    TextRead got = read_regular(ra_policy_path(), &body, 65536);
-    if (got == TextRead::Absent)
-        got = read_regular(minui_settings_path(), &body, 65536);
+    const TextRead got = read_regular(ra_policy_path(), &body, 65536);
     policy.unread = got != TextRead::Ok && got != TextRead::Absent;
     if (got == TextRead::Ok) {
         std::istringstream in(body);
@@ -164,9 +156,8 @@ RaPolicy read_ra_policy() {
             }
         }
     }
-    const char* shared = std::getenv("SHARED_USERDATA_PATH");
-    const std::string ledger = std::string(shared && shared[0] ? shared : "/storage/.config/nextui/shared") +
-                               "/.ra/offline/ledger.bin";
+    const std::string policy_path = ra_policy_path();
+    const std::string ledger = policy_path.substr(0, policy_path.rfind('/')) + "/ra-offline/ledger.bin";
     struct stat st;
     if (lstat(ledger.c_str(), &st) == 0 && S_ISREG(st.st_mode) && !S_ISLNK(st.st_mode))
         policy.ledger = true;
@@ -187,29 +178,8 @@ bool write_ra_key(const std::string& key, const std::string& value) {
         return false;
     }
     std::string body;
-    TextRead live = read_regular(ra_policy_path(), &body, 65536);
-    if (live == TextRead::Absent) {
-        std::string legacy;
-        const TextRead fallback = read_regular(minui_settings_path(), &legacy, 65536);
-        if (fallback == TextRead::Unreadable || fallback == TextRead::Invalid) {
-            flock(lock, LOCK_UN);
-            close(lock);
-            return false;
-        }
-        if (fallback == TextRead::Ok) {
-            std::istringstream seed(legacy);
-            std::string line;
-            std::ostringstream imported;
-            while (std::getline(seed, line)) {
-                const auto eq = line.find('=');
-                if (eq == std::string::npos)
-                    continue;
-                if (ra_policy_key(line.substr(0, eq)))
-                    imported << line << "\n";
-            }
-            body = imported.str();
-        }
-    } else if (live == TextRead::Unreadable || live == TextRead::Invalid) {
+    const TextRead live = read_regular(ra_policy_path(), &body, 65536);
+    if (live == TextRead::Unreadable || live == TextRead::Invalid) {
         flock(lock, LOCK_UN);
         close(lock);
         return false;
@@ -782,17 +752,17 @@ std::string read_regular(const std::string& path, size_t cap) {
     return result;
 }
 
+// ZLYME_VERSION_FILE is a host-test seam.
+std::string installed_version() {
+    const char* path = std::getenv("ZLYME_VERSION_FILE");
+    return read_regular(path != nullptr && path[0] != '\0' ? path : "/usr/share/zlyme/version", 256);
+}
+
 bool development_restricted() {
     const char* allow = std::getenv("ZLYME_UPDATE_ALLOW_DEV");
     if (allow != nullptr && allow[0] == '1' && allow[1] == '\0')
         return false;
-    const auto version = read_regular("/usr/share/zlyme/version", 256);
-    if (version.find("zlyme21-dev") != std::string::npos)
-        return true;
-    const char* marker = std::getenv("ZLYME_COEXIST_MARKER");
-    const std::string path = marker && marker[0] ? marker : "/usr/share/zlyme/coexist-dev";
-    struct stat st {};
-    return lstat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode);
+    return installed_version().find("zlyme21-dev") != std::string::npos;
 }
 
 bool zone_name(std::string_view name) {
@@ -979,7 +949,7 @@ void update_rows(SettingsResult& result, std::atomic<bool>* cancel) {
                   channel == "prereleases" ? 1 : 0, SettingsActionKind::UpdateSetChannel);
     else
         row(result, "Channel", "Unavailable");
-    auto version = read_regular("/usr/share/zlyme/version", 256);
+    auto version = installed_version();
     version = std::string(no_final_newline(version));
     row(result, "Installed", !version.empty() && display_record(version, 128) ? version : "Unavailable");
     result.rows.back().help = "An update can also be copied to the SD card.";

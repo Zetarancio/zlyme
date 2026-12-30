@@ -2,9 +2,8 @@
 #
 # zlyme-ui
 #
-# Opt-in tracer and native shell. The product defconfig selects the
-# package. The minimal image does not. No init script launches it, so
-# NextUI keeps the display. --shell is the development frontend.
+# The frontend. zlyme-session starts it with --shell. Without that
+# argument the program is the renderer check that the host tests use.
 # ZLYME_UI_HOST_TEST is defined only by scripts/tests/test_zlyme_ui_host.sh.
 # This recipe does not define it, so the script interpreter is not built.
 #

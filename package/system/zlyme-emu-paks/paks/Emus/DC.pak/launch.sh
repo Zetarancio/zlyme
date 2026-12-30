@@ -51,7 +51,6 @@ if ! flycast_prepare "$SAVES_PATH/$EMU_TAG" "$XDG_DATA_HOME/flycast"; then
 fi
 unset _flycast_binds
 command -v zlyme-governor >/dev/null 2>&1 && zlyme-governor emu "$EMU_TAG" >/dev/null 2>&1 || true
-[ "${ZLYME_SESSION_FRONTEND:-}" != zlyme-ui ] && command -v zlyme-bcsh >/dev/null 2>&1 && zlyme-bcsh >/dev/null 2>&1 || true
 _zlyme_exec=${ZLYME_EXEC_EMULATOR_SH:-/usr/share/zlyme/exec-emulator.sh}
 # shellcheck disable=SC1090
 [ -r "$_zlyme_exec" ] && . "$_zlyme_exec"

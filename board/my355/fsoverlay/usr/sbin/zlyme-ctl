@@ -214,8 +214,6 @@ apply_undervolt() {
 apply_gov() {
 	if [ -x /usr/sbin/zlyme-governor ]; then
 		/usr/sbin/zlyme-governor smart
-	elif [ -x /usr/share/nextui/bin/governor.sh ]; then
-		/usr/share/nextui/bin/governor.sh smart
 	fi
 }
 

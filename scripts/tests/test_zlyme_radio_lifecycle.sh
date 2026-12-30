@@ -9,8 +9,6 @@ RADIOS="$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-radios"
 BT="$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-bluetooth"
 WIFI="$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-wifi"
 COMBO="$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-combo"
-BTINIT="$ROOT/package/system/nextui/zlyme/bt_init.sh"
-WIFIINIT="$ROOT/package/system/nextui/zlyme/wifi_init.sh"
 fail() { echo "radio-lifecycle: $*" >&2; exit 1; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -237,25 +235,6 @@ if ZLYME_WIFI_S30="$work/missing-s30" "$WIFI" disable; then
 	fail "wifi disable succeeded without S30wifi"
 fi
 
-# Missing S30wifi must not fall back to the NextUI wrapper. That wrapper
-# now calls zlyme-wifi, so a fallback would recurse.
-mkdir -p "$work/system/etc/wifi"
-cat >"$work/system/etc/wifi/wifi_init.sh" <<EOF
-#!/bin/sh
-printf 'wifi_init %s\n' "\$1" >> "$work/wifi-init-fallback.log"
-exit 0
-EOF
-chmod 0755 "$work/system/etc/wifi/wifi_init.sh"
-: > "$work/wifi-init-fallback.log"
-: > "$work/order.log"
-if SYSTEM_PATH="$work/system" ZLYME_WIFI_S30="$work/missing-s30" "$WIFI" enable; then
-	fail "wifi enable succeeded through a missing S30wifi fallback"
-fi
-if SYSTEM_PATH="$work/system" ZLYME_WIFI_S30="$work/missing-s30" "$WIFI" disable; then
-	fail "wifi disable succeeded through a missing S30wifi fallback"
-fi
-[ ! -s "$work/wifi-init-fallback.log" ] || fail "missing S30wifi executed wifi_init.sh"
-[ ! -s "$work/order.log" ] || fail "missing S30wifi started an init script"
 grep -q 'SYSTEM_PATH' "$WIFI" && fail "zlyme-wifi still falls back through SYSTEM_PATH"
 
 # A missing or unusable preference helper, or a failed preference write,
@@ -316,22 +295,6 @@ chmod 0755 "$work/init/S35fail"
 if ZLYME_BT_S35="$work/init/S35fail" "$BT" enable; then
 	fail "enable succeeded after S35btusb failed"
 fi
-
-# NextUI wrappers call the same helpers.
-sed -e "s|/usr/sbin/zlyme-bluetooth|$BT|g" \
-	-e "/zlyme.conf/d" "$BTINIT" > "$work/bt_init.sh"
-sed -e "s|/usr/sbin/zlyme-wifi|$WIFI|g" \
-	-e "/zlyme.conf/d" "$WIFIINIT" > "$work/wifi_init.sh"
-chmod 0755 "$work/bt_init.sh" "$work/wifi_init.sh"
-both_off
-"$work/wifi_init.sh" start || fail "NextUI wifi start failed"
-[ "$(cat "$work/state/wifi")" = on ] || fail "NextUI wifi start did not save wifi on"
-"$work/bt_init.sh" start || fail "NextUI bluetooth start failed"
-[ "$(cat "$work/state/bluetooth")" = on ] || fail "NextUI bluetooth start did not save bluetooth on"
-"$work/bt_init.sh" stop || fail "NextUI bluetooth stop failed"
-[ "$(cat "$work/state/bluetooth")" = off ] || fail "NextUI bluetooth stop left the flag on"
-"$work/wifi_init.sh" stop || fail "NextUI wifi stop failed"
-[ "$(cat "$work/state/wifi")" = off ] || fail "NextUI wifi stop left the flag on"
 
 # Suspend preserves saved flags and stops Bluetooth before Wi-Fi.
 # Production radios uses absolute init paths. Rewrite a fixture copy.

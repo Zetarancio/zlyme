@@ -9,14 +9,7 @@ if [ "${ZLYME_RESOLVED_ROM:-}" = "$ROM" ] && [ -n "${BIOS_PATH:-}" ] \
 	&& [ -n "${SAVES_PATH:-}" ]; then
 	return 0 2>/dev/null || exit 0
 fi
-_prep_lib=${ZLYME_LIBRARY_SH:-}
-if [ -z "$_prep_lib" ]; then
-	if [ -r /usr/share/zlyme/zlyme-library.sh ]; then
-		_prep_lib=/usr/share/zlyme/zlyme-library.sh
-	else
-		_prep_lib=/usr/share/nextui/bin/zlyme-library.sh
-	fi
-fi
+_prep_lib=${ZLYME_LIBRARY_SH:-/usr/share/zlyme/zlyme-library.sh}
 if [ ! -r "$_prep_lib" ]; then
 	echo "zlyme: launch preparation is missing" >&2
 	exit 1

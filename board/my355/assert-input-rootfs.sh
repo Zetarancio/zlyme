@@ -18,7 +18,7 @@ from PIL import Image
 
 root = Path(sys.argv[1])
 repo = Path(sys.argv[2])
-base = root / "usr/share/nextui/artbook"
+base = root / "usr/share/zlyme/artbook"
 if not base.is_dir():
     sys.exit("artbook directory missing")
 if (base / "list").exists() or (base / "resources").exists():
@@ -30,7 +30,7 @@ if not notice.is_file() or notice.read_bytes() != pkg_notice.read_bytes():
 
 def tags():
     found = []
-    for line in (repo / "package/system/nextui/rom-dirs.txt").read_text().splitlines():
+    for line in (repo / "package/system/zlyme-systems/rom-dirs.txt").read_text().splitlines():
         line = line.strip()
         if not line or line.startswith("#"):
             continue
@@ -41,7 +41,7 @@ def tags():
     return found
 
 def tools():
-    paks = repo / "package/system/nextui/paks/Tools"
+    paks = repo / "package/system/zlyme-session/paks/Tools"
     return sorted(path.name[:-4] for path in paks.iterdir() if path.name.endswith(".pak"))
 
 expected = {"system/(%s).png" % tag for tag in tags()}
@@ -86,9 +86,6 @@ host=${HOST_DIR:?HOST_DIR is required}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-# Shared by the product image and a native-only image. The
-# nextui-session symlink is a compatibility name, not evidence that
-# NextUI itself is installed.
 files=(
 	usr/sbin/zlyme-pak-hotkey
 	usr/sbin/zlyme-keylidmon
@@ -99,7 +96,6 @@ files=(
 	usr/sbin/zlyme-release-preview
 	usr/sbin/zlyme-ra-account
 	usr/share/zlyme/github-release.py
-	usr/sbin/nextui-session
 	usr/share/zlyme/zlyme-session.sh
 	usr/share/zlyme/pak-input.sh
 	usr/share/zlyme/ppsspp-binds.sh
@@ -111,112 +107,32 @@ files=(
 	usr/bin/start_dolphin
 	usr/bin/PPSSPPSDL
 	usr/bin/start_armsx2
-	usr/share/nextui/paks/Emus/NDS.pak/launch.sh
+	usr/share/zlyme/paks/Emus/NDS.pak/launch.sh
 	usr/share/zlyme/emu-defaults/ppsspp.ini
 	usr/share/zlyme/emu-defaults/controls.ini
 	usr/share/zlyme/emu-defaults/flycast/emu.cfg
-	usr/share/nextui/paks/Emus/PSP.pak/launch.sh
-	usr/share/nextui/paks/Emus/DC.pak/launch.sh
-	usr/share/nextui/paks/Emus/OPENBOR.pak/launch.sh
-	usr/share/nextui/paks/Emus/SCUMMVM.pak/launch.sh
-	usr/share/nextui/paks/Emus/DAPHNE.pak/launch.sh
-	usr/share/nextui/paks/Emus/DOOM.pak/launch.sh
-	usr/share/nextui/paks/Emus/P8.pak/launch.sh
-	usr/share/nextui/paks/Emus/PORTS.pak/launch.sh
-	usr/share/nextui/paks/Emus/WINE.pak/launch.sh
+	usr/share/zlyme/paks/Emus/PSP.pak/launch.sh
+	usr/share/zlyme/paks/Emus/DC.pak/launch.sh
+	usr/share/zlyme/paks/Emus/OPENBOR.pak/launch.sh
+	usr/share/zlyme/paks/Emus/SCUMMVM.pak/launch.sh
+	usr/share/zlyme/paks/Emus/DAPHNE.pak/launch.sh
+	usr/share/zlyme/paks/Emus/DOOM.pak/launch.sh
+	usr/share/zlyme/paks/Emus/P8.pak/launch.sh
+	usr/share/zlyme/paks/Emus/PORTS.pak/launch.sh
+	usr/share/zlyme/paks/Emus/WINE.pak/launch.sh
 	usr/share/zlyme/exec-emulator.sh
+	usr/sbin/zlyme-migrate-45
+	usr/bin/zlyme-ui
+	usr/share/zlyme/ui/shell.rml
+	usr/share/zlyme/ui/shell.rcss
+	usr/share/zlyme/ui/AtkinsonHyperlegible-Regular.ttf
+	usr/share/zlyme/ui/Atkinson-OFL.txt
+	usr/share/zlyme/ui/Tabler-LICENSE
+	usr/lib/zlyme/moonlight/zlyme-moonlight-ui
+	usr/lib/zlyme/music-player/musicplayer.elf
+	usr/lib/zlyme/zcrapegoat/zcrapegoat
 )
-# The packed marker selects the native shell. nextui.elf selects the
-# product image. Dev coexistence requires both plus the exact coexist-dev
-# marker. The compatibility symlink is not that decision.
-probe=$tmp/probe
-mkdir -p "$probe"
-"$host/bin/unsquashfs" -no-progress -force -d "$probe" "$image" \
-	usr/bin/nextui.elf usr/share/zlyme/frontend usr/share/zlyme/coexist-dev \
-	usr/share/zlyme/version >/dev/null 2>&1 || true
-native=0
-product=0
-coexist=0
-if [ -f "$probe/usr/bin/nextui.elf" ]; then
-	product=1
-fi
-# Same body rule as zlyme_frontend_marker / zlyme_coexist_dev_marker:
-# exact single non-symlink line. Command substitution would drop a trailing
-# blank line that boot rejects.
-exact_line_marker() {
-	_m=$1
-	_want=$2
-	[ -L "$_m" ] && return 1
-	[ -f "$_m" ] || return 1
-	_i=0
-	_line=
-	while IFS= read -r _line || [ -n "$_line" ]; do
-		[ "${#_line}" -le 64 ] || return 1
-		_i=$((_i + 1))
-		[ "$_i" -eq 1 ] || return 1
-		[ "$_line" = "$_want" ] || return 1
-	done < "$_m" || return 1
-	[ "$_i" -eq 1 ]
-}
-if exact_line_marker "$probe/usr/share/zlyme/frontend" "name=zlyme-ui"; then
-	native=1
-fi
-if exact_line_marker "$probe/usr/share/zlyme/coexist-dev" "mode=dev-coexist-zlyme-ui"; then
-	coexist=1
-fi
-if [ -e "$probe/usr/share/zlyme/coexist-dev" ] && [ "$coexist" -eq 0 ]; then
-	echo "input-rootfs: malformed coexist-dev marker" >&2
-	exit 1
-fi
-if [ "$coexist" -eq 1 ]; then
-	if [ "$native" -ne 1 ] || [ "$product" -ne 1 ]; then
-		echo "input-rootfs: coexist-dev requires both name=zlyme-ui and nextui.elf" >&2
-		exit 1
-	fi
-	if [ ! -f "$probe/usr/share/zlyme/version" ]; then
-		echo "input-rootfs: coexist-dev image is missing usr/share/zlyme/version" >&2
-		exit 1
-	fi
-	_cver=$(awk '{print $1; exit}' "$probe/usr/share/zlyme/version")
-	if [ "$_cver" = zlyme44.6 ] || [ "$_cver" = zlyme45 ] || [ -z "$_cver" ]; then
-		echo "input-rootfs: coexist-dev image has release version '$_cver'" >&2
-		exit 1
-	fi
-else
-	if [ "$native" -eq 1 ] && [ "$product" -eq 1 ]; then
-		echo "input-rootfs: native marker and nextui.elf are both packed without coexist-dev" >&2
-		exit 1
-	fi
-	if [ "$native" -eq 0 ] && [ "$product" -eq 0 ]; then
-		echo "input-rootfs: neither the native marker nor nextui.elf is packed" >&2
-		exit 1
-	fi
-fi
-if [ "$native" -eq 1 ]; then
-	files+=(
-		usr/bin/zlyme-ui
-		usr/share/zlyme/frontend
-		usr/share/zlyme/ui/shell.rml
-		usr/share/zlyme/ui/shell.rcss
-		usr/share/zlyme/ui/AtkinsonHyperlegible-Regular.ttf
-		usr/share/zlyme/ui/Atkinson-OFL.txt
-		usr/share/zlyme/ui/Tabler-LICENSE
-	)
-fi
-if [ "$coexist" -eq 1 ]; then
-	files+=(
-		usr/share/zlyme/coexist-dev
-		usr/lib/zlyme/moonlight/zlyme-moonlight-ui
-		usr/lib/zlyme/music-player/musicplayer.elf
-		usr/lib/zlyme/zcrapegoat/zcrapegoat
-	)
-fi
-if [ "$product" -eq 1 ]; then
-	files+=(usr/share/nextui/bin/suspend)
-fi
-
-# -match cannot extract an absolute symlink such as the NextUI
-# suspend link. A named file list still extracts only those paths.
+# A named file list extracts only those paths.
 "$host/bin/unsquashfs" -no-progress -d "$tmp" "$image" \
 	"${files[@]}" >/dev/null
 for path in "${files[@]}"; do
@@ -237,51 +153,24 @@ check_copy() {
 check_copy package/system/zlyme-session/zlyme-session usr/share/zlyme/zlyme-session.sh
 check_copy package/system/zlyme-session/governor.sh usr/sbin/zlyme-governor
 check_copy package/system/zlyme-session/suspend usr/sbin/zlyme-suspend
-check_copy package/system/nextui/zlyme/zlyme-game-cleanup.sh usr/sbin/zlyme-game-cleanup
-check_copy package/system/nextui/zlyme/github-release.py usr/share/zlyme/github-release.py
+check_copy package/system/zlyme-session/zlyme-game-cleanup.sh usr/sbin/zlyme-game-cleanup
+check_copy package/system/zlyme-session/github-release.py usr/share/zlyme/github-release.py
 check_copy package/system/zlyme-session/zlyme-ra-account.py usr/sbin/zlyme-ra-account
 if [ ! -x "$tmp/usr/share/zlyme/github-release.py" ] ||
    [ "$(readlink "$tmp/usr/sbin/zlyme-release-preview")" != ../share/zlyme/github-release.py ]; then
 	echo "input-rootfs: missing executable release resolver or preview link" >&2
 	exit 1
 fi
-if [ "$product" -eq 1 ]; then
-	if [ "$(readlink "$tmp/usr/share/nextui/bin/suspend")" != /usr/sbin/zlyme-suspend ]; then
-		echo "input-rootfs: NextUI suspend is not the zlyme-suspend link" >&2
-		exit 1
-	fi
+if [ ! -x "$tmp/usr/bin/zlyme-ui" ]; then
+	echo "input-rootfs: zlyme-ui is not executable" >&2
+	exit 1
 fi
-if [ "$native" -eq 1 ]; then
-	if [ ! -x "$tmp/usr/bin/zlyme-ui" ]; then
-		echo "input-rootfs: zlyme-ui is not executable" >&2
-		exit 1
-	fi
-fi
-if [ "$native" -eq 1 ] && [ "$coexist" -eq 0 ]; then
-	for absent in usr/bin/nextui.elf usr/bin/settings.elf usr/bin/minui-list \
-		usr/bin/minui-presenter usr/lib/libmsettings.so usr/share/zlyme/coexist-dev
-	do
-		if [ -e "$tmp/$absent" ] || [ -L "$tmp/$absent" ]; then
-			echo "input-rootfs: native image still packs $absent" >&2
-			exit 1
-		fi
-	done
-	# The extract list did not request these. Confirm the archive
-	# does not contain them.
-	absent_list=$tmp/absent.txt
-	: > "$absent_list"
-	"$host/bin/unsquashfs" -lc "$image" > "$tmp/listing.txt"
-	for absent in usr/bin/nextui.elf usr/bin/settings.elf usr/bin/minui-list \
-		usr/bin/minui-presenter usr/lib/libmsettings.so usr/share/zlyme/coexist-dev
-	do
-		if grep -qx "squashfs-root/$absent" "$tmp/listing.txt"; then
-			echo "input-rootfs: native image still packs $absent" >&2
-			exit 1
-		fi
-	done
-fi
-if [ "$(readlink "$tmp/usr/sbin/nextui-session")" != zlyme-session ]; then
-	echo "input-rootfs: nextui-session is not the zlyme-session compatibility name" >&2
+# Buildroot does not remove what an older build installed, so a tree that
+# once built NextUI has to be built again from the start.
+"$host/bin/unsquashfs" -lc "$image" > "$tmp/listing.txt"
+if retired=$(grep -E '^squashfs-root/(usr/share/(nextui|minui)(/|$)|usr/(s?bin|lib)/(nextui|minui|settings\.elf|show\.elf|libmsettings|zlyme-card-defaults|zlyme-bcsh)|etc/init\.d/S[0-9]+minui)' "$tmp/listing.txt"); then
+	echo "input-rootfs: the image still packs retired files:" >&2
+	printf '%s\n' "$retired" >&2
 	exit 1
 fi
 check_copy package/system/zlyme-session/pak-input.sh usr/share/zlyme/pak-input.sh
@@ -289,24 +178,25 @@ check_copy package/system/zlyme-session/ppsspp-binds.sh usr/share/zlyme/ppsspp-b
 check_copy package/system/zlyme-session/flycast-binds.sh usr/share/zlyme/flycast-binds.sh
 check_copy package/system/zlyme-input/gamecontrollerdb.txt usr/lib/gamecontrollerdb.txt
 check_copy package/system/zlyme-session/ra-run.sh usr/bin/ra-run
+check_copy package/system/zlyme-migrate-45/zlyme-migrate-45 usr/sbin/zlyme-migrate-45
 check_copy package/system/zlyme-session/exec-emulator.sh usr/share/zlyme/exec-emulator.sh
 check_copy package/emulators/pico8/start_pico8.sh usr/bin/pico8
 check_copy package/emulators/dsperate/start_dsperate.sh usr/bin/start_dsperate
 check_copy package/emulators/libretro-dolphin/start_dolphin.sh usr/bin/start_dolphin
 check_copy package/emulators/libretro-armsx2/start_armsx2.sh usr/bin/start_armsx2
-check_copy package/system/zlyme-emu-paks/paks/Emus/NDS.pak/launch.sh usr/share/nextui/paks/Emus/NDS.pak/launch.sh
+check_copy package/system/zlyme-emu-paks/paks/Emus/NDS.pak/launch.sh usr/share/zlyme/paks/Emus/NDS.pak/launch.sh
 check_copy board/my355/fsoverlay/usr/share/zlyme/emu-defaults/ppsspp.ini usr/share/zlyme/emu-defaults/ppsspp.ini
 check_copy board/my355/fsoverlay/usr/share/zlyme/emu-defaults/controls.ini usr/share/zlyme/emu-defaults/controls.ini
 check_copy board/my355/fsoverlay/usr/share/zlyme/emu-defaults/flycast/emu.cfg usr/share/zlyme/emu-defaults/flycast/emu.cfg
-check_copy package/system/zlyme-emu-paks/paks/Emus/PSP.pak/launch.sh usr/share/nextui/paks/Emus/PSP.pak/launch.sh
-check_copy package/system/zlyme-emu-paks/paks/Emus/DC.pak/launch.sh usr/share/nextui/paks/Emus/DC.pak/launch.sh
-check_copy package/system/zlyme-emu-paks/paks/Emus/OPENBOR.pak/launch.sh usr/share/nextui/paks/Emus/OPENBOR.pak/launch.sh
-check_copy package/system/zlyme-emu-paks/paks/Emus/SCUMMVM.pak/launch.sh usr/share/nextui/paks/Emus/SCUMMVM.pak/launch.sh
-check_copy package/system/zlyme-emu-paks/paks/Emus/DAPHNE.pak/launch.sh usr/share/nextui/paks/Emus/DAPHNE.pak/launch.sh
-check_copy package/system/zlyme-emu-paks/paks/Emus/DOOM.pak/launch.sh usr/share/nextui/paks/Emus/DOOM.pak/launch.sh
-check_copy package/system/zlyme-emu-paks/paks/Emus/P8.pak/launch.sh usr/share/nextui/paks/Emus/P8.pak/launch.sh
-check_copy package/system/zlyme-emu-paks/paks/Emus/PORTS.pak/launch.sh usr/share/nextui/paks/Emus/PORTS.pak/launch.sh
-check_copy package/system/zlyme-emu-paks/paks/Emus/WINE.pak/launch.sh usr/share/nextui/paks/Emus/WINE.pak/launch.sh
+check_copy package/system/zlyme-emu-paks/paks/Emus/PSP.pak/launch.sh usr/share/zlyme/paks/Emus/PSP.pak/launch.sh
+check_copy package/system/zlyme-emu-paks/paks/Emus/DC.pak/launch.sh usr/share/zlyme/paks/Emus/DC.pak/launch.sh
+check_copy package/system/zlyme-emu-paks/paks/Emus/OPENBOR.pak/launch.sh usr/share/zlyme/paks/Emus/OPENBOR.pak/launch.sh
+check_copy package/system/zlyme-emu-paks/paks/Emus/SCUMMVM.pak/launch.sh usr/share/zlyme/paks/Emus/SCUMMVM.pak/launch.sh
+check_copy package/system/zlyme-emu-paks/paks/Emus/DAPHNE.pak/launch.sh usr/share/zlyme/paks/Emus/DAPHNE.pak/launch.sh
+check_copy package/system/zlyme-emu-paks/paks/Emus/DOOM.pak/launch.sh usr/share/zlyme/paks/Emus/DOOM.pak/launch.sh
+check_copy package/system/zlyme-emu-paks/paks/Emus/P8.pak/launch.sh usr/share/zlyme/paks/Emus/P8.pak/launch.sh
+check_copy package/system/zlyme-emu-paks/paks/Emus/PORTS.pak/launch.sh usr/share/zlyme/paks/Emus/PORTS.pak/launch.sh
+check_copy package/system/zlyme-emu-paks/paks/Emus/WINE.pak/launch.sh usr/share/zlyme/paks/Emus/WINE.pak/launch.sh
 
 # USING_EGL plus USING_FBDEV swaps a null native window. The packed
 # binary must be the SDL KMSDRM build, and it must match this target tree.
@@ -332,7 +222,7 @@ for binary in zlyme-pak-hotkey zlyme-keylidmon; do
 done
 
 if ! "$host/bin/unsquashfs" -no-progress -d "$tmp/artbook" "$image" \
-	usr/share/nextui/artbook >/dev/null
+	usr/share/zlyme/artbook >/dev/null
 then
 	echo "input-rootfs: artbook is missing from the squashfs" >&2
 	exit 1

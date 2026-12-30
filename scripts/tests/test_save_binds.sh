@@ -25,9 +25,6 @@ for caller in "$dc" "$pak"; do
 	grep -Fq '/usr/share/zlyme/flycast-binds.sh' "$caller" \
 		|| fail "Flycast bind helper is not the session path in $caller"
 done
-if grep -q '/usr/share/nextui/bin/flycast-binds.sh' "$dc" "$pak"; then
-	fail "a production default still uses the NextUI bind path"
-fi
 awk '
 	/^run_pak_cmd\(\)/ { on = 1 }
 	on && /launch_is_dolphin "\$_exe" && pak_cleanup_failed "\$st"/ { d = 1 }
@@ -430,9 +427,6 @@ default_trace=$(
 ) || true
 printf '%s\n' "$default_trace" | grep -F '/usr/share/zlyme/flycast-binds.sh' >/dev/null \
 	|| fail "unset override did not use /usr/share/zlyme/flycast-binds.sh"
-if printf '%s\n' "$default_trace" | grep -F '/usr/share/nextui/bin/flycast-binds.sh' >/dev/null; then
-	fail "unset override still consulted the NextUI bind path"
-fi
 
 # Flycast: one bind, kept until the parent releases it.
 reset_table

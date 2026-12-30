@@ -13,7 +13,7 @@ CTRL=$ROOT/board/my355/fsoverlay/usr/share/zlyme/emu-defaults/controls.ini
 DOL=$ROOT/package/emulators/libretro-dolphin/start_dolphin.sh
 AE=$ROOT/package/emulators/libretro-armsx2/start_armsx2.sh
 SEED=$ROOT/package/system/zlyme-session/zlyme-stock-seed
-CLEAN=$ROOT/package/system/nextui/zlyme/zlyme-game-cleanup.sh
+CLEAN=$ROOT/package/system/zlyme-session/zlyme-game-cleanup.sh
 
 awk '
 	$0 ~ /name: A$/ { a = 1 }

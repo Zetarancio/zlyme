@@ -396,7 +396,7 @@ std::string pico_bbs_root() {
         if (shared[0] != '\0')
             return std::string(shared) + "/Pico-8-native/bbs";
     }
-    return "/storage/.config/nextui/shared/Pico-8-native/bbs";
+    return "/storage/.config/paks/shared/Pico-8-native/bbs";
 }
 
 struct Collected {

@@ -32,7 +32,7 @@ if grep -q zlyme-pico-splore "$ROOT/package/system/zlyme-session/zlyme-session";
 	echo "session still owns Splore" >&2
 	exit 1
 fi
-grep -q 'rescan_nextui' "$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-storage"
+grep -q 'rescan_libraries' "$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-storage"
 grep -q 'fake08' "$ROOT/package/system/zlyme-emu-paks/paks/Emus/PICO.pak/launch.sh"
 grep -q 'native' "$ROOT/package/system/zlyme-emu-paks/paks/Emus/P8.pak/launch.sh"
 grep -q -- '-root_path' "$ROOT/package/emulators/pico8/start_pico8.sh"

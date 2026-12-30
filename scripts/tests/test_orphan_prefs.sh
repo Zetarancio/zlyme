@@ -3,7 +3,7 @@
 # shellcheck disable=SC1007
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
-CLEAN=$ROOT/package/system/nextui/zlyme/zlyme-game-cleanup.sh
+CLEAN=$ROOT/package/system/zlyme-session/zlyme-game-cleanup.sh
 
 fail() {
 	echo "orphan prefs: $*" >&2
@@ -12,73 +12,57 @@ fail() {
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+src=$ROOT/package/system/zlyme-ui/src
+c++ -std=c++17 -Wall -Wextra -Werror -I"$src" -o "$work/zlyme-config-check" \
+	"$src/config_check.cpp" "$src/shell_prefs.cpp" "$src/prefs.cpp" "$src/recents.cpp" \
+	"$src/text_store.cpp" "$src/shell_appearance.cpp" "$src/theme_ids.cpp"
 sd1=$work/sd1
 sd2=$work/sd2
-usb=$work/media/USB
-mkdir -p "$sd1/Roms/Game Boy (GB)/nested" "$sd1/Roms/NES (NES)" \
-	"$sd2/Roms/Game Boy (GB)" "$usb/Roms/Game Boy (GB)"
-printf x > "$sd1/Roms/Game Boy (GB)/nested/keep.gb"
-printf x > "$sd1/Roms/NES (NES)/same.nes"
-printf x > "$sd2/Roms/Game Boy (GB)/only.gb"
-printf x > "$usb/Roms/Game Boy (GB)/stick.gb"
+mkdir -p "$sd1/Roms/GB/nested" "$sd2/Roms/GB"
+printf x > "$sd1/Roms/GB/nested/keep.gb"
+printf x > "$sd2/Roms/GB/only.gb"
 printf '%s\n' "$sd1" > "$work/libs"
-prefs=$work/prefs
-cat > "$prefs" << EOF
-# keep
-rom	GB	nested/keep.gb	performance	gambatte
-rom	GB	nested/gone.gb	performance	gambatte
-rom	GB	SD2/only.gb	quiet	
-rom	GB	USB/stick.gb	performance	gambatte
-folder	GB	nested	performance	
-tag	GB		auto	
-rom	NES	same.nes	performance	fceumm
-rom	GB	nested/gone.gb	performance	gambatte
-this is malformed
-rom	GB		performance	
-EOF
+printf '%s\tuuid-one\n%s\tuuid-two\n' "$sd1" "$sd2" > "$work/volumes"
+prefs=$work/prefs.tsv
+printf 'zlyme-prefs 1\nend\n' > "$prefs"
+# $1 is the card and $2 the path below it.
+add() {
+	sed -i '$d' "$prefs"
+	printf 'uuid-%s\t%s\tgambatte\nend\n' "$1" "$2" >> "$prefs"
+}
+add one Roms/GB/nested/keep.gb
+add one Roms/GB/nested/gone.gb
+add one Roms/GB/nested
+add one Roms/GB
+add two Roms/GB/only.gb
+add two Roms/GB/missing.gb
+add three Roms/GB/stick.gb
 
 run() {
 	ZLYME_CLEANUP_ROOT=$sd1 \
-	ZLYME_SD2_ROOT=$sd2 \
-	ZLYME_MEDIA_ROOT=$work/media \
 	ZLYME_LIBRARIES_FILE=$work/libs \
-	ZLYME_PREFS_FILE=$prefs \
+	ZLYME_LIBRARY_VOLUMES=$work/volumes \
+	ZLYME_CONFIG_CHECK=$work/zlyme-config-check \
+	ZLYME_UI_PREFS=$prefs \
 	sh "$CLEAN" "$@"
 }
 
+# Only a game that is gone from a present card is an orphan.
 out=$(run orphan-prefs --dry-run)
-printf '%s\n' "$out" | head -n 1 | grep -qx 'COUNT=2' || fail "dry-run count: $out"
+printf '%s\n' "$out" | head -n 1 | grep -qx 'COUNT=1' || fail "dry-run count: $out"
 grep -q 'nested/gone.gb' "$prefs" || fail "dry-run rewrote the file"
-before=$(wc -c < "$prefs")
 run orphan-prefs >/dev/null
-after=$(grep -c 'nested/gone.gb' "$prefs" || true)
-[ "$after" = 0 ] || fail "orphan rom rows remained"
-grep -q 'nested/keep.gb' "$prefs" || fail "existing rom was removed"
-grep -q 'SD2/only.gb' "$prefs" || fail "absent SD2 row was removed"
-grep -q 'USB/stick.gb' "$prefs" || fail "unmounted volume row was removed"
-grep -q '^folder	GB	nested' "$prefs" || fail "folder row was removed"
-grep -q '^tag	GB		auto' "$prefs" || fail "system row was removed"
-grep -q 'same.nes' "$prefs" || fail "other system was removed"
-grep -q 'this is malformed' "$prefs" || fail "malformed row was removed"
-grep -q '^rom	GB		performance' "$prefs" || fail "blank rom path was removed"
-[ "$(wc -c < "$prefs")" -lt "$before" ] || fail "file did not shrink"
+grep -q 'nested/gone.gb' "$prefs" && fail "an orphan row remained"
+for row in 'uuid-one	Roms/GB/nested/keep.gb' 'uuid-one	Roms/GB/nested	' 'uuid-one	Roms/GB	' \
+	'uuid-two	Roms/GB/only.gb' 'uuid-two	Roms/GB/missing.gb' 'uuid-three	Roms/GB/stick.gb'; do
+	grep -qF "$row" "$prefs" || fail "a row that is not an orphan was removed: $row"
+done
 
-# Second card present and the ROM is there: still kept.
+# The second card is inserted now.
 printf '%s\n' "$sd1" "$sd2" > "$work/libs"
-# Put the row back and a missing one.
-printf '%s\n' 'rom	GB	SD2/only.gb	quiet	' >> "$prefs"
-printf '%s\n' 'rom	GB	SD2/missing.gb	quiet	' >> "$prefs"
 run orphan-prefs >/dev/null
-grep -q 'SD2/only.gb' "$prefs" || fail "present SD2 rom was removed"
-grep -q 'SD2/missing.gb' "$prefs" && fail "missing SD2 rom was kept"
-
-# Mounted USB without the file, and the name is not a primary folder.
-printf '%s\n' "$sd1" "$usb" > "$work/libs"
-printf '%s\n' 'rom	GB	USB/stick.gb	performance	gambatte' >> "$prefs"
-printf '%s\n' 'rom	GB	USB/gone.gb	performance	gambatte' >> "$prefs"
-run orphan-prefs >/dev/null
-grep -q 'USB/stick.gb' "$prefs" || fail "present USB rom was removed"
-grep -q 'USB/gone.gb' "$prefs" && fail "missing USB rom was kept"
+grep -q 'only.gb' "$prefs" || fail "a present game on the second card was removed"
+grep -q 'missing.gb' "$prefs" && fail "a missing game on the second card was kept"
 
 # Repeated dry-run does not change a clean file.
 stamp=$(stat -c %Y "$prefs")
@@ -89,13 +73,13 @@ run orphan-prefs >/dev/null
 
 # The replacement is created beside the preference file.
 mkdir -p "$work/notmp"
-printf 'rom\tGB\tnested/also-gone.gb\tidle\t\n' >> "$prefs"
+add one Roms/GB/nested/also-gone.gb
 TMPDIR=$work/notmp run orphan-prefs >/dev/null
 grep -q 'also-gone.gb' "$prefs" && fail "cleanup depended on TMPDIR"
 find "$work/notmp" -type f | grep -q . && fail "cleanup wrote through TMPDIR"
 
 # A failed rename leaves the previous file in place.
-printf 'rom\tGB\tnested/later.gb\tidle\t\n' >> "$prefs"
+add one Roms/GB/nested/later.gb
 before=$(cat "$prefs")
 cat > "$work/mv" <<'EOF'
 #!/bin/sh
@@ -103,7 +87,7 @@ last=
 for arg in "$@"; do
 	last=$arg
 done
-if [ "${ZLYME_MV_FAIL:-0}" = 1 ] && [ "$last" = "${ZLYME_PREFS_FILE:-}" ]; then
+if [ "${ZLYME_MV_FAIL:-0}" = 1 ] && [ "$last" = "${ZLYME_UI_PREFS:-}" ]; then
 	exit 1
 fi
 exec /usr/bin/mv "$@"
@@ -123,7 +107,7 @@ toolpath() {
 	find "$dest" -mindepth 1 -exec rm -f {} +
 	skip=" $* "
 	for cmd in sh mkdir mktemp cat rm mv dirname basename grep find awk sed \
-		cp ln ls stat readlink touch chmod tr wc head python3 flock; do
+		cp ln ls stat readlink touch chmod tr wc head tail cmp env python3 flock; do
 		case "$skip" in
 			*" $cmd "*) continue ;;
 		esac
@@ -133,7 +117,7 @@ toolpath() {
 }
 
 # Missing flock must not write. The row stays.
-printf 'rom\tGB\tnested/no-flock.gb\tidle\t\n' >> "$prefs"
+add one Roms/GB/nested/no-flock.gb
 toolpath "$work/noflock" flock
 if PATH="$work/noflock" run orphan-prefs >/dev/null; then
 	fail "missing flock was accepted"
@@ -141,7 +125,7 @@ fi
 grep -q 'no-flock.gb' "$prefs" || fail "missing flock still rewrote preferences"
 
 # flock that cannot take the lock must not write.
-printf 'rom\tGB\tnested/bad-flock.gb\tidle\t\n' >> "$prefs"
+add one Roms/GB/nested/bad-flock.gb
 toolpath "$work/badflock"
 rm -f "$work/badflock/flock"
 cat > "$work/badflock/flock" << 'EOF'
@@ -155,7 +139,7 @@ fi
 grep -q 'bad-flock.gb' "$prefs" || fail "failed flock still rewrote preferences"
 
 # Python is required for the file fsync. Do not rename without it.
-printf 'rom\tGB\tnested/no-py.gb\tidle\t\n' >> "$prefs"
+add one Roms/GB/nested/no-py.gb
 toolpath "$work/nopy" python3
 if PATH="$work/nopy" run orphan-prefs >/dev/null; then
 	fail "missing python3 was accepted"
@@ -164,7 +148,7 @@ grep -q 'no-py.gb' "$prefs" || fail "missing python3 still rewrote preferences"
 find "$(dirname "$prefs")" -name '.zlyme-prefs.*' ! -name '.zlyme-prefs.lock' | grep -q . && fail "missing python3 left a temporary preference"
 
 # A file fsync error leaves the previous file and removes the temporary.
-printf 'rom\tGB\tnested/file-eio.gb\tidle\t\n' >> "$prefs"
+add one Roms/GB/nested/file-eio.gb
 mkdir -p "$work/site"
 cat > "$work/site/sitecustomize.py" << 'PY'
 import os
@@ -197,19 +181,19 @@ find "$(dirname "$prefs")" -name '.zlyme-prefs.*' ! -name '.zlyme-prefs.lock' | 
 
 # Linux 7.2 exFAT implements directory fsync. EINVAL is the VFS result
 # when a filesystem has no fsync operation. The renamed file stays.
-printf 'rom\tGB\tnested/dir-einval.gb\tidle\t\n' >> "$prefs"
+add one Roms/GB/nested/dir-einval.gb
 PYTHONPATH="$work/site" ZLYME_TEST_FSYNC=dir-einval run orphan-prefs >/dev/null
 grep -q 'dir-einval.gb' "$prefs" && fail "unsupported directory fsync rejected the write"
 
 # A real directory fsync error is reported after the rename. The new file stays.
-printf 'rom\tGB\tnested/dir-eio.gb\tidle\t\n' >> "$prefs"
+add one Roms/GB/nested/dir-eio.gb
 if PYTHONPATH="$work/site" ZLYME_TEST_FSYNC=dir-eio run orphan-prefs >/dev/null; then
 	fail "directory fsync EIO was ignored"
 fi
 grep -q 'dir-eio.gb' "$prefs" && fail "directory fsync EIO rolled back a completed rename"
 
 # The lock is held across the file fsync, not only around the rename.
-printf 'rom\tGB\tnested/slow.gb\tidle\t\n' >> "$prefs"
+add one Roms/GB/nested/slow.gb
 PYTHONPATH="$work/site" ZLYME_TEST_FSYNC=slow-file ZLYME_FSYNC_MARK="$work/mark" \
 	run orphan-prefs >/dev/null &
 held_pid=$!

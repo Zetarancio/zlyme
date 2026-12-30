@@ -13,7 +13,7 @@
 set -eu
 
 SDCARD=${SDCARD_PATH:-/storage}
-SHARED=${ZLYME_PICO_SHARED:-${SHARED_USERDATA_PATH:-$SDCARD/.config/nextui/shared}/Pico-8-native}
+SHARED=${ZLYME_PICO_SHARED:-${SHARED_USERDATA_PATH:-$SDCARD/.config/paks/shared}/Pico-8-native}
 BBS=$SHARED/bbs
 EXTRACTOR=${ZLYME_PICO_EXTRACTOR:-pico8-data-extractor}
 
