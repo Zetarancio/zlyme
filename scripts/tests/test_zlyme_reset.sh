@@ -49,6 +49,11 @@ printf '%s\n' 'ShowHidden=false' 'FontFile=custom.ttf' > "$shared/vtree/config.i
 : > "$shared/vtree/.zlyme-vtree-v1"
 printf '%s\n' 'ShowHidden=false' 'FontFile=custom.ttf' > "$cfg/vtree/config.ini"
 : > "$cfg/vtree/.zlyme-vtree-v1"
+mkdir -p "$cfg/zlyme-ui"
+for n in shell.conf appearance.tsv recents.tsv prefs.tsv; do
+	printf '%s\n' "$n" > "$cfg/zlyme-ui/$n"
+done
+printf '%s\n' 'raEnable=1' 'raUsername=player' 'raPassword=pass word' 'raHardcoreMode=1' 'raToken=tok' 'notifyDuration=3' > "$zlyme/ra-policy"
 printf '%s\n' 'network={' > "$cfg/wpa_supplicant.conf"
 printf '%s\n' 'paired' > "$cfg/bluetooth.tar"
 printf '%s\n' 'off' > "$zlyme/hdmi"
@@ -90,6 +95,15 @@ test ! -e "$shared/vtree/config.ini"
 test ! -e "$shared/vtree/.zlyme-vtree-v1"
 test ! -e "$cfg/vtree/config.ini"
 test ! -e "$cfg/vtree/.zlyme-vtree-v1"
+for n in "$cfg/zlyme-ui/shell.conf" "$cfg/zlyme-ui/appearance.tsv"; do
+	test ! -e "$n"
+done
+for n in recents.tsv prefs.tsv; do
+	test -f "$cfg/zlyme-ui/$n"
+done
+# The account and the RetroAchievements options share one private file.
+printf '%s\n' 'raUsername=player' 'raPassword=pass word' 'raToken=tok' | cmp - "$zlyme/ra-policy"
+test "$(stat -c %a "$zlyme/ra-policy")" = 600
 grep -q '^screentimeout=120$' "$shared/minuisettings.txt"
 grep -q '^suspendTimeout=600$' "$shared/minuisettings.txt"
 grep -q '^batteryperc=1$' "$shared/minuisettings.txt"
