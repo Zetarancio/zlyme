@@ -474,7 +474,7 @@ is Games "$(order games)" 'RetroAchievements|Clean junk|Orphan saves / states|Or
 is RetroAchievements "$(order ra)" 'Enable Achievements|Username|Password|Authenticate|Status|Show notifications|Show challenge indicators|Notification duration|Progress notifications|Offline ledger|Sync offline unlocks|Reset to defaults'
 is System "$(order system)" 'Display|Joysticks|Storage|Advanced|Audio|Status LED|Suspend timeout|Show clock|Show 24h time format|Time zone|Haptic feedback|Keep awake on USB|Backup now|Restore backup|Reset to defaults'
 is 'status LED' "$(choices system 'Status LED')" '*Auto|Green|Red|Off'
-is 'suspend timeout' "$(choices system 'Suspend timeout')" '*Never|5s|10s|15s|30s|45s|60s|90s|2m|4m|6m|10m'
+is 'suspend timeout' "$(choices system 'Suspend timeout')" 'Never|5s|10s|15s|30s|45s|60s|90s|2m|4m|6m|*10m'
 is 'account name' "$(choices ra Username)" player
 is Display "$(order display)" 'Panel refresh|Screen timeout|Display resolution|Reset to defaults'
 is 'panel refresh' "$(choices display 'Panel refresh')" '*60 Hz|50 Hz (PAL)|40 Hz'

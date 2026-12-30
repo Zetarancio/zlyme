@@ -80,6 +80,9 @@ ShellPrefsFile parse_prefs(const std::string& body) {
     if (schema != kSchema)
         return marked(ShellPrefsStatus::Invalid);
     ShellPrefsFile file;
+    // A file written before these keys existed ran with both timeouts off.
+    file.value.screen_timeout = 0;
+    file.value.suspend_timeout = 0;
     file.status = ShellPrefsStatus::Invalid;
     std::set<std::string> seen;
     bool ended = false;

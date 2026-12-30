@@ -588,7 +588,7 @@ wait screen=settings-page settings=Display settings-result=verified
 quit
 EOF
 run_ui display-reset "$work/display-reset.txt"
-grep -q 'screen_timeout=0' "$work/shell.conf" || fail "Display reset left the screen timeout"
+grep -qx 'screen_timeout=120' "$work/shell.conf" || fail "Display reset did not restore the 120 second screen timeout"
 grep -qx 60 "$work/ctl/refresh" || fail "Display reset did not restore panel refresh"
 
 grep -q 'clock=0' "$work/shell.conf" || fail "Display reset changed the clock"
@@ -611,7 +611,7 @@ EOF
 run_ui system-reset "$work/system-reset.txt"
 grep -q 'clock=1' "$work/shell.conf" || fail "System reset did not restore the clock"
 grep -q 'haptics=1' "$work/shell.conf" || fail "System reset did not restore haptics"
-grep -q 'suspend_timeout=0' "$work/shell.conf" || fail "System reset did not restore suspend timeout"
+grep -qx 'suspend_timeout=600' "$work/shell.conf" || fail "System reset did not restore the 600 second suspend timeout"
 grep -q 'keep_awake_usb=1' "$work/shell.conf" || fail "System reset did not restore USB keep-awake"
 grep -q 'screen_timeout=60' "$work/shell.conf" || fail "System reset changed the screen timeout"
 grep -qx 50 "$work/ctl/refresh" || fail "System reset changed the panel refresh"

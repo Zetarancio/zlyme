@@ -65,6 +65,8 @@ grep -qx 'raPassword=supersecret' "$c2/cfg/zlyme-ui/ra-account.conf" || fail "RA
 [ "$(stat -c '%a' "$c2/cfg/zlyme-ui/ra-account.conf")" = "600" ] || fail "ra-account.conf not mode 0600"
 grep -qx 'clock_24h=1' "$c2/cfg/zlyme-ui/shell.conf" || fail "shell.conf missing migrated clock"
 grep -qx 'screen_timeout=60' "$c2/cfg/zlyme-ui/shell.conf" || fail "shell.conf missing live screentimeout"
+# The legacy frontend filled a missing suspend timeout with 600.
+grep -qx 'suspend_timeout=600' "$c2/cfg/zlyme-ui/shell.conf" || fail "an absent legacy suspend timeout did not keep its effective value"
 grep -qx 'end' "$c2/cfg/zlyme-ui/shell.conf" || fail "shell.conf missing end"
 grep -qx 'raUsername=player1' "$c2/cfg/zlyme/ra-policy" || fail "ra-policy missing username"
 grep -qx 'raPassword=supersecret' "$c2/cfg/zlyme/ra-policy" || fail "ra-policy missing password"
@@ -82,6 +84,14 @@ printf 'zlyme-shell 1\nclock=0\nclock_24h=1\nhaptics=1\nshow_empty=0\nscreen_tim
 ZLYME_CONFIG_ROOT="$c2/cfg" ZLYME_RUN_DIR="$c2/run" sh "$TOOL" --verify >/dev/null
 ZLYME_CONFIG_ROOT="$c2/cfg" ZLYME_RUN_DIR="$c2/run" sh "$TOOL"
 grep -qx 'clock=0' "$c2/cfg/zlyme-ui/shell.conf" || fail "repeated migration overwrote a later user edit"
+
+# 2b. An explicit legacy Never stays Never.
+c2b="$work/never"
+mkdir -p "$c2b/cfg/nextui/shared" "$c2b/run"
+printf 'screentimeout=0\nsuspendTimeout=0\n' > "$c2b/cfg/nextui/shared/minuisettings.txt"
+ZLYME_CONFIG_ROOT="$c2b/cfg" ZLYME_RUN_DIR="$c2b/run" sh "$TOOL"
+grep -qx 'screen_timeout=0' "$c2b/cfg/zlyme-ui/shell.conf" || fail "a legacy screen timeout of Never was changed"
+grep -qx 'suspend_timeout=0' "$c2b/cfg/zlyme-ui/shell.conf" || fail "a legacy suspend timeout of Never was changed"
 
 # 3. Pre-switch quarantine copy + interrupted staging cleanup + do not clobber existing neutral files.
 c3="$work/interrupted"

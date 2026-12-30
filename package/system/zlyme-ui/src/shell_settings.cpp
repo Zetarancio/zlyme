@@ -2175,13 +2175,13 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
             next.show_clock = true;
             next.clock_24h = true;
             next.haptics = true;
-            next.suspend_timeout = 0;
+            next.suspend_timeout = kDefaultSuspendTimeout;
             next.keep_awake_usb = true;
             if (!save_shell_prefs(next, shell_prefs_path()))
                 return finish(SettingsOutcome::Failed, "System defaults were not saved");
             const ShellPrefsFile after = load_shell_prefs_file(shell_prefs_path());
             if (after.status != ShellPrefsStatus::Ready || !after.value.show_clock || !after.value.clock_24h ||
-                !after.value.haptics || after.value.screen_timeout != next.screen_timeout || after.value.suspend_timeout != 0 ||
+                !after.value.haptics || after.value.screen_timeout != next.screen_timeout || after.value.suspend_timeout != kDefaultSuspendTimeout ||
                 !after.value.keep_awake_usb)
                 return finish(SettingsOutcome::Failed, "System defaults were not verified");
             const auto led = one_line(command(kCtl, {"get", "led"}, cancel));
@@ -2202,10 +2202,10 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
         if (section == SettingsSection::Display) {
             if (!action.confirmed)
                 return finish(SettingsOutcome::Read, "Reset Display defaults? Confirm again to apply.");
-            if (!update_shell_pref("screen_timeout", "0", shell_prefs_path()))
+            if (!update_shell_pref("screen_timeout", std::to_string(kDefaultScreenTimeout), shell_prefs_path()))
                 return finish(SettingsOutcome::Failed, "Screen timeout was not reset");
             const ShellPrefsFile after = load_shell_prefs_file(shell_prefs_path());
-            if (after.status != ShellPrefsStatus::Ready || after.value.screen_timeout != 0)
+            if (after.status != ShellPrefsStatus::Ready || after.value.screen_timeout != kDefaultScreenTimeout)
                 return finish(SettingsOutcome::Failed, "Screen timeout was not verified");
             const auto saved = command(kCtl, {"set", "refresh", "60"}, cancel);
             if (!ok(saved) || one_line(command(kCtl, {"get", "refresh"}, cancel)) != "60")

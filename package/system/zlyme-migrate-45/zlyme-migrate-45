@@ -507,10 +507,13 @@ if [ "$SOURCE_VERSION" != clean ] && [ -d "$LEGACY_ROOT" ]; then
 		# destination that already exists.
 		if [ ! -e "$TARGET_ROOT/shell.conf" ]; then
 			STAGE_SHELL="$STAGING_DIR/shell.conf"
+			# zlyme-card-defaults adds a missing timeout as 120 or 600 at
+			# every legacy start, so that is the value the user had. A saved
+			# 0 is Never and stays.
 			awk '
 			BEGIN {
 				print "zlyme-shell 1"
-				clock=1; clock24=1; haptics=1; empty=0; screen=0; suspend=0
+				clock=1; clock24=1; haptics=1; empty=0; screen=120; suspend=600
 			}
 			{
 				if ($0 == "end") next

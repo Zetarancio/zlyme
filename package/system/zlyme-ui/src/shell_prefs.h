@@ -7,6 +7,10 @@ namespace zlyme {
 
 inline constexpr char kShellPrefsPath[] = "/storage/.config/zlyme-ui/shell.conf";
 
+// A fresh configuration and a reset use these. 0 is Never.
+inline constexpr int kDefaultScreenTimeout = 120;
+inline constexpr int kDefaultSuspendTimeout = 600;
+
 enum class ShellPrefsStatus { Absent, Ready, Invalid, Newer, Unreadable };
 
 struct ShellPrefs {
@@ -14,8 +18,8 @@ struct ShellPrefs {
     bool clock_24h = true;
     bool haptics = true;
     bool show_empty = false;
-    int screen_timeout = 0;
-    int suspend_timeout = 0;
+    int screen_timeout = kDefaultScreenTimeout;
+    int suspend_timeout = kDefaultSuspendTimeout;
     bool keep_awake_usb = true;
     bool notify_save = true;
     bool notify_load = true;

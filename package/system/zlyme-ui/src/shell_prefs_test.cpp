@@ -28,6 +28,24 @@ int main() {
 
     expect(zlyme::load_shell_prefs_file(path).status == zlyme::ShellPrefsStatus::Absent, "missing file was not absent");
 
+    auto fresh = zlyme::load_shell_prefs_file(path);
+    expect(fresh.status == zlyme::ShellPrefsStatus::Absent && fresh.value.screen_timeout == 120 &&
+               fresh.value.suspend_timeout == 600,
+           "a fresh configuration did not use the 120 and 600 second defaults");
+    expect(zlyme::update_shell_pref("clock", "0", path), "first field update failed");
+    fresh = zlyme::load_shell_prefs_file(path);
+    expect(fresh.value.screen_timeout == 120 && fresh.value.suspend_timeout == 600,
+           "the first saved field lost the timeout defaults");
+    write_file(path, "zlyme-shell 1\nclock=1\nend\n");
+    fresh = zlyme::load_shell_prefs_file(path);
+    expect(fresh.value.screen_timeout == 0 && fresh.value.suspend_timeout == 0,
+           "an existing file without timeouts stopped being Never");
+    write_file(path, "zlyme-shell 1\nscreen_timeout=0\nsuspend_timeout=0\nend\n");
+    expect(zlyme::update_shell_pref("clock", "0", path), "field update beside Never failed");
+    fresh = zlyme::load_shell_prefs_file(path);
+    expect(fresh.value.screen_timeout == 0 && fresh.value.suspend_timeout == 0, "a saved Never was not kept");
+    unlink(path.c_str());
+
     zlyme::ShellPrefs prefs;
     prefs.show_empty = true;
     prefs.unknown = {"future_flag=keep"};
