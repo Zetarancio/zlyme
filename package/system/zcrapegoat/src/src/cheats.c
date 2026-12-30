@@ -405,6 +405,8 @@ static int run_git_streaming(const char **argv, const char *cwd,
     }
 
     if (pid == 0) {
+        /* git starts helpers. One group lets an interrupt end them all. */
+        setpgid(0, 0);
         close(pipe_fd[0]);
         dup2(pipe_fd[1], STDERR_FILENO);
         close(pipe_fd[1]);
@@ -420,6 +422,7 @@ static int run_git_streaming(const char **argv, const char *cwd,
         _exit(127);
     }
 
+    setpgid(pid, pid);
     close(pipe_fd[1]);
 
     char buf[4096];
@@ -430,7 +433,7 @@ static int run_git_streaming(const char **argv, const char *cwd,
 
     while (1) {
         if (interrupt_signal && atomic_load(interrupt_signal) != 0 && !killed) {
-            kill(pid, SIGKILL);
+            kill(-pid, SIGKILL);
             killed = 1;
         }
 

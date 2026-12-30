@@ -767,7 +767,9 @@ while [ -f "$EXEC_PATH" ]; do
 				write_ui_return || echo "$(/usr/bin/zlyme-logstamp) return record failed" >> "$SESSION_LOG"
 			fi
 			native_reject_restarts=0
-			killall -9 pico8_64 minui-list minui-presenter zcrapegoat 2>/dev/null || true
+			# A ZcrapeGoat queue keeps running in the background by choice.
+			# Its window was a member of the pak session that just ended.
+			killall -9 pico8_64 minui-list minui-presenter 2>/dev/null || true
 			sleep 0.2
 			# Settings/paks use the same /tmp/reboot flag as nextui.elf.
 			# Honor it here; continue would restart NextUI with the panel off.

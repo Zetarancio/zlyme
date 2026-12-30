@@ -161,6 +161,7 @@ int main(int argc, char *argv[]) {
         int count;
         int added = 0;
         int force = strcmp(argv[5], "1") == 0;
+        int replaces = 0;
         int op = daemon_op_lock();
         if (op < 0)
             return 1;
@@ -199,6 +200,7 @@ int main(int argc, char *argv[]) {
                     fputs("unfinished queue requires confirmation\n", stderr);
                     return 2;
                 }
+                replaces = 1;
             }
         }
         if (systems_init() != 0) {
@@ -233,6 +235,8 @@ int main(int argc, char *argv[]) {
             fputs("console is not in the selected library\n", stderr);
             return 2;
         }
+        /* The queue on disk may belong to another library. */
+        daemon_use_volume(argv[2], argv[6]);
         if (strcmp(argv[4], "artwork") == 0)
             added = force ? queue_add_all_artwork_forced(chosen, false)
                           : queue_add_all_artwork(chosen, false);
@@ -258,6 +262,15 @@ int main(int argc, char *argv[]) {
             return 1;
         }
         count = queue_snapshot(items, QUEUE_MAX_ITEMS);
+        if (count <= 0 && replaces) {
+            free(items);
+            free(dirs);
+            queue_shutdown();
+            systems_shutdown();
+            daemon_op_unlock(op);
+            fputs("nothing to add; the unfinished queue was kept\n", stderr);
+            return 2;
+        }
         {
             char qpath[PATH_MAX];
             char vpath[PATH_MAX];
@@ -265,7 +278,7 @@ int main(int argc, char *argv[]) {
             long prev_size = -1;
             char *prev_queue = NULL;
             char prev_volume[PATH_MAX + 128];
-            char prev_commit[192];
+            char prev_commit[512];
             int had_volume = 0;
             int had_commit = 0;
             prev_volume[0] = '\0';
@@ -297,8 +310,11 @@ int main(int argc, char *argv[]) {
                 zlyme_daemon_dir(dir, sizeof(dir));
                 snprintf(cpath, sizeof(cpath), "%s/queue.commit", dir);
                 prev = fopen(cpath, "r");
-                if (prev && fgets(prev_commit, sizeof(prev_commit), prev))
-                    had_commit = 1;
+                if (prev) {
+                    size_t got = fread(prev_commit, 1, sizeof(prev_commit) - 1, prev);
+                    prev_commit[got] = '\0';
+                    had_commit = got > 0;
+                }
                 if (prev)
                     fclose(prev);
             }
@@ -410,11 +426,22 @@ int main(int argc, char *argv[]) {
         return 0;
     }
     if (argc > 1 && strcmp(argv[1], "--queue-restore") == 0) {
+        int op = daemon_op_lock();
+        if (op < 0)
+            return 1;
+        /* A running daemon still needs its pid and control files. */
+        if (daemon_probe_owner() != DAEMON_OWNER_IDLE) {
+            daemon_op_unlock(op);
+            fputs("queue owner is not idle\n", stderr);
+            return 2;
+        }
         if (daemon_bind_session_volume() != 0 || !daemon_committed_state_ok()) {
+            daemon_op_unlock(op);
             fputs("saved queue ownership is not valid\n", stderr);
             return 2;
         }
         daemon_cleanup_ipc();
+        daemon_op_unlock(op);
         {
             char volume[128];
             if (daemon_session_volume(volume, sizeof(volume)) == 0)

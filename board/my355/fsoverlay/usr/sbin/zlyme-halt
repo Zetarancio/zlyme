@@ -59,6 +59,17 @@ fi
 if pidof syncthing >/dev/null 2>&1; then
 	[ -x /etc/init.d/S75syncthing ] && /etc/init.d/S75syncthing stop
 fi
+# A ZcrapeGoat queue runs on after its window closes and keeps files open on
+# /storage. SIGTERM makes it save the unfinished items and exit.
+if pidof zcrapegoat >/dev/null 2>&1; then
+	killall zcrapegoat 2>/dev/null
+	n=0
+	while [ "$n" -lt 50 ] && pidof zcrapegoat >/dev/null 2>&1; do
+		sleep 0.1
+		n=$((n + 1))
+	done
+	killall -9 zcrapegoat 2>/dev/null
+fi
 
 sync
 [ -x /usr/sbin/zlyme-led ] && /usr/sbin/zlyme-led poweroff >/dev/null 2>&1 || true

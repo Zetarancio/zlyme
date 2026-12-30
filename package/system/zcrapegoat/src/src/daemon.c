@@ -139,7 +139,17 @@ static queue_item_type str_to_type(const char *s) {
     return QUEUE_TYPE_ARTWORK;
 }
 
-static int serialize_queue(const char *path, const queue_item *items, int count) {
+static int daemon_write_commit(const char *identity, const char *volume);
+
+static void identity_hex(const unsigned char *digest, char *out) {
+    for (int i = 0; i < SHA256_DIGEST_LENGTH; i++)
+        snprintf(out + i * 2, 3, "%02x", digest[i]);
+}
+
+/* With a volume, the commit for the new content is written before the rename.
+ * It also names the content it replaces, so a stop between the two leaves a
+ * queue that is still accepted. */
+static int serialize_queue(const char *path, const queue_item *items, int count, const char *volume) {
     cJSON *arr = cJSON_CreateArray();
     if (!arr) return -1;
 
@@ -174,13 +184,16 @@ static int serialize_queue(const char *path, const queue_item *items, int count)
 
     FILE *f = fopen(tmp, "w");
     if (!f) { free(str); return -1; }
-    fputs(str, f);
-    fflush(f);
-    fsync(fileno(f));
-    fclose(f);
+    char identity[SHA256_DIGEST_LENGTH * 2 + 1];
+    unsigned char digest[SHA256_DIGEST_LENGTH];
+    SHA256((const unsigned char *)str, strlen(str), digest);
+    identity_hex(digest, identity);
+    bool written = fputs(str, f) >= 0 && fflush(f) == 0 && fsync(fileno(f)) == 0;
+    if (fclose(f) != 0)
+        written = false;
     free(str);
 
-    if (rename(tmp, path) != 0) {
+    if (!written || (volume && daemon_write_commit(identity, volume) != 0) || rename(tmp, path) != 0) {
         unlink(tmp);
         return -1;
     }
@@ -440,8 +453,7 @@ int daemon_queue_identity(char *out, size_t out_len) {
         SHA256_Update(&ctx, buf, n);
     fclose(f);
     SHA256_Final(digest, &ctx);
-    for (int i = 0; i < SHA256_DIGEST_LENGTH; i++)
-        snprintf(out + i * 2, 3, "%02x", digest[i]);
+    identity_hex(digest, out);
     return 0;
 }
 
@@ -548,6 +560,12 @@ int daemon_bind_session_volume(void) {
     return 0;
 }
 
+void daemon_use_volume(const char *library, const char *volume) {
+    snprintf(g_session_library, sizeof(g_session_library), "%s", library);
+    snprintf(g_session_volume, sizeof(g_session_volume), "%s", volume);
+    g_session_bound = 1;
+}
+
 int daemon_session_volume(char *volume, size_t volume_len) {
     if (!g_session_bound || !volume || volume_len == 0)
         return -1;
@@ -605,65 +623,76 @@ static void daemon_commit_path(char *buf, size_t len) {
     snprintf(buf, len, "%s/queue.commit", dir);
 }
 
-int daemon_publish_prepared(const queue_item *items, int count, const char *library, const char *volume) {
+/* Accepts that queue as this volume's queue. The one now on disk stays
+ * accepted with its own volume, but only if it was accepted before. */
+static int daemon_write_commit(const char *identity, const char *volume) {
     char commit[PATH_MAX];
-    char identity[65];
+    char tmp[PATH_MAX + 8];
+    char current[65];
+    char library[PATH_MAX];
+    char owner[128];
+    int keep = daemon_queue_identity(current, sizeof(current)) == 0 &&
+               daemon_read_volume(library, sizeof(library), owner, sizeof(owner)) == 0 &&
+               daemon_commit_matches(current, owner);
     FILE *f;
     daemon_commit_path(commit, sizeof(commit));
-    unlink(commit);
-    if (daemon_store_queue(items, count) != 0 || daemon_store_volume(library, volume) != 0)
-        return -1;
-    if (daemon_queue_identity(identity, sizeof(identity)) != 0)
-        return -1;
-    f = fopen(commit, "w");
+    snprintf(tmp, sizeof(tmp), "%s.tmp", commit);
+    f = fopen(tmp, "w");
     if (!f)
         return -1;
-    if (fprintf(f, "%s\t%s\n", identity, volume) < 0) {
+    if (fprintf(f, "%s\t%s\n", identity, volume) < 0 ||
+        (keep && fprintf(f, "%s\t%s\n", current, owner) < 0) ||
+        fflush(f) != 0 || fsync(fileno(f)) != 0) {
         fclose(f);
-        unlink(commit);
+        unlink(tmp);
         return -1;
     }
-    if (fflush(f) != 0 || fsync(fileno(f)) != 0 || fclose(f) != 0) {
-        unlink(commit);
+    if (fclose(f) != 0 || rename(tmp, commit) != 0) {
+        unlink(tmp);
         return -1;
     }
     return 0;
 }
 
-int daemon_commit_matches(const char *identity, const char *volume) {
-    char path[PATH_MAX];
-    char line[192];
-    char *tab;
-    FILE *f;
-    daemon_commit_path(path, sizeof(path));
-    f = fopen(path, "r");
-    if (!f || !fgets(line, sizeof(line), f)) {
-        if (f)
-            fclose(f);
-        return 0;
-    }
-    fclose(f);
-    tab = strchr(line, '\t');
-    if (!tab)
-        return 0;
-    *tab = '\0';
-    {
-        char *stored = tab + 1;
-        size_t n = strlen(stored);
-        while (n > 0 && (stored[n - 1] == '\n' || stored[n - 1] == '\r'))
-            stored[--n] = '\0';
-        return identity && volume && strcmp(line, identity) == 0 && strcmp(stored, volume) == 0;
-    }
-}
-
-int daemon_store_queue(const queue_item *items, int count) {
+int daemon_publish_prepared(const queue_item *items, int count, const char *library, const char *volume) {
     char dir[PATH_MAX];
     char path[PATH_MAX];
 
     daemon_dir(dir, sizeof(dir));
     mkdirs(dir);
     daemon_queue_path(path, sizeof(path));
-    return serialize_queue(path, items, count);
+    if (serialize_queue(path, items, count, volume) != 0)
+        return -1;
+    return daemon_store_volume(library, volume);
+}
+
+/* The running daemon owns the queue and its commit. */
+static void daemon_save_progress(const char *qpath, const queue_item *items, int count) {
+    if (serialize_queue(qpath, items, count, g_session_bound ? g_session_volume : NULL) != 0)
+        fprintf(stderr, "scrapegoat-daemon: queue progress was not saved\n");
+}
+
+int daemon_commit_matches(const char *identity, const char *volume) {
+    char path[PATH_MAX];
+    char line[192];
+    int match = 0;
+    FILE *f;
+    if (!identity || !volume)
+        return 0;
+    daemon_commit_path(path, sizeof(path));
+    f = fopen(path, "r");
+    if (!f)
+        return 0;
+    while (!match && fgets(line, sizeof(line), f)) {
+        char *stored = strchr(line, '\t');
+        if (!stored)
+            break;
+        *stored++ = '\0';
+        stored[strcspn(stored, "\r\n")] = '\0';
+        match = strcmp(line, identity) == 0 && strcmp(stored, volume) == 0;
+    }
+    fclose(f);
+    return match;
 }
 
 queue_snap_state daemon_inspect_queue(queue_item *out, int max_items, queue_stats *stats_out,
@@ -892,25 +921,12 @@ int daemon_launch(const queue_item *items, int count) {
     daemon_queue_path(qpath, sizeof(qpath));
     if (daemon_probe_owner() != DAEMON_OWNER_IDLE)
         return -1;
-    if (serialize_queue(qpath, items, count) != 0)
-        return -1;
     {
         char library[PATH_MAX];
         char volume[128];
-        char identity[65];
-        char commit[PATH_MAX];
-        FILE *f;
         if (daemon_read_volume(library, sizeof(library), volume, sizeof(volume)) != 0 ||
-            daemon_queue_identity(identity, sizeof(identity)) != 0)
+            serialize_queue(qpath, items, count, volume) != 0)
             return -1;
-        daemon_commit_path(commit, sizeof(commit));
-        f = fopen(commit, "w");
-        if (!f || fprintf(f, "%s\t%s\n", identity, volume) < 0) {
-            if (f)
-                fclose(f);
-            return -1;
-        }
-        fclose(f);
     }
 
     /* Remove a stale control command only while no daemon owns the queue. */
@@ -1026,8 +1042,9 @@ static void daemon_report_ready(int ready_fd, bool success) {
 }
 
 static daemon_command daemon_read_command(void) {
+    /* Only shutdown sends a signal. The queue is saved, not cancelled. */
     if (g_daemon_stop)
-        return DAEMON_CMD_STOP;
+        return DAEMON_CMD_HANDOFF;
 
     char path[PATH_MAX];
     daemon_control_path(path, sizeof(path));
@@ -1057,7 +1074,8 @@ int daemon_main(int ready_fd) {
     char lock_path[PATH_MAX];
     daemon_lock_path(lock_path, sizeof(lock_path));
 
-    int lock_fd = open(lock_path, O_WRONLY | O_CREAT, 0644);
+    /* The lock says the queue is running, so a git child must not hold it. */
+    int lock_fd = open(lock_path, O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
     if (lock_fd < 0) {
         fprintf(stderr, "scrapegoat-daemon: failed to open lock file\n");
         daemon_report_ready(ready_fd, false);
@@ -1165,7 +1183,7 @@ int daemon_main(int ready_fd) {
         /* Snapshot and write queue state to disk when changed */
         if (snap && queue_check_dirty()) {
             int n = queue_snapshot(snap, QUEUE_MAX_ITEMS);
-            serialize_queue(qpath, snap, n);
+            daemon_save_progress(qpath, snap, n);
         }
 
         /* Sleep 2 seconds between updates */
@@ -1191,7 +1209,7 @@ int daemon_main(int ready_fd) {
             n = queue_handoff_snapshot(snap, QUEUE_MAX_ITEMS);
         else
             n = queue_snapshot(snap, QUEUE_MAX_ITEMS);
-        serialize_queue(qpath, snap, n);
+        daemon_save_progress(qpath, snap, n);
     }
     free(snap);
 
@@ -1209,7 +1227,6 @@ int daemon_main(int ready_fd) {
        return false while we still hold the lock. */
     flock(lock_fd, LOCK_UN);
     close(lock_fd);
-    unlink(lock_path);
 
     {
         char tmp_path[PATH_MAX];

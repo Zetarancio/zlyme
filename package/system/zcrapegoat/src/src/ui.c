@@ -2593,6 +2593,25 @@ static void show_daemon_status_screen(void) {
     ap_queue_viewer(&opts);
 }
 
+/* The saved queue was loaded here, so its file no longer says what is left. */
+static bool g_saved_queue_loaded;
+
+/* Called on an ordinary exit with nothing left to do. Without it, work that
+ * was finished or cancelled here would start again on the next launch. */
+static void drop_loaded_queue(void) {
+    int op;
+
+    if (!g_saved_queue_loaded || queue_has_unfinished_work())
+        return;
+    op = daemon_op_lock();
+    if (op < 0)
+        return;
+    if (daemon_probe_owner() == DAEMON_OWNER_IDLE)
+        daemon_cleanup_all();
+    daemon_op_unlock(op);
+    g_saved_queue_loaded = false;
+}
+
 static bool restore_daemon_queue(bool show_progress_once,
                                  const char *summary_label) {
     queue_item *items = malloc(sizeof(queue_item) * QUEUE_MAX_ITEMS);
@@ -2608,12 +2627,15 @@ static bool restore_daemon_queue(bool show_progress_once,
         return false;
     }
 
-    if (daemon_bind_session_volume() != 0 || !daemon_committed_state_ok()) {
+    /* A finished queue does not tie this session to its library. */
+    if (!daemon_committed_state_ok() ||
+        (stats.pending > 0 && daemon_bind_session_volume() != 0)) {
         free(items);
         show_error("Saved queue ownership is not valid.");
         return false;
     }
     queue_load_items(items, count);
+    g_saved_queue_loaded = true;
     free(items);
     daemon_cleanup_ipc();
 
@@ -2922,6 +2944,7 @@ void run_app(void) {
                     }
                     if (pending_count <= 0) {
                         free(snapshot);
+                        drop_loaded_queue();
                         return;
                     }
 
@@ -2942,6 +2965,7 @@ void run_app(void) {
                         continue;
                     }
                     free(snapshot);
+                    g_saved_queue_loaded = false;
                 }
 
                 if (action == QUIT_QUEUE_EXIT_AND_CANCEL) {
@@ -2965,6 +2989,7 @@ void run_app(void) {
                 }
                 /* Exit or Background (after daemon launched) */
             }
+            drop_loaded_queue();
             return;
         }
         }

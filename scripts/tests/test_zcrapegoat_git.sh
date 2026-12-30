@@ -193,4 +193,47 @@ int main(int argc, char **argv) {
 EOF
 
 "$work/resolve" "$work/pak/resources/bin" "$work/empty" "$work/pathbin"
+
+# An interrupt ends the helpers git started, not only git. A helper that
+# lived on would keep /storage busy at shutdown.
+gcc -std=gnu11 -Wall -Wextra -Wno-format-truncation -Wno-unused-function \
+	-pthread -ffunction-sections -fdata-sections \
+	-I "$src/src" -I "$src/third_party/cJSON" -I "$src/third_party/md5" \
+	-I "$src/third_party/miniz" \
+	-o "$work/interrupt" -x c - -Wl,--gc-sections -pthread << 'EOF'
+#include "cheats.c"
+static atomic_int interrupt_now;
+static void *interrupt_soon(void *ready) {
+    while (access(ready, F_OK) != 0)
+        usleep(10000);
+    atomic_store(&interrupt_now, 1);
+    return NULL;
+}
+int main(int argc, char **argv) {
+    const char *git[] = {argv[1], NULL};
+    pthread_t thread;
+    if (argc != 3 || pthread_create(&thread, NULL, interrupt_soon, argv[2]) != 0)
+        return 2;
+    run_git_streaming(git, NULL, &interrupt_now, NULL, 1.0f, 0.0f);
+    pthread_join(thread, NULL);
+    return 0;
+}
+EOF
+cat > "$work/stalled-git" << EOF
+#!/bin/sh
+sleep 30 &
+echo \$! > "$work/helper.tmp"
+mv "$work/helper.tmp" "$work/helper"
+wait
+EOF
+chmod +x "$work/stalled-git"
+timeout 10 "$work/interrupt" "$work/stalled-git" "$work/helper" 2>/dev/null || {
+	kill "$(cat "$work/helper")" 2>/dev/null || true
+	echo "an interrupted git waited for its helper" >&2
+	exit 1
+}
+if kill -0 "$(cat "$work/helper")" 2>/dev/null; then
+	echo "a git helper outlived the interrupt" >&2
+	exit 1
+fi
 echo "zcrapegoat git resource ok"

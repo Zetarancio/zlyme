@@ -234,6 +234,142 @@ while [ "$i" -lt 40 ]; do
 done
 [ "$owner" = idle ] || fail "stop did not complete"
 rm -f "$work/delay"
+# The stopped daemon rewrote the queue. Its commit has to follow, or the
+# saved progress is refused as another queue.
+"$bin" --queue-restore | grep -q '^restored=1$' || fail "a queue with progress could not be restored"
+
+# A stop between the two renames leaves the earlier queue beside the new
+# commit. That queue is accepted and any other content is refused.
+rm -f "$qdir/queue.json" "$qdir/queue.commit" "$qdir/queue.volume"
+"$bin" --queue-prepare "$lib" "$console" artwork 0 uuid-a 0 - > "$work/first.out" || fail "first prepare failed"
+cp "$qdir/queue.json" "$work/queue.first"
+identity=$(sed -n 's/^identity=//p' "$work/first.out")
+"$bin" --queue-prepare "$lib" "$console" artwork 1 uuid-a 1 "$identity" > "$work/second.out" || fail "replacement failed"
+cp "$qdir/queue.json" "$work/queue.second"
+if cmp -s "$work/queue.first" "$work/queue.second"; then
+	fail "the two queues do not differ"
+fi
+cp "$work/queue.first" "$qdir/queue.json"
+"$bin" --queue-restore | grep -q '^restored=1$' || fail "a stop before the rename lost the earlier queue"
+sed 's/Game/Gone/' "$work/queue.second" > "$qdir/queue.json"
+if "$bin" --queue-restore 2>/dev/null | grep -q '^restored=1$'; then
+	fail "a queue that was never committed was restored"
+fi
+# Replacing that content must not accept it afterwards.
+cp "$qdir/queue.json" "$work/queue.foreign"
+identity=$("$bin" --queue-status | sed -n 's/^identity=//p')
+"$bin" --queue-prepare "$lib" "$console" artwork 1 uuid-a 1 "$identity" >/dev/null || fail "replacing a foreign queue failed"
+cp "$work/queue.foreign" "$qdir/queue.json"
+if "$bin" --queue-restore 2>/dev/null | grep -q '^restored=1$'; then
+	fail "a save accepted the foreign queue it replaced"
+fi
+cp "$work/queue.second" "$qdir/queue.json"
+
+# A confirmed replacement may name another library.
+lib2="$work/lib2"
+color="$lib2/Roms/Game Boy Color (GBC)"
+advance="$lib2/Roms/Game Boy Advance (GBA)"
+mkdir -p "$color" "$advance/.media"
+printf 'rom\n' > "$color/second.gbc"
+printf 'rom\n' > "$advance/third.gba"
+printf 'png\n' > "$advance/.media/third.png"
+printf '%s\n%s\n' "$lib" "$lib2" > "$work/libraries"
+printf '%s\tuuid-a\n%s\tuuid-c\n' "$lib" "$lib2" > "$work/volumes"
+identity=$("$bin" --queue-status | sed -n 's/^identity=//p')
+if "$bin" --queue-prepare "$lib2" "$advance" artwork 0 uuid-c 1 "$identity" > /dev/null 2> "$work/none.err"; then
+	fail "a complete system replaced an unfinished queue"
+fi
+grep -q "^nothing to add" "$work/none.err" || fail "the empty replacement was refused for another reason"
+cmp -s "$work/queue.second" "$qdir/queue.json" || fail "a refused replacement changed the queue"
+"$bin" --queue-restore | grep -q '^volume=uuid-a$' || fail "a refused replacement moved the queue"
+"$bin" --queue-prepare "$lib2" "$color" artwork 0 uuid-c 1 "$identity" > "$work/lib2.out" \
+	|| fail "replacement from another library failed"
+grep -q '^total=1$' "$work/lib2.out" || fail "replacement from another library is empty"
+"$bin" --queue-restore | grep -q '^volume=uuid-c$' || fail "the replacement is not bound to its library"
+printf '%s\n' "$lib" > "$work/libraries"
+printf '%s\tuuid-a\n' "$lib" > "$work/volumes"
+
+# Shutdown stops a running queue without cancelling it.
+rm -f "$dest" "$qdir/queue.json" "$qdir/queue.commit" "$qdir/queue.volume"
+: > "$work/delay"
+"$bin" --queue-prepare "$lib" "$console" artwork 0 uuid-a 0 - > "$work/halt.out" || fail "shutdown prepare failed"
+identity=$(sed -n 's/^identity=//p' "$work/halt.out")
+"$bin" --queue-start "$identity" uuid-a | grep -q '^started=1$' || fail "shutdown start failed"
+# Restore must not take the files a running daemon is stopped through.
+if "$bin" --queue-restore >/dev/null 2>&1; then
+	fail "a running queue was restored"
+fi
+"$bin" --queue-status | grep -q '^owner=running$' || fail "restore hid the running queue"
+# A git child that inherited the lock would keep the queue "running".
+closes=
+for fd in /proc/"$(cat "$qdir/daemon.pid")"/fd/*; do
+	[ "$(readlink "$fd")" = "$qdir/daemon.lock" ] || continue
+	flags=$(sed -n 's/^flags:[[:space:]]*//p' "${fd%/fd/*}/fdinfo/${fd##*/}")
+	[ $((flags & 02000000)) -eq 0 ] || closes=1
+done
+[ -n "$closes" ] || fail "the queue lock is inherited by child processes"
+sed -n '/^if pidof zcrapegoat/,/^fi/p' "$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-halt" > "$work/halt-step"
+[ -s "$work/halt-step" ] || fail "zlyme-halt does not stop a scrape queue"
+# Its last command finds nothing left to kill.
+sh "$work/halt-step" || true
+if pidof zcrapegoat >/dev/null 2>&1; then
+	fail "the scrape queue outlived shutdown"
+fi
+"$bin" --queue-status | grep -q '^pending=1$' || fail "shutdown cancelled the unfinished item"
+"$bin" --queue-restore | grep -q '^restored=1$' || fail "the queue saved at shutdown was refused"
+rm -f "$work/delay"
+
+# The standalone program takes the saved queue over. What it finished or
+# cancelled must not start again on the next launch.
+cat > "$work/takeover.c" << 'EOF'
+#include "ui.c"
+int ap_queue_viewer(const ap_queue_opts *opts) { (void)opts; return AP_OK; }
+int main(int argc, char **argv) {
+    app_settings settings = load_settings();
+    if (argc != 3 || systems_init() != 0)
+        return 2;
+    queue_init();
+    queue_set_settings(&settings);
+    queue_hold_workers(true);
+    if (!restore_daemon_queue(true, "done"))
+        return 3;
+    if (strcmp(argv[1], "cancel") == 0)
+        queue_cancel_all();
+    if (strcmp(argv[1], "other") == 0)
+        return daemon_bind_path_volume(argv[2]) == 0 ? 0 : 4;
+    drop_loaded_queue();
+    return 0;
+}
+EOF
+zg="$ROOT/package/system/zcrapegoat/src"
+takeover_cc() {
+	gcc -O1 -std=gnu11 -w -DPLATFORM_MY355 -DAP_ENABLE_CURL -DSCRAPEGOAT_HEADLESS -DZLYME_SCRAPEGOAT_FIXTURE \
+		-DZCRAPEGOAT_CREDENTIALS_HEADER=\"zlyme_credentials.h\" \
+		-I"$work" -I"$zg/src" -I"$zg/third_party/cJSON" -I"$zg/third_party/md5" \
+		-I"$zg/third_party/miniz" -I"$zg/third_party/stb" $(pkg-config --cflags sdl2 libcurl) "$@"
+}
+takeover_cc -c -o "$work/takeover.o" "$work/takeover.c" || fail "takeover harness did not compile"
+# The harness reaches no drawing code. A call into it stops the test.
+{
+	echo 'void abort(void);'
+	nm -u "$work/takeover.o" | sed -n 's/^ *U \(ap_[a-z0-9_]*\)$/void \1(void) { abort(); }/p'
+} > "$work/drawing.c"
+takeover_cc -o "$work/takeover" "$work/takeover.o" "$work/drawing.c" "$zg/src/daemon.c" "$zg/src/queue.c" \
+	"$zg/src/device.c" "$zg/src/screenscraper.c" "$zg/src/systems.c" "$zg/src/cheats.c" "$zg/src/zlyme_paths.c" \
+	"$zg/third_party/cJSON/cJSON.c" "$zg/third_party/md5/md5.c" "$zg"/third_party/miniz/miniz*.c \
+	$(pkg-config --libs sdl2 libcurl) -lcrypto -lm -lpthread || fail "takeover harness did not build"
+printf '%s\n%s\n' "$lib" "$lib2" > "$work/libraries"
+printf '%s\tuuid-a\n%s\tuuid-c\n' "$lib" "$lib2" > "$work/volumes"
+"$work/takeover" keep - 2>/dev/null || fail "the saved queue was not taken over"
+"$bin" --queue-status | grep -q '^pending=1$' || fail "leaving with work left dropped the saved queue"
+"$work/takeover" cancel - 2>/dev/null || fail "the saved queue could not be cancelled"
+"$bin" --queue-status | grep -q '^state=absent$' || fail "cancelled work would start again"
+printf '[{"id":1,"type":"artwork","rom_path":"%s/Roms/Game Boy (GB)/game.gb","status":"done"}]' "$lib" > "$qdir/queue.json"
+printf '%s\tuuid-a\n' "$lib" > "$qdir/queue.volume"
+printf '%s\tuuid-a\n' "$(sha256sum "$qdir/queue.json" | cut -d' ' -f1)" > "$qdir/queue.commit"
+"$work/takeover" other "$color/second.gbc" 2>/dev/null || fail "a finished queue blocked the other library"
+printf '%s\n' "$lib" > "$work/libraries"
+printf '%s\tuuid-a\n' "$lib" > "$work/volumes"
 
 # Replacement after the media request must not publish onto the new volume.
 rm -f "$dest" "$qdir/queue.json" "$qdir/queue.commit" "$qdir/queue.volume"

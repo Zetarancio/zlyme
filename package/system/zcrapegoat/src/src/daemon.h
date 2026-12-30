@@ -49,7 +49,8 @@ queue_snap_state daemon_inspect_queue(queue_item *out, int max_items, queue_stat
                                       int *skipped_out);
 
 /* Write the current queue snapshot. Does not start the daemon. */
-int daemon_store_queue(const queue_item *items, int count);
+/* Binds this process to a library before its queue is on disk. */
+void daemon_use_volume(const char *library, const char *volume);
 int daemon_publish_prepared(const queue_item *items, int count, const char *library, const char *volume);
 int daemon_commit_matches(const char *identity, const char *volume);
 
