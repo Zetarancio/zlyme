@@ -111,7 +111,7 @@ printf 'backup %s\n' "\$*" >> "$work/calls"
 [ ! -f "$work/damage" ] || printf 'damaged\n' > "$work/shell.conf"
 case "\$1" in
 	stage-restore) [ ! -e "$work/bad-backup" ] || exit 1; printf 'restore=staged\n' ;;
-	*) printf 'backup=present\n' ;;
+	*) printf 'backup=%s\n' "\$(cat "$work/backup-kind" 2>/dev/null || echo present)" ;;
 esac
 EOF
 tool zlyme-storage << EOF
@@ -1039,6 +1039,11 @@ rm -f "$work/task"
 run restore-bad
 [ ! -e "$work/task" ] || fail "a damaged backup was handed to the session"
 rm -f "$work/bad-backup"
+printf 'zlyme44\n' > "$work/backup-kind"
+{ open System; printf 'goto Restore backup\nkey confirm\nwait ask=Restore backup? choice=Cancel\nkey right\nkey confirm\nwait closed=never\n'; } > "$work/restore-old.txt"
+run restore-old
+is 'zlyme44 backup' "$(cat "$work/task" 2>/dev/null)" restore
+rm -f "$work/backup-kind" "$work/task"
 
 # Recovery: Cancel is first, each write asks twice, and one verified write
 # leaves only Shut down and Restart.

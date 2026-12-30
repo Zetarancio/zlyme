@@ -21,6 +21,9 @@ RUN_DIR=${ZLYME_RUN_DIR:-/run/zlyme}
 LOCK_FILE=${ZLYME_BACKUP_LOCK:-$RUN_DIR/config-backup.lock}
 INSPECT=${ZLYME_TAR_INSPECT:-/usr/sbin/zlyme-tar-inspect}
 CHECK=${ZLYME_CONFIG_CHECK:-/usr/sbin/zlyme-config-check}
+# What zlyme44 wrote: .config packed with tar -acf.
+LEGACY=${ZLYME_LEGACY_BACKUP:-/storage/zlyme-backup.tar.gz}
+MIGRATE=${ZLYME_MIGRATE_BIN:-/usr/sbin/zlyme-migrate-45}
 MAX_ARCHIVE=${ZLYME_BACKUP_MAX_BYTES:-1073741824}
 MAX_MEMBER=${ZLYME_BACKUP_MAX_MEMBER:-67108864}
 
@@ -254,18 +257,14 @@ drop_empty_journal() {
 	fi
 }
 
-cmd_backup() {
-	take_lock
-	drop_empty_journal
-	# The live files are half restored. A copy of them would replace the backup
-	# that can still finish the restore.
-	[ ! -e "$BACKUP_ROOT/restore.partial" ] || die "an interrupted restore has to be finished first"
+# Writes the archive from one configuration tree.
+pack_config() {
 	mkdir -p "$BACKUP_ROOT" || die "cannot create backup root"
 	[ ! -L "$BACKUP_ROOT" ] || die "backup root is a symlink"
 	list=$(mktemp) || die "cannot stage member list"
-	walk_config "$CONFIG_ROOT" "$list"
+	walk_config "$1" "$list"
 	tmp=$(mktemp "$BACKUP_ROOT/config.XXXXXX") || die "cannot stage archive"
-	tar -C "$CONFIG_ROOT" -cf "$tmp" -T "$list" || {
+	tar -C "$1" -cf "$tmp" -T "$list" || {
 		rm -f "$tmp" "$list"
 		die "archive create failed"
 	}
@@ -276,6 +275,59 @@ cmd_backup() {
 	}
 	rm -f "$list"
 	mv -f "$tmp" "$ARCHIVE" || die "archive publish failed"
+}
+
+# Turns the zlyme44 archive into a native one. It is unpacked in the restore
+# stage, converted there like a zlyme44 card, and packed again. The live
+# configuration and the old archive are only read.
+import_legacy() {
+	[ -f "$LEGACY" ] && [ ! -L "$LEGACY" ] || die "backup archive is missing"
+	rm -rf "$STAGE_ROOT" "$STAGE_META"
+	mkdir -p "$STAGE_ROOT" "$STAGE_META" || die "cannot create restore stage"
+	_raw=$STAGE_META/legacy.tar
+	{ gunzip -c "$LEGACY" 2>/dev/null || : > "$STAGE_META/unreadable"; } |
+		head -c "$((MAX_ARCHIVE + 1))" > "$_raw" || die "insufficient storage for the zlyme44 backup"
+	_sz=$(wc -c < "$_raw" | tr -d ' ')
+	[ "$_sz" -le "$MAX_ARCHIVE" ] || die "zlyme44 backup exceeds ${MAX_ARCHIVE} bytes"
+	[ ! -e "$STAGE_META/unreadable" ] || die "zlyme44 backup is damaged"
+	[ "$(available_kb "$STAGE_ROOT")" -gt "$((_sz / 512 + 1024))" ] || die "insufficient storage for the zlyme44 backup"
+	"$INSPECT" "$_raw" > "$STAGE_META/headers" || die "archive header inspection failed"
+	# Wine makes the links in dosdevices again. Nothing else may be a link.
+	awk -v max="$MAX_MEMBER" '
+		function refuse(why) { print why ": " name > "/dev/stderr"; bad = 1; exit 1 }
+		{
+			name = substr($0, length($1) + length($2) + 3)
+			sub(/\/$/, "", name)
+			if (name == ".config" && $1 == "dir") next
+			if (substr(name, 1, 8) != ".config/" || index(name, "\\")) refuse("unsafe archive member")
+			parts = split(name, part, "/")
+			for (i = 1; i <= parts; i++)
+				if (part[i] == "" || part[i] == "." || part[i] == "..") refuse("unsafe archive member")
+			if (name ~ /^\.config\/(nextui|paks)\/[^\/]+\/wine-prefix\/dosdevices(\/|$)/) next
+			if ($1 != "file" && $1 != "dir") refuse("unsupported archive entry")
+			if ($2 + 0 > max + 0) refuse("oversized archive member")
+			if (seen[name]++) refuse("duplicate archive member")
+		}
+		END { exit bad }
+	' "$STAGE_META/headers" || die "zlyme44 backup was refused"
+	printf '%s\n' '.config/nextui/*/wine-prefix/dosdevices' '.config/paks/*/wine-prefix/dosdevices' > "$STAGE_META/skip"
+	tar -C "$STAGE_ROOT" -xf "$_raw" -X "$STAGE_META/skip" || die "stage extract failed"
+	rm -f "$_raw"
+	rm -rf "$STAGE_ROOT/.config/zlyme/backup" "$STAGE_ROOT/.config/zlyme/restore-stage" \
+		"$STAGE_ROOT/.config/zlyme/restore-meta" "$STAGE_ROOT/.config/zlyme-ui/.staging"
+	# A damaged file is named in the record and left out, as on a card.
+	"$MIGRATE" --stage >&2 || [ -s "$STAGE_ROOT/.config/zlyme-ui/migration" ] || die "zlyme44 backup was not converted"
+	pack_config "$STAGE_ROOT/.config"
+	rm -rf "$STAGE_ROOT" "$STAGE_META"
+}
+
+cmd_backup() {
+	take_lock
+	drop_empty_journal
+	# The live files are half restored. A copy of them would replace the backup
+	# that can still finish the restore.
+	[ ! -e "$BACKUP_ROOT/restore.partial" ] || die "an interrupted restore has to be finished first"
+	pack_config "$CONFIG_ROOT"
 	echo "backup=staged"
 	echo "scope=$CONFIG_ROOT"
 	echo "credentials=included"
@@ -295,6 +347,7 @@ cmd_stage() {
 		echo "generation=$_pr_gen"
 		return 0
 	fi
+	[ -e "$ARCHIVE" ] || import_legacy
 	[ -f "$ARCHIVE" ] && [ ! -L "$ARCHIVE" ] || die "backup archive is missing"
 	_asz=$(wc -c < "$ARCHIVE" | tr -d ' ')
 	[ "$_asz" -le "$MAX_ARCHIVE" ] || die "archive exceeds ${MAX_ARCHIVE} bytes"
@@ -458,7 +511,13 @@ case "${1:-}" in
 	stage-restore) cmd_stage ;;
 	commit-restore) cmd_commit ;;
 	status)
-		[ -f "$ARCHIVE" ] && echo "backup=present" || echo "backup=absent"
+		if [ -f "$ARCHIVE" ]; then
+			echo "backup=present"
+		elif [ -f "$LEGACY" ]; then
+			echo "backup=zlyme44"
+		else
+			echo "backup=absent"
+		fi
 		if [ -f "$STAGE_META/generation" ]; then
 			awk -F= '$1=="status"{print "restore="$2}' "$STAGE_META/generation"
 			awk -F= '$1=="generation"{print "generation="$2}' "$STAGE_META/generation"

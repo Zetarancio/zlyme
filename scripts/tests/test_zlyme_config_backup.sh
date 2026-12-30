@@ -230,6 +230,91 @@ if sh "$TOOL" stage-restore >/dev/null 2>&1; then
 	fail "owner-invalid shell.conf was staged for restore"
 fi
 
+# The archive that zlyme44 wrote: .config packed with tar -acf. It is converted
+# into a native one, and the ordinary restore does the rest.
+gzip_tar() { tar -C "$1" -cf - .config | gzip -c > "$ZLYME_LEGACY_BACKUP"; }
+old=$work/old/.config
+new_old() {
+	rm -rf "$work/old" "$ZLYME_BACKUP_ARCHIVE"
+	mkdir -p "$old/nextui/shared/.minui" "$old/nextui/shared/Pico-8-native" "$old/zlyme" "$old/ssh" \
+		"$old/nextui/my355/wine-prefix/drive_c" "$old/nextui/my355/wine-prefix/dosdevices"
+	printf 'showclock=0\nraUsername=player\nraToken=secret\n' > "$old/nextui/shared/minuisettings.txt"
+	printf 'pico\n' > "$old/nextui/shared/Pico-8-native/Game [!].p8"
+	printf 'exe\n' > "$old/nextui/my355/wine-prefix/drive_c/a.exe"
+	ln -s ../drive_c "$old/nextui/my355/wine-prefix/dosdevices/c:"
+	printf 'network={}\n' > "$old/wpa_supplicant.conf"
+	printf 'key\n' > "$old/ssh/host_key"
+}
+export ZLYME_LEGACY_BACKUP="$work/zlyme-backup.tar.gz"
+printf '#!/bin/sh\nexec python3 "%s" "%s" "$@"\n' "$ROOT/scripts/tests/migrate_45_driver.py" \
+	"$ROOT/package/system/zlyme-migrate-45/zlyme-migrate-45" > "$work/migrate"
+chmod +x "$work/migrate"
+export ZLYME_MIGRATE_BIN="$work/migrate"
+printf 'zlyme-shell 1\nclock=1\nend\n' > "$work/cfg/zlyme-ui/shell.conf"
+printf 'raUsername=live\n' > "$work/cfg/zlyme/ra-policy"
+new_old
+sh "$TOOL" status | grep -qx 'backup=absent' || fail "a missing backup was reported"
+gzip_tar "$work/old"
+sum=$(sha256sum < "$ZLYME_LEGACY_BACKUP")
+sh "$TOOL" status | grep -qx 'backup=zlyme44' || fail "the zlyme44 backup is not reported"
+sh "$TOOL" stage-restore 2>/dev/null | grep -qx 'restore=staged' || fail "the zlyme44 backup was not staged"
+grep -qx 'clock=1' "$work/cfg/zlyme-ui/shell.conf" && grep -qx raUsername=live "$work/cfg/zlyme/ra-policy" ||
+	fail "the conversion wrote over live state"
+[ ! -e "$work/cfg/paks" ] || fail "the conversion moved live PAK folders"
+sh "$TOOL" commit-restore >/dev/null || fail "the zlyme44 backup was not restored"
+grep -qx 'clock=0' "$work/cfg/zlyme-ui/shell.conf" || fail "the zlyme44 settings were not converted"
+grep -qx raUsername=player "$work/cfg/zlyme/ra-policy" && grep -qx raToken=secret "$work/cfg/zlyme/ra-policy" ||
+	fail "the zlyme44 account was not converted"
+grep -qx pico "$work/cfg/paks/shared/Pico-8-native/Game [!].p8" || fail "a PAK file was not restored"
+grep -qx exe "$work/cfg/paks/home/wine-prefix/drive_c/a.exe" || fail "the Wine prefix was not restored"
+[ ! -e "$work/cfg/paks/home/wine-prefix/dosdevices/c:" ] || fail "a link was restored"
+grep -qx 'network={}' "$work/cfg/wpa_supplicant.conf" && grep -qx key "$work/cfg/ssh/host_key" ||
+	fail "a file that did not need a conversion was lost"
+[ "$sum" = "$(sha256sum < "$ZLYME_LEGACY_BACKUP")" ] || fail "the zlyme44 backup was changed"
+sh "$TOOL" status | grep -qx 'backup=present' || fail "the converted backup was not kept"
+
+# Refusals leave no archive and touch nothing.
+refused() {
+	rm -f "$ZLYME_BACKUP_ARCHIVE"
+	before=$(find "$work/cfg" -type f ! -path '*/zlyme/restore-*' -exec sha256sum {} + | sort)
+	if sh "$TOOL" stage-restore >/dev/null 2>&1; then
+		fail "$1 was accepted"
+	fi
+	[ ! -e "$ZLYME_BACKUP_ARCHIVE" ] || fail "$1 left an archive"
+	[ "$before" = "$(find "$work/cfg" -type f ! -path '*/zlyme/restore-*' -exec sha256sum {} + | sort)" ] ||
+		fail "$1 changed the live configuration"
+}
+new_old
+ln -s /etc/passwd "$old/ssh/link"
+gzip_tar "$work/old"
+refused "a link outside dosdevices"
+new_old
+gzip_tar "$work/old"
+head -c 300 "$ZLYME_LEGACY_BACKUP" > "$work/cut.gz"
+mv "$work/cut.gz" "$ZLYME_LEGACY_BACKUP"
+refused "a truncated archive"
+printf 'not an archive\n' > "$ZLYME_LEGACY_BACKUP"
+refused "another file"
+python3 - "$ZLYME_LEGACY_BACKUP" << 'PY'
+import io, sys, tarfile
+with tarfile.open(sys.argv[1], "w:gz", format=tarfile.GNU_FORMAT) as tar:
+    for name in (".config/ok", ".config/../../escaped"):
+        info = tarfile.TarInfo(name)
+        info.size = 2
+        tar.addfile(info, io.BytesIO(b"x\n"))
+PY
+refused "a path that leaves the folder"
+[ ! -e "$work/escaped" ] && [ ! -e "$work/cfg/zlyme/escaped" ] || fail "a file left the stage"
+new_old
+gzip_tar "$work/old"
+ZLYME_BACKUP_MAX_BYTES=4096 refused "an archive over the limit"
+printf '#!/bin/sh\nexit 1\n' > "$work/migrate"
+refused "a backup that could not be converted"
+rm -f "$ZLYME_LEGACY_BACKUP"
+printf 'zlyme-shell 1\nclock=1\nend\n' > "$work/cfg/zlyme-ui/shell.conf"
+sh "$TOOL" backup >/dev/null || fail "no backup is possible after the refusals"
+sh "$TOOL" stage-restore >/dev/null || fail "the native backup was not staged"
+
 # The live-restore bypass cannot apply to the real configuration directory.
 if ZLYME_CONFIG_ROOT=/storage/.config ZLYME_RESTORE_ALLOW_LIVE=1 sh "$TOOL" commit-restore >"$work/live.out" 2>"$work/live.err"; then
 	fail "live restore bypass was accepted for /storage/.config"

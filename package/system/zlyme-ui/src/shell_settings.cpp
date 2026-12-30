@@ -40,6 +40,8 @@ constexpr const char* kBackup = "zlyme-config-backup";
 constexpr const char* kTimezone = "zlyme-timezone";
 constexpr const char* kZoneRoot = "/usr/share/zoneinfo/";
 constexpr int kBackupMs = 60000;
+// Checking also converts a zlyme44 backup, which can hold a Wine prefix.
+constexpr int kRestoreCheckMs = 600000;
 constexpr int kCleanupMs = 60000;
 
 std::string shell_prefs_path() {
@@ -311,6 +313,8 @@ std::string backup_label(std::atomic<bool>* cancel) {
     const auto present = field(status, "backup=");
     if (present == "present")
         return "Present";
+    if (present == "zlyme44")
+        return "From zlyme44";
     if (present == "absent")
         return "Absent";
     return "Unavailable";
@@ -1208,9 +1212,10 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
                       {"keep_awake_usb=0", "keep_awake_usb=1"}, prefs.keep_awake_usb ? 1 : 0,
                       SettingsActionKind::GamesSetFlag);
         }
-        text_row(result, "Backup now", backup_label(cancel),
+        const auto backup = backup_label(cancel);
+        text_row(result, "Backup now", backup,
                  "Saves settings, including passwords. Not games or the whole card.", SettingsActionKind::ConfigBackup);
-        if (backup_label(cancel) == "Present")
+        if (backup == "Present" || backup == "From zlyme44")
             row(result, "Restore backup", "Put the saved settings back. Zlyme restarts.", SettingsActionKind::ConfigRestore);
         else
             blocked_row(result, "Restore backup", "There is no backup yet.");
@@ -2305,7 +2310,7 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
         if (section == SettingsSection::System) {
             if (!action.confirmed)
                 return ask("The backup replaces the current settings and passwords. Zlyme restarts.", "Restore");
-            const auto staged = command(kBackup, {"stage-restore"}, cancel, backup_timeout_ms(), 4096);
+            const auto staged = command(kBackup, {"stage-restore"}, cancel, kRestoreCheckMs, 4096);
             if (!ok(staged) || field(staged, "restore=") != "staged")
                 return finish(SettingsOutcome::Failed, "The backup could not be checked. Nothing was changed.");
             auto result = finish(SettingsOutcome::Verified, "Restoring");
