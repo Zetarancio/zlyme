@@ -1,21 +1,20 @@
 Subject: Check the server certificate of every HTTPS connection
 
 The radio, lyrics, artwork and download code accepted any certificate. It now
-requires one that the system CA bundle can verify for the requested host. The
-bundled mbedTLS does not check dates, so a wrong clock does not block it.
+requires one that the system CA bundle can verify for the requested host and
+that is valid today. The bundled mbedTLS gets its date check and its locks from
+its own configuration. The connections run on several threads and share the
+roots, and an RSA key stores a value on first use.
 
 --- /dev/null
 +++ b/src/zlyme_tls.h
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,34 @@
 +#ifndef ZLYME_TLS_H
 +#define ZLYME_TLS_H
 +
 +#include <pthread.h>
 +#include <stdio.h>
-+#include <string.h>
 +
-+#include "mbedtls/pk.h"
-+#include "mbedtls/rsa.h"
 +#include "mbedtls/ssl.h"
 +#include "mbedtls/x509_crt.h"
 +
@@ -26,37 +25,12 @@ bundled mbedTLS does not check dates, so a wrong clock does not block it.
 +__attribute__((weak)) mbedtls_x509_crt zlyme_tls_roots;
 +__attribute__((weak)) pthread_once_t zlyme_tls_once = PTHREAD_ONCE_INIT;
 +
-+/* The first use of an RSA key stores a value in it, and this mbedTLS has no
-+ * locks. Connections run on several threads, so every root is used once here,
-+ * before any of them can see it. */
-+static inline void zlyme_tls_prime(void)
-+{
-+	unsigned char block[MBEDTLS_MPI_MAX_SIZE];
-+	mbedtls_x509_crt *crt;
-+
-+	for (crt = &zlyme_tls_roots; crt != NULL; crt = crt->next) {
-+		mbedtls_rsa_context *rsa;
-+		size_t len;
-+
-+		if (mbedtls_pk_get_type(&crt->pk) != MBEDTLS_PK_RSA)
-+			continue;
-+		rsa = mbedtls_pk_rsa(crt->pk);
-+		len = mbedtls_rsa_get_len(rsa);
-+		if (len == 0 || len > sizeof(block))
-+			continue;
-+		memset(block, 0, len);
-+		block[len - 1] = 2;
-+		(void)mbedtls_rsa_public(rsa, block, block);
-+	}
-+}
-+
 +static inline void zlyme_tls_load(void)
 +{
 +	mbedtls_x509_crt_init(&zlyme_tls_roots);
 +	/* A positive result counts roots this build cannot parse. */
 +	if (mbedtls_x509_crt_parse_file(&zlyme_tls_roots, ZLYME_TLS_CA_BUNDLE) < 0)
 +		fprintf(stderr, "music-player: the CA bundle could not be read\n");
-+	zlyme_tls_prime();
 +}
 +
 +/* The roots are shared and never freed. Without them every HTTPS connection
@@ -69,6 +43,18 @@ bundled mbedTLS does not check dates, so a wrong clock does not block it.
 +}
 +
 +#endif
+--- a/src/include/mbedtls_config.h
++++ b/src/include/mbedtls_config.h
+@@ -8,6 +8,9 @@
+ /* System support */
+ #define MBEDTLS_HAVE_ASM
+ #define MBEDTLS_HAVE_TIME
++#define MBEDTLS_HAVE_TIME_DATE
++#define MBEDTLS_THREADING_C
++#define MBEDTLS_THREADING_PTHREAD
+ 
+ /* mbed TLS feature support */
+ #define MBEDTLS_CIPHER_MODE_CBC
 --- a/src/http_download.c
 +++ b/src/http_download.c
 @@ -1,5 +1,6 @@

@@ -19,11 +19,10 @@ patch=$ROOT/package/system/music-player/0005-verify-tls-certificates.patch
 
 . "$ROOT/scripts/dev/zlyme-music-host-src.sh"
 zlyme_music_host_src "$ROOT" "$work/src" || fail "the extracted player source is not available"
-# The extracted tree may already have an earlier form of this patch.
 mkdir "$work/new"
-sed -n '/^--- \/dev\/null/,/^--- a\/src\/http_download.c/p' "$patch" | sed '$d' > "$work/header.patch"
+sed -n '/^--- \/dev\/null/,/^--- a\/src\/include/p' "$patch" | sed '$d' > "$work/header.patch"
 patch -s -d "$work/new" -p2 < "$work/header.patch" || fail "the TLS header does not extract"
-cp "$work/new/zlyme_tls.h" "$work/src/zlyme_tls.h"
+cmp -s "$work/new/zlyme_tls.h" "$work/src/zlyme_tls.h" || fail "the extracted source is older than the patch; rebuild music-player"
 if grep -rn 'MBEDTLS_SSL_VERIFY_NONE' "$work/src"/*.c; then
 	fail "a connection still accepts any certificate"
 fi
@@ -36,15 +35,19 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=zlyme-test-root \
 	-keyout "$work/ca.key" -out "$work/ca.pem" 2>/dev/null
 openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=other-root \
 	-keyout "$work/other.key" -out "$work/other.pem" 2>/dev/null
+# name, host, issuer, first day, last day
 issue() {
 	openssl req -newkey rsa:2048 -nodes -subj "/CN=$2" -keyout "$work/$1.key" -out "$work/$1.csr" 2>/dev/null
 	printf 'subjectAltName=DNS:%s\n' "$2" > "$work/$1.ext"
 	openssl x509 -req -in "$work/$1.csr" -CA "$work/$3.pem" -CAkey "$work/$3.key" -CAcreateserial \
-		-days 30 -extfile "$work/$1.ext" -out "$work/$1.pem" 2>/dev/null
+		-not_before "$(date -u -d "$4" +%Y%m%d000000Z)" -not_after "$(date -u -d "$5" +%Y%m%d000000Z)" \
+		-extfile "$work/$1.ext" -out "$work/$1.pem" 2>/dev/null
 }
-issue good localhost ca
-issue wronghost elsewhere.invalid ca
-issue untrusted localhost other
+issue good localhost ca '1 day ago' '10 days'
+issue wronghost elsewhere.invalid ca '1 day ago' '10 days'
+issue untrusted localhost other '1 day ago' '10 days'
+issue expired localhost ca '20 days ago' '2 days ago'
+issue future localhost ca '2 days' '10 days'
 
 cat > "$work/serve.py" << 'EOF'
 import http.server, ssl, sys
@@ -66,7 +69,7 @@ import os
 os.rename(sys.argv[3] + ".tmp", sys.argv[3])
 server.serve_forever()
 EOF
-for name in good wronghost untrusted; do
+for name in good wronghost untrusted expired future; do
 	python3 "$work/serve.py" "$work/$name.pem" "$work/$name.key" "$work/$name.port" 2>/dev/null &
 	servers="$servers $!"
 	i=0
@@ -144,7 +147,7 @@ build "$work/client" || fail "the client did not build"
 build "$work/client-tsan" -fsanitize=thread || fail "the race client did not build"
 
 "$work/client" fetch "https://localhost:$(cat "$work/good.port")/" || fail "a valid certificate was refused"
-for name in wronghost untrusted; do
+for name in wronghost untrusted expired future; do
 	if "$work/client" fetch "https://localhost:$(cat "$work/$name.port")/"; then
 		fail "the $name certificate was accepted"
 	fi
