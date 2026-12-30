@@ -483,7 +483,8 @@ def main():
     if len(sys.argv) > 2 or action not in ("--migrate", "--resume-identity", "--status", "--stage"):
         print(__doc__, file=sys.stderr)
         return 2
-    if action == "--stage":
+    stage = action == "--stage"
+    if stage:
         work_on(STAGE)
         action = "--migrate"
         if not os.path.isdir(CONFIG):
@@ -537,7 +538,8 @@ def main():
             write(MANIFEST, "schema_version=%d\nsource_version=%s\nstatus=committed\n%s" % (
                 SCHEMA, "zlyme44" if os.path.isdir(LEGACY) else "clean",
                 "".join("skipped=%s\n" % line for line in skipped)), replace=True)
-    return 1 if skipped else 0
+    # The record of a stage names what was skipped, and the caller goes on.
+    return 1 if skipped and not stage else 0
 
 
 if __name__ == "__main__":

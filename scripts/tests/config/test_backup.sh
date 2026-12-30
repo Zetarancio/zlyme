@@ -92,6 +92,25 @@ if sh "$TOOL" stage-restore >/dev/null 2>&1; then
 	fail "symlink archive member was accepted"
 fi
 
+# A name that leaves the configuration, or one that starts at the root.
+python3 - "$ZLYME_BACKUP_ARCHIVE" "$work" << 'PY'
+import io, sys, tarfile
+for index, name in enumerate(("zlyme-ui/../../escaped", "/escaped", "./zlyme-ui/./a")):
+    with tarfile.open("%s/unsafe.%d" % (sys.argv[2], index), "w", format=tarfile.USTAR_FORMAT) as tar:
+        member = tarfile.TarInfo("placeholder")
+        member.name = name
+        member.size = 1
+        tar.addfile(member, io.BytesIO(b"x"))
+PY
+for unsafe in "$work"/unsafe.*; do
+	cp "$unsafe" "$ZLYME_BACKUP_ARCHIVE"
+	if sh "$TOOL" stage-restore >/dev/null 2>"$work/unsafe-reason"; then
+		fail "an unsafe archive member was accepted: $(tar -tf "$unsafe" 2>/dev/null)"
+	fi
+	grep -q 'unsafe archive member' "$work/unsafe-reason" || fail "an unsafe member has another reason: $(cat "$work/unsafe-reason")"
+done
+[ ! -e "$work/escaped" ] && [ ! -e "$work/cfg/escaped" ] || fail "an unsafe member was unpacked"
+
 # BusyBox tar continues after one empty header. Inspection must too.
 mkdir -p "$work/gap/zlyme-ui"
 printf 'zlyme-shell 1\nclock=1\nend\n' > "$work/gap/zlyme-ui/shell.conf"
@@ -233,7 +252,24 @@ grep -qx one "$work/cfg/aaa-first" || fail "a file written after the interruptio
 grep -qx two "$work/cfg/zzz-last" || fail "an empty file was reported as restored"
 grep -qx 'live one' "$quar/aaa-first" || fail "the saved file from before the restore was replaced"
 mv "$work/archive.away" "$ZLYME_BACKUP_ARCHIVE"
+
+# The card lost the unpacked files, or the whole stage, before the restore was
+# finished. The sealed copy or the archive brings them back.
+for lost in "$ZLYME_RESTORE_STAGE" "$ZLYME_RESTORE_STAGE/aaa-first" "$ZLYME_RESTORE_META"; do
+	sh "$TOOL" stage-restore >/dev/null
+	printf 'half\n' > "$work/cfg/aaa-first"
+	printf 'status=committing\ngeneration=%s\nquarantine=%s\n' "$gen" "$quar" > "$ZLYME_BACKUP_ROOT/restore.partial"
+	rm -rf "$lost"
+	sh "$TOOL" stage-restore | grep -qx 'restore=staged' || fail "a restore without ${lost##*/} could not be continued"
+	sh "$TOOL" commit-restore >/dev/null || fail "a restore without ${lost##*/} did not finish"
+	grep -qx one "$work/cfg/aaa-first" || fail "a restore without ${lost##*/} lost a file"
+done
 rm -f "$work/cfg/aaa-first" "$work/cfg/zzz-last"
+
+# An interrupted backup leaves its unfinished file, and the next one removes it.
+: > "$ZLYME_BACKUP_ROOT/config.AbC123"
+sh "$TOOL" backup >/dev/null
+[ ! -e "$ZLYME_BACKUP_ROOT/config.AbC123" ] && [ -f "$ZLYME_BACKUP_ARCHIVE" ] || fail "an unfinished backup stayed"
 
 # Malformed configuration can be preserved. Restore of invalid critical data is refused.
 printf 'zlyme-shell 1\nclock=maybe\nend\n' > "$work/cfg/zlyme-ui/shell.conf"
@@ -244,7 +280,8 @@ fi
 
 # The archive that zlyme44 wrote: .config packed with tar -acf. It is converted
 # into a native one, and the ordinary restore does the rest.
-gzip_tar() { tar -C "$1" -cf - .config | gzip -c > "$ZLYME_LEGACY_BACKUP"; }
+# zlyme44 ran BusyBox "tar -acf", which writes a plain archive under this name.
+old_tar() { tar -C "$1" -cf "$ZLYME_LEGACY_BACKUP" .config; }
 old=$work/old/.config
 new_old() {
 	rm -rf "$work/old" "$ZLYME_BACKUP_ARCHIVE"
@@ -266,7 +303,7 @@ printf 'zlyme-shell 1\nclock=1\nend\n' > "$work/cfg/zlyme-ui/shell.conf"
 printf 'raUsername=live\n' > "$work/cfg/zlyme/ra-policy"
 new_old
 sh "$TOOL" status | grep -qx 'backup=absent' || fail "a missing backup was reported"
-gzip_tar "$work/old"
+old_tar "$work/old"
 sum=$(sha256sum < "$ZLYME_LEGACY_BACKUP")
 sh "$TOOL" status | grep -qx 'backup=zlyme44' || fail "the zlyme44 backup is not reported"
 sh "$TOOL" stage-restore 2>/dev/null | grep -qx 'restore=staged' || fail "the zlyme44 backup was not staged"
@@ -284,6 +321,16 @@ grep -qx 'network={}' "$work/cfg/wpa_supplicant.conf" && grep -qx key "$work/cfg
 	fail "a file that did not need a conversion was lost"
 [ "$sum" = "$(sha256sum < "$ZLYME_LEGACY_BACKUP")" ] || fail "the zlyme44 backup was changed"
 sh "$TOOL" status | grep -qx 'backup=present' || fail "the converted backup was not kept"
+# Somebody who opened the file on a computer may have packed it again.
+new_old
+tar -C "$work/old" -cf - .config | gzip -c > "$ZLYME_LEGACY_BACKUP"
+sh "$TOOL" stage-restore 2>/dev/null | grep -qx 'restore=staged' || fail "a compressed zlyme44 backup was not staged"
+# A backup of a card that already had a finished conversion.
+new_old
+mkdir -p "$old/zlyme-ui"
+printf 'schema_version=1\nsource_version=zlyme44\nstatus=committed\n' > "$old/zlyme-ui/migration"
+old_tar "$work/old"
+sh "$TOOL" stage-restore 2>/dev/null | grep -qx 'restore=staged' || fail "a backup with a finished record was not staged"
 
 # Refusals leave no archive and touch nothing.
 refused() {
@@ -298,15 +345,28 @@ refused() {
 }
 new_old
 ln -s /etc/passwd "$old/ssh/link"
-gzip_tar "$work/old"
+old_tar "$work/old"
 refused "a link outside dosdevices"
 new_old
-gzip_tar "$work/old"
-head -c 300 "$ZLYME_LEGACY_BACKUP" > "$work/cut.gz"
-mv "$work/cut.gz" "$ZLYME_LEGACY_BACKUP"
-refused "a truncated archive"
+old_tar "$work/old"
+cp "$ZLYME_LEGACY_BACKUP" "$work/whole"
+gzip -c "$work/whole" | head -c 300 > "$ZLYME_LEGACY_BACKUP"
+refused "a truncated compressed archive"
+# Cut inside a file, and between two files.
+for size in 1700 2048; do
+	head -c "$size" "$work/whole" > "$ZLYME_LEGACY_BACKUP"
+	refused "an archive that ends after $size bytes"
+done
 printf 'not an archive\n' > "$ZLYME_LEGACY_BACKUP"
 refused "another file"
+# The record of the backup would replace the good one of this card.
+for record in 'schema_version=2\nstatus=committed\n' 'garbage\n' 'schema_version=1\nstatus=pending\n'; do
+	new_old
+	mkdir -p "$old/zlyme-ui"
+	printf "$record" > "$old/zlyme-ui/migration"
+	old_tar "$work/old"
+	refused "a backup with the record $record"
+done
 python3 - "$ZLYME_LEGACY_BACKUP" << 'PY'
 import io, sys, tarfile
 with tarfile.open(sys.argv[1], "w:gz", format=tarfile.GNU_FORMAT) as tar:
@@ -318,7 +378,7 @@ PY
 refused "a path that leaves the folder"
 [ ! -e "$work/escaped" ] && [ ! -e "$work/cfg/zlyme/escaped" ] || fail "a file left the stage"
 new_old
-gzip_tar "$work/old"
+old_tar "$work/old"
 ZLYME_BACKUP_MAX_BYTES=4096 refused "an archive over the limit"
 printf '#!/bin/sh\nexit 1\n' > "$work/migrate"
 refused "a backup that could not be converted"
@@ -334,4 +394,4 @@ fi
 grep -q 'live restore bypass is refused for /storage/.config' "$work/live.err" ||
 	fail "live restore refusal did not name the real configuration directory ($(cat "$work/live.err"))"
 
-echo "config-backup ok"
+echo "$suite ok"

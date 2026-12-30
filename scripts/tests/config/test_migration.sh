@@ -265,7 +265,7 @@ done
 # A normal boot recognizes the finished record itself. It asks the tool, which
 # starts Python, only about every other record.
 eval "$(sed -n '/^migration_done() {/,/^}/p' "$ROOT/board/my355/fsoverlay/etc/init.d/S15bootpart")"
-[ "$(sed -n 's/^SCHEMA = //p' "$TOOL")" = "$(sed -n 's/.*schema_version=\([0-9]*\);status.*/\1/p' \
+[ "$(sed -n 's/^SCHEMA = //p' "$TOOL")" = "$(sed -n 's/.*schema_version=\([0-9]*\)\${_md_end}status.*/\1/p' \
 	"$ROOT/board/my355/fsoverlay/etc/init.d/S15bootpart")" ] || fail "S15 knows another schema than the tool"
 ZLYME_CFG=$work/boot
 mkdir -p "$ZLYME_CFG/zlyme-ui"
@@ -275,7 +275,8 @@ printf 'schema_version=1\nsource_version=zlyme44\nstatus=committed\nskipped=stat
 migration_done || fail "a finished card starts Python at every boot"
 for value in '' 'schema_version=1' 'schema_version=1\nstatus=pending' 'schema_version=2\nstatus=committed' \
 	'schema_version=1\nstatus=committed\nstatus=committed' 'schema_version=1\nstatus=committed\nstatus=pending' \
-	'schema_version=1\nschema_version=2\nstatus=committed' 'status=committed'; do
+	'schema_version=1\nschema_version=2\nstatus=committed' 'status=committed' \
+	'schema_version=1;status=committed'; do
 	printf '%b' "$value" > "$record"
 	if migration_done; then fail "S15 took this record as finished: $value"; fi
 done

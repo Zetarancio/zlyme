@@ -59,12 +59,15 @@ migration_done() {
 	_md_file=$ZLYME_CFG/zlyme-ui/migration
 	[ -f "$_md_file" ] && [ ! -L "$_md_file" ] && [ ! -L "${_md_file%/*}" ] || return 1
 	_md_seen=
+	# A line cannot contain its own end, so it cannot stand for two lines.
+	_md_end='
+'
 	while IFS= read -r _md_line || [ -n "$_md_line" ]; do
 		case "$_md_line" in
-			schema_version=*|status=*) _md_seen="$_md_seen$_md_line;" ;;
+			schema_version=*|status=*) _md_seen="$_md_seen$_md_line$_md_end" ;;
 		esac
 	done < "$_md_file"
-	[ "$_md_seen" = "schema_version=1;status=committed;" ]
+	[ "$_md_seen" = "schema_version=1${_md_end}status=committed$_md_end" ]
 }
 
 start() {

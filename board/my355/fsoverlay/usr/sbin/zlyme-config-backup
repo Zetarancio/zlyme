@@ -261,6 +261,8 @@ drop_empty_journal() {
 pack_config() {
 	mkdir -p "$BACKUP_ROOT" || die "cannot create backup root"
 	[ ! -L "$BACKUP_ROOT" ] || die "backup root is a symlink"
+	# What an interrupted run left. The caller holds the lock.
+	rm -f "$BACKUP_ROOT"/config.??????
 	list=$(mktemp) || die "cannot stage member list"
 	walk_config "$1" "$list"
 	tmp=$(mktemp "$BACKUP_ROOT/config.XXXXXX") || die "cannot stage archive"
@@ -274,6 +276,8 @@ pack_config() {
 		die "archive exceeds ${MAX_ARCHIVE} bytes"
 	}
 	rm -f "$list"
+	# The archive before this one stays until all of this one is on the card.
+	sync
 	mv -f "$tmp" "$ARCHIVE" || die "archive publish failed"
 }
 
@@ -285,11 +289,17 @@ import_legacy() {
 	rm -rf "$STAGE_ROOT" "$STAGE_META"
 	mkdir -p "$STAGE_ROOT" "$STAGE_META" || die "cannot create restore stage"
 	_raw=$STAGE_META/legacy.tar
-	{ gunzip -c "$LEGACY" 2>/dev/null || : > "$STAGE_META/unreadable"; } |
+	# zlyme44 ran "tar -acf zlyme-backup.tar.gz", and BusyBox tar does not
+	# compress for that name. A file that was packed again on a computer is gzip.
+	_unpack=cat
+	[ "$(head -c 2 "$LEGACY")" != "$(printf '\037\213')" ] || _unpack=gunzip
+	{ "$_unpack" < "$LEGACY" 2>/dev/null || : > "$STAGE_META/unreadable"; } |
 		head -c "$((MAX_ARCHIVE + 1))" > "$_raw" || die "insufficient storage for the zlyme44 backup"
 	_sz=$(wc -c < "$_raw" | tr -d ' ')
 	[ "$_sz" -le "$MAX_ARCHIVE" ] || die "zlyme44 backup exceeds ${MAX_ARCHIVE} bytes"
-	[ ! -e "$STAGE_META/unreadable" ] || die "zlyme44 backup is damaged"
+	# tar ends an archive with two empty blocks. Without them the end is missing.
+	[ ! -e "$STAGE_META/unreadable" ] && [ "$_sz" -ge 1024 ] &&
+		[ "$(tail -c 1024 "$_raw" | tr -d '\000' | wc -c)" -eq 0 ] || die "zlyme44 backup is damaged"
 	[ "$(available_kb "$STAGE_ROOT")" -gt "$((_sz / 512 + 1024))" ] || die "insufficient storage for the zlyme44 backup"
 	"$INSPECT" "$_raw" > "$STAGE_META/headers" || die "archive header inspection failed"
 	# Wine makes the links in dosdevices again. Nothing else may be a link.
@@ -315,8 +325,9 @@ import_legacy() {
 	rm -f "$_raw"
 	rm -rf "$STAGE_ROOT/.config/zlyme/backup" "$STAGE_ROOT/.config/zlyme/restore-stage" \
 		"$STAGE_ROOT/.config/zlyme/restore-meta" "$STAGE_ROOT/.config/zlyme-ui/.staging"
-	# A damaged file is named in the record and left out, as on a card.
-	"$MIGRATE" --stage >&2 || [ -s "$STAGE_ROOT/.config/zlyme-ui/migration" ] || die "zlyme44 backup was not converted"
+	# A damaged file is named in the record and left out, as on a card. A record
+	# in the backup that the tool refuses would replace the good one here.
+	"$MIGRATE" --stage >&2 || die "zlyme44 backup was not converted"
 	pack_config "$STAGE_ROOT/.config"
 	rm -rf "$STAGE_ROOT" "$STAGE_META"
 }
@@ -339,13 +350,21 @@ cmd_stage() {
 	take_lock
 	drop_empty_journal
 	if [ -e "$BACKUP_ROOT/restore.partial" ]; then
-		# The staged copy of an interrupted restore still stands, and
-		# commit-restore finishes it.
-		partial_resumable || die "interrupted restore evidence is present"
-		echo "restore=staged"
-		echo "committed=no"
-		echo "generation=$_pr_gen"
-		return 0
+		# commit-restore finishes an interrupted restore from the sealed copy
+		# of the archive. The unpacked files come from that copy again.
+		if partial_resumable; then
+			rm -rf "$STAGE_ROOT"
+			mkdir -p "$STAGE_ROOT" || die "cannot create restore stage"
+			tar -C "$STAGE_ROOT" -xf "$STAGE_META/candidate.tar" || die "stage extract failed"
+			sync
+			echo "restore=staged"
+			echo "committed=no"
+			echo "generation=$_pr_gen"
+			return 0
+		fi
+		# Without it, the archive itself is staged again if it is the same one.
+		[ -n "$_pr_gen" ] && [ -f "$ARCHIVE" ] && [ ! -L "$ARCHIVE" ] &&
+			[ "$(file_sha256 "$ARCHIVE")" = "$_pr_gen" ] || die "interrupted restore evidence is present"
 	fi
 	[ -e "$ARCHIVE" ] || import_legacy
 	[ -f "$ARCHIVE" ] && [ ! -L "$ARCHIVE" ] || die "backup archive is missing"
