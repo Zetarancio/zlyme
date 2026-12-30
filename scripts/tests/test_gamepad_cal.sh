@@ -146,5 +146,11 @@ check $? 1 "unknown side"
 printf 'YL=1 XL=2 YR=3 XR=4\n' >"$sys/raw_axes"
 check "$("$helper" sticks 3 | grep -c '^YL=1 XL=2 YR=3 XR=4$')" 3 "sample count"
 
+# The capture that ZlymeUI turns into those numbers.
+cal_src=$(CDPATH= cd -- "$(dirname "$0")/../../package/system/zlyme-ui/src/joystick-cal" && pwd)
+"${CC:-cc}" -Wall -Wextra -Werror -o "$root/cal-logic" "$cal_src/cal_logic_test.c" "$cal_src/cal_logic.c" &&
+	"$root/cal-logic"
+check $? 0 "capture logic"
+
 [ "$fail" != 0 ] || echo "gamepad calibration ok"
 exit "$fail"
