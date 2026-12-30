@@ -548,9 +548,19 @@ prepare_read() {
 	command -v python3 >/dev/null 2>&1 || { fail_status "missing python3"; return 1; }
 }
 
+# One writer at a time. An erase or a write that outlives its caller still
+# holds the lock.
+take_lock() {
+	need_tool flock
+	mkdir -p "$(p /run/zlyme)" || die "cannot create the run directory"
+	exec 8>"$(p /run/zlyme/preloader.lock)" || die "cannot open the preloader lock"
+	flock -n 8 || die "another preloader operation is running"
+}
+
 prepare_write() {
 	prepare_read || exit 1
 	require_tools
+	take_lock
 	act "GATES $DEV"
 }
 

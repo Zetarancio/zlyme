@@ -267,6 +267,17 @@ rc=$(run "$fix" status-machine)
 grep -q '^error=battery 10% and no charger$' "$fix/out" || fail "status-machine error $(cat "$fix/out")"
 no_cmd "$fix" "low battery status-machine"
 
+# a second writer waits for nobody and touches nothing
+fix=$(new_fix)
+mkdir -p "$fix/run/zlyme"
+exec 7> "$fix/run/zlyme/preloader.lock"
+flock 7
+rc=$(run "$fix" restore)
+exec 7>&-
+[ "$rc" != "0" ] || fail "a second preloader writer was accepted"
+grep -q 'another preloader operation is running' "$fix/err" || fail "second writer $(cat "$fix/err")"
+no_cmd "$fix" "second writer"
+
 # wrong platform
 fix=$(new_fix)
 printf '%s\n' 'ZLYME_DEVICE_ID=other' > "$fix/usr/share/zlyme/device.conf"
