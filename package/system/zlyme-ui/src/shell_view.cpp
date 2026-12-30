@@ -96,18 +96,57 @@ std::thread idle_thread;
 std::atomic<int> idle_blank_result{0};
 std::atomic<int> idle_unblank_result{0};
 std::uint32_t idle_event_type = 0;
+int idle_suspend_timeout_s = 0;
+bool idle_suspend_requested = false;
 
 void refresh_idle_prefs() {
     const ShellPrefsFile prefs = load_shell_prefs_file();
-    if (prefs.status == ShellPrefsStatus::Ready || prefs.status == ShellPrefsStatus::Absent)
+    if (prefs.status == ShellPrefsStatus::Ready || prefs.status == ShellPrefsStatus::Absent) {
         idle_blank.timeout_s = prefs.value.screen_timeout;
-    else
+        idle_suspend_timeout_s = prefs.value.suspend_timeout;
+    } else {
         idle_blank.timeout_s = 0;
+        idle_suspend_timeout_s = 0;
+    }
     idle_prefs_loaded = true;
+}
+
+const char* idle_suspend_path() {
+#ifdef ZLYME_UI_HOST_TEST
+    const char* env = std::getenv("ZLYME_UI_IDLE_SUSPEND");
+    if (env != nullptr && env[0] != '\0')
+        return env;
+#endif
+    return "/run/zlyme/idle-suspend";
+}
+
+void clear_idle_suspend_request() {
+    unlink(idle_suspend_path());
+    idle_suspend_requested = false;
+}
+
+void request_idle_suspend() {
+    if (idle_suspend_timeout_s <= 0 || idle_blank.phase != IdlePhase::Blanked || idle_blank.blanked_at == 0)
+        return;
+    if (SDL_GetTicks() - idle_blank.blanked_at < static_cast<std::uint32_t>(idle_suspend_timeout_s) * 1000u)
+        return;
+    if (idle_suspend_requested)
+        return;
+    const char* path = idle_suspend_path();
+    if (std::strcmp(path, "/run/zlyme/idle-suspend") == 0)
+        mkdir("/run/zlyme", 0755);
+    const int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (fd < 0)
+        return;
+    const char body[] = "suspend\n";
+    if (write(fd, body, sizeof body - 1) == static_cast<ssize_t>(sizeof body - 1))
+        idle_suspend_requested = true;
+    close(fd);
 }
 
 void note_activity() {
     idle_note_input(&idle_blank, SDL_GetTicks());
+    clear_idle_suspend_request();
 }
 
 void finish_idle_thread() {
@@ -166,9 +205,14 @@ void apply_idle_blank() {
 }
 
 bool consume_wake_input() {
-    if (idle_blank.suppress_until_release && idle_blank.phase == IdlePhase::Active)
+    if (idle_blank.suppress_until_release && idle_blank.phase == IdlePhase::Active) {
+        clear_idle_suspend_request();
         return true;
-    return idle_consume_wake(&idle_blank, SDL_GetTicks());
+    }
+    if (!idle_consume_wake(&idle_blank, SDL_GetTicks()))
+        return false;
+    clear_idle_suspend_request();
+    return true;
 }
 
 struct RailView {
@@ -5742,6 +5786,7 @@ void take_osd() {
     osd_seq_seen = seq;
     if (idle_blank.phase != IdlePhase::Active) {
         idle_consume_wake(&idle_blank, SDL_GetTicks());
+        clear_idle_suspend_request();
         return;
     }
     if (model.screen == Screen::Quick)
@@ -6858,6 +6903,10 @@ bool script_matches(const std::string& cond) {
     const std::string value = cond.substr(eq + 1);
     if (key == "screen")
         return value == screen_name();
+#ifdef ZLYME_UI_HOST_TEST
+    if (key == "idle-suspend")
+        return (access(idle_suspend_path(), F_OK) == 0) == (value == "1");
+#endif
     if (key == "picker")
         return value == (games_nav.keyboard.active() || settings_panel.keyboard_active() ? "keyboard" :
                          games_nav.alphabet.active() ? "alphabet" : games_nav.confirm ? "confirm" : "none");
@@ -7785,6 +7834,7 @@ int shell_main(int argc, char** argv) {
             idle_blank.wake_requested = true;
         }
     }
+    clear_idle_suspend_request();
     if (!usb) {
         start_watch(&worker);
         start_osd_watch(&worker);
@@ -8145,6 +8195,7 @@ int shell_main(int argc, char** argv) {
             idle_event_type = worker.event_type();
             apply_idle_unblank();
             apply_idle_blank();
+            request_idle_suspend();
             if (model.screen != Screen::About)
                 leave_about();
             if (in_settings_session())
@@ -8427,6 +8478,13 @@ int shell_main(int argc, char** argv) {
                     static_cast<std::uint64_t>(idle_blank.timeout_s) * 1000u;
                 if (!deadline || idle_at < *deadline)
                     deadline = idle_at;
+            }
+            if (idle_suspend_timeout_s > 0 && idle_blank.phase == IdlePhase::Blanked && idle_blank.blanked_at != 0) {
+                const std::uint64_t suspend_at =
+                    static_cast<std::uint64_t>(idle_blank.blanked_at) +
+                    static_cast<std::uint64_t>(idle_suspend_timeout_s) * 1000u;
+                if (!deadline || suspend_at < *deadline)
+                    deadline = suspend_at;
             }
             int wait = wait_ms(deadline, static_cast<std::uint64_t>(SDL_GetTicks()));
             const bool scan_ready = scan_state != nullptr && scan_state->done.load();

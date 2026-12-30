@@ -61,7 +61,9 @@ void SettingsPanel::start(SettingsAction action, const std::function<void()>& wa
     job->visit = visit_;
     job->writing = action.kind != SettingsActionKind::None && action.kind != SettingsActionKind::WifiScan &&
                    action.kind != SettingsActionKind::BluetoothScan && action.kind != SettingsActionKind::UpdateCheck &&
-                   action.kind != SettingsActionKind::UpdateDownload;
+                   action.kind != SettingsActionKind::UpdateDownload &&
+                   action.kind != SettingsActionKind::RaAuthenticate &&
+                   action.kind != SettingsActionKind::RaSync;
     job_ = job;
     cancel_.store(false);
     ready_ = false;
@@ -278,7 +280,8 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
                selected.kind == SettingsActionKind::GamesReset ||
                selected.kind == SettingsActionKind::DisplayReset ||
                selected.kind == SettingsActionKind::SystemReset ||
-               selected.kind == SettingsActionKind::RaReset) {
+               selected.kind == SettingsActionKind::RaReset ||
+               selected.kind == SettingsActionKind::RaSync) {
         if (confirm_ask_.kind == selected.kind && confirm_ask_.value == selected.value) {
             selected.expected = selected.kind == SettingsActionKind::WifiForget ? selected.expected : "apply";
             selected.confirmed = true;
@@ -361,6 +364,8 @@ const char* action_id(SettingsActionKind kind) {
     case SettingsActionKind::DisplayReset: return "display-reset";
     case SettingsActionKind::SystemReset: return "system-reset";
     case SettingsActionKind::RaReset: return "ra-reset";
+    case SettingsActionKind::RaAuthenticate: return "ra-auth";
+    case SettingsActionKind::RaSync: return "ra-sync";
     case SettingsActionKind::GamesSetFlag: return "games-flag";
     case SettingsActionKind::RaSetFlag: return "ra-flag";
     case SettingsActionKind::RaSetUser: return "ra-user";

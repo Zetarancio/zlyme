@@ -22,7 +22,7 @@ enum class SettingsActionKind {
     SystemSetFlag, ConfigBackup, UpdateCancel, GamesSetFlag, RaSetFlag, RaSetUser, RaSetPassword,
     GameCleanup, GameResetPortmaster, UpdateSetChannel, UpdateCheck,
     UpdateDownload, UpdateReboot, UpdateLater, WifiForget, BluetoothForget,
-    GamesReset, DisplayReset, SystemReset, RaReset
+    GamesReset, DisplayReset, SystemReset, RaReset, RaAuthenticate, RaSync
 };
 
 struct SettingsAction {

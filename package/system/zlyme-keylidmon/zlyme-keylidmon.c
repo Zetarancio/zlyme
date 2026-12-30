@@ -40,6 +40,18 @@
 #ifndef ZLYME_KEYLID_BRIGHTNESS
 #define ZLYME_KEYLID_BRIGHTNESS "/usr/sbin/zlyme-brightness"
 #endif
+#ifndef ZLYME_KEYLID_IDLE_REQ
+#define ZLYME_KEYLID_IDLE_REQ "/run/zlyme/idle-suspend"
+#endif
+#ifndef ZLYME_KEYLID_CHARGER
+#define ZLYME_KEYLID_CHARGER "/sys/class/power_supply/charger/online"
+#endif
+#ifndef ZLYME_KEYLID_SHELL_CONF
+#define ZLYME_KEYLID_SHELL_CONF "/storage/.config/zlyme-ui/shell.conf"
+#endif
+#ifndef ZLYME_KEYLID_UDC
+#define ZLYME_KEYLID_UDC "/sys/class/udc"
+#endif
 
 #ifdef ZLYME_KEYLIDMON_LEGACY
 #define ZLYME_KEYLID_LEGACY 1
@@ -185,12 +197,40 @@ static int guard_active(void)
 	return now < power_ignore_until_ms;
 }
 
+static void clear_idle_request(void)
+{
+	unlink(ZLYME_KEYLID_IDLE_REQ);
+}
+
 /* Lid and power both use this. Radios run once on the way in and out. */
 static void do_mem_sleep(void)
 {
 	int st = -1;
 	int ok = 0;
 
+	/* A lid, power or idle mem is a wake boundary. A leftover idle
+	 * request must not suspend again as soon as this sleep returns. */
+	clear_idle_request();
+
+#ifdef ZLYME_KEYLIDMON_IDLE_TEST
+	{
+		const char *mark = getenv("ZLYME_IDLE_SLEEP_MARK");
+		FILE *f;
+
+		if (mark && mark[0]) {
+			f = fopen(mark, "w");
+			if (f) {
+				fputs("sleep\n", f);
+				fclose(f);
+			}
+		}
+		st = 0;
+		ok = 1;
+		zlyme_lid_suspend_done(&lid_policy, ok);
+		clear_idle_request();
+		return;
+	}
+#endif
 	run_command("/usr/sbin/zlyme-governor idle >/dev/null 2>&1");
 	run_command("/usr/sbin/zlyme-radios pre >/dev/null 2>&1");
 	if (access("/usr/sbin/zlyme-suspend", X_OK) == 0)
@@ -214,6 +254,102 @@ static void do_mem_sleep(void)
 	if (st >= 0 && WIFEXITED(st) && WEXITSTATUS(st) == 0)
 		ok = 1;
 	zlyme_lid_suspend_done(&lid_policy, ok);
+	clear_idle_request();
+}
+
+static int read_flag_file(const char *path, const char *want)
+{
+	char buf[32];
+	FILE *f = fopen(path, "r");
+	size_t n;
+
+	if (!f)
+		return 0;
+	if (!fgets(buf, sizeof buf, f)) {
+		fclose(f);
+		return 0;
+	}
+	fclose(f);
+	n = strcspn(buf, "\r\n");
+	buf[n] = '\0';
+	return strcmp(buf, want) == 0;
+}
+
+static int charger_online(void)
+{
+	return read_flag_file(ZLYME_KEYLID_CHARGER, "1");
+}
+
+static int usb_attached(void)
+{
+	DIR *dir = opendir(ZLYME_KEYLID_UDC);
+	struct dirent *ent;
+	int attached = 0;
+
+	if (!dir)
+		return 0;
+	while ((ent = readdir(dir))) {
+		char path[320];
+		char state[32];
+		FILE *f;
+		size_t n;
+
+		if (ent->d_name[0] == '.')
+			continue;
+		snprintf(path, sizeof path, "%s/%s/state", ZLYME_KEYLID_UDC, ent->d_name);
+		f = fopen(path, "r");
+		if (!f)
+			continue;
+		if (fgets(state, sizeof state, f)) {
+			n = strcspn(state, "\r\n");
+			state[n] = '\0';
+			if (strcmp(state, "not attached") != 0)
+				attached = 1;
+		}
+		fclose(f);
+		if (attached)
+			break;
+	}
+	closedir(dir);
+	return attached;
+}
+
+static int keep_awake_usb(void)
+{
+	FILE *f = fopen(ZLYME_KEYLID_SHELL_CONF, "r");
+	char line[128];
+	int keep = 1;
+
+	if (!f)
+		return 1;
+	while (fgets(line, sizeof line, f)) {
+		if (strncmp(line, "keep_awake_usb=", 15) == 0)
+			keep = line[15] != '0';
+	}
+	fclose(f);
+	return keep;
+}
+
+static void maybe_idle_suspend(int screen)
+{
+	const char *req = ZLYME_KEYLID_IDLE_REQ;
+
+	if (screen != ZLYME_LID_EV_SHELL)
+		return;
+	if (access(req, F_OK) != 0)
+		return;
+	if (guard_active())
+		return;
+	if (charger_online())
+		return;
+	if (keep_awake_usb() && usb_attached())
+		return;
+	/* Wake may have unlinked the request while those checks ran. */
+	if (access(req, F_OK) != 0)
+		return;
+	if (unlink(req) != 0)
+		return;
+	do_mem_sleep();
 }
 
 static void maybe_lid(int ev)
@@ -559,6 +695,21 @@ static void zlyme_set_userdata_path(void)
 }
 #endif
 
+#ifdef ZLYME_KEYLIDMON_IDLE_TEST
+int main(int argc, char **argv)
+{
+	int screen = ZLYME_LID_EV_SHELL;
+
+	if (argc > 1 && strcmp(argv[1], "pak") == 0)
+		screen = ZLYME_LID_EV_PAK;
+	if (argc > 1 && strcmp(argv[1], "lid") == 0) {
+		do_mem_sleep();
+		return 0;
+	}
+	maybe_idle_suspend(screen);
+	return 0;
+}
+#else
 int main(void)
 {
 	struct menu_pad pads[MAX_PADS];
@@ -602,6 +753,7 @@ int main(void)
 		int i;
 
 		sync_owner(hall_fd, screen);
+		maybe_idle_suspend(screen);
 
 		if (vol_fd >= 0 && grabbed != in_game) {
 			int g = in_game ? 1 : 0;
@@ -713,3 +865,4 @@ int main(void)
 		close(ino);
 	return 0;
 }
+#endif

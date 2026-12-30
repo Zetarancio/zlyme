@@ -673,6 +673,7 @@ key down
 key down
 key down
 key down
+key down
 key confirm
 wait settings=Audio
 key down
@@ -4459,6 +4460,7 @@ key down
 key down
 key down
 key down
+key down
 key confirm
 wait screen=storage ready=1 storage=$work/store-card:ok:uuid-store
 shot $visual_dir/storage-present.png
@@ -4488,6 +4490,7 @@ key down
 key down
 key confirm
 wait screen=settings-page settings=System
+key down
 key down
 key down
 key down
@@ -4526,6 +4529,7 @@ key down
 key down
 key down
 key down
+key down
 key confirm
 wait screen=storage ready=1 storage=$work/store-card:ok:ambiguous|$work/store-other:ok:ambiguous
 shot $visual_dir/storage-ambiguous.png
@@ -4550,6 +4554,7 @@ key down
 key down
 key confirm
 wait screen=settings-page settings=System
+key down
 key down
 key down
 key down
@@ -4588,6 +4593,7 @@ key down
 key down
 key down
 key down
+key down
 key confirm
 wait screen=storage ready=1 storage=-
 shot $visual_dir/storage-catalog.png
@@ -4618,6 +4624,7 @@ key down
 key down
 key confirm
 wait screen=settings-page settings=System
+key down
 key down
 key down
 key down
@@ -4673,6 +4680,7 @@ key down
 key down
 key down
 key down
+key down
 key confirm
 wait screen=controllers
 key down
@@ -4710,6 +4718,7 @@ key down
 key down
 key confirm
 wait screen=settings-page settings=System
+key down
 key down
 key down
 key down
@@ -4760,6 +4769,7 @@ key down
 key down
 key down
 key down
+key down
 key confirm
 wait screen=controllers
 key down
@@ -4797,6 +4807,7 @@ key down
 key down
 key confirm
 wait screen=settings-page settings=System
+key down
 key down
 key down
 key down
@@ -4846,6 +4857,7 @@ key down
 key down
 key down
 key down
+key down
 key confirm
 wait screen=controllers
 key down
@@ -4883,6 +4895,7 @@ key down
 key down
 key confirm
 wait screen=settings-page settings=System
+key down
 key down
 key down
 key down
@@ -4996,6 +5009,7 @@ key down
 key down
 key down
 key down
+key down
 key confirm
 wait screen=controllers
 key down
@@ -5064,6 +5078,7 @@ key down
 key down
 key confirm
 wait screen=settings-page settings=System
+key down
 key down
 key down
 key down
@@ -5146,6 +5161,7 @@ key down
 key down
 key confirm
 wait screen=settings-page settings=System
+key down
 key down
 key down
 key down
@@ -5354,6 +5370,7 @@ key down
 key down
 key confirm
 wait screen=settings-page settings=System
+key down
 key down
 key down
 key down
@@ -5713,6 +5730,7 @@ key down
 key down
 key down
 key down
+key down
 key right
 wait settings-draft=1
 shot $visual_dir/settings-hdmi-draft.png
@@ -5776,6 +5794,7 @@ shell rm -f "$work/zlyme-ctl.fail-hdmi"
 key confirm
 wait settings=System
 shell touch "$work/zlyme-ctl.fail-apply-led"
+key down
 key down
 key down
 key down
@@ -5878,6 +5897,7 @@ key down
 key down
 key down
 key down
+key down
 key confirm
 wait settings-result=verified
 shot $visual_dir/settings-backup.png
@@ -5941,6 +5961,7 @@ key down
 key down
 key down
 key down
+key down
 key confirm
 wait settings=Advanced
 wait settings-result=read
@@ -5986,6 +6007,7 @@ key down
 key down
 key down
 key down
+key down
 key right
 key confirm
 wait settings-result=failed
@@ -6021,6 +6043,7 @@ key down
 key down
 key confirm
 wait settings=System
+key down
 key down
 key down
 key down
@@ -6094,6 +6117,7 @@ key down
 key down
 key down
 key down
+key down
 key confirm
 wait settings=Advanced
 wait settings-result=read
@@ -6150,6 +6174,7 @@ key down
 key down
 key down
 key down
+key down
 key confirm
 wait settings=Advanced
 wait settings-result=read
@@ -6172,6 +6197,7 @@ key right
 wait screen=settings focus=content
 key confirm
 wait settings=System
+key down
 key down
 key down
 key down
@@ -6215,6 +6241,7 @@ key down
 key down
 key confirm
 wait settings=System
+key down
 key down
 key down
 key down
@@ -6286,6 +6313,7 @@ key down
 key down
 key down
 key down
+key down
 key confirm
 wait settings-result=failed
 shot $visual_dir/settings-backup-failed.png
@@ -6309,6 +6337,7 @@ key down
 key down
 key confirm
 wait settings=System
+key down
 key down
 key down
 key down
@@ -6365,6 +6394,7 @@ key down
 key down
 key down
 key down
+key down
 key confirm
 wait settings-result=verified
 key back
@@ -6386,6 +6416,7 @@ key down
 key down
 key confirm
 wait settings=System
+key down
 key down
 key down
 key down
@@ -6511,6 +6542,7 @@ key down
 key down
 key confirm
 wait screen=settings-page settings=System
+key down
 key down
 key down
 key down
@@ -6900,6 +6932,7 @@ key down
 key down
 key confirm
 wait settings=System
+key down
 key down
 key down
 key down

@@ -54,8 +54,8 @@ bool parse_timeout(const std::string& value, int* out) {
 
 bool known_key(const std::string& key) {
     return key == "clock" || key == "clock_24h" || key == "haptics" || key == "show_empty" ||
-           key == "screen_timeout" || key == "suspend_timeout" || key == "notify_save" ||
-           key == "notify_load" || key == "notify_shot";
+           key == "screen_timeout" || key == "suspend_timeout" || key == "keep_awake_usb" ||
+           key == "notify_save" || key == "notify_load" || key == "notify_shot";
 }
 
 ShellPrefsFile marked(ShellPrefsStatus status) {
@@ -117,6 +117,8 @@ ShellPrefsFile parse_prefs(const std::string& body) {
             return marked(ShellPrefsStatus::Invalid);
         else if (key == "suspend_timeout" && !parse_timeout(value, &file.value.suspend_timeout))
             return marked(ShellPrefsStatus::Invalid);
+        else if (key == "keep_awake_usb" && !parse_bool(value, &file.value.keep_awake_usb))
+            return marked(ShellPrefsStatus::Invalid);
         else if (key == "notify_save" && !parse_bool(value, &file.value.notify_save))
             return marked(ShellPrefsStatus::Invalid);
         else if (key == "notify_load" && !parse_bool(value, &file.value.notify_load))
@@ -141,6 +143,7 @@ std::string encode(const ShellPrefs& prefs) {
         << "show_empty=" << (prefs.show_empty ? 1 : 0) << "\n"
         << "screen_timeout=" << prefs.screen_timeout << "\n"
         << "suspend_timeout=" << prefs.suspend_timeout << "\n"
+        << "keep_awake_usb=" << (prefs.keep_awake_usb ? 1 : 0) << "\n"
         << "notify_save=" << (prefs.notify_save ? 1 : 0) << "\n"
         << "notify_load=" << (prefs.notify_load ? 1 : 0) << "\n"
         << "notify_shot=" << (prefs.notify_shot ? 1 : 0) << "\n";
@@ -259,6 +262,13 @@ bool update_shell_pref(const std::string& key, const std::string& value, const s
             return false;
         }
         next.suspend_timeout = timeout;
+    } else if (key == "keep_awake_usb") {
+        if (value != "0" && value != "1") {
+            flock(lock, LOCK_UN);
+            close(lock);
+            return false;
+        }
+        next.keep_awake_usb = value == "1";
     } else {
         flock(lock, LOCK_UN);
         close(lock);

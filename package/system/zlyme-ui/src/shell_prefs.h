@@ -16,6 +16,7 @@ struct ShellPrefs {
     bool show_empty = false;
     int screen_timeout = 0;
     int suspend_timeout = 0;
+    bool keep_awake_usb = true;
     bool notify_save = true;
     bool notify_load = true;
     bool notify_shot = true;

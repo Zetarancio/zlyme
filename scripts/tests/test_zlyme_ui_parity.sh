@@ -678,6 +678,7 @@ key down
 key down
 key down
 key down
+key down
 key confirm
 wait screen=settings-page settings=System settings-result=read
 key confirm
@@ -713,6 +714,7 @@ key down
 key down
 key down
 key down
+key down
 key confirm
 wait screen=settings-page settings=System settings-result=read
 key confirm
@@ -723,6 +725,7 @@ run_ui system-reset "$work/system-reset.txt"
 grep -q 'clock=1' "$work/shell.conf" || fail "System reset did not restore the clock"
 grep -q 'haptics=1' "$work/shell.conf" || fail "System reset did not restore haptics"
 grep -q 'suspend_timeout=0' "$work/shell.conf" || fail "System reset did not restore suspend timeout"
+grep -q 'keep_awake_usb=1' "$work/shell.conf" || fail "System reset did not restore USB keep-awake"
 grep -qx battery "$work/ctl/led" || fail "System reset did not restore the LED default"
 
 printf 'broken\n' > "$work/shell.conf"

@@ -50,6 +50,16 @@ int main() {
     write_file(path, "zlyme-shell 1\nclock=maybe\nend\n");
     expect(zlyme::load_shell_prefs_file(path).status == zlyme::ShellPrefsStatus::Invalid, "malformed bool was accepted");
 
+    write_file(path, "zlyme-shell 1\nclock=1\nsuspend_timeout=60\nkeep_awake_usb=0\nend\n");
+    loaded = zlyme::load_shell_prefs_file(path);
+    expect(loaded.status == zlyme::ShellPrefsStatus::Ready && loaded.value.suspend_timeout == 60 &&
+               !loaded.value.keep_awake_usb,
+           "suspend timeout or USB keep-awake was not read");
+    write_file(path, "zlyme-shell 1\nclock=1\nend\n");
+    loaded = zlyme::load_shell_prefs_file(path);
+    expect(loaded.status == zlyme::ShellPrefsStatus::Ready && loaded.value.keep_awake_usb,
+           "missing USB keep-awake did not keep the default");
+
     write_file(path, "zlyme-shell 1\nclock=1\nfuture_flag=keep\nend\n");
     expect(!zlyme::update_shell_pref("clock", "maybe", path), "malformed bool was written");
     expect(zlyme::update_shell_pref("clock", "0", path), "field update failed");

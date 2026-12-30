@@ -266,7 +266,7 @@ bool ok(const CommandResult& result) {
 
 CommandResult command(const char* tool, std::initializer_list<std::string> tokens,
                       std::atomic<bool>* cancel, int timeout = kReadMs, int cap = 512,
-                      const std::string* stdin_bytes = nullptr) {
+                      const std::string* stdin_bytes = nullptr, bool graceful_cancel = false) {
     if (cancelled(cancel))
         return {};
     const std::string bin = status_tool(tool);
@@ -274,7 +274,7 @@ CommandResult command(const char* tool, std::initializer_list<std::string> token
     for (const auto& token : tokens)
         args.push_back(token.c_str());
     args.push_back(nullptr);
-    return run_bounded(args.data(), timeout, cap, cancel, stdin_bytes);
+    return run_bounded(args.data(), timeout, cap, cancel, stdin_bytes, graceful_cancel);
 }
 
 // These commands call zlyme-boot-write. Its lock and read-only recovery
@@ -958,7 +958,7 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
                       {"clock=0", "clock=1"}, prefs.show_clock ? 1 : 0, SettingsActionKind::GamesSetFlag);
             value_row(result, "24-hour clock", "Left and Right choose. A saves.", {"12-hour", "24-hour"},
                       {"clock_24h=0", "clock_24h=1"}, prefs.clock_24h ? 1 : 0, SettingsActionKind::GamesSetFlag);
-            value_row(result, "Haptic feedback", "Left and Right choose. A saves.", {"Off", "On"},
+            value_row(result, "Haptic feedback", "Stored. This shell has no haptic owner.", {"Off", "On"},
                       {"haptics=0", "haptics=1"}, prefs.haptics ? 1 : 0, SettingsActionKind::GamesSetFlag);
             std::vector<std::string> screen_choices{"0", "30", "60", "120", "300"};
             std::vector<std::string> screen_ids{"screen_timeout=0", "screen_timeout=30", "screen_timeout=60",
@@ -975,9 +975,30 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
             }
             value_row(result, "Screen timeout", "Left and Right choose. A saves.", std::move(screen_choices),
                       std::move(screen_ids), screen_sel, SettingsActionKind::GamesSetFlag);
-            row(result, "Suspend timeout",
-                prefs.suspend_timeout == 0 ? "Off · lid and power own sleep"
-                                           : std::to_string(prefs.suspend_timeout) + "s stored · lid and power own sleep");
+            {
+                std::vector<std::string> suspend_choices{"0", "30", "60", "120", "300"};
+                std::vector<std::string> suspend_ids{"suspend_timeout=0", "suspend_timeout=30",
+                                                     "suspend_timeout=60", "suspend_timeout=120",
+                                                     "suspend_timeout=300"};
+                int suspend_sel = prefs.suspend_timeout == 30 ? 1 : prefs.suspend_timeout == 60 ? 2
+                                                                : prefs.suspend_timeout == 120 ? 3
+                                                                : prefs.suspend_timeout == 300 ? 4
+                                                                : prefs.suspend_timeout == 0   ? 0
+                                                                                               : -1;
+                if (suspend_sel < 0) {
+                    suspend_choices.insert(suspend_choices.begin(), std::to_string(prefs.suspend_timeout));
+                    suspend_ids.insert(suspend_ids.begin(),
+                                       "suspend_timeout=" + std::to_string(prefs.suspend_timeout));
+                    suspend_sel = 0;
+                }
+                value_row(result, "Suspend timeout",
+                          "After the screen blanks. Charging and USB keep-awake skip mem.",
+                          std::move(suspend_choices), std::move(suspend_ids), suspend_sel,
+                          SettingsActionKind::GamesSetFlag);
+            }
+            value_row(result, "Keep awake on USB", "Left and Right choose. A saves.", {"Off", "On"},
+                      {"keep_awake_usb=0", "keep_awake_usb=1"}, prefs.keep_awake_usb ? 1 : 0,
+                      SettingsActionKind::GamesSetFlag);
         }
         nav_row(result, "Audio", "Output route. Volume stays in Quick Menu.", SettingsSection::Audio);
         row(result, "Controllers", "Built-in pad, deadzone and rumble.", SettingsActionKind::OpenControllers);
@@ -1212,7 +1233,8 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         row(result, "User name", policy.user.empty() ? "Not set" : policy.user, SettingsActionKind::RaSetUser);
         row(result, "Password", policy.password_set ? "Set" : "Empty", SettingsActionKind::RaSetPassword);
         row(result, "Token", policy.token_set ? "Present" : "Absent");
-        row(result, "Account", "A token is not authentication");
+        row(result, "Account", policy.token_set ? "Token present. Authenticate to verify."
+                                                : "Not authenticated");
         value_row(result, "Notifications", "Left and Right choose. A saves.", {"Off", "On"},
                   {"raShowNotifications=0", "raShowNotifications=1"}, policy.notify ? 1 : 0,
                   SettingsActionKind::RaSetFlag);
@@ -1230,9 +1252,12 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
                       std::move(labels), std::move(ids), selected, SettingsActionKind::GamesSetFlag);
         }
         row(result, "Achievement duration", "RetroArch owns unlock timing. This page does not write a duration.");
-        row(result, "Authenticate", "Unavailable until a neutral account owner exists");
+        row(result, "Authenticate", "Verify the stored account. The password is not shown.",
+            SettingsActionKind::RaAuthenticate);
         row(result, "Offline ledger", policy.ledger);
-        row(result, "Sync offline unlocks", "Unavailable. Pending unlocks are kept.");
+        row(result, "Sync offline unlocks",
+            "Submit inherited pending unlocks. RetroArch 1.22.2 does not keep new offline unlocks.",
+            SettingsActionKind::RaSync);
         row(result, "Reset RetroAchievements defaults",
             "Enable, notices, challenge indicators and progress. Account credentials stay.",
             SettingsActionKind::RaReset);
@@ -1822,6 +1847,38 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
         if (section == SettingsSection::RetroAchievements && write_ra_key("raPassword", action.secret))
             return finish(SettingsOutcome::Verified, "Password saved. This is not authentication.");
         return finish(SettingsOutcome::Failed, "Password was not saved");
+    case SettingsActionKind::RaAuthenticate:
+        if (section == SettingsSection::RetroAchievements) {
+            const auto ran = command("zlyme-ra-account", {"authenticate"}, cancel, 75000, 512, nullptr, true);
+            if (ok(ran) && field(ran, "OK=") == "1" && field(ran, "AUTH=") == "ok")
+                return finish(SettingsOutcome::Verified, "Account authenticated");
+            if (cancelled(cancel) || ran.killed)
+                return finish(SettingsOutcome::Cancelled, "Authentication cancelled");
+            if (!ok(ran) || field(ran, "OK=") != "1" || field(ran, "AUTH=") != "ok") {
+                const auto error = field(ran, "ERROR=");
+                return finish(SettingsOutcome::Failed,
+                              !error.empty() && display_record(error, 128) ? error.c_str() :
+                              "Authentication was not verified");
+            }
+            return finish(SettingsOutcome::Verified, "Account authenticated");
+        }
+        break;
+    case SettingsActionKind::RaSync:
+        if (section == SettingsSection::RetroAchievements) {
+            if (!action.confirmed)
+                return finish(SettingsOutcome::Read, "Sync pending offline unlocks? Confirm again to apply.");
+            const auto ran = command("zlyme-ra-account", {"sync"}, cancel, 300000, 512, nullptr, true);
+            if (field(ran, "OK=") == "1" &&
+                (field(ran, "SKIPPED=").empty() || field(ran, "SKIPPED=") == "0"))
+                return finish(SettingsOutcome::Verified, "Offline unlocks synced");
+            if (cancelled(cancel) || ran.killed)
+                return finish(SettingsOutcome::Cancelled, "Sync cancelled. Confirmed unlocks are kept.");
+            const auto error = field(ran, "ERROR=");
+            return finish(SettingsOutcome::Failed,
+                          !error.empty() && display_record(error, 128) ? error.c_str() :
+                          "Offline sync was not verified");
+        }
+        break;
     case SettingsActionKind::GameCleanup:
         if (section == SettingsSection::Games) {
             static const char* const allowed[] = {"junk",         "orphan-saves", "orphan-media",
@@ -1912,9 +1969,20 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
             if (channel != value)
                 return finish(SettingsOutcome::Failed, "Release channel changed. Check again.");
             const auto downloaded = command("zlyme-release-preview", {"--native-download", "--channel", channel},
-                                            cancel, 3600000, 2048);
-            if (cancelled(cancel) || downloaded.killed)
+                                            cancel, 3600000, 2048, nullptr, true);
+            // Queue publication is the commit. A later cancel reports that state.
+            if (field(downloaded, "QUEUED=") == "yes" && field(downloaded, "OK=") == "1") {
+                const auto status = command("zlyme-update", {"status"}, nullptr, kReadMs, 2048);
+                if (!ok(status) || field(status, "queued=") != "yes")
+                    return finish(SettingsOutcome::Failed, "Queued update status was not verified");
+                return finish(SettingsOutcome::Verified, "Update queued. Reboot now or later.");
+            }
+            if (cancelled(cancel) || downloaded.killed) {
+                const auto status = command("zlyme-update", {"status"}, nullptr, kReadMs, 2048);
+                if (ok(status) && field(status, "queued=") == "yes")
+                    return finish(SettingsOutcome::Verified, "Update queued. Reboot now or later.");
                 return finish(SettingsOutcome::Cancelled, "Download cancelled. Partial file kept for resume.");
+            }
             if (!ok(downloaded) || field(downloaded, "OK=") != "1" || field(downloaded, "QUEUED=") != "yes") {
                 const auto error = field(downloaded, "ERROR=");
                 return finish(SettingsOutcome::Failed,
@@ -1968,11 +2036,13 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
             next.haptics = true;
             next.screen_timeout = 0;
             next.suspend_timeout = 0;
+            next.keep_awake_usb = true;
             if (!save_shell_prefs(next, shell_prefs_path()))
                 return finish(SettingsOutcome::Failed, "System defaults were not saved");
             const ShellPrefsFile after = load_shell_prefs_file(shell_prefs_path());
             if (after.status != ShellPrefsStatus::Ready || !after.value.show_clock || !after.value.clock_24h ||
-                !after.value.haptics || after.value.screen_timeout != 0 || after.value.suspend_timeout != 0)
+                !after.value.haptics || after.value.screen_timeout != 0 || after.value.suspend_timeout != 0 ||
+                !after.value.keep_awake_usb)
                 return finish(SettingsOutcome::Failed, "System defaults were not verified");
             const auto led = one_line(command(kCtl, {"get", "led"}, cancel));
             if (led != "battery" && led != "off" && led != "green" && led != "red")

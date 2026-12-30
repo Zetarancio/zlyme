@@ -100,6 +100,7 @@ key down
 key down
 key down
 key down
+key down
 key confirm
 wait screen=controllers
 key down
