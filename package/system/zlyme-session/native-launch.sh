@@ -413,14 +413,14 @@ native_tool_ok() {
 	_exe=$1
 	_root=${ZLYME_TOOLS_ROOT:-/storage/Tools/my355}
 	native_path_plain "$_exe" || return 1
-	case "$_exe" in
-		"$_root"/*.pak/launch.sh) ;;
+	# A PAK a person put on the card is a tool too. Settings.pak belongs to
+	# the previous frontend and Overlays is a page of the shell.
+	_pak=${_exe%/launch.sh}
+	case "${_pak#"$_root"/}" in
+		.*|*/*|Settings.pak|Overlays.pak) return 1 ;;
+		*.pak) ;;
 		*) return 1 ;;
 	esac
-	_base=$(basename "$(dirname "$_exe")")
-	case "$_base" in
-		RetroArch.pak|PortMaster.pak|USB\ Transfer.pak|Overlays.pak|ZcrapeGoat.pak|Moonlight.pak|Music\ Player.pak|Files.pak) ;;
-		*) return 1 ;;
-	esac
+	[ "$_pak/launch.sh" = "$_exe" ] && [ -d "$_pak" ] && [ ! -L "$_pak" ] || return 1
 	[ -f "$_exe" ] && [ ! -L "$_exe" ]
 }

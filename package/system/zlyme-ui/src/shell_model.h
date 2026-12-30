@@ -28,10 +28,7 @@ enum class Screen {
     SettingsPage,
     Search,
     Usb,
-    Overlays,
-    Scrape,
-    Moonlight,
-    Music
+    Overlays
 };
 
 constexpr int kHomeCount = 4;

@@ -68,8 +68,7 @@ c++ -std=c++17 -Wall -Wextra -Werror $host_define -DZLYME_UI_HAS_SDL_IMAGE -DRML
 	"$src/shell_tools.cpp" "$src/usb_panel.cpp" "$src/tool_menu.cpp" "$src/theme_ids.cpp" \
 	"$src/theme_loader.cpp" "$src/shell_appearance.cpp" "$src/shell_appearance_apply.cpp" \
 	"$src/appearance_panel.cpp" "$src/collection_store.cpp" \
-	"$src/overlays_panel.cpp" "$src/controller_panel.cpp" "$src/scrape_panel.cpp" \
-	"$src/moonlight_panel.cpp" "$src/music_panel.cpp" "$src/shell_prefs.cpp" "$src/idle_blank.cpp" \
+	"$src/overlays_panel.cpp" "$src/controller_panel.cpp" "$src/shell_prefs.cpp" "$src/idle_blank.cpp" \
 	"$rmlui/Backends/RmlUi_Platform_SDL.cpp" \
 	"$rmlui/Backends/RmlUi_Renderer_SDL.cpp" \
 	"$rmlui/Backends/RmlUi_Backend_SDL_SDLrenderer.cpp" \

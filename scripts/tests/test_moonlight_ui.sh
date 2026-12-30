@@ -133,56 +133,17 @@ if ZLYME_SESSION_FRONTEND=zlyme-ui \
 	fail "missing moonlight binary should fail"
 fi
 
-# 4. Host CLI: saved servers, add, discover fixture, and fake pair/list parsing.
+# 4. The menu itself: a typed host is saved, pairs, streams, and is deleted.
 if pkg-config --exists sdl2; then
-	cc -std=gnu11 -Wall -Wextra -Werror \
-		-I"$ROOT/scripts/tests/sdl2_ttf_stub" \
-		$(pkg-config --cflags sdl2) \
-		"$ROOT/package/system/zlyme-moonlight-ui/zlyme-moonlight-ui.c" \
-		"$ROOT/package/system/zlyme-moonlight-ui/zlyme_moonlight_config.c" \
-		$(pkg-config --libs sdl2) -o "$work/zlyme-moonlight-ui-host"
-	export ZLYME_MOONLIGHT_UI_CONF="$work/state/.config/moonlight/ui.conf"
-	"$work/zlyme-moonlight-ui-host" --add-server Lab 192.168.1.42
-	"$work/zlyme-moonlight-ui-host" --list-servers | grep -q 'Lab	192.168.1.42' \
-		|| fail "added server was not listed"
-	cat > "$work/bin/avahi-browse" << 'EOF'
-#!/bin/sh
-printf '%s\n' '=;eth0;IPv4;Desk;_nvstream._tcp;local;desk.local;192.168.1.10;47989;'
-EOF
-	chmod +x "$work/bin/avahi-browse"
-	ZLYME_AVAHI_BROWSE="$work/bin/avahi-browse" "$work/zlyme-moonlight-ui-host" --discover \
-		| grep -q 'Desk	192.168.1.10' || fail "discovery fixture was not parsed"
 	cat > "$work/bin/fake-moonlight" << 'EOF'
 #!/bin/sh
-if [ "$1" = pair ]; then
-	printf '%s\n' 'Please enter the following PIN on the target PC: 4829'
-	exit 0
-fi
-if [ "$1" = list ]; then
-	printf '%s\n' '1. Steam Big Picture' '2. Desktop'
-	exit 0
-fi
-exit 1
+printf '%s\n' "$*" >> "$ZLYME_TEST_CALLS"
+case "$1" in
+	pair) printf '%s\n' 'Please enter the following PIN on the target PC: 4829' ;;
+	list) printf '%s\n' '1. Steam Big Picture' '2. Desktop' ;;
+	stream) [ ! -e "$ZLYME_TEST_CALLS.fail" ] ;;
+esac
 EOF
-	chmod +x "$work/bin/fake-moonlight"
-	ZLYME_MOONLIGHT_BIN="$work/bin/fake-moonlight" "$work/zlyme-moonlight-ui-host" --pair 192.168.1.10 \
-		> "$work/pair.out"
-	grep -q '^pin=4829$' "$work/pair.out" || fail "pairing PIN was not presented"
-	grep -q '^result=ok$' "$work/pair.out" || fail "pairing fixture did not succeed"
-	ZLYME_MOONLIGHT_BIN="$work/bin/fake-moonlight" "$work/zlyme-moonlight-ui-host" --list-apps 192.168.1.10 \
-		| grep -q 'Steam Big Picture' || fail "application list was not parsed"
-	"$work/zlyme-moonlight-ui-host" --set-settings 1280 720 30 10000 \
-		|| fail "stream settings were not saved"
-	"$work/zlyme-moonlight-ui-host" --get-settings | grep -qx 'width=1280' \
-		|| fail "saved resolution was not read back"
-	if ZLYME_MOONLIGHT_BIN="$work/bin/fake-moonlight" \
-		"$work/zlyme-moonlight-ui-host" --stream 192.168.1.42 Desktop; then
-		fail "a failed stream was reported as a normal end"
-	fi
-	ZLYME_MOONLIGHT_BIN=/bin/true "$work/zlyme-moonlight-ui-host" --stream 192.168.1.42 Desktop \
-		|| fail "a normal stream was reported as a failure"
-
-	# The menu gives the display to the stream and has to take it back.
 	cat > "$work/menu.c" << 'EOF'
 #include <assert.h>
 #include <SDL2/SDL_ttf.h>
@@ -190,33 +151,66 @@ EOF
 #define main ui_main
 #include "zlyme-moonlight-ui.c"
 #undef main
+static void keys(const SDL_Keycode *list)
+{
+	for (; *list; list++) {
+		SDL_Event event = {.type = SDL_KEYDOWN};
+		event.key.keysym.sym = *list;
+		assert(SDL_PushEvent(&event) == 1);
+	}
+}
 int main(void)
 {
-	zml_config cfg;
-	assert(zml_config_load(getenv("ZLYME_MOONLIGHT_UI_CONF"), &cfg) == 0);
+	static const SDL_Keycode add[] = {SDLK_c, SDLK_z, SDLK_SPACE, SDLK_SPACE, SDLK_x, 0};
+	static const SDL_Keycode back[] = {SDLK_x, 0};
+	static const SDL_Keycode drop[] = {SDLK_SPACE, SDLK_x, 0};
+	const char *conf = getenv("ZLYME_MOONLIGHT_UI_CONF");
+	char apps[ZML_MAX_APPS][ZML_APP_MAX];
+	char marker[512];
+	zml_config cfg, saved;
+
+	assert(zml_config_load(conf, &cfg) == 0);
+	cfg.server_count = 0;
+	cfg.active_server = -1;
 	assert(video_init());
-	assert(launch_stream(&cfg, "192.168.1.42", "Desktop") == 0);
+	keys(add);
+	servers_menu(&cfg, conf);
+	assert(zml_config_load(conf, &saved) == 0);
+	assert(saved.server_count == 1 && saved.active_server == 0);
+	assert(strcmp(saved.servers[0].host, "1") == 0);
+
+	keys(back);
+	pair_host(saved.servers[0].host);
+	assert(zml_config_load(conf, &saved) == 0 && saved.server_count == 1);
+	assert(fetch_apps("1", apps, ZML_MAX_APPS) == 2 && strcmp(apps[1], "Desktop") == 0);
+
+	/* The menu gives the display to the stream and has to take it back. */
+	assert(launch_stream(&cfg, "1", "Desktop") == 0);
 	assert(!g_quit && g_ren && g_body && SDL_WasInit(SDL_INIT_VIDEO));
+	snprintf(marker, sizeof(marker), "%s.fail", getenv("ZLYME_TEST_CALLS"));
+	fclose(fopen(marker, "w"));
+	assert(launch_stream(&cfg, "1", "Desktop") != 0);
+	assert(!g_quit && g_ren);
+
+	keys(drop);
+	servers_menu(&cfg, conf);
+	assert(zml_config_load(conf, &saved) == 0 && saved.server_count == 0);
 	video_quit();
-	assert(launch_stream(&cfg, "192.168.1.42", "Desktop") == 0);
-	assert(!g_ren && !SDL_WasInit(SDL_INIT_VIDEO));
 	return 0;
 }
 EOF
 	: > "$work/font.ttf"
+	# shellcheck disable=SC2046
 	cc -std=gnu11 -Wall -Wextra -Wno-unused-function \
 		-I"$ROOT/scripts/tests/sdl2_ttf_stub" -I"$ROOT/package/system/zlyme-moonlight-ui" \
 		$(pkg-config --cflags sdl2) "$work/menu.c" \
 		"$ROOT/package/system/zlyme-moonlight-ui/zlyme_moonlight_config.c" \
 		$(pkg-config --libs sdl2) -o "$work/menu"
-	SDL_VIDEODRIVER=dummy ZLYME_MOONLIGHT_FONT="$work/font.ttf" ZLYME_MOONLIGHT_BIN=/bin/true \
-		"$work/menu" || fail "the menu did not come back after a stream"
-	"$work/zlyme-moonlight-ui-host" --forget-server 192.168.1.42 \
-		|| fail "saved server was not forgotten"
-	if "$work/zlyme-moonlight-ui-host" --list-servers | grep -q '192.168.1.42'; then
-		fail "forgotten server stayed in the list"
-	fi
-	grep -qx 'keep-key' "$work/state/.config/moonlight/keydir/client.pem" || fail "pair fixture modified keydir"
+	SDL_VIDEODRIVER=dummy ZLYME_MOONLIGHT_FONT="$work/font.ttf" ZLYME_MOONLIGHT_BIN="$work/bin/fake-moonlight" \
+		ZLYME_MOONLIGHT_UI_CONF="$work/state/.config/moonlight/ui.conf" XDG_CONFIG_HOME="$work/state/.config" \
+		ZLYME_TEST_CALLS="$work/calls" timeout 60 "$work/menu" || fail "the menu did not add, pair, stream and delete a host"
+	grep -q "^pair .*-keydir $work/state/.config/moonlight/keydir 1\$" "$work/calls" || fail "pairing used another key folder"
+	grep -qx 'keep-key' "$work/state/.config/moonlight/keydir/client.pem" || fail "the menu changed the pairing keys"
 fi
 
 echo "moonlight-ui ok"

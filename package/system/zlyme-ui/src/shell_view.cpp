@@ -20,9 +20,6 @@
 #include "theme_loader.h"
 #include "settings_panel.h"
 #include "controller_panel.h"
-#include "scrape_panel.h"
-#include "moonlight_panel.h"
-#include "music_panel.h"
 #include "tool_menu.h"
 #include "overlays_panel.h"
 #include "present.h"
@@ -71,6 +68,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/inotify.h>
 #include <sys/prctl.h>
@@ -83,9 +81,6 @@ namespace zlyme {
 namespace {
 
 Model model;
-ScrapePanel scrape_panel;
-MoonlightPanel moonlight_panel;
-MusicPanel music_panel;
 bool dirty = true;
 void wake_shell(std::uint32_t event_type);
 
@@ -127,6 +122,22 @@ const char* idle_suspend_path() {
 void clear_idle_suspend_request() {
     unlink(idle_suspend_path());
     idle_suspend_requested = false;
+}
+
+// A scrape queue runs without the shell. The lock its daemon holds is the
+// only sign of it here.
+bool scrape_queue_running() {
+    const char* path = "/storage/.config/ZcrapeGoat/daemon/daemon.lock";
+#ifdef ZLYME_UI_HOST_TEST
+    if (const char* env = std::getenv("ZLYME_UI_SCRAPE_LOCK"))
+        path = env;
+#endif
+    const int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0)
+        return false;
+    const bool held = flock(fd, LOCK_SH | LOCK_NB) != 0 && errno == EWOULDBLOCK;
+    close(fd);
+    return held;
 }
 
 // The screen may go dark over running work, but sleep would cut it off.
@@ -307,7 +318,6 @@ bool host_dpad_present = false;
 zlyme::StickAction host_dpad = zlyme::StickAction::None;
 #endif
 std::string pending_tool_return;
-std::string pending_tool_fail_exe;
 std::string quick_lines[7] = {"unread", "unread", "unread", "unread", "unread", "unread", "unread"};
 std::string quick_saved[7] = {"unread", "unread", "unread", "unread", "unread", "unread", "unread"};
 std::string quick_effective[7] = {"unread", "unread", "unread", "unread", "unread", "unread", "unread"};
@@ -876,40 +886,6 @@ void apply_nav_action(Action action, StatusWorker* worker) {
     }
     const bool content = model.focus == Focus::Content;
     if (!session_error_text.empty()) {
-        if (action == Action::Confirm &&
-            session_error_text.compare(0, 20, "Tool could not start") == 0) {
-            const char* env = std::getenv("ZLYME_UI_RETURN");
-            const std::string path = (env != nullptr && env[0] != '\0') ? env : "/run/zlyme/ui-return";
-            std::ifstream in(path);
-            std::string line, kind, exe;
-            while (std::getline(in, line)) {
-                if (line.compare(0, 5, "kind=") == 0)
-                    kind = line.substr(5);
-                else if (line.compare(0, 4, "exe=") == 0)
-                    exe = line.substr(4);
-            }
-            session_error_text.clear();
-            if (exe.empty())
-                exe = pending_tool_fail_exe;
-            pending_tool_fail_exe.clear();
-            if (kind == "tool" || !exe.empty()) {
-                if (exe.find("ZcrapeGoat.pak/") != std::string::npos && tool_available(4)) {
-                    scrape_panel.enter();
-                    model.screen = Screen::Scrape;
-                    model.focus = Focus::Content;
-                } else if (exe.find("Moonlight.pak/") != std::string::npos && tool_available(5)) {
-                    moonlight_panel.enter();
-                    model.screen = Screen::Moonlight;
-                    model.focus = Focus::Content;
-                } else if (exe.find("Music Player.pak/") != std::string::npos && tool_available(6)) {
-                    music_panel.enter();
-                    model.screen = Screen::Music;
-                    model.focus = Focus::Content;
-                }
-            }
-            dirty = true;
-            return;
-        }
         if (action == Action::Confirm || action == Action::Back)
             session_error_text.clear();
         dirty = true;
@@ -993,99 +969,17 @@ void apply_nav_action(Action action, StatusWorker* worker) {
         dirty = true;
         return;
     }
-    if (content && model.screen == Screen::Scrape) {
-        const auto event_type = worker ? worker->event_type() : 0;
-        if (scrape_panel.input(action, [event_type] { wake_shell(event_type); })) {
-            if (scrape_panel.wants_fallback()) {
-                scrape_panel.clear_fallback();
-                if (launch_tool(4))
-                    model.quit = true;
-                else
-                    session_error_text = "Standalone scraper is unavailable";
-            } else if (scrape_panel.done()) {
-                model.screen = Screen::Tools;
-                model.row = model.tools_row;
-                model.list_count = 8;
-            }
-            dirty = true;
-            return;
-        }
-    }
-    if (content && model.screen == Screen::Moonlight) {
-        const auto event_type = worker ? worker->event_type() : 0;
-        if (moonlight_panel.input(action, [event_type] { wake_shell(event_type); })) {
-            if (moonlight_panel.wants_stream()) {
-                moonlight_panel.clear_stream();
-                const char* req = std::getenv("ZLYME_MOONLIGHT_STREAM");
-                const std::string path = req && *req ? req : "/tmp/zlyme-moonlight-stream";
-                std::ofstream out(path);
-                out << "host=" << moonlight_panel.stream_host() << "\napp=" << moonlight_panel.stream_app() << "\n";
-                out.close();
-                if (launch_tool(5))
-                    model.quit = true;
-                else {
-                    unlink(path.c_str());
-                    session_error_text = "Moonlight stream is unavailable";
-                }
-            } else if (moonlight_panel.wants_fallback()) {
-                moonlight_panel.clear_fallback();
-                if (launch_tool(5))
-                    model.quit = true;
-                else
-                    session_error_text = "Moonlight UI is unavailable";
-            } else if (moonlight_panel.done()) {
-                model.screen = Screen::Tools;
-                model.row = model.tools_row;
-                model.list_count = 8;
-            }
-            dirty = true;
-            return;
-        }
-    }
-    if (content && model.screen == Screen::Music) {
-        const auto event_type = worker ? worker->event_type() : 0;
-        if (music_panel.input(action, [event_type] { wake_shell(event_type); })) {
-            if (music_panel.wants_player()) {
-                music_panel.clear_player();
-                if (launch_tool(6))
-                    model.quit = true;
-                else
-                    session_error_text = "Music Player is unavailable";
-            } else if (music_panel.done()) {
-                model.screen = Screen::Tools;
-                model.row = model.tools_row;
-                model.list_count = 8;
-            }
-            dirty = true;
-            return;
-        }
-    }
     if (content && model.screen == Screen::Tools && action == Action::Confirm) {
-        if (model.row == 3) {
-            if (tool_available(3)) {
+        if (tool_is_overlays(model.row)) {
+            if (tool_available(model.row)) {
                 model.screen = Screen::Overlays;
                 model.focus = Focus::Content;
             }
-        } else if (model.row == 4 || model.row == 5 || model.row == 6) {
-            // Preferred interface is the supervised standalone. The native
-            // panel stays as the recovery path when that launch cannot start.
-            if (launch_tool(model.row))
-                model.quit = true;
-            else if (model.row == 4 && tool_available(4)) {
-                scrape_panel.enter();
-                model.screen = Screen::Scrape;
-                model.focus = Focus::Content;
-            } else if (model.row == 5 && tool_available(5)) {
-                moonlight_panel.enter();
-                model.screen = Screen::Moonlight;
-                model.focus = Focus::Content;
-            } else if (model.row == 6 && tool_available(6)) {
-                music_panel.enter();
-                model.screen = Screen::Music;
-                model.focus = Focus::Content;
-            }
-        } else if (launch_tool(model.row))
+        } else if (launch_tool(model.row)) {
             model.quit = true;
+        } else if (tool_available(model.row)) {
+            session_error_text = tool_title(model.row) + " could not start";
+        }
         dirty = true;
         return;
     }
@@ -1553,12 +1447,8 @@ void apply_return_record() {
     return_pending = false;
     if (kind == "tool") {
         pending_tool_return = exe;
-        // Confirm may already have opened the native recovery page.
-        if (model.screen != Screen::Scrape && model.screen != Screen::Moonlight &&
-            model.screen != Screen::Music) {
-            model.screen = Screen::Tools;
-            model.focus = Focus::Content;
-        }
+        model.screen = Screen::Tools;
+        model.focus = Focus::Content;
         dirty = true;
         return;
     }
@@ -1776,9 +1666,6 @@ void stop_library() {
         haptic_thread.join();
     settings_panel.stop();
     controller_panel.stop();
-    scrape_panel.stop();
-    moonlight_panel.stop();
-    music_panel.stop();
 }
 
 bool command_complete(const CommandResult& result) {
@@ -3342,16 +3229,13 @@ bool games_action(Action action) {
 void paint_game_picker(Rml::ElementDocument* document) {
     const auto& nav = games_nav;
     const bool settings_keys = settings_panel.keyboard_active();
-    const bool moonlight_keys = moonlight_panel.keyboard_active();
-    const bool shown = nav.keyboard.active() || nav.alphabet.active() || nav.confirm || settings_keys || moonlight_keys;
+    const bool shown = nav.keyboard.active() || nav.alphabet.active() || nav.confirm || settings_keys;
     if (auto* picker = document->GetElementById("game-picker"))
         picker->SetClass("hidden", !shown);
     if (shown) {
         if (auto* body = document->GetElementById("game-picker-body")) {
             if (settings_keys)
                 body->SetInnerRML(settings_panel.keyboard_markup());
-            else if (moonlight_keys)
-                body->SetInnerRML(moonlight_panel.keyboard_markup());
             else if (nav.confirm)
                 body->SetInnerRML("<div class=\"dialog-title\">" + rml_text(nav.confirm_text) +
                                   "</div><div class=\"line\">A confirms · B cancels</div>");
@@ -6062,9 +5946,7 @@ void show_screen(Rml::ElementDocument* document) {
     page("details", false);
     page("status", model.screen == Screen::Status);
     page("quick", model.screen == Screen::Quick);
-    page("tools", model.screen == Screen::Tools || model.screen == Screen::Overlays ||
-                       model.screen == Screen::Scrape || model.screen == Screen::Moonlight ||
-                       model.screen == Screen::Music);
+    page("tools", model.screen == Screen::Tools || model.screen == Screen::Overlays);
     page("settings", model.screen == Screen::Settings);
     page("settings-page", model.screen == Screen::SettingsPage || model.screen == Screen::Details);
     page("appearance", model.screen == Screen::Appearance);
@@ -6104,8 +5986,7 @@ void show_screen(Rml::ElementDocument* document) {
                       model.screen == Screen::Storage || model.screen == Screen::Controllers ||
                       model.screen == Screen::ControllerValues || model.screen == Screen::ControllerTool ||
                       model.screen == Screen::Tools ||
-                      model.screen == Screen::Overlays || model.screen == Screen::Scrape ||
-                      model.screen == Screen::Moonlight ||
+                      model.screen == Screen::Overlays ||
                       model.screen == Screen::Details;
     if (Rml::Element* stage = document->GetElementById("stage")) {
         stage->SetClass("rail-focus", rail);
@@ -6125,10 +6006,8 @@ void show_screen(Rml::ElementDocument* document) {
     }
     if (Rml::Element* nav = document->GetElementById("rail-tools")) {
         nav->SetClass("unavailable", false);
-        nav->SetClass("active", model.screen == Screen::Tools || model.screen == Screen::Overlays ||
-                                    model.screen == Screen::Scrape);
-        nav->SetClass("focused", rail && (model.screen == Screen::Tools || model.screen == Screen::Overlays ||
-                                          model.screen == Screen::Scrape));
+        nav->SetClass("active", model.screen == Screen::Tools || model.screen == Screen::Overlays);
+        nav->SetClass("focused", rail && (model.screen == Screen::Tools || model.screen == Screen::Overlays));
     }
     std::string heading = "Zlyme";
     std::string count;
@@ -6164,12 +6043,6 @@ void show_screen(Rml::ElementDocument* document) {
         heading = "Tools";
     else if (model.screen == Screen::Overlays)
         heading = "Overlays";
-    else if (model.screen == Screen::Scrape)
-        heading = "ZcrapeGoat";
-    else if (model.screen == Screen::Moonlight)
-        heading = "Moonlight";
-    else if (model.screen == Screen::Music)
-        heading = "Music Player";
     else if (model.screen == Screen::Settings)
         heading = "Settings";
     else if (model.screen == Screen::SettingsPage)
@@ -6284,12 +6157,6 @@ void show_screen(Rml::ElementDocument* document) {
             body->SetInnerRML(tool_menu(model, pending_tool_return));
         else if (model.screen == Screen::Overlays && overlays_panel)
             body->SetInnerRML(overlays_panel->markup());
-        else if (model.screen == Screen::Scrape)
-            body->SetInnerRML(scrape_panel.markup());
-        else if (model.screen == Screen::Moonlight)
-            body->SetInnerRML(moonlight_panel.markup());
-        else if (model.screen == Screen::Music)
-            body->SetInnerRML(music_panel.markup());
     }
     if (Rml::Element* body = document->GetElementById("settings-page-body")) {
         body->SetClass("settings-list", model.screen == Screen::SettingsPage);
@@ -6366,18 +6233,6 @@ void show_screen(Rml::ElementDocument* document) {
             art->SetClass("hidden", !game_show);
             if (game_show)
                 fit_game_art(art, game_path);
-        }
-        if (model.screen == Screen::Music) {
-            const std::string art = music_panel.artwork_path();
-            if (Rml::Element* image = document->GetElementById("game-art")) {
-                const Rml::String previous = image->GetAttribute<Rml::String>("src", "");
-                if (!previous.empty() && previous != art)
-                    Rml::ReleaseTexture(previous);
-                image->SetAttribute("src", art);
-                image->SetClass("hidden", art.empty());
-                if (!art.empty())
-                    fit_game_art(image, art);
-            }
         }
         if (model.screen == Screen::Overlays && overlays_panel && !overlays_panel->preview_path().empty()) {
             if (Rml::Element* art = document->GetElementById("system-art")) {
@@ -6486,12 +6341,6 @@ const char* screen_name() {
         return "tools";
     if (model.screen == Screen::Overlays)
         return "overlays";
-    if (model.screen == Screen::Scrape)
-        return "scrape";
-    if (model.screen == Screen::Moonlight)
-        return "moonlight";
-    if (model.screen == Screen::Music)
-        return "music";
     if (model.screen == Screen::Settings)
         return "settings";
     if (model.screen == Screen::SettingsPage)
@@ -7127,43 +6976,6 @@ bool script_matches(const std::string& cond) {
     }
     if (key == "sticks")
         return controller_panel.active() && controller_panel.host_state() == value;
-    if (key == "scrape")
-        return scrape_panel.active() && scrape_panel.host_state() == value;
-    if (key == "moonlight")
-        return moonlight_panel.active() && moonlight_panel.host_state() == value;
-    if (key == "music")
-        return music_panel.active() && music_panel.host_state() == value;
-    if (key == "musicfolder")
-        return music_panel.active() && music_panel.host_folder() == value;
-    if (key == "musicart")
-        return music_panel.active() && music_panel.host_art() == value;
-    if (key == "musictime")
-        return music_panel.active() && music_panel.host_time() == value;
-    if (key == "musictimeok") {
-        if (!music_panel.active() || value != "1")
-            return false;
-        const std::string text = music_panel.host_time();
-        const auto slash = text.find(" / ");
-        if (slash == std::string::npos)
-            return false;
-        const std::string elapsed = text.substr(0, slash);
-        const std::string total = text.substr(slash + 3);
-        auto clock_ok = [](const std::string& part) {
-            const auto colon = part.find(':');
-            if (colon == std::string::npos || colon == 0 || part.size() != colon + 3)
-                return false;
-            for (size_t i = 0; i < part.size(); ++i) {
-                if (i == colon)
-                    continue;
-                if (part[i] < '0' || part[i] > '9')
-                    return false;
-            }
-            return part[colon + 1] <= '5';
-        };
-        return clock_ok(elapsed) && clock_ok(total) && total != "0:00";
-    }
-    if (key == "musicplace")
-        return music_panel.active() && music_panel.host_place() == value;
     if (key == "disc") {
         if (selected_disc < 0)
             return value == "playlist";
@@ -7832,12 +7644,7 @@ std::string script_trace() {
            " ov=" + std::to_string(host_overlap.load()) + " builds=" + std::to_string(list_builds) +
            " qline=" + qline + " qwifi=" + qwifi + " hint=" + hint +
            " err=" + std::string(session_error_text.empty() ? "0" : "1") +
-           " discs=" + discs + " pref=" + pref +
-           (music_panel.active() ? " music=" + music_panel.host_state() +
-                                       " folder=" + music_panel.host_folder() +
-                                       " art=" + music_panel.host_art() +
-                                       " time=" + music_panel.host_time()
-                                 : "");
+           " discs=" + discs + " pref=" + pref;
 }
 #endif
 
@@ -8176,10 +7983,8 @@ int shell_main(int argc, char** argv) {
                     else if (line.compare(0, 4, "exe=") == 0)
                         exe = line.substr(4);
                 }
-                if (kind == "tool") {
-                    session_error_text = "Tool could not start. Confirm opens the native page.";
-                    pending_tool_fail_exe = exe;
-                }
+                if (kind == "tool")
+                    session_error_text = tool_name(exe) + " could not start";
             }
         }
     }
@@ -8310,27 +8115,6 @@ int shell_main(int argc, char** argv) {
                 !(model.screen == Screen::Quick && model.quick_from == Screen::ControllerTool)) {
                 controller_panel.leave();
             }
-            if (model.screen == Screen::Scrape || scrape_panel.active() || scrape_panel.busy()) {
-                if (scrape_panel.pump([type = worker.event_type()] { wake_shell(type); }))
-                    dirty = true;
-            }
-            if (model.screen == Screen::Moonlight || moonlight_panel.active() || moonlight_panel.busy()) {
-                if (moonlight_panel.pump([type = worker.event_type()] { wake_shell(type); }))
-                    dirty = true;
-            }
-            if (model.screen == Screen::Music || music_panel.active() || music_panel.busy()) {
-                if (music_panel.pump([type = worker.event_type()] { wake_shell(type); }))
-                    dirty = true;
-            }
-            if (scrape_panel.active() && model.screen != Screen::Scrape &&
-                !(model.screen == Screen::Quick && model.quick_from == Screen::Scrape))
-                scrape_panel.leave();
-            if (music_panel.active() && model.screen != Screen::Music &&
-                !(model.screen == Screen::Quick && model.quick_from == Screen::Music))
-                music_panel.leave();
-            if (moonlight_panel.active() && model.screen != Screen::Moonlight &&
-                !(model.screen == Screen::Quick && model.quick_from == Screen::Moonlight))
-                moonlight_panel.leave();
             if (hud_until != 0 && SDL_GetTicks() >= hud_until) {
                 hud_until = 0;
                 hud_kind.clear();
@@ -8406,8 +8190,7 @@ int shell_main(int argc, char** argv) {
             idle_event_type = worker.event_type();
             apply_idle_unblank();
             apply_idle_blank();
-            request_idle_suspend(music_panel.playing() || scrape_panel.busy() || settings_panel.working() ||
-                                 moonlight_panel.busy() || storage_action_state != nullptr ||
+            request_idle_suspend(settings_panel.working() || storage_action_state != nullptr ||
                                  (overlays_panel != nullptr && overlays_panel->busy()));
             if (model.screen != Screen::About)
                 leave_about();

@@ -4166,9 +4166,9 @@ printf '#!/bin/sh\nexit 0\n' > "$work/parity-tools/Music Player.pak/launch.sh"
 chmod 0755 "$work/parity-tools/Music Player.pak/launch.sh"
 cat > "$work/session-tool-error.txt" << 'EOF'
 wait ready=1 err=1
-wait errmsg=Tool could not start. Confirm opens the native page.
+wait errmsg=Music Player could not start
 key confirm
-wait screen=music
+wait screen=tools row=6 err=0
 quit
 EOF
 ZLYME_UI_SESSION=1 ZLYME_UI_ERROR="$work/ui-error" ZLYME_UI_RETURN="$work/ui-return" \
@@ -6245,136 +6245,6 @@ run_script controllers-graphics "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-
 [ -s "$visual_dir/controllers-graphics-values.png" ] || fail "values screenshot missing"
 [ ! -f "$work/joypad.config" ] || fail "calibration preview wrote a persistent file"
 
-cat > "$work/zcrapegoat" << 'EOF'
-#!/bin/sh
-case "$1" in
---queue-status)
-	printf '%s\n' 'state=ok' 'owner=idle' 'running=0' 'total=2' 'done=1' 'failed=0' 'pending=0' 'skipped=1' 'identity=abc'
-	exit 0 ;;
---queue-stop)
-	printf '%s\n' 'owner=idle' 'requested=0'
-	exit 2 ;;
---libraries)
-	printf '%s\n' '/tmp/zlyme-lib	uuid-lib'
-	exit 0 ;;
---consoles)
-	printf '%s\n' 'GB	/tmp/zlyme-lib/Roms/GB'
-	exit 0 ;;
---queue-prepare)
-	printf '%s\n' 'prepared=1' 'total=2' 'identity=abc'
-	exit 0 ;;
---queue-start)
-	[ "$2" = abc ] && [ "$3" = uuid-lib ] || exit 2
-	printf '%s\n' 'started=1'
-	exit 0 ;;
---queue-items)
-	printf '%s\n' '1	Game	pending'
-	exit 0 ;;
-esac
-exit 1
-EOF
-chmod 0755 "$work/zcrapegoat"
-cat > "$work/scrape.txt" << EOF
-wait screen=library ready=1
-key left
-key down
-key right
-wait screen=tools
-key down
-key down
-key down
-key down
-key confirm
-wait screen=scrape scrape=idle
-shot $visual_dir/tools-zcrapegoat.png
-key menu
-wait screen=quick
-key back
-wait screen=scrape scrape=idle
-shot $visual_dir/tools-zcrapegoat-quick-return.png
-key down
-key confirm
-wait screen=scrape scrape=libraries
-shot $visual_dir/tools-zcrapegoat-libraries.png
-key confirm
-wait screen=scrape scrape=consoles
-shot $visual_dir/tools-zcrapegoat-consoles.png
-key confirm
-wait screen=scrape scrape=mode
-shot $visual_dir/tools-zcrapegoat-mode.png
-key confirm
-wait screen=scrape scrape=skip
-shot $visual_dir/tools-zcrapegoat-review.png
-key back
-wait screen=scrape scrape=idle
-key down
-key confirm
-wait screen=scrape scrape=libraries
-key confirm
-wait screen=scrape scrape=consoles
-key confirm
-wait screen=scrape scrape=mode
-key down
-key right
-shot $visual_dir/tools-zcrapegoat-overwrite-choice.png
-key confirm
-wait screen=scrape scrape=overwrite
-shot $visual_dir/tools-zcrapegoat-overwrite.png
-key back
-wait screen=scrape scrape=idle
-key back
-wait screen=tools
-quit
-EOF
-run_script scrape-native "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/scrape.txt" key
-[ -s "$visual_dir/tools-zcrapegoat.png" ] || fail "native ZcrapeGoat screenshot missing"
-
-cat > "$work/zcrapegoat" << 'EOF'
-#!/bin/sh
-case "$1" in
---queue-status)
-	printf '%s\n' 'state=ok' 'owner=idle' 'running=0' 'total=2' 'done=0' 'failed=0' 'pending=1' 'skipped=1' 'identity=abc'
-	exit 0 ;;
---libraries)
-	printf '%s\n' '/tmp/zlyme-lib	uuid-lib'
-	exit 0 ;;
---consoles)
-	printf '%s\n' 'GB	/tmp/zlyme-lib/Roms/GB'
-	exit 0 ;;
-esac
-exit 1
-EOF
-chmod 0755 "$work/zcrapegoat"
-cat > "$work/scrape-replace.txt" << EOF
-wait screen=library ready=1
-key left
-key down
-key right
-wait screen=tools
-key down
-key down
-key down
-key down
-key confirm
-wait screen=scrape scrape=idle
-key down
-key confirm
-wait screen=scrape scrape=libraries
-key confirm
-wait screen=scrape scrape=consoles
-key confirm
-wait screen=scrape scrape=mode
-key confirm
-wait screen=scrape scrape=replace
-markup $work/scrape-replace.rml
-key back
-wait screen=scrape scrape=idle
-quit
-EOF
-run_script scrape-replace "$work/ctrl-card" "$work/ctrl-libs" "$work/ctrl-gen" "$work/ctrl-vol" "$work/scrape-replace.txt" key
-grep -F 'Replace queue discards unfinished work.' "$work/scrape-replace.rml" >/dev/null ||
-	fail "replace-queue confirmation did not warn that unfinished work will be replaced"
-
 # Remaining original Settings actions, restart prompt, Storage helpers,
 # and supervised standalone Tools launches.
 mkdir -p "$work/parity-card/Roms/Game Boy (GB)" "$work/parity-tools/Music Player.pak" \
@@ -6561,26 +6431,37 @@ run_script storage-actions "$work/parity-card" "$work/parity-libs" "$work/parity
 grep -qx "$work/parity-card" "$work/pm-root" || fail "PortMaster location was not saved"
 grep -q "$work/parity-card" "$work/zlyme-library-populate.calls" || fail "Create game folders did not call populate"
 
-cat > "$work/tools-standalone.txt" << EOF
-wait screen=library ready=1
-key left
-key down
-key right
-wait screen=tools focus=content row=0
-key down
-key down
-key down
-key down
-key down
-key down
-wait screen=tools row=6
-key confirm
-quit
-EOF
-ZLYME_TOOLS_ROOT="$work/parity-tools" \
-	run_script tools-standalone "$work/parity-card" "$work/parity-libs" "$work/parity-gen" "$work/parity-vol" "$work/tools-standalone.txt" key
-grep -q 'Music Player.pak/launch.sh' "$work/next" || fail "Music Player Confirm did not write the standalone launch record"
-grep -q 'kind=tool' "$work/next.meta" || fail "Music Player launch record omitted the tool kind"
+# Tools a person installed follow the bundled ones.
+mkdir -p "$work/parity-tools/Zebra.pak" "$work/parity-tools/apple tool.pak" "$work/parity-tools/Settings.pak" \
+	"$work/parity-tools/Empty.pak" "$work/parity-tools/.hidden.pak"
+for pak in Zebra 'apple tool' Settings .hidden; do
+	printf '#!/bin/sh\nexit 0\n' > "$work/parity-tools/$pak.pak/launch.sh"
+done
+tool_launch() {
+	rm -f "$work/next" "$work/next.meta"
+	{
+		printf '%s\n' 'wait screen=library ready=1' 'key left' 'key down' 'key right' \
+			'wait screen=tools focus=content row=0'
+		n=0
+		while [ "$n" -lt "$1" ]; do
+			n=$((n + 1))
+			printf 'key down\nwait row=%s\n' "$n"
+		done
+		printf '%s\n' "${3:-key confirm}" quit
+	} > "$work/tools-launch.txt"
+	ZLYME_TOOLS_ROOT="$work/parity-tools" run_script "tools-$1" "$work/parity-card" "$work/parity-libs" \
+		"$work/parity-gen" "$work/parity-vol" "$work/tools-launch.txt" key
+	[ -z "$2" ] || grep -Fq "$2.pak/launch.sh" "$work/next" || fail "Confirm did not launch $2"
+	[ -z "$2" ] || grep -q 'kind=tool' "$work/next.meta" || fail "the $2 launch omitted the tool kind"
+}
+tool_launch 4 ZcrapeGoat
+tool_launch 5 Moonlight
+tool_launch 6 'Music Player'
+tool_launch 8 'apple tool'
+tool_launch 9 Zebra
+tool_launch 9 '' "key down
+sleep 100
+wait row=9"
 
 correction_batch
 feature_batch

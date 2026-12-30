@@ -89,7 +89,7 @@ int main() {
                zlyme::visible_rows(zlyme::Screen::Library) == 8 &&
                zlyme::visible_rows(zlyme::Screen::Overlays) == 7 &&
                zlyme::visible_rows(zlyme::Screen::About) == 6 &&
-               zlyme::visible_rows(zlyme::Screen::Music) == 6,
+               zlyme::visible_rows(zlyme::Screen::Storage) == 6,
            "the seven headed rows, eight system rows, or six help-list rows do not fit the window");
     expect(zlyme::display_game_name("Super Mario Land.gb", "Roms/Game Boy (GB)/Super Mario Land.gb") ==
                "Super Mario Land", "the raw ROM extension stayed in the visual label");

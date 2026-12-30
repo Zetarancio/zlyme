@@ -563,11 +563,7 @@ static int fetch_apps(const char *host, char apps[][ZML_APP_MAX], int max_apps)
 		clock_gettime(CLOCK_MONOTONIC, &now);
 		long elapsed = (long)(now.tv_sec - start.tv_sec) * 1000L +
 		               (long)(now.tv_nsec - start.tv_nsec) / 1000000L;
-		ui_ev ev = EV_NONE;
-		if (SDL_WasInit(SDL_INIT_VIDEO))
-			ev = wait_ev(20);
-		else
-			usleep(20000);
+		ui_ev ev = wait_ev(20);
 		if (ev == EV_B || ev == EV_QUIT || elapsed >= 8000) {
 			kill(pid, SIGTERM);
 			zml_reap_child(pid, 500, &st);
@@ -595,9 +591,7 @@ static int launch_stream(const zml_config *cfg, const char *host, const char *ap
 	                      ? "/usr/lib/gamecontrollerdb.txt" : NULL;
 
 	/* The stream needs the display, so the menu gives it up until then. */
-	bool menu = SDL_WasInit(SDL_INIT_VIDEO) != 0;
-	if (menu)
-		video_quit();
+	video_quit();
 
 	char w_s[16], h_s[16], fps_s[16], br_s[16];
 	snprintf(w_s, sizeof(w_s), "%d", cfg->width);
@@ -644,7 +638,7 @@ static int launch_stream(const zml_config *cfg, const char *host, const char *ap
 			rc = 0;
 	}
 
-	if (menu && !video_init())
+	if (!video_init())
 		g_quit = 1;
 	return rc;
 }
@@ -829,7 +823,7 @@ static void settings_menu(zml_config *cfg, const char *conf_path)
 	}
 }
 
-int main(int argc, char **argv)
+int main(void)
 {
 	signal(SIGINT, on_sig);
 	signal(SIGTERM, on_sig);
@@ -837,262 +831,6 @@ int main(int argc, char **argv)
 	char conf_path[512];
 	zml_config_path(conf_path, sizeof(conf_path));
 	zml_config cfg;
-	if (argc > 1 && strcmp(argv[1], "--list-servers") == 0) {
-		if (zml_config_load(conf_path, &cfg) != 0) {
-			fprintf(stderr, "zlyme-moonlight-ui: ui.conf is unreadable\n");
-			return 1;
-		}
-		for (int i = 0; i < cfg.server_count; i++)
-			printf("%s\t%s\n", cfg.servers[i].name, cfg.servers[i].host);
-		return 0;
-	}
-	if (argc > 3 && strcmp(argv[1], "--add-server") == 0) {
-		if (zml_config_load(conf_path, &cfg) != 0 || !zml_host_valid(argv[3]) ||
-		    cfg.server_count >= ZML_MAX_SERVERS)
-			return 1;
-		snprintf(cfg.servers[cfg.server_count].name, ZML_NAME_MAX, "%s", argv[2]);
-		snprintf(cfg.servers[cfg.server_count].host, ZML_HOST_MAX, "%s", argv[3]);
-		cfg.server_count++;
-		return zml_config_save(conf_path, &cfg) == 0 ? 0 : 1;
-	}
-	if (argc > 2 && strcmp(argv[1], "--list-apps") == 0) {
-		char apps[ZML_MAX_APPS][ZML_APP_MAX];
-		int n;
-		if (!zml_host_valid(argv[2]))
-			return 1;
-		n = fetch_apps(argv[2], apps, ZML_MAX_APPS);
-		if (n < 0)
-			return 1;
-		for (int i = 0; i < n; i++)
-			printf("%s\n", apps[i]);
-		return 0;
-	}
-	if (argc > 1 && strcmp(argv[1], "--discover") == 0) {
-		const char *browse = getenv("ZLYME_AVAHI_BROWSE");
-		FILE *p;
-		char line[512];
-		if (!browse || !browse[0])
-			browse = "/usr/bin/avahi-browse";
-		if (access(browse, X_OK) != 0) {
-			fprintf(stderr, "discovery unavailable\n");
-			return 2;
-		}
-		{
-			char cmd[PATH_MAX];
-			snprintf(cmd, sizeof(cmd), "%s -rptk _nvstream._tcp", browse);
-			p = popen(cmd, "r");
-		}
-		if (!p)
-			return 1;
-		while (fgets(line, sizeof(line), p)) {
-			char *save = NULL;
-			char *kind = strtok_r(line, ";", &save);
-			char *iface, *proto, *name, *type, *domain, *host, *addr;
-			(void)iface;
-			(void)proto;
-			(void)type;
-			(void)domain;
-			(void)host;
-			if (!kind || kind[0] != '=')
-				continue;
-			iface = strtok_r(NULL, ";", &save);
-			proto = strtok_r(NULL, ";", &save);
-			name = strtok_r(NULL, ";", &save);
-			type = strtok_r(NULL, ";", &save);
-			domain = strtok_r(NULL, ";", &save);
-			host = strtok_r(NULL, ";", &save);
-			addr = strtok_r(NULL, ";", &save);
-			if (name && addr && zml_host_valid(addr))
-				printf("%s\t%s\n", name, addr);
-		}
-		return pclose(p) == 0 ? 0 : 1;
-	}
-	if (argc > 2 && strcmp(argv[1], "--pair") == 0) {
-		char keydir[PATH_MAX];
-		const char *mconf = moonlight_conf();
-		int pipefd[2];
-		pid_t pid;
-		char acc[2048];
-		size_t used = 0;
-		char pin[16];
-		int st = 0;
-		struct timespec start;
-		if (!zml_host_valid(argv[2]))
-			return 1;
-		unlink("/tmp/zlyme-moonlight-cancel");
-		unlink("/tmp/zlyme-moonlight-pin");
-		moonlight_keydir(keydir, sizeof(keydir));
-		if (pipe(pipefd) != 0)
-			return 1;
-		pid = fork();
-		if (pid < 0) {
-			close(pipefd[0]);
-			close(pipefd[1]);
-			return 1;
-		}
-		if (pid == 0) {
-			const char *bin = moonlight_bin();
-			int devnull = open("/dev/null", O_RDONLY);
-			if (devnull >= 0) {
-				dup2(devnull, STDIN_FILENO);
-				close(devnull);
-			}
-			dup2(pipefd[1], STDOUT_FILENO);
-			dup2(pipefd[1], STDERR_FILENO);
-			close(pipefd[0]);
-			close(pipefd[1]);
-			{
-				char *pair_argv[10];
-				int ac = 0;
-				pair_argv[ac++] = (char *)bin;
-				pair_argv[ac++] = "pair";
-				if (mconf) {
-					pair_argv[ac++] = "-config";
-					pair_argv[ac++] = (char *)mconf;
-				}
-				pair_argv[ac++] = "-keydir";
-				pair_argv[ac++] = keydir;
-				pair_argv[ac++] = argv[2];
-				pair_argv[ac] = NULL;
-				execv(bin, pair_argv);
-			}
-			_exit(127);
-		}
-		close(pipefd[1]);
-		fcntl(pipefd[0], F_SETFL, O_NONBLOCK);
-		acc[0] = '\0';
-		pin[0] = '\0';
-		clock_gettime(CLOCK_MONOTONIC, &start);
-		for (;;) {
-			char chunk[256];
-			ssize_t n = read(pipefd[0], chunk, sizeof(chunk) - 1);
-			struct timespec now;
-			long elapsed;
-			if (n > 0) {
-				chunk[n] = '\0';
-				if (used + (size_t)n < sizeof(acc)) {
-					memcpy(acc + used, chunk, (size_t)n + 1);
-					used += (size_t)n;
-				}
-				if (!pin[0] && zml_parse_pin_line(acc, pin, sizeof(pin))) {
-					const char *pin_file = getenv("ZLYME_MOONLIGHT_PIN_FILE");
-					if (!pin_file || !pin_file[0])
-						pin_file = "/tmp/zlyme-moonlight-pin";
-					printf("pin=%s\n", pin);
-					fflush(stdout);
-					if (pin_file && pin_file[0]) {
-						FILE *pf = fopen(pin_file, "w");
-						if (pf) {
-							fprintf(pf, "%s\n", pin);
-							fclose(pf);
-						}
-					}
-				}
-			}
-			if (waitpid(pid, &st, WNOHANG) == pid) {
-				for (;;) {
-					n = read(pipefd[0], chunk, sizeof(chunk) - 1);
-					if (n <= 0)
-						break;
-					chunk[n] = '\0';
-					if (used + (size_t)n < sizeof(acc)) {
-						memcpy(acc + used, chunk, (size_t)n + 1);
-						used += (size_t)n;
-					}
-				}
-				if (!pin[0] && zml_parse_pin_line(acc, pin, sizeof(pin))) {
-					printf("pin=%s\n", pin);
-					fflush(stdout);
-				}
-				break;
-			}
-			clock_gettime(CLOCK_MONOTONIC, &now);
-			elapsed = (long)(now.tv_sec - start.tv_sec) * 1000L +
-			          (long)(now.tv_nsec - start.tv_nsec) / 1000000L;
-			{
-				const char *cancel = getenv("ZLYME_MOONLIGHT_CANCEL_FILE");
-				if (!cancel || !cancel[0])
-					cancel = "/tmp/zlyme-moonlight-cancel";
-				if (access(cancel, F_OK) == 0 || elapsed >= 30000) {
-					kill(pid, SIGTERM);
-					zml_reap_child(pid, 500, &st);
-					close(pipefd[0]);
-					puts(access(cancel, F_OK) == 0 ? "result=cancelled" : "result=timeout");
-					return 1;
-				}
-			}
-			usleep(50000);
-		}
-		close(pipefd[0]);
-		if (WIFEXITED(st) && WEXITSTATUS(st) == 0 && strstr(acc, "Failed") == NULL) {
-			puts("result=ok");
-			return 0;
-		}
-		puts("result=failed");
-		return 1;
-	}
-	if (argc > 3 && strcmp(argv[1], "--stream") == 0) {
-		if (zml_config_load(conf_path, &cfg) != 0 || !zml_host_valid(argv[2]) || !argv[3][0])
-			return 1;
-		return launch_stream(&cfg, argv[2], argv[3]) == 0 ? 0 : 1;
-	}
-	if (argc > 2 && strcmp(argv[1], "--select-server") == 0) {
-		if (zml_config_load(conf_path, &cfg) != 0 || !zml_host_valid(argv[2]))
-			return 1;
-		for (int i = 0; i < cfg.server_count; i++) {
-			if (strcmp(cfg.servers[i].host, argv[2]) == 0) {
-				cfg.active_server = i;
-				return zml_config_save(conf_path, &cfg) == 0 ? 0 : 1;
-			}
-		}
-		return 1;
-	}
-	if (argc > 2 && strcmp(argv[1], "--forget-server") == 0) {
-		int i, found = -1;
-		if (zml_config_load(conf_path, &cfg) != 0 || !zml_host_valid(argv[2]))
-			return 1;
-		for (i = 0; i < cfg.server_count; i++) {
-			if (strcmp(cfg.servers[i].host, argv[2]) == 0)
-				found = i;
-		}
-		if (found < 0)
-			return 1;
-		for (i = found; i + 1 < cfg.server_count; i++)
-			cfg.servers[i] = cfg.servers[i + 1];
-		cfg.server_count--;
-		if (cfg.active_server == found)
-			cfg.active_server = cfg.server_count > 0 ? 0 : -1;
-		else if (cfg.active_server > found)
-			cfg.active_server--;
-		return zml_config_save(conf_path, &cfg) == 0 ? 0 : 1;
-	}
-	if (argc > 1 && strcmp(argv[1], "--get-settings") == 0) {
-		if (zml_config_load(conf_path, &cfg) != 0)
-			return 1;
-		printf("width=%d\nheight=%d\nfps=%d\nbitrate=%d\nactive=%d\n",
-		       cfg.width, cfg.height, cfg.fps, cfg.bitrate, cfg.active_server);
-		return 0;
-	}
-	if (argc > 5 && strcmp(argv[1], "--set-settings") == 0) {
-		int width = atoi(argv[2]);
-		int height = atoi(argv[3]);
-		int fps = atoi(argv[4]);
-		int bitrate = atoi(argv[5]);
-		if (zml_config_load(conf_path, &cfg) != 0)
-			return 1;
-		if (!((width == 640 && height == 480) || (width == 1280 && height == 720) ||
-		      (width == 1920 && height == 1080)))
-			return 1;
-		if (fps != 30 && fps != 60)
-			return 1;
-		if (bitrate < 5000 || bitrate > 30000)
-			return 1;
-		cfg.width = width;
-		cfg.height = height;
-		cfg.fps = fps;
-		cfg.bitrate = bitrate;
-		return zml_config_save(conf_path, &cfg) == 0 ? 0 : 1;
-	}
 	zml_config_load(conf_path, &cfg);
 
 	if (!video_init()) {

@@ -150,11 +150,22 @@ printf '#!/bin/sh\nexit 0\n' > "$work/Tools/Music Player.pak/launch.sh"
 printf 'token=%s\nkind=tool\nexe=%s\n' "$token" "$work/Tools/Music Player.pak/launch.sh" > "$work/meta"
 ZLYME_TOOLS_ROOT="$work/Tools" native_launch_ok "$token" "$work/meta" "$work/Tools/Music Player.pak/launch.sh" "" \
 	|| fail "Music Player was rejected as a tool launch"
-mkdir -p "$work/Tools/Overlays.pak"
-printf '#!/bin/sh\nexit 0\n' > "$work/Tools/Overlays.pak/launch.sh"
-printf 'token=%s\nkind=tool\nexe=%s\n' "$token" "$work/Tools/Overlays.pak/launch.sh" > "$work/meta"
-ZLYME_TOOLS_ROOT="$work/Tools" native_launch_ok "$token" "$work/meta" "$work/Tools/Overlays.pak/launch.sh" "" \
-	|| fail "Overlays was rejected as a tool launch"
+# A PAK a person installed is a tool. A page of the shell, a nested folder
+# and a linked PAK are not.
+mkdir -p "$work/Tools/My Tool.pak/inner.pak" "$work/Tools/Overlays.pak"
+ln -s "My Tool.pak" "$work/Tools/Linked.pak"
+for pak in 'My Tool.pak' 'My Tool.pak/inner.pak' Overlays.pak; do
+	printf '#!/bin/sh\nexit 0\n' > "$work/Tools/$pak/launch.sh"
+done
+printf 'token=%s\nkind=tool\nexe=%s\n' "$token" "$work/Tools/My Tool.pak/launch.sh" > "$work/meta"
+ZLYME_TOOLS_ROOT="$work/Tools" native_launch_ok "$token" "$work/meta" "$work/Tools/My Tool.pak/launch.sh" "" \
+	|| fail "an installed tool PAK was rejected"
+for pak in 'My Tool.pak/inner.pak' Linked.pak Overlays.pak; do
+	printf 'token=%s\nkind=tool\nexe=%s\n' "$token" "$work/Tools/$pak/launch.sh" > "$work/meta"
+	if ZLYME_TOOLS_ROOT="$work/Tools" native_launch_ok "$token" "$work/meta" "$work/Tools/$pak/launch.sh" ""; then
+		fail "$pak was accepted as a tool launch"
+	fi
+done
 printf 'token=%s\nkind=tool\nexe=%s\n' "$token" "$work/Tools/Settings.pak/launch.sh" > "$work/meta"
 if ZLYME_TOOLS_ROOT="$work/Tools" native_launch_ok "$token" "$work/meta" "$work/Tools/Settings.pak/launch.sh" ""; then
 	fail "Settings was accepted as a tool launch"

@@ -22,7 +22,7 @@ ZLYME_UI_DEPENDENCIES = rmlui sdl3 sdl3_image freetype libglib2 host-pkgconf zly
 ZLYME_UI_MODULES = shell_art shell_games shell_settings settings_panel present \
 	shell_tools usb_panel tool_menu theme_ids theme_loader shell_appearance \
 	shell_appearance_apply appearance_panel \
-	collection_store overlays_panel controller_panel scrape_panel moonlight_panel music_panel \
+	collection_store overlays_panel controller_panel \
 	shell_prefs idle_blank
 
 define ZLYME_UI_BUILD_CMDS

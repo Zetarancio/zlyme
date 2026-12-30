@@ -7,53 +7,79 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <dirent.h>
 #include <fstream>
+#include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 namespace zlyme {
 namespace {
 
+constexpr char kOverlays[] = "Overlays";
+
 struct Row {
-    const char* name;
+    std::string name;
     std::string pak;
     bool available;
 };
 
+bool launcher_ok(const std::string& pak) {
+    struct stat st {};
+    return lstat(pak.c_str(), &st) == 0 && S_ISREG(st.st_mode);
+}
+
 std::vector<Row> rows() {
     const auto* env = std::getenv("ZLYME_TOOLS_ROOT");
     const std::string root = env && *env ? env : "/storage/Tools/my355";
-    const auto executable = [](const char* path) { return access(path, X_OK) == 0; };
+    const auto executable = [](const std::string& path) { return access(path.c_str(), X_OK) == 0; };
     const std::pair<const char*, bool> tools[] = {
         {"RetroArch", executable("/usr/bin/ra-run")},
         {"PortMaster", executable("/usr/bin/portmaster")},
         {"USB Transfer", usb_transfer_available()},
-        {"Overlays", executable(status_tool("zlyme-overlays").c_str()) &&
-                         executable(status_tool("zlyme-overlay").c_str())},
+        {kOverlays, executable(status_tool("zlyme-overlays")) && executable(status_tool("zlyme-overlay"))},
         {"ZcrapeGoat", executable("/usr/lib/zlyme/zcrapegoat/zcrapegoat") ||
-                           executable(status_tool("zcrapegoat").c_str())},
+                           executable(status_tool("zcrapegoat"))},
         {"Moonlight", (executable("/usr/bin/moonlight") &&
                        executable("/usr/lib/zlyme/moonlight/zlyme-moonlight-ui")) ||
-                          executable(status_tool("zlyme-moonlight-ui").c_str())},
+                          executable(status_tool("zlyme-moonlight-ui"))},
         {"Music Player", executable("/usr/lib/zlyme/music-player/musicplayer.elf") ||
-                             executable("/usr/lib/zlyme/music-player/zlyme-music") ||
-                             executable(status_tool("musicplayer.elf").c_str()) ||
-                             executable(status_tool("zlyme-music").c_str())},
+                             executable(status_tool("musicplayer.elf"))},
         {"Files", executable("/usr/bin/vtree") || executable("/usr/share/vtree/vtree")}
     };
     std::vector<Row> result;
     for (const auto& tool : tools) {
         auto pak = root + "/" + tool.first + ".pak/launch.sh";
-        struct stat st{};
-        const bool native_overlays = std::strcmp(tool.first, "Overlays") == 0 ||
-                                     std::strcmp(tool.first, "ZcrapeGoat") == 0 ||
-                                     std::strcmp(tool.first, "Moonlight") == 0 ||
-                                     std::strcmp(tool.first, "Music Player") == 0;
-        const bool available = tool.second &&
-                               (native_overlays || (lstat(pak.c_str(), &st) == 0 && S_ISREG(st.st_mode)));
+        // Overlays is a page of this shell. The others are programs.
+        const bool available = tool.second && (std::strcmp(tool.first, kOverlays) == 0 || launcher_ok(pak));
         result.push_back({tool.first, std::move(pak), available});
     }
+    // PAKs a person put on the card follow the bundled ones. An upgraded
+    // card may still hold the Settings PAK of the previous frontend.
+    const std::size_t bundled = result.size();
+    if (DIR* dir = opendir(root.c_str())) {
+        while (const dirent* entry = readdir(dir)) {
+            const std::string file = entry->d_name;
+            if (file.size() <= 4 || file[0] == '.' || file.compare(file.size() - 4, 4, ".pak") != 0)
+                continue;
+            const std::string name = file.substr(0, file.size() - 4);
+            const bool known = name == "Settings" ||
+                               std::any_of(result.begin(), result.begin() + static_cast<std::ptrdiff_t>(bundled),
+                                           [&](const Row& row) { return row.name == name; });
+            auto pak = root + "/" + file + "/launch.sh";
+            if (!known && launcher_ok(pak))
+                result.push_back({name, std::move(pak), true});
+        }
+        closedir(dir);
+    }
+    std::sort(result.begin() + static_cast<std::ptrdiff_t>(bundled), result.end(),
+              [](const Row& a, const Row& b) { return strcasecmp(a.name.c_str(), b.name.c_str()) < 0; });
     return result;
+}
+
+const Row* row_at(const std::vector<Row>& rows, int index) {
+    return index >= 0 && static_cast<std::size_t>(index) < rows.size() ? &rows[static_cast<std::size_t>(index)]
+                                                                       : nullptr;
 }
 
 } // namespace
@@ -75,7 +101,7 @@ std::string tool_menu(Model& model, std::string& pending_return) {
     for (int i = model.window; i < model.list_count && i < model.window + visible_rows(Screen::Tools); ++i) {
         const auto& row = available[static_cast<std::size_t>(i)];
         PresentItem item;
-        item.title = std::string(row.name) + (row.available ? "" : " · unavailable");
+        item.title = row.name + (row.available ? "" : " · unavailable");
         item.role = PresentRole::Nav;
         item.selected = i == model.row;
         item.unavailable = !row.available;
@@ -85,22 +111,37 @@ std::string tool_menu(Model& model, std::string& pending_return) {
 }
 
 bool tool_available(int index) {
-    const auto available = rows();
-    if (index < 0 || static_cast<std::size_t>(index) >= available.size())
-        return false;
-    return available[static_cast<std::size_t>(index)].available;
+    const auto all = rows();
+    const Row* row = row_at(all, index);
+    return row != nullptr && row->available;
+}
+
+bool tool_is_overlays(int index) {
+    const auto all = rows();
+    const Row* row = row_at(all, index);
+    return row != nullptr && row->name == kOverlays;
+}
+
+std::string tool_title(int index) {
+    const auto all = rows();
+    const Row* row = row_at(all, index);
+    return row != nullptr ? row->name : "Tool";
+}
+
+std::string tool_name(const std::string& launcher) {
+    const std::string tail = ".pak/launch.sh";
+    if (launcher.size() <= tail.size() || launcher.compare(launcher.size() - tail.size(), tail.size(), tail) != 0)
+        return "Tool";
+    const std::string stem = launcher.substr(0, launcher.size() - tail.size());
+    return stem.substr(stem.rfind('/') + 1);
 }
 
 bool launch_tool(int index) {
-    const auto available = rows();
-    if (index < 0 || static_cast<std::size_t>(index) >= available.size())
+    const auto all = rows();
+    const Row* found = row_at(all, index);
+    if (found == nullptr || !found->available || !launcher_ok(found->pak))
         return false;
-    const auto& row = available[static_cast<std::size_t>(index)];
-    if (!row.available)
-        return false;
-    struct stat pak {};
-    if (lstat(row.pak.c_str(), &pak) != 0 || !S_ISREG(pak.st_mode) || S_ISLNK(pak.st_mode))
-        return false;
+    const Row& row = *found;
     const char* token = std::getenv("ZLYME_UI_LAUNCH_TOKEN");
     const char* token_file = std::getenv("ZLYME_UI_LAUNCH_TOKEN_FILE");
     if (!token || !*token || !token_file || !*token_file)
