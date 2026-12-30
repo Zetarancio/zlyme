@@ -285,7 +285,6 @@ cmd_backup() {
 
 cmd_stage() {
 	take_lock
-	[ -f "$ARCHIVE" ] && [ ! -L "$ARCHIVE" ] || die "backup archive is missing"
 	drop_empty_journal
 	if [ -e "$BACKUP_ROOT/restore.partial" ]; then
 		# The staged copy of an interrupted restore still stands, and
@@ -296,6 +295,7 @@ cmd_stage() {
 		echo "generation=$_pr_gen"
 		return 0
 	fi
+	[ -f "$ARCHIVE" ] && [ ! -L "$ARCHIVE" ] || die "backup archive is missing"
 	_asz=$(wc -c < "$ARCHIVE" | tr -d ' ')
 	[ "$_asz" -le "$MAX_ARCHIVE" ] || die "archive exceeds ${MAX_ARCHIVE} bytes"
 	_avail=$(available_kb "$(dirname "$STAGE_ROOT")")

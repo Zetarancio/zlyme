@@ -215,7 +215,6 @@ if sh "$TOOL" backup >/dev/null 2>&1; then
 fi
 [ "$(sha256sum "$ZLYME_BACKUP_ARCHIVE" | cut -d' ' -f1)" = "$gen" ] || fail "a refused backup changed the archive"
 mv "$ZLYME_BACKUP_ARCHIVE" "$work/archive.away"
-printf 'other\n' > "$ZLYME_BACKUP_ARCHIVE"
 sh "$TOOL" stage-restore | grep -qx 'restore=staged' || fail "the staged copy was not enough to continue"
 sh "$TOOL" commit-restore >/dev/null || fail "the staged copy did not finish the restore"
 grep -qx one "$work/cfg/aaa-first" || fail "a file written after the interruption was reported as restored"
