@@ -1,15 +1,14 @@
 #!/bin/sh
 # Host interaction fixtures for Update, Appearance reset and scoped defaults.
 # Uses mock helpers and scratch files. Not Flip acceptance.
+# CI: no. The runner has no SDL 3 and no RmlUi source.
 set -eu
-ROOT=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)
-fail() { echo "zlyme-ui parity: $*" >&2; exit 1; }
-# shellcheck disable=SC1091
-. "$ROOT/scripts/dev/zlyme-ui-host-libs.sh"
-zlyme_ui_host_apply_runtime_path || fail "host SDL3_image runtime path is unavailable"
-work=$(mktemp -d)
+# shellcheck source=scripts/tests/lib/test.sh
+. "$(dirname "$0")/../lib/test.sh"
+# shellcheck source=scripts/tests/lib/ui-build.sh
+. "$TESTS/lib/ui-build.sh"
 trap 'chmod -R u+rwx "$work" 2>/dev/null || true; rm -rf "$work"' EXIT
-sh "$ROOT/scripts/dev/build-zlyme-ui-host.sh" --host-test "$work/zlyme-ui"
+ui_binary "$work/zlyme-ui"
 
 mkdir -p "$work/card/Roms" "$work/themes" "$work/artbook" "$work/paks" "$work/cores" "$work/user-cores" \
 	"$work/ctl" "$work/appear"

@@ -4,7 +4,7 @@
 #
 # The frontend. zlyme-session starts it with --shell. Without that
 # argument the program is the renderer check that the host tests use.
-# ZLYME_UI_HOST_TEST is defined only by scripts/tests/test_zlyme_ui_host.sh.
+# ZLYME_UI_HOST_TEST is defined only by build-zlyme-ui-host.sh --host-test.
 # This recipe does not define it, so the script interpreter is not built.
 #
 ################################################################################

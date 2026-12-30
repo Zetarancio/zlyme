@@ -1,15 +1,18 @@
 #!/bin/sh
-# SDL3 host checks for the Pico probe. Not part of lightweight Validation.
-# A missing SDL3 development package is a failure, not a skip.
+# Parts of the shell that use SDL without the renderer: the Pico probe, and the
+# path a capture is written to.
+# CI: no. The runner has no SDL 3.
 set -eu
-ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
+# shellcheck source=scripts/tests/lib/test.sh
+. "$(dirname "$0")/../lib/test.sh"
 src=$ROOT/package/system/zlyme-ui/src
-if ! pkg-config --exists sdl3; then
-	echo "zlyme-ui SDL suite: SDL3 development files are required (pkg-config sdl3)" >&2
-	exit 1
-fi
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+pkg-config --exists sdl3 || missing "the sdl3 headers"
+# shellcheck disable=SC2046
+c++ -std=c++17 -Wall -Wextra -Werror -I"$src" $(pkg-config --cflags sdl3) \
+	-o "$work/screenshot-path-test" "$src/screenshot_path_test.cpp" "$src/screenshot_path.cpp" \
+	$(pkg-config --libs sdl3)
+"$work/screenshot-path-test"
+
 # shellcheck disable=SC2046
 c++ -std=c++17 -Wall -Wextra -Werror -I"$src" $(pkg-config --cflags sdl3) \
 	-o "$work/pico-sdl" \

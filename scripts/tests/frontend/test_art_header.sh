@@ -1,17 +1,16 @@
 #!/bin/sh
 # Reject signed BMP heights that cannot be negated, and out-of-range sizes.
+# CI: no. The runner has no RmlUi source.
 set -eu
-ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
-fail() { echo "shell-art-header: $*" >&2; exit 1; }
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+# shellcheck source=scripts/tests/lib/test.sh
+. "$(dirname "$0")/../lib/test.sh"
 
 rmlui_pin=ba95ffe8bfb6370efb2cdcca927eaad4710c5413
 rmlui=$ROOT/output/build/rmlui-$rmlui_pin
-[ -f "$rmlui/Include/RmlUi/Core/Core.h" ] || fail "pinned RmlUi source is not in output/build"
+[ -f "$rmlui/Include/RmlUi/Core/Core.h" ] || missing "the RmlUi source in output/build"
 cache=${ZLYME_UI_HOST_CACHE:-$ROOT/.cache/zlyme-ui-host}
 rmlui_build=$cache/rmlui-$rmlui_pin
-[ -f "$rmlui_build/librmlui.a" ] || fail "host RmlUi library is not built"
+[ -f "$rmlui_build/librmlui.a" ] || missing "the host RmlUi library; run a frontend suite first"
 
 python3 - "$work" << 'PY'
 import struct, sys

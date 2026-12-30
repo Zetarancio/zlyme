@@ -3,19 +3,13 @@
 # Every OS command is a mock in a scratch directory. Not Flip acceptance.
 # ZLYME_UI_TREE_OUT keeps the page captures and dumps for a visual review.
 # ZLYME_UI_TREE_APPEARANCE renders the same tour with another appearance file.
+# CI: no. The runner has no SDL 3 and no RmlUi source.
 set -eu
-ROOT=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)
-fail() { echo "zlyme-ui settings tree: $*" >&2; exit 1; }
-# shellcheck disable=SC1091
-. "$ROOT/scripts/dev/zlyme-ui-host-libs.sh"
-zlyme_ui_host_apply_runtime_path || fail "host SDL3_image runtime path is unavailable"
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-if [ -n "${ZLYME_UI_TREE_BIN:-}" ]; then
-	cp "$ZLYME_UI_TREE_BIN" "$work/zlyme-ui"
-else
-	sh "$ROOT/scripts/dev/build-zlyme-ui-host.sh" --host-test "$work/zlyme-ui"
-fi
+# shellcheck source=scripts/tests/lib/test.sh
+. "$(dirname "$0")/../lib/test.sh"
+# shellcheck source=scripts/tests/lib/ui-build.sh
+. "$TESTS/lib/ui-build.sh"
+ui_binary "$work/zlyme-ui"
 out=${ZLYME_UI_TREE_OUT:-$work/out}
 bin=$work/bin
 mkdir -p "$out" "$bin" "$work/ctl" "$work/card/Roms/Game Boy (GB)" "$work/usb/Roms" "$work/themes" "$work/appear"

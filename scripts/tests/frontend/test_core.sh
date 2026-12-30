@@ -1,10 +1,9 @@
 #!/bin/sh
 # Host core of the native shell. It does not start SDL or a service.
 set -eu
-ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
+# shellcheck source=scripts/tests/lib/test.sh
+. "$(dirname "$0")/../lib/test.sh"
 src=$ROOT/package/system/zlyme-ui/src
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
 c++ -std=c++17 -Wall -Wextra -Werror -I"$src" -c -o "$work/model.o" "$src/shell_model.cpp"
 c++ -std=c++17 -Wall -Wextra -Werror -I"$src" -o "$work/shell" \
 	"$src/shell_test.cpp" "$src/tool_parse.cpp" "$work/model.o"
@@ -17,7 +16,7 @@ c++ -std=c++17 -Wall -Wextra -Werror -DZLYME_UI_HOST_TEST -I"$src" -o "$work/pre
 c++ -std=c++17 -Wall -Wextra -Werror -I"$src" -o "$work/shell-prefs" \
 	"$src/shell_prefs.cpp" "$src/text_store.cpp" "$src/shell_prefs_test.cpp"
 "$work/shell-prefs"
-sh "$ROOT/scripts/tests/test_idle_suspend.sh"
+sh "$ROOT/scripts/tests/power/test_idle_suspend.sh"
 c++ -std=c++17 -Wall -Wextra -Werror -I"$src" -o "$work/idle-blank" \
 	"$src/idle_blank.cpp" "$src/idle_blank_test.cpp"
 "$work/idle-blank"
@@ -52,7 +51,7 @@ printf '%s\n' '#!/bin/sh' 'exit 1' > "$work/bin/mktemp"
 chmod 0755 "$work/bin/mktemp"
 ZLYME_PROBE_ROOT="$ROOT" ZLYME_PROBE_WORK="$work" "$work/pico-probe"
 ZLYME_SYSTEMS_DIR=$ROOT/package/system/zlyme-systems "$work/library"
-sh "$ROOT/scripts/tests/test_native_launch.sh"
+sh "$ROOT/scripts/tests/session/test_launch_authorization.sh"
 theme=$ROOT/package/system/zlyme-ui/theme
 prov=$theme/icons/ICON-PROVENANCE
 grep -F 'c703485ba549bed90bbaae32d87b74f794f97f9f' "$prov" >/dev/null || {

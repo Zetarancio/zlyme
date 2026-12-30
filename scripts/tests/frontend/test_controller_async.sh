@@ -1,17 +1,13 @@
 #!/bin/sh
 # Discriminating host check that Controller helpers do not block the shell.
 # A delayed rumble helper must not stop navigation or rendering.
+# CI: no. The runner has no SDL 3 and no RmlUi source.
 set -eu
-ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
-fail() { echo "controller-ui-async: $*" >&2; exit 1; }
-# shellcheck disable=SC1091
-. "$ROOT/scripts/dev/zlyme-ui-host-libs.sh"
-zlyme_ui_host_apply_runtime_path || fail "host SDL3_image runtime path is unavailable"
-command -v timeout >/dev/null 2>&1 || fail "timeout is required"
-
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-sh "$ROOT/scripts/dev/build-zlyme-ui-host.sh" --host-test "$work/zlyme-ui"
+# shellcheck source=scripts/tests/lib/test.sh
+. "$(dirname "$0")/../lib/test.sh"
+# shellcheck source=scripts/tests/lib/ui-build.sh
+. "$TESTS/lib/ui-build.sh"
+ui_binary "$work/zlyme-ui"
 
 mkdir -p "$work/card/Roms/Game Boy (GB)" "$work/tools"
 printf 'rom\n' >"$work/card/Roms/Game Boy (GB)/a.gb"

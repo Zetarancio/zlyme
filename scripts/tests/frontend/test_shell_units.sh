@@ -1,10 +1,13 @@
 #!/bin/sh
-# Host check for the adopted idle deadline and the tracer's source boundary.
+# Small parts of the shell that need no window.
 set -eu
-ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
+# shellcheck source=scripts/tests/lib/test.sh
+. "$(dirname "$0")/../lib/test.sh"
+
+# Idle deadline and source boundary
+(
+fresh
 src=$ROOT/package/system/zlyme-ui/src
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
 
 g++ -std=c++17 -Wall -Wextra -Werror -I"$src" \
 	-o "$work/deadline-test" "$src/deadline-test.cpp"
@@ -12,10 +15,6 @@ g++ -std=c++17 -Wall -Wextra -Werror -I"$src" \
 g++ -std=c++17 -Wall -Wextra -Werror -I"$src" \
 	-o "$work/frame-loop-test" "$src/frame_loop_test.cpp"
 "$work/frame-loop-test"
-g++ -std=c++17 -Wall -Wextra -Werror -I"$src" $(pkg-config --cflags sdl3) \
-	-o "$work/screenshot-path-test" "$src/screenshot_path_test.cpp" "$src/screenshot_path.cpp" \
-	$(pkg-config --libs sdl3)
-"$work/screenshot-path-test"
 
 forbidden='prototype/|palette-data|settings-data|artbook|FetchContent|/home/'
 if grep -E "$forbidden" "$src/tracer.cpp" "$src/deadline.h" "$src/deadline-test.cpp" \
@@ -32,5 +31,14 @@ if ! grep -q '^BR2_PACKAGE_ZLYME_UI=y' "$ROOT/configs/zlyme_my355_defconfig"; th
 	echo "product defconfig does not select zlyme-ui" >&2
 	exit 1
 fi
+)
 
-echo "zlyme-ui deadline ok"
+# A blended background is replaced
+(
+fresh
+cc -std=c11 -Wall -Wextra -Werror -o "$work/bg-replace" \
+	"$ROOT/scripts/tests/frontend/bg_replace.c"
+"$work/bg-replace"
+)
+
+echo "$suite ok"
