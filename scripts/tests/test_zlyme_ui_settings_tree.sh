@@ -119,7 +119,14 @@ printf 'queued=no\npending=\npending/zlyme=no\n'
 EOF
 tool zlyme-portmaster-root << EOF
 #!/bin/sh
+[ "\$1" != set ] || printf 'portmaster set %s\n' "\$2" >> "$work/calls"
 case "\$1" in list) printf '%s\n' "$work/card" "$work/usb" ;; get) printf '%s\n' "$work/card" ;; esac
+EOF
+tool zlyme-library-populate << EOF
+#!/bin/sh
+printf 'populate %s\n' "\$1" >> "$work/calls"
+n=0
+while [ -f "$work/slow" ] && [ "\$n" -lt 100 ]; do sleep 0.1; n=\$((n + 1)); done
 EOF
 tool zlyme-input << 'EOF'
 #!/bin/sh
@@ -608,6 +615,63 @@ run gone
 rm -f "$work/damage" "$work/shell.conf"
 [ ! -s "$work/shell.keep" ] || cp "$work/shell.keep" "$work/shell.conf"
 ! grep -q '^backup backup' "$work/calls" || fail "a vanished row ran a backup"
+
+# Cards come and go while Storage is open. The selection and a question follow
+# the chosen row, and a finished job reports behind Quick Menu.
+: > "$work/calls"
+: > "$work/slow"
+cat > "$work/cards.txt" << EOF
+$enter
+goto System
+key confirm
+wait settings=System
+goto Storage
+key confirm
+wait screen=storage at=Eject library card
+shell : > "$work/libs"; printf '1.5\n' > "$work/gen"
+wait at=Format removable storage
+key right
+shell printf '%s\n' "$work/none" > "$work/libs"; printf '2\n' > "$work/gen"
+wait storage=$work/none:missing:uuid-none at=Eject library card
+goto Create game folders
+shell printf '%s\n%s\n' "$work/card" "$work/usb" > "$work/libs"; printf '3\n' > "$work/gen"
+wait storage=$work/card:ok:uuid-tree-card|$work/usb:ok:uuid-tree-usb at=Create game folders
+key confirm
+wait at=USB: card
+key down
+wait at=USB: usb
+key confirm
+wait storage-message=Confirm again
+shell printf '4\n' > "$work/gen"
+wait storage=$work/card:ok:uuid-tree-card|$work/usb:ok:uuid-tree-usb at=USB: usb storage-message=none
+key confirm
+wait at=USB: usb storage-message=Confirm again
+shell printf '%s\n' "$work/card" > "$work/libs"; printf '5\n' > "$work/gen"
+wait storage=$work/card:ok:uuid-tree-card at=Create game folders storage-message=none
+key confirm
+wait at=USB: card storage-message=none
+key confirm
+wait storage-message=Confirm again
+key confirm
+wait storage-message=Creating
+key menu
+wait screen=quick
+shell rm "$work/slow"
+wait storejob=idle
+key back
+wait screen=storage at=USB: card storage-message=Game folders created
+key back
+wait at=Create game folders
+key back
+wait settings=System at=Storage
+key confirm
+wait screen=storage storage-message=none
+quit
+EOF
+printf '%s\tuuid-none\n' "$work/none" >> "$work/vol"
+run cards
+is 'folder calls' "$(grep '^\(populate\|portmaster\)' "$work/calls")" "populate $work/card"
+printf '%s\n' "$work/card" "$work/usb" > "$work/libs"
 
 # Custom colors sit beside the palette. A discarded Custom palette leaves no
 # focus on a row that no longer exists.

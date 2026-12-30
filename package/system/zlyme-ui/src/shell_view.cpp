@@ -555,7 +555,28 @@ std::string storage_pm_current;
 bool storage_pm_ready = false;
 // Create game folders lists one row per library on its own page.
 bool storage_folders_open = false;
-int storage_folders_row = 0;
+// Cards come and go while the page is open. The selection follows the row that
+// was chosen, not its position. storage_shown is the row last drawn as selected.
+std::string storage_anchor;
+std::string storage_shown;
+bool storage_live = false;
+
+std::string storage_key(const StorageRow& row) {
+    const bool by_path = !row.path.empty() && row.kind != StorageKind::Portmaster;
+    return std::to_string(static_cast<int>(row.kind)) + '\t' + (by_path ? row.path : row.item.title);
+}
+
+std::string storage_folders_key() {
+    return std::to_string(static_cast<int>(StorageKind::Folders)) + "\tCreate game folders";
+}
+
+// The next paint selects this row. An empty key keeps the row number.
+void storage_select(const std::string& key) {
+    storage_rows.clear();
+    storage_anchor = key;
+    storage_shown.clear();
+    storage_live = false;
+}
 void refresh_portmaster_location();
 
 bool in_settings_session() {
@@ -2280,8 +2301,8 @@ void take_storage_action() {
     if (storage_action_thread.joinable())
         storage_action_thread.join();
     storage_action_state.reset();
-    if (model.screen == Screen::Storage)
-        storage_help = message;
+    // Quick Menu may cover the page. Leaving Storage clears this line.
+    storage_help = message;
     dirty = true;
 }
 
@@ -6671,6 +6692,13 @@ std::string library_label(const std::string& path) {
 }
 
 std::string storage_rml() {
+    const bool here = model.screen == Screen::Storage;
+    if (here && storage_live && model.row >= 0 && static_cast<std::size_t>(model.row) < storage_rows.size()) {
+        const std::string now = storage_key(storage_rows[static_cast<std::size_t>(model.row)]);
+        if (storage_anchor.empty() || now != storage_shown)
+            storage_anchor = now;
+    }
+    storage_live = here;
     storage_rows.clear();
     if (!storage_pm_ready)
         refresh_portmaster_location();
@@ -6709,9 +6737,26 @@ std::string storage_rml() {
             }
         }
     }
-    if (roots.empty())
-        storage_folders_open = false;
-    if (storage_folders_open) {
+    const auto listed = [&roots](const std::string& path) {
+        return std::any_of(roots.begin(), roots.end(), [&path](const RootReport& root) { return root.path == path; });
+    };
+    // A question belongs to the list it was asked on.
+    if (!storage_ask_root.empty() && !listed(storage_ask_root)) {
+        storage_ask_root.clear();
+        storage_help.clear();
+    }
+    if (storage_folders_open && notice != "Reading") {
+        const std::string chosen = std::to_string(static_cast<int>(StorageKind::Populate)) + '\t';
+        const bool gone = storage_anchor.compare(0, chosen.size(), chosen) == 0 &&
+                          !listed(storage_anchor.substr(chosen.size()));
+        if (roots.empty() || gone) {
+            storage_folders_open = false;
+            storage_anchor = storage_folders_key();
+        }
+    }
+    if (storage_folders_open && roots.empty()) {
+        add("Libraries", notice, PresentRole::Status, StorageKind::Status, {}, "Library cards that Zlyme reads.");
+    } else if (storage_folders_open) {
         for (const RootReport& root : roots)
             add(library_label(root.path), storage_ask_root == root.path ? "Confirm again" : "", PresentRole::Nav,
                 StorageKind::Populate, root.path, "Create missing system folders in " + root.path + "/Roms.");
@@ -6742,10 +6787,23 @@ std::string storage_rml() {
                 root.path + " · " + identities[i]);
         }
     }
-    if (model.screen == Screen::Storage) {
+    if (here) {
         model.list_count = static_cast<int>(storage_rows.size());
+        if (!storage_anchor.empty()) {
+            auto at = std::find_if(storage_rows.begin(), storage_rows.end(),
+                                   [](const StorageRow& row) { return storage_key(row) == storage_anchor; });
+            // The row is gone for now. Wait on one that does nothing.
+            if (at == storage_rows.end())
+                at = std::find_if(storage_rows.begin(), storage_rows.end(), [](const StorageRow& row) {
+                    return row.kind == StorageKind::Blocked || row.kind == StorageKind::Status;
+                });
+            if (at != storage_rows.end())
+                model.row = static_cast<int>(at - storage_rows.begin());
+        }
         if (model.row >= model.list_count)
             model.row = model.list_count > 0 ? model.list_count - 1 : 0;
+        storage_shown = storage_rows.empty() ? std::string() :
+                        storage_key(storage_rows[static_cast<std::size_t>(model.row)]);
         reveal_selection(&model);
     }
     std::vector<PresentItem> visible;
@@ -6774,7 +6832,7 @@ bool storage_action(Action action, StatusWorker* worker) {
     if (action == Action::Back && storage_folders_open) {
         storage_folders_open = false;
         storage_help.clear();
-        model.row = storage_folders_row;
+        storage_select(storage_folders_key());
         return true;
     }
     if (action == Action::Up || action == Action::Down) {
@@ -6784,7 +6842,8 @@ bool storage_action(Action action, StatusWorker* worker) {
         storage_ask_root.clear();
         return false;
     }
-    if (model.row < 0 || static_cast<std::size_t>(model.row) >= storage_rows.size())
+    // Rows rebuilt behind Quick Menu are not the ones on screen yet.
+    if (!storage_live || model.row < 0 || static_cast<std::size_t>(model.row) >= storage_rows.size())
         return action == Action::Confirm || action == Action::Left || action == Action::Right;
     const StorageRow& row = storage_rows[static_cast<std::size_t>(model.row)];
     if (row.kind == StorageKind::Portmaster && (action == Action::Left || action == Action::Right ||
@@ -6826,8 +6885,9 @@ bool storage_action(Action action, StatusWorker* worker) {
     }
     if (row.kind == StorageKind::Folders && action == Action::Confirm) {
         storage_folders_open = true;
-        storage_folders_row = model.row;
         storage_help.clear();
+        storage_ask_root.clear();
+        storage_select({});
         model.row = 0;
         return true;
     }
@@ -7023,6 +7083,8 @@ bool script_matches(const std::string& cond) {
         const auto* state = settings_panel.settled();
         return state && state->message.find(value) != std::string::npos;
     }
+    if (key == "storage-message")
+        return value == "none" ? storage_help.empty() : storage_help.find(value) != std::string::npos;
     if (key == "settings-result") {
         const auto* state = settings_panel.settled();
         return state && ((value == "verified" && state->outcome == SettingsOutcome::Verified) ||
@@ -8327,6 +8389,7 @@ int shell_main(int argc, char** argv) {
             if (!in_settings_session() || model.screen == Screen::SettingsPage) {
                 storage_folders_open = false;
                 storage_ask_root.clear();
+                storage_select({});
                 if (storage_action_state == nullptr)
                     storage_help.clear();
             }
