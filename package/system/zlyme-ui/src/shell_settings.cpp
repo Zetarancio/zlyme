@@ -112,6 +112,7 @@ struct RaPolicy {
     int notify_duration = 1;
     bool password_set = false;
     bool token_set = false;
+    bool unread = false;
     std::string user;
     std::string ledger = "Absent";
 };
@@ -128,8 +129,9 @@ RaPolicy read_ra_policy() {
     RaPolicy policy;
     std::string body;
     TextRead got = read_regular(ra_policy_path(), &body, 65536);
-    if (got != TextRead::Ok)
+    if (got == TextRead::Absent)
         got = read_regular(minui_settings_path(), &body, 65536);
+    policy.unread = got != TextRead::Ok && got != TextRead::Absent;
     if (got == TextRead::Ok) {
         std::istringstream in(body);
         std::string line;
@@ -1063,10 +1065,10 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         else
             row(result, "Protocol", "Unavailable");
         const auto host = field(proxy, "host=");
-        text_row(result, "Host", host.empty() ? "Not set" : host, host.empty() ? "Name or address of the proxy." : host,
+        text_row(result, "Host", !ok(proxy) ? "Unavailable" : host.empty() ? "Not set" : host, host.empty() ? "Name or address of the proxy." : host,
                  SettingsActionKind::ProxySetHost);
         const auto port = field(proxy, "port=");
-        text_row(result, "Port", port.empty() ? "Not set" : port, "Port number of the proxy.",
+        text_row(result, "Port", !ok(proxy) ? "Unavailable" : port.empty() ? "Not set" : port, "Port number of the proxy.",
                  SettingsActionKind::ProxySetPort);
         row(result, "Test proxy", "Check the saved proxy.", SettingsActionKind::ProxyTest);
         break;
@@ -1097,7 +1099,7 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         text_row(result, "Country", saved.empty() ? "Unavailable" : saved == "00" ? "World (00)" : saved,
                  "Two-letter regulatory domain, or 00 for World.", SettingsActionKind::WifiSetCountry);
         if (!radio_up(link)) {
-            row(result, "Wi-Fi diagnostics", "Wi-Fi is off");
+            row(result, "Wi-Fi diagnostics", link == LinkState::Off ? "Wi-Fi is off" : "Unavailable");
             break;
         }
         const auto diag = one_line(command(kWifi, {"log-level"}, cancel));
@@ -1335,17 +1337,23 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
                   {"show_empty=0", "show_empty=1"}, prefs.show_empty ? 1 : 0, SettingsActionKind::GamesSetFlag);
         {
             const RaPolicy policy = read_ra_policy();
-            value_row(result, "Save notification", "Left and Right choose. A saves.", {"Off", "On"},
-                      {"notify_save=0", "notify_save=1"}, policy.notify_save ? 1 : 0, SettingsActionKind::GamesSetFlag);
-            value_row(result, "Load notification", "Left and Right choose. A saves.", {"Off", "On"},
-                      {"notify_load=0", "notify_load=1"}, policy.notify_load ? 1 : 0, SettingsActionKind::GamesSetFlag);
-            value_row(result, "Screenshot notification", "Left and Right choose. A saves.", {"Off", "On"},
-                      {"notify_shot=0", "notify_shot=1"}, policy.notify_shot ? 1 : 0, SettingsActionKind::GamesSetFlag);
-            std::vector<std::string> labels{"Short", "Medium", "Long"};
-            std::vector<std::string> ids{"notifyDuration=0", "notifyDuration=3", "notifyDuration=4"};
-            int selected = policy.notify_duration >= 4 ? 2 : policy.notify_duration == 3 ? 1 : 0;
-            value_row(result, "Game notification duration", "Left and Right choose. A saves.",
-                      std::move(labels), std::move(ids), selected, SettingsActionKind::GamesSetFlag);
+            if (policy.unread) {
+                for (const char* title : {"Save notification", "Load notification", "Screenshot notification",
+                                          "Game notification duration"})
+                    blocked_row(result, title, "The saved notification settings could not be read.");
+            } else {
+                value_row(result, "Save notification", "Left and Right choose. A saves.", {"Off", "On"},
+                          {"notify_save=0", "notify_save=1"}, policy.notify_save ? 1 : 0, SettingsActionKind::GamesSetFlag);
+                value_row(result, "Load notification", "Left and Right choose. A saves.", {"Off", "On"},
+                          {"notify_load=0", "notify_load=1"}, policy.notify_load ? 1 : 0, SettingsActionKind::GamesSetFlag);
+                value_row(result, "Screenshot notification", "Left and Right choose. A saves.", {"Off", "On"},
+                          {"notify_shot=0", "notify_shot=1"}, policy.notify_shot ? 1 : 0, SettingsActionKind::GamesSetFlag);
+                std::vector<std::string> labels{"Short", "Medium", "Long"};
+                std::vector<std::string> ids{"notifyDuration=0", "notifyDuration=3", "notifyDuration=4"};
+                int selected = policy.notify_duration >= 4 ? 2 : policy.notify_duration == 3 ? 1 : 0;
+                value_row(result, "Game notification duration", "Left and Right choose. A saves.",
+                          std::move(labels), std::move(ids), selected, SettingsActionKind::GamesSetFlag);
+            }
         }
         row(result, "Reset Games defaults", "Empty systems and game notifications.",
             SettingsActionKind::GamesReset);
@@ -1353,6 +1361,14 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
     }
     case SettingsSection::RetroAchievements: {
         const auto policy = read_ra_policy();
+        if (policy.unread) {
+            for (const char* title : {"Enable Achievements", "Username", "Password", "Authenticate", "Status",
+                                      "Show notifications", "Show challenge indicators", "Notification duration",
+                                      "Progress notifications", "Offline ledger", "Sync offline unlocks",
+                                      "Reset to defaults"})
+                blocked_row(result, title, "The saved RetroAchievements settings could not be read.");
+            break;
+        }
         value_row(result, "Enable Achievements", "Left and Right choose. A saves.", {"Off", "On"},
                   {"raEnable=0", "raEnable=1"}, policy.enable ? 1 : 0, SettingsActionKind::RaSetFlag);
         text_row(result, "Username", policy.user.empty() ? "Not set" : policy.user,
@@ -2140,7 +2156,7 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
                 return finish(SettingsOutcome::Failed, "Games defaults were not saved");
             const ShellPrefsFile after = load_shell_prefs_file(shell_prefs_path());
             const RaPolicy policy = read_ra_policy();
-            if (after.status != ShellPrefsStatus::Ready || after.value.show_empty ||
+            if (after.status != ShellPrefsStatus::Ready || after.value.show_empty || policy.unread ||
                 !policy.notify_save || !policy.notify_load || !policy.notify_shot ||
                 policy.notify_duration != 1)
                 return finish(SettingsOutcome::Failed, "Games defaults were not verified");
@@ -2210,7 +2226,7 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
                 !write_ra_key("raProgressNotificationDuration", "1"))
                 return finish(SettingsOutcome::Failed, "RetroAchievements defaults were not saved");
             const RaPolicy policy = read_ra_policy();
-            if (policy.enable || !policy.notify || !policy.challenge || !policy.progress)
+            if (policy.unread || policy.enable || !policy.notify || !policy.challenge || !policy.progress)
                 return finish(SettingsOutcome::Failed, "RetroAchievements defaults were not verified");
             return finish(SettingsOutcome::Verified, "RetroAchievements defaults saved");
         }

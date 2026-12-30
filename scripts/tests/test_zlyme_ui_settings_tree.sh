@@ -673,6 +673,52 @@ run cards
 is 'folder calls' "$(grep '^\(populate\|portmaster\)' "$work/calls")" "populate $work/card"
 printf '%s\n' "$work/card" "$work/usb" > "$work/libs"
 
+# A read that fails is not Off, Not set or Not authenticated.
+mv "$bin/zlyme-wifi" "$work/wifi.keep"
+mv "$bin/zlyme-proxy" "$work/proxy.keep"
+printf '#!/bin/sh\nexit 1\n' > "$bin/zlyme-wifi"
+cp "$bin/zlyme-wifi" "$bin/zlyme-proxy"
+chmod 0755 "$bin/zlyme-wifi" "$bin/zlyme-proxy"
+mv "$work/ra-policy" "$work/ra.keep" 2>/dev/null || :
+mkdir "$work/ra-policy"
+cat > "$work/unreadable.txt" << EOF
+$enter
+key confirm
+wait settings=Network
+key confirm
+wait settings=Wi-Fi
+dump $out/wifi-unread.tsv
+key back
+wait settings=Network
+goto Proxy
+key confirm
+wait settings=Proxy
+dump $out/proxy-unread.tsv
+key back
+wait settings=Network
+key back
+wait screen=settings
+goto Games
+key confirm
+wait settings=Games
+dump $out/games-unread.tsv
+key confirm
+wait settings=RetroAchievements
+dump $out/ra-unread.tsv
+quit
+EOF
+run unreadable
+mv "$work/wifi.keep" "$bin/zlyme-wifi"
+mv "$work/proxy.keep" "$bin/zlyme-proxy"
+rmdir "$work/ra-policy"
+mv "$work/ra.keep" "$work/ra-policy" 2>/dev/null || :
+is 'unread Wi-Fi diagnostics' "$(choices wifi-unread 'Wi-Fi diagnostics')" Unavailable
+is 'unread proxy host' "$(choices proxy-unread Host)" Unavailable
+is 'unread proxy port' "$(choices proxy-unread Port)" Unavailable
+is 'unread notification' "$(choices games-unread 'Save notification')" Unavailable
+is 'unread account order' "$(order ra-unread)" "$(order ra)"
+is 'unread account' "$(cut -f3 "$out/ra-unread.tsv" | sort -u | paste -sd'|' -)" Unavailable
+
 # Custom colors sit beside the palette. A discarded Custom palette leaves no
 # focus on a row that no longer exists.
 cat > "$work/colors.txt" << EOF
