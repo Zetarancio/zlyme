@@ -124,6 +124,7 @@ define ZLYME_UI_INSTALL_TARGET_CMDS
 		$(INSTALL) -D -m 0644 $(@D)/theme/$$mask $(TARGET_DIR)/usr/share/zlyme/ui/$$mask; \
 	done
 	$(INSTALL) -D -m 0644 $(@D)/theme/DejaVuSans.ttf $(TARGET_DIR)/usr/share/zlyme/ui/DejaVuSans.ttf
+	$(INSTALL) -D -m 0644 $(@D)/theme/DejaVuSans-Bold.ttf $(TARGET_DIR)/usr/share/zlyme/ui/DejaVuSans-Bold.ttf
 	$(INSTALL) -D -m 0644 $(@D)/theme/DejaVu-LICENSE $(TARGET_DIR)/usr/share/zlyme/ui/DejaVu-LICENSE
 	$(INSTALL) -D -m 0644 $(@D)/theme/AtkinsonHyperlegible-Regular.ttf $(TARGET_DIR)/usr/share/zlyme/ui/AtkinsonHyperlegible-Regular.ttf
 	$(INSTALL) -D -m 0644 $(@D)/theme/AtkinsonHyperlegible-Bold.ttf $(TARGET_DIR)/usr/share/zlyme/ui/AtkinsonHyperlegible-Bold.ttf

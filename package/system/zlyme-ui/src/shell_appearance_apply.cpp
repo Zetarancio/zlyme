@@ -22,6 +22,8 @@ bool apply_shell_appearance(Rml::Element& body, const ShellAppearance& appearanc
                                          appearance.weight == AppearanceWeight::Bold ? "bold" : "normal");
     const bool font = body.SetProperty("font-family", font_family_override.empty() ?
                                          appearance_font_family(appearance.font) : std::string(font_family_override));
+    // DejaVu Sans is wider. The stylesheet gives its rail labels a size that fits.
+    body.SetClass("wide-font", appearance.font == AppearanceFont::DejaVu && font_family_override.empty());
     return colors && weight && font;
 }
 

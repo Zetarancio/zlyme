@@ -7987,6 +7987,9 @@ int shell_main(int argc, char** argv) {
     }
     if (status == 0 && !usb) {
         while (!model.quit) {
+            // RmlUi does not synthesize a weight. Font style needs the bold face.
+            if (!Rml::LoadFontFace(theme_dir() + "/DejaVuSans-Bold.ttf"))
+                std::cerr << "zlyme-ui: DejaVu Sans Bold was not loaded\n";
             frame_painted = false;
             take_library();
             take_playlist();
