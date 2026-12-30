@@ -321,6 +321,17 @@ def merge(kind, live, header, rows):
         return subprocess.run([CHECK, kind, tmp], check=False).returncode == 0
 
     try:
+        # The native reader takes 64 KiB. What does not fit is left out.
+        room = TEXT_MAX - 64 - (os.path.getsize(live) if os.path.lexists(live) else 0)
+        fits = 0
+        for row in rows:
+            room -= len(row.encode("utf-8")) + 1
+            if room < 0:
+                break
+            fits += 1
+        if fits < len(rows):
+            skip("%d rows of the old %s file do not fit" % (len(rows) - fits, kind))
+            rows = rows[:fits]
         # One refused row would make the whole table unreadable.
         if not accepted(rows):
             good = [row for row in rows if accepted([row])]

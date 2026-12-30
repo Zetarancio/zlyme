@@ -325,6 +325,27 @@ has zlyme-ui/prefs.tsv "uuid-os	$gba/Game.gba	mgba	governor=play"
 "$ZLYME_CONFIG_CHECK" prefs "$c/cfg/zlyme-ui/prefs.tsv" || fail "a damaged row made the choices unreadable"
 "$ZLYME_CONFIG_CHECK" recents "$c/cfg/zlyme-ui/recents.tsv" || fail "a repeated row made Recents unreadable"
 
+# More choices than a native table can hold.
+card many
+mkdir -p "$c/big/$gba"
+python3 - "$c" "$gba" << 'PY'
+import sys
+root, gba = sys.argv[1:]
+with open(root + "/cfg/nextui/shared/zlyme-prefs.txt", "w") as out:
+    for n in range(900):
+        name = "A game with a name of its own %04d.gba" % n
+        open("%s/big/%s/%s" % (root, gba, name), "w").close()
+        out.write("rom\tGBA\tbig/%s\t\tmgba\n" % name)
+PY
+printf '%s\n' "$c/big/$gba/A game with a name of its own 0001.gba" > "$c/cfg/nextui/shared/.minui/recent.txt"
+publish "$c/big" uuid-with-a-usual-length-0001
+if migrate 2>/dev/null; then
+	fail "choices that do not fit were not reported"
+fi
+"$ZLYME_CONFIG_CHECK" prefs "$c/cfg/zlyme-ui/prefs.tsv" || fail "too many choices made the table unreadable"
+[ "$(wc -l < "$c/cfg/zlyme-ui/prefs.tsv")" -gt 500 ] || fail "choices that fit were dropped"
+[ -s "$c/cfg/zlyme-ui/recents.tsv" ] && [ -s "$c/cfg/zlyme-ui/legacy-cards" ] || fail "the card would be tried again"
+
 # Another card in the second slot does not take the first one's Recents.
 card swapped
 slot=$c/usb/SD2
