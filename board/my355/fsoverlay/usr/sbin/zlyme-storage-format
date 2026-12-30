@@ -8,6 +8,7 @@
 #   ZLYME_FMT_BLOCKS   existing device names, one per line
 #   ZLYME_FMT_LOG      command log
 #   ZLYME_FMT_IDS      "DEV id" lines, the media present now
+#   ZLYME_FMT_SYS      a tree like /sys/class/block
 #   ZLYME_FMT_UMOUNT_FAIL=1
 #   ZLYME_FMT_MKFS_FAIL=1
 
@@ -21,6 +22,8 @@ disk_of() {
 	dev=${1#/dev/}
 	case "$dev" in
 		mmcblk*p*) printf '%s\n' "${dev%%p*}" ;;
+		# A card without a partition table.
+		mmcblk*) printf '%s\n' "$dev" ;;
 		nvme*n*p*) printf '%s\n' "${dev%%p*}" ;;
 		*) printf '%s\n' "$(printf '%s' "$dev" | sed 's/[0-9]*$//')" ;;
 	esac
@@ -130,9 +133,10 @@ media_id() {
 		awk -v d="$1" '$1 == d { print $2; exit }' "$ZLYME_FMT_IDS"
 		return
 	fi
-	_mi_disk=/sys/class/block/$(disk_of "$1")
+	_mi_sys=${ZLYME_FMT_SYS:-/sys/class/block}
+	_mi_disk=$_mi_sys/$(disk_of "$1")
 	[ -r "$_mi_disk/diskseq" ] || return 0
-	printf '%s-%s\n' "$(cat "$_mi_disk/diskseq")" "$(cat "/sys/class/block/${1#/dev/}/size")"
+	printf '%s-%s\n' "$(cat "$_mi_disk/diskseq")" "$(cat "$_mi_sys/${1#/dev/}/size")"
 }
 
 list_devs() {

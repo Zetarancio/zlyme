@@ -95,4 +95,18 @@ fi
 [ ! -s "$work/log" ] || { echo "a different card was touched" >&2; exit 1; }
 "$BIN" format /dev/mmcblk1p1 exfat ZLYME-LIB 9-1000
 grep -q '^MKFS exfat ZLYME-LIB /dev/mmcblk1p1$' "$work/log"
+unset ZLYME_FMT_IDS
+# The kernel's sequence number names the medium, also on a card without a
+# partition table.
+export ZLYME_FMT_SYS="$work/sys"
+mkdir -p "$work/sys/mmcblk1/mmcblk1p1" "$work/sys/mmcblk1p1" "$work/sys/sda" "$work/sys/sda1"
+echo 7 > "$work/sys/mmcblk1/diskseq"
+echo 5000 > "$work/sys/mmcblk1/size"
+echo 4000 > "$work/sys/mmcblk1p1/size"
+"$BIN" list | grep -q "^/dev/mmcblk1p1	GAMES	7-4000\$" || { echo "a partition has no medium id" >&2; exit 1; }
+sed -i '/mmcblk1p1/d' "$work/blocks" "$work/mounts"
+"$BIN" list | grep -q "^/dev/mmcblk1	mmcblk1	7-5000\$" || { echo "a card without partitions has no medium id" >&2; exit 1; }
+: > "$work/log"
+"$BIN" format /dev/mmcblk1 exfat ZLYME-LIB 7-5000
+grep -q '^MKFS exfat ZLYME-LIB /dev/mmcblk1$' "$work/log"
 echo "storage format ok"
