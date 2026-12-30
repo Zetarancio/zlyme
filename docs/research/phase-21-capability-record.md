@@ -504,7 +504,9 @@ Original: `workspace/all/settings/` at NextUI `f0aef33555d64f9ddd3be0e00c1f64a55
 | Game → RetroAchievements | Notification Duration (1–5 s) | Status row. RetroArch owns unlock timing. |
 | Game → RetroAchievements | Progress Duration (Off, 1–5 s) | Off or On. RetroArch reads only on or off. |
 | Game → RetroAchievements | Sync Offline Unlocks, Reset to defaults | Same, after a native Offline ledger row. Sync sends inherited unlocks; it does not create new ones. |
-| Appearance | Font, Font style (Normal, Bold), Color palette | Same, after a native Theme row. |
+| Appearance | Font (Next, OG and installed font files) | Same place, after a native Theme row. Choices are Atkinson Hyperlegible and DejaVu Sans, the two bundled families. |
+| Appearance | Font style (Normal, Bold) | Same. |
+| Appearance | Color palette (Custom and the installed palette files) | Same place. Choices are Theme, Zlyme, Night, Paper and Custom. The NextUI palettes stay unimported because of their license. |
 | Appearance | Seven colors | Same order, next to the palette. Shown only with the Custom palette. |
 | Appearance | Battery percentage, menu animations, transitions, art radius, art width, folder names at root, Default view, Show game art | Approved removals, with text size. |
 | Appearance | Show Recents | Same. |
@@ -513,13 +515,13 @@ Original: `workspace/all/settings/` at NextUI `f0aef33555d64f9ddd3be0e00c1f64a55
 | System | Display, Joysticks, Storage, Advanced | Same. |
 | System | Volume | Quick Menu only. Native Audio, the output choice, takes this place. |
 | System | Status LED (Auto, Green, Red, Off) | Same. |
-| System | Suspend timeout (5 s to 10 m) | Same choices, plus native Never, which is the default. |
+| System | Suspend timeout (5 s to 10 m) | Same choices, plus native Never, which is the default. The original card default is 10 m. |
 | System | Show clock, Show 24h time format | Same. |
 | System | Time zone, Left and Right over representative zones | Opens the full zone list. |
 | System | Haptic feedback | Same row. Pulses at start, restart and power off. No pulse at sleep or wake. |
 | System | Backup now, Restore backup, Reset to defaults | Same order, after a native Keep awake on USB row. Restore is a safety gate. |
 | System → Display | Brightness | Quick Menu only. |
-| System → Display | Panel refresh (60 Hz, 50 Hz (PAL), 40 Hz), Screen timeout (Never, 5 s to 10 m), Display resolution, Reset to defaults | Same. |
+| System → Display | Panel refresh (60 Hz, 50 Hz (PAL), 40 Hz), Screen timeout (Never, 5 s to 10 m), Display resolution, Reset to defaults | Same rows and choices. The Screen timeout default is Never; the original default is 2 m. |
 | System → Joysticks | Test Sticks, Calibrate Left, Calibrate Right, Tune Left Deadzone, Tune Right Deadzone, Values, Rumble Strength, Test Rumble | Same. Calibration does not save (safety gate). Native Reclaim and an unavailable Release follow. |
 | System → Storage | Eject library card, when a second library is mounted | Same place and condition. Safety gate. |
 | System → Storage | PortMaster location | Same. Cards use the names SD card 1, SD card 2 and USB. |
