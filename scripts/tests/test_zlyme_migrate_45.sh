@@ -81,6 +81,8 @@ mkdir -p "$c/cfg/nextui/shared/vtree/theme" "$c/cfg/nextui/shared/.ra/offline" \
 printf 'theme=dark\n' > "$c/cfg/nextui/shared/vtree/config.ini"
 printf 'mine\n' > "$c/cfg/nextui/shared/vtree/theme/Mine.ini"
 printf 'ledger\n' > "$c/cfg/nextui/shared/.ra/offline/ledger.bin"
+mkdir -p "$c/cfg/nextui/shared/moonlight"
+printf 'width=1280\nheight=720\nserver.0.name=PC\nserver.0.host=10.0.0.2\n' > "$c/cfg/nextui/shared/moonlight/config.txt"
 printf 'cart\n' > "$c/cfg/nextui/shared/Pico-8-native/bbs/cart.png"
 printf 'pak\n' > "$c/cfg/nextui/shared/My Pak/state"
 printf 'exe\n' > "$c/cfg/nextui/my355/wine-prefix/drive_c/a.exe"
@@ -112,6 +114,7 @@ has zlyme/brightness 7
 has zlyme/localtime.zone Europe/Rome
 cmp -s "$c/cfg/nextui/shared/localtime" "$c/cfg/zlyme/localtime" || fail "the time zone was not kept"
 has zlyme/ra-offline/ledger.bin ledger
+has moonlight/ui.conf server.0.host=10.0.0.2
 has vtree/config.ini theme=dark
 has vtree/theme/Mine.ini mine
 has paks/shared/Pico-8-native/bbs/cart.png cart
@@ -165,6 +168,7 @@ card stop
 base=$c
 printf 'showclock=0\nraUsername=player\n' > "$base/cfg/nextui/shared/minuisettings.txt"
 printf 'TZif2 zone' > "$base/cfg/nextui/shared/localtime"
+printf 'Europe/Rome\n' > "$base/cfg/nextui/shared/localtime.zone"
 mkdir -p "$base/cfg/nextui/my355/OpenBOR" "$base/cfg/nextui/shared/Pico-8-native"
 printf 'bor\n' > "$base/cfg/nextui/my355/OpenBOR/a"
 printf 'pico\n' > "$base/cfg/nextui/shared/Pico-8-native/a"
@@ -195,6 +199,7 @@ while :; do
 	has zlyme-ui/shell.conf clock=0
 	has zlyme/ra-policy raUsername=player
 	has zlyme/localtime 'TZif2 zone'
+	has zlyme/localtime.zone Europe/Rome
 	has paks/home/OpenBOR/a bor
 	has paks/shared/Pico-8-native/a pico
 	[ "$st" = 9 ] || break
@@ -304,6 +309,43 @@ migrate
 [ "$(sed -n 2,3p "$c/cfg/zlyme-ui/recents.tsv")" = "uuid-two	$gba/Game.gba	legacy
 uuid-os	$gba/Game.gba	legacy" ] || fail "Recents lost its order"
 
+# One damaged row does not cost the others, and a row is not taken twice.
+card rows
+{
+	printf 'rom\tGBA\tstorage/Game.gba\tplay\tmgba \n'
+	printf 'tag\tGBA\t\t\tnot an id\n'
+} > "$c/cfg/nextui/shared/zlyme-prefs.txt"
+printf '%s\n' "$os/$gba/Game.gba	Game" "$os/$gba/Game.gba" > "$c/cfg/nextui/shared/.minui/recent.txt"
+publish "$os" uuid-os
+if migrate 2>/dev/null; then
+	fail "a damaged row was not reported"
+fi
+[ "$(status)" = committed ] || fail "a damaged row kept the card pending"
+has zlyme-ui/prefs.tsv "uuid-os	$gba/Game.gba	mgba	governor=play"
+"$ZLYME_CONFIG_CHECK" prefs "$c/cfg/zlyme-ui/prefs.tsv" || fail "a damaged row made the choices unreadable"
+"$ZLYME_CONFIG_CHECK" recents "$c/cfg/zlyme-ui/recents.tsv" || fail "a repeated row made Recents unreadable"
+
+# Another card in the second slot does not take the first one's Recents.
+card swapped
+slot=$c/usb/SD2
+mkdir -p "$slot/$gba"
+printf '%s\n' "$slot/$gba/Mine.gba" > "$c/cfg/nextui/shared/.minui/recent.txt"
+publish "$slot" uuid-other
+migrate
+[ ! -e "$c/cfg/zlyme-ui/recents.tsv" ] || fail "another card took a Recents row"
+: > "$slot/$gba/Mine.gba"
+publish "$slot" uuid-mine
+migrate --resume-identity
+has zlyme-ui/recents.tsv "uuid-mine	$gba/Mine.gba	legacy"
+
+# A development card kept its choices in the zlyme folder.
+card development
+mkdir -p "$c/cfg/zlyme"
+printf 'rom\tGBA\tstorage/Game.gba\t\tmgba\n' > "$c/cfg/zlyme/zlyme-prefs.txt"
+publish "$os" uuid-os
+migrate
+has zlyme-ui/prefs.tsv "uuid-os	$gba/Game.gba	mgba"
+
 # The session asks for that only when a card is new, and does not wait for a
 # list that it has already seen once.
 mkdir -p "$work/session/.config/zlyme-ui"
@@ -329,6 +371,9 @@ resume_migration
 printf '/mnt/sd2\tuuid-two\n' >> "$ZLYME_LIBRARY_VOLUMES"
 resume_migration
 [ "$(calls)" = 2 ] || fail "the session missed the second card"
+printf '/storage\tuuid-os\n/mnt/sd2\tuuid-two\n/media/a\tuuid-two\n' > "$ZLYME_LIBRARY_VOLUMES"
+resume_migration
+[ "$(calls)" = 2 ] || fail "the session asked for cards that share an id"
 
 # A newer native table is not rewritten, and nothing is lost.
 card table

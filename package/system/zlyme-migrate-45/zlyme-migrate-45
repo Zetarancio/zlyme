@@ -219,10 +219,17 @@ def copy_files():
     if zone is not None and not zone.startswith(b"TZif"):
         skip("localtime is not a time zone")
         zone = None
-    if zone is not None and write(os.path.join(CONFIG, "zlyme", "localtime"), zone):
+    target = os.path.join(CONFIG, "zlyme", "localtime")
+    if zone is not None and not os.path.lexists(target):
+        # The name goes first. A run that stops in between comes back here.
         name = read(os.path.join(LEGACY, "shared", "localtime.zone"), 256)
         if name is not None:
-            write(os.path.join(CONFIG, "zlyme", "localtime.zone"), name)
+            write(target + ".zone", name)
+        write(target, zone)
+    # The older Moonlight Tool kept its servers in its PAK folder.
+    servers = read(os.path.join(CONFIG, "paks", "shared", "moonlight", "config.txt"))
+    if servers is not None:
+        write(os.path.join(CONFIG, "moonlight", "ui.conf"), servers, 0o600)
     ledger = read(os.path.join(LEGACY, "shared", ".ra", "offline", "ledger.bin"), 16 << 20)
     if ledger is not None:
         write(os.path.join(CONFIG, "zlyme", "ra-offline", "ledger.bin"), ledger, 0o600)
@@ -304,15 +311,29 @@ def place_choice(kind, tag, relative, cards):
 
 def merge(kind, live, header, rows):
     """Adds rows to a native table. Its own rows win."""
-    body = header + " 1\n" + "".join(row + "\n" for row in rows) + "end\n"
-    if not os.path.lexists(live):
-        write(live, body)
-        return
     fd, tmp = tempfile.mkstemp(prefix=".migrate-", dir=UI)
+    os.close(fd)
     out = tmp + ".out"
+
+    def accepted(some):
+        with open(tmp, "w", encoding="utf-8") as handle:
+            handle.write(header + " 1\n" + "".join(row + "\n" for row in some) + "end\n")
+        return subprocess.run([CHECK, kind, tmp], check=False).returncode == 0
+
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(body)
+        # One refused row would make the whole table unreadable.
+        if not accepted(rows):
+            good = [row for row in rows if accepted([row])]
+            skip("%d damaged rows of the old %s file" % (len(rows) - len(good), kind))
+            rows = good
+            if not rows:
+                return
+            if not accepted(rows):
+                raise OSError("the old %s file was refused" % kind)
+        if not os.path.lexists(live):
+            with open(tmp, "rb") as handle:
+                write(live, handle.read())
+            return
         if subprocess.run([CHECK, "merge-" + kind, live, tmp, out], check=False).returncode != 0:
             raise OSError("the %s table on the card was refused" % kind)
         with open(out, "rb") as handle:
@@ -343,12 +364,16 @@ def keep_pending(name, lines):
 
 def convert_choices(cards):
     rows, waiting, seen = [], [], set()
-    for line in pending("prefs-legacy.txt", os.path.join(LEGACY, "shared", "zlyme-prefs.txt")).split("\n"):
+    # Development images from December 2026 kept the file in the zlyme folder.
+    old = os.path.join(CONFIG, "zlyme", "zlyme-prefs.txt")
+    if not os.path.lexists(old):
+        old = os.path.join(LEGACY, "shared", "zlyme-prefs.txt")
+    for line in pending("prefs-legacy.txt", old).split("\n"):
         fields = line.split("\t")
         kind = fields[0].lower()
         if len(fields) < 4 or kind not in ("rom", "folder", "tag") or not fields[1]:
             continue
-        governor, emulator = fields[3], fields[4] if len(fields) > 4 else ""
+        governor, emulator = fields[3].strip(), fields[4].strip() if len(fields) > 4 else ""
         if not governor and not emulator:
             continue
         places = place_choice(kind, fields[1], fields[2], cards)
@@ -366,7 +391,7 @@ def convert_choices(cards):
 
 
 def convert_recents(cards):
-    rows, waiting = [], []
+    rows, waiting, seen = [], [], set()
     for line in pending("recents-legacy.txt", os.path.join(LEGACY, "shared", ".minui", "recent.txt")).split("\n"):
         path = line.split("\t")[0]
         if not path.startswith("/"):
@@ -374,7 +399,11 @@ def convert_recents(cards):
         if path.startswith("/Roms/"):
             path = "/storage" + path
         root = max((root for root in cards if path.startswith(root + "/")), key=len, default=None)
-        if root is None:
+        if path in seen:
+            continue
+        seen.add(path)
+        # Another card can be mounted where the right one was.
+        if root is None or root != "/storage" and not os.path.lexists(path):
             waiting.append(line)
         elif len(rows) < 20:
             rows.append("%s\t%s\tlegacy" % (escape(cards[root]), escape(path[len(root) + 1:])))
@@ -422,10 +451,10 @@ def main():
         first = state in ("pending", "corrupt")
         if first:
             move_pak_state()
+            copy_files()
             settings = load_settings()
             if settings is not None:
                 convert_settings(settings)
-            copy_files()
         known = (text(CARDS) or "").split()
         cards = {root: volume for root, volume in publication().items() if volume not in known}
         convert_choices(cards)

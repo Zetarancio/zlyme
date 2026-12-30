@@ -563,7 +563,9 @@ resume_migration() {
 		case "$_mg_id" in
 			''|-|ambiguous) continue ;;
 		esac
-		grep -qxF -- "$_mg_id" "$_mg_ui/legacy-cards" 2>/dev/null || _mg_new=1
+		grep -qxF -- "$_mg_id" "$_mg_ui/legacy-cards" 2>/dev/null && continue
+		# Two cards with one id get no rows until one of them is out.
+		[ "$(cut -f 2 "$_mg_vol" | grep -cxF -- "$_mg_id")" = 1 ] && _mg_new=1
 	done < "$_mg_vol"
 	[ "$_mg_new" = 0 ] || "$_mg_bin" --resume-identity >> "$SESSION_LOG" 2>&1 || true
 }
