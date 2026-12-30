@@ -1,311 +1,301 @@
 #!/bin/sh
-# Host tests for package/system/zlyme-migrate-45 (Phase 21H isolated migrator).
+# Upgrade of a card from the NextUI frontend, on scratch trees only.
+# shellcheck disable=SC1007
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
-TOOL="$ROOT/package/system/zlyme-migrate-45/zlyme-migrate-45"
+TOOL=$ROOT/package/system/zlyme-migrate-45/zlyme-migrate-45
 fail() { echo "zlyme-migrate-45 test: $*" >&2; exit 1; }
-
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+export PYTHONDONTWRITEBYTECODE=1
 
-# 0. Dormancy check: no init script or auto-invocation in coexistence/product.
-if grep -q 'init\.d' "$ROOT/package/system/zlyme-migrate-45/zlyme-migrate-45.mk"; then
-	fail "zlyme-migrate-45.mk must not install an auto-boot init script"
-fi
-if grep -q 'zlyme_migrate_tree' "$TOOL"; then
-	fail "zlyme-migrate-45 must not use recursive zlyme_migrate_tree"
-fi
-
-# 1. Clean card migration + idempotency.
-c1="$work/clean"
-mkdir -p "$c1/cfg" "$c1/run"
-ZLYME_CONFIG_ROOT="$c1/cfg" ZLYME_RUN_DIR="$c1/run" sh "$TOOL"
-grep -qx 'source_version=clean' "$c1/cfg/zlyme-ui/migration" || fail "clean card missing source_version=clean"
-[ "$(ZLYME_CONFIG_ROOT="$c1/cfg" ZLYME_RUN_DIR="$c1/run" sh "$TOOL" --status)" = "committed" ] || fail "clean status not committed"
-ZLYME_CONFIG_ROOT="$c1/cfg" ZLYME_RUN_DIR="$c1/run" sh "$TOOL" --verify >/dev/null
-ZLYME_CONFIG_ROOT="$c1/cfg" ZLYME_RUN_DIR="$c1/run" sh "$TOOL" # idempotent repeat
-
-# 2. Existing 44.6 card migration: split RA, drop retired, preserve unknown, keep legacy read-only.
-c2="$work/existing"
-mkdir -p "$c2/cfg/nextui/shared/.minui" "$c2/cfg/nextui/shared/vtree" "$c2/run"
-cat > "$c2/cfg/nextui/shared/minuisettings.txt" << 'EOF'
-clock=1
-clock_24h=1
-show_recents=1
-font_size=20
-show_battery_percent=1
-fn1=brightness
-raUsername=player1
-raPassword=supersecret
-raToken=tok123
-screentimeout=60
-showclock=1
-clock24h=1
-custom_future_key=keep_me
-EOF
-printf '/storage/Roms/GBA/Game.gba\n' > "$c2/cfg/nextui/shared/.minui/recent.txt"
-printf 'GBA\tGame.gba\tmgba\n' > "$c2/cfg/nextui/shared/zlyme-prefs.txt"
-printf 'TZif2\000\000\000\000\000\000\000\000\000\000\000' > "$c2/cfg/nextui/shared/localtime"
-printf 'theme=dark\n' > "$c2/cfg/nextui/shared/vtree/config.ini"
-
-legacy_sha_before=$(sha256sum "$c2/cfg/nextui/shared/minuisettings.txt" | awk '{print $1}')
-
-ZLYME_CONFIG_ROOT="$c2/cfg" ZLYME_RUN_DIR="$c2/run" sh "$TOOL"
-ZLYME_CONFIG_ROOT="$c2/cfg" ZLYME_RUN_DIR="$c2/run" sh "$TOOL" --verify >/dev/null
-
-# Verify legacy file untouched.
-legacy_sha_after=$(sha256sum "$c2/cfg/nextui/shared/minuisettings.txt" | awk '{print $1}')
-[ "$legacy_sha_before" = "$legacy_sha_after" ] || fail "legacy minuisettings.txt was modified"
-
-# Permanent readers consume shell.conf and appearance.tsv. settings.conf is not a live store.
-[ ! -e "$c2/cfg/zlyme-ui/settings.conf" ] || fail "unused settings.conf was published"
-grep -qx 'zlyme-appearance 1' "$c2/cfg/zlyme-ui/appearance.tsv" || fail "appearance.tsv missing"
-grep -qx 'end' "$c2/cfg/zlyme-ui/appearance.tsv" || fail "appearance.tsv missing end"
-grep -qx 'raPassword=supersecret' "$c2/cfg/zlyme-ui/ra-account.conf" || fail "RA account missing password"
-[ "$(stat -c '%a' "$c2/cfg/zlyme-ui/ra-account.conf")" = "600" ] || fail "ra-account.conf not mode 0600"
-grep -qx 'clock_24h=1' "$c2/cfg/zlyme-ui/shell.conf" || fail "shell.conf missing migrated clock"
-grep -qx 'screen_timeout=60' "$c2/cfg/zlyme-ui/shell.conf" || fail "shell.conf missing live screentimeout"
-# The legacy frontend filled a missing suspend timeout with 600.
-grep -qx 'suspend_timeout=600' "$c2/cfg/zlyme-ui/shell.conf" || fail "an absent legacy suspend timeout did not keep its effective value"
-grep -qx 'end' "$c2/cfg/zlyme-ui/shell.conf" || fail "shell.conf missing end"
-grep -qx 'raUsername=player1' "$c2/cfg/zlyme/ra-policy" || fail "ra-policy missing username"
-grep -qx 'raPassword=supersecret' "$c2/cfg/zlyme/ra-policy" || fail "ra-policy missing password"
-if grep -q 'clock=' "$c2/cfg/zlyme/ra-policy"; then
-	fail "ra-policy copied unrelated settings"
-fi
-grep -qx '/storage/Roms/GBA/Game.gba' "$c2/cfg/zlyme-ui/recents-legacy.txt" || fail "recents not migrated"
-grep -q 'mgba' "$c2/cfg/zlyme/zlyme-prefs.txt" || fail "zlyme-prefs not migrated"
-[ -f "$c2/cfg/zlyme/localtime" ] || fail "localtime not migrated"
-grep -qx 'theme=dark' "$c2/cfg/vtree/config.ini" || fail "vtree config.ini not migrated"
-[ ! -d "$c2/cfg/zlyme-ui/.staging" ] || fail ".staging left behind"
-
-# Repeated run is idempotent. A later user edit is not migration corruption.
-printf 'zlyme-shell 1\nclock=0\nclock_24h=1\nhaptics=1\nshow_empty=0\nscreen_timeout=60\nsuspend_timeout=0\nnotify_save=1\nnotify_load=1\nnotify_shot=1\nend\n' > "$c2/cfg/zlyme-ui/shell.conf"
-ZLYME_CONFIG_ROOT="$c2/cfg" ZLYME_RUN_DIR="$c2/run" sh "$TOOL" --verify >/dev/null
-ZLYME_CONFIG_ROOT="$c2/cfg" ZLYME_RUN_DIR="$c2/run" sh "$TOOL"
-grep -qx 'clock=0' "$c2/cfg/zlyme-ui/shell.conf" || fail "repeated migration overwrote a later user edit"
-
-# 2b. An explicit legacy Never stays Never.
-c2b="$work/never"
-mkdir -p "$c2b/cfg/nextui/shared" "$c2b/run"
-printf 'screentimeout=0\nsuspendTimeout=0\n' > "$c2b/cfg/nextui/shared/minuisettings.txt"
-ZLYME_CONFIG_ROOT="$c2b/cfg" ZLYME_RUN_DIR="$c2b/run" sh "$TOOL"
-grep -qx 'screen_timeout=0' "$c2b/cfg/zlyme-ui/shell.conf" || fail "a legacy screen timeout of Never was changed"
-grep -qx 'suspend_timeout=0' "$c2b/cfg/zlyme-ui/shell.conf" || fail "a legacy suspend timeout of Never was changed"
-
-# 3. Pre-switch quarantine copy + interrupted staging cleanup + do not clobber existing neutral files.
-c3="$work/interrupted"
-mkdir -p "$c3/cfg/nextui/shared/vtree" "$c3/cfg/zlyme-ui/.staging" "$c3/cfg/vtree" "$c3/run"
-printf 'clock=1\n' > "$c3/cfg/nextui/shared/minuisettings.txt"
-printf 'theme=legacy\n' > "$c3/cfg/nextui/shared/vtree/config.ini"
-printf 'theme=neutral_keep\n' > "$c3/cfg/vtree/config.ini"
-printf 'old-live-settings\n' > "$c3/cfg/zlyme-ui/ra-account.conf"
-# Existing ra-account is kept. Quarantine is only for a destination this run replaces.
-printf 'partial-crash\n' > "$c3/cfg/zlyme-ui/.staging/junk"
-printf 'partial-ready\n' > "$c3/cfg/zlyme-ui/ra-account.conf.ready"
-
-ZLYME_CONFIG_ROOT="$c3/cfg" ZLYME_RUN_DIR="$c3/run" sh "$TOOL"
-grep -qx 'theme=neutral_keep' "$c3/cfg/vtree/config.ini" || fail "existing neutral vtree config was clobbered"
-grep -qx 'old-live-settings' "$c3/cfg/zlyme-ui/ra-account.conf" || fail "existing ra-account.conf was overwritten"
-[ ! -e "$c3/cfg/zlyme-ui/ra-account.conf.ready" ] || fail "stale .ready left behind"
-
-# 4. Higher target schema version refused read-only (exit 3), preserving existing .staging.
-c4="$work/higher"
-mkdir -p "$c4/cfg/nextui/shared" "$c4/cfg/zlyme-ui/.staging" "$c4/run"
-printf 'clock=1\n' > "$c4/cfg/nextui/shared/minuisettings.txt"
-printf 'schema_version=99\nstatus=committed\n' > "$c4/cfg/zlyme-ui/migration"
-printf 'keep-staging\n' > "$c4/cfg/zlyme-ui/.staging/marker"
-rc=0
-ZLYME_CONFIG_ROOT="$c4/cfg" ZLYME_RUN_DIR="$c4/run" sh "$TOOL" 2>/dev/null || rc=$?
-[ "$rc" -eq 3 ] || fail "higher schema returned $rc instead of 3"
-[ ! -e "$c4/cfg/zlyme-ui/settings.conf" ] || fail "higher schema wrote live files"
-[ -f "$c4/cfg/zlyme-ui/.staging/marker" ] || fail "higher schema deleted pre-existing .staging"
-# --status must also be strictly read-only and never delete .staging.
-rc=0
-ZLYME_CONFIG_ROOT="$c4/cfg" ZLYME_RUN_DIR="$c4/run" sh "$TOOL" --status >/dev/null 2>&1 || rc=$?
-[ "$rc" -eq 3 ] || fail "higher schema --status returned $rc instead of 3"
-[ -f "$c4/cfg/zlyme-ui/.staging/marker" ] || fail "--status deleted .staging"
-
-# 5. Corrupted inputs fail closed before touching live files.
-c5="$work/corrupt-dup"
-mkdir -p "$c5/cfg/nextui/shared" "$c5/run"
-printf 'clock=1\nclock=0\n' > "$c5/cfg/nextui/shared/minuisettings.txt"
-if ZLYME_CONFIG_ROOT="$c5/cfg" ZLYME_RUN_DIR="$c5/run" sh "$TOOL" 2>/dev/null; then
-	fail "duplicate key in minuisettings.txt should fail"
-fi
-[ ! -e "$c5/cfg/zlyme-ui/migration" ] || fail "corrupt input wrote migration manifest"
-[ ! -e "$c5/cfg/zlyme-ui/settings.conf" ] || fail "corrupt input promoted live file"
-
-c5b="$work/corrupt-tz"
-mkdir -p "$c5b/cfg/nextui/shared" "$c5b/run"
-printf 'NOT_A_TZIF' > "$c5b/cfg/nextui/shared/localtime"
-if ZLYME_CONFIG_ROOT="$c5b/cfg" ZLYME_RUN_DIR="$c5b/run" sh "$TOOL" 2>/dev/null; then
-	fail "invalid TZif should fail"
-fi
-[ ! -e "$c5b/cfg/zlyme-ui/migration" ] || fail "bad TZif wrote migration manifest"
-
-# Unsupported source version rejected.
-if ZLYME_CONFIG_ROOT="$c1/cfg" ZLYME_RUN_DIR="$c1/run" sh "$TOOL" --source-version zlyme43 2>/dev/null; then
-	fail "unsupported source version zlyme43 should fail"
-fi
-
-# 6. Symlink rejection on source and target.
-c6="$work/symlink"
-mkdir -p "$c6/cfg/nextui/shared" "$c6/run"
-printf 'clock=1\n' > "$c6/outside.txt"
-ln -s "$c6/outside.txt" "$c6/cfg/nextui/shared/minuisettings.txt"
-if ZLYME_CONFIG_ROOT="$c6/cfg" ZLYME_RUN_DIR="$c6/run" sh "$TOOL" 2>/dev/null; then
-	fail "symlinked source minuisettings.txt should be rejected"
-fi
-[ ! -e "$c6/cfg/zlyme-ui/migration" ] || fail "symlink source wrote manifest"
-
-# 7. Stale lock reaping vs live lock contention.
-c7="$work/lock"
-mkdir -p "$c7/cfg" "$c7/run/migrate-45.lock"
-printf '999999 12345\n' > "$c7/run/migrate-45.lock/pid"
-ZLYME_CONFIG_ROOT="$c7/cfg" ZLYME_RUN_DIR="$c7/run" sh "$TOOL"
-[ -f "$c7/cfg/zlyme-ui/migration" ] || fail "stale lock was not reaped"
-
-# 8. Publication fixtures: primary library, /Roms history, repeated UUID, missing publication.
-c8="$work/identity"
-mkdir -p "$c8/cfg/nextui/shared/.minui" "$c8/run" "$c8/lib/Roms/Game Boy Advance (GBA)"
-printf 'clock=1\n' > "$c8/cfg/nextui/shared/minuisettings.txt"
-printf '%s\n' "$c8/lib/Roms/Game Boy Advance (GBA)/Game.gba" > "$c8/cfg/nextui/shared/.minui/recent.txt"
-printf 'rom\tGBA\tGame.gba\t\tmgba\n' > "$c8/cfg/nextui/shared/zlyme-prefs.txt"
-printf 'rom\n' > "$c8/lib/Roms/Game Boy Advance (GBA)/Game.gba"
-printf '/storage\n' > "$c8/run/libraries"
-printf '/storage\tuuid-os\n' > "$c8/run/library-volumes"
-# The fixture library root is the temporary tree, not the live card.
-printf '%s\n' "$c8/lib" > "$c8/run/libraries"
-printf '%s\tuuid-os\n' "$c8/lib" > "$c8/run/library-volumes"
-ZLYME_CONFIG_ROOT="$c8/cfg" ZLYME_RUN_DIR="$c8/run" \
-	ZLYME_LIBRARIES_FILE="$c8/run/libraries" ZLYME_LIBRARY_VOLUMES="$c8/run/library-volumes" \
-	sh "$TOOL"
-grep -q 'uuid-os	Roms/Game Boy Advance (GBA)/Game.gba	mgba' "$c8/cfg/zlyme-ui/prefs.tsv" || fail "primary library prefs identity missing"
-grep -q 'uuid-os	Roms/Game Boy Advance (GBA)/Game.gba	legacy' "$c8/cfg/zlyme-ui/recents.tsv" || fail "primary library recents identity missing"
-
-# Repeated UUID refuses native identity publication.
-c9="$work/dup-uuid"
-mkdir -p "$c9/cfg/nextui/shared/.minui" "$c9/run" "$c9/a" "$c9/b"
-printf 'clock=1\n' > "$c9/cfg/nextui/shared/minuisettings.txt"
-printf 'rom\tGBA\tGame.gba\t\tmgba\n' > "$c9/cfg/nextui/shared/zlyme-prefs.txt"
-printf '%s\n%s\n' "$c9/a" "$c9/b" > "$c9/run/libraries"
-printf '%s\tuuid-same\n%s\tuuid-same\n' "$c9/a" "$c9/b" > "$c9/run/library-volumes"
-ZLYME_CONFIG_ROOT="$c9/cfg" ZLYME_RUN_DIR="$c9/run" \
-	ZLYME_LIBRARIES_FILE="$c9/run/libraries" ZLYME_LIBRARY_VOLUMES="$c9/run/library-volumes" \
-	sh "$TOOL"
-[ ! -e "$c9/cfg/zlyme-ui/prefs.tsv" ] || fail "repeated UUID published native prefs"
-
-# Compile the owner merger used by resume.
 src=$ROOT/package/system/zlyme-ui/src
 c++ -std=c++17 -Wall -Wextra -Werror -I"$src" -o "$work/zlyme-config-check" \
 	"$src/config_check.cpp" "$src/shell_prefs.cpp" "$src/prefs.cpp" "$src/recents.cpp" \
 	"$src/text_store.cpp" "$src/shell_appearance.cpp" "$src/theme_ids.cpp"
 export ZLYME_CONFIG_CHECK="$work/zlyme-config-check"
-"$work/zlyme-config-check" appearance "$c2/cfg/zlyme-ui/appearance.tsv" || fail "migrated appearance.tsv was rejected"
 
-# Missing publication leaves native tables unpublished and recoverable.
-c10="$work/missing-pub"
-mkdir -p "$c10/cfg/nextui/shared/.minui" "$c10/run" "$c10/lib/Roms/GBA"
-printf 'clock=1\n' > "$c10/cfg/nextui/shared/minuisettings.txt"
-printf 'rom\n' > "$c10/lib/Roms/GBA/Game.gba"
-printf '%s\n' "$c10/lib/Roms/GBA/Game.gba" > "$c10/cfg/nextui/shared/.minui/recent.txt"
-ZLYME_CONFIG_ROOT="$c10/cfg" ZLYME_RUN_DIR="$c10/run" sh "$TOOL"
-[ ! -e "$c10/cfg/zlyme-ui/recents.tsv" ] || fail "missing publication wrote recents.tsv"
-[ -f "$c10/cfg/zlyme-ui/recents-legacy.txt" ] || fail "unresolved recents were not kept"
-mkdir -p "$c10/lib/Roms/GBA"
-printf 'rom\n' > "$c10/lib/Roms/GBA/Game.gba"
-printf '%s\n' "$c10/lib" > "$c10/run/libraries"
-printf '%s\tuuid-later\n' "$c10/lib" > "$c10/run/library-volumes"
-ZLYME_CONFIG_ROOT="$c10/cfg" ZLYME_RUN_DIR="$c10/run" \
-	ZLYME_LIBRARIES_FILE="$c10/run/libraries" ZLYME_LIBRARY_VOLUMES="$c10/run/library-volumes" \
-	sh "$TOOL" --resume-identity
-grep -q 'uuid-later	Roms/GBA/Game.gba	legacy' "$c10/cfg/zlyme-ui/recents.tsv" || fail "resume-identity did not recover the exact recents row"
-ZLYME_CONFIG_ROOT="$c10/cfg" ZLYME_RUN_DIR="$c10/run" \
-	ZLYME_LIBRARIES_FILE="$c10/run/libraries" ZLYME_LIBRARY_VOLUMES="$c10/run/library-volumes" \
-	sh "$TOOL" --resume-identity
-[ "$(grep -c 'uuid-later	Roms/GBA/Game.gba	legacy' "$c10/cfg/zlyme-ui/recents.tsv")" = 1 ] || fail "repeated resume duplicated recents"
-
-# Actual native readers accept a migrated table.
-cat > "$work/read-prefs.cpp" << 'EOF'
-#include "prefs.h"
-#include <cstdio>
-int main(int argc, char** argv) {
-    const auto file = zlyme::load_prefs(argv[1]);
-    if (file.status != zlyme::PrefsStatus::Ready && file.status != zlyme::PrefsStatus::Absent)
-        return 1;
-    std::printf("prefs-reader %d\n", static_cast<int>(file.rows.size()));
-    return 0;
+# One card tree: $1/cfg is /storage/.config and $1/run is /run/zlyme.
+card() {
+	c=$work/$1
+	mkdir -p "$c/cfg/nextui/shared/.minui" "$c/cfg/nextui/my355" "$c/run"
 }
-EOF
-c++ -std=c++17 -I"$src" -o "$work/read-prefs" "$work/read-prefs.cpp" "$src/prefs.cpp" "$src/text_store.cpp"
-if [ -f "$c8/cfg/zlyme-ui/prefs.tsv" ]; then
-	"$work/read-prefs" "$c8/cfg/zlyme-ui/prefs.tsv" >/dev/null || fail "native prefs reader rejected migrated prefs.tsv"
-fi
-cat > "$work/read-recents.cpp" << 'EOF'
-#include "recents.h"
-#include <cstdio>
-int main(int argc, char** argv) {
-    const auto file = zlyme::load_recents(argv[1]);
-    if (file.status != zlyme::RecentsStatus::Ready)
-        return 1;
-    if (file.rows.empty())
-        return 1;
-    std::printf("%s\t%s\t%s\n", file.rows[0].volume.c_str(), file.rows[0].relative.c_str(),
-                file.rows[0].attempt.c_str());
-    return 0;
+migrate() { ZLYME_CONFIG_ROOT="$c/cfg" ZLYME_RUN_DIR="$c/run" "$TOOL" "$@"; }
+status() { migrate --status; }
+has() { grep -qxF -- "$2" "$c/cfg/$1" || fail "$c: $1 has no line: $2"; }
+publish() {
+	: > "$c/run/libraries"
+	: > "$c/run/library-volumes"
+	while [ "$#" -gt 0 ]; do
+		printf '%s\n' "$1" >> "$c/run/libraries"
+		printf '%s\t%s\n' "$1" "$2" >> "$c/run/library-volumes"
+		shift 2
+	done
 }
+
+# A new card has nothing to convert.
+c=$work/clean
+mkdir -p "$c/cfg" "$c/run"
+[ "$(status)" = pending ] || fail "a new card is not pending"
+migrate
+[ "$(status)" = committed ] || fail "a new card was not finished"
+has zlyme-ui/migration source_version=clean
+[ ! -e "$c/cfg/zlyme-ui/shell.conf" ] || fail "a new card received settings"
+
+# Everything a zlyme44.6 card can hold.
+card full
+cat > "$c/cfg/nextui/shared/minuisettings.txt" << 'EOF'
+font=font1.ttf
+fontStyle=0
+palette=Forest Lime
+color1=0x10AB20FF
+color2=0x111111FF
+color3=0x222222FF
+color4=0x333333FF
+color5=0x444444FF
+color6=0x555555FF
+color7=0x666666FF
+showclock=0
+clock24h=0
+recents=0
+romfolderbg=0
+inputPromptStyle=2
+haptics=0
+screentimeout=60
+keepAwakeWhenUSB=0
+raEnable=1
+raUsername=player=1
+raPassword=supersecret
+raToken=tok123
+raShowChallengeIndicators=0
+raProgressNotificationDuration=0
+notifyLoad=0
+some_future_key=1
+this line is not a setting
 EOF
-c++ -std=c++17 -I"$src" -o "$work/read-recents" "$work/read-recents.cpp" "$src/recents.cpp" "$src/prefs.cpp" "$src/text_store.cpp"
-"$work/read-recents" "$c10/cfg/zlyme-ui/recents.tsv" | grep -qx 'uuid-later	Roms/GBA/Game.gba	legacy' ||
-	fail "native recents reader did not return the recovered row"
-
-# Existing native preferences win over older legacy values on resume.
-c11="$work/native-wins"
-mkdir -p "$c11/cfg/nextui/shared" "$c11/cfg/zlyme-ui" "$c11/run" "$c11/lib/Roms/GBA"
-printf 'clock=1\n' > "$c11/cfg/nextui/shared/minuisettings.txt"
-printf 'rom\tGBA\tGame.gba\t\tmgba\n' > "$c11/cfg/nextui/shared/zlyme-prefs.txt"
-printf 'rom\n' > "$c11/lib/Roms/GBA/Game.gba"
-printf '%s\n' "$c11/lib" > "$c11/run/libraries"
-printf '%s\tuuid-win\n' "$c11/lib" > "$c11/run/library-volumes"
-ZLYME_CONFIG_ROOT="$c11/cfg" ZLYME_RUN_DIR="$c11/run" \
-	ZLYME_LIBRARIES_FILE="$c11/run/libraries" ZLYME_LIBRARY_VOLUMES="$c11/run/library-volumes" \
-	sh "$TOOL"
-printf 'zlyme-prefs 1\nuuid-win\tRoms/GBA/Game.gba\tgpsba\nend\n' > "$c11/cfg/zlyme-ui/prefs.tsv"
-ZLYME_CONFIG_ROOT="$c11/cfg" ZLYME_RUN_DIR="$c11/run" \
-	ZLYME_LIBRARIES_FILE="$c11/run/libraries" ZLYME_LIBRARY_VOLUMES="$c11/run/library-volumes" \
-	sh "$TOOL" --resume-identity
-grep -q 'uuid-win	Roms/GBA/Game.gba	gpsba' "$c11/cfg/zlyme-ui/prefs.tsv" || fail "resume overwrote a newer native preference"
-
-# Native recents identity wins even when the launch attempt differs.
-c12="$work/recents-key"
-mkdir -p "$c12/cfg/nextui/shared/.minui" "$c12/cfg/zlyme-ui" "$c12/run" "$c12/lib/Roms/GBA"
-printf 'clock=1\n' > "$c12/cfg/nextui/shared/minuisettings.txt"
-printf '%s\n' "$c12/lib/Roms/GBA/Game.gba" > "$c12/cfg/nextui/shared/.minui/recent.txt"
-printf 'rom\n' > "$c12/lib/Roms/GBA/Game.gba"
-printf '%s\n' "$c12/lib" > "$c12/run/libraries"
-printf '%s\tuuid-key\n' "$c12/lib" > "$c12/run/library-volumes"
-printf '1\n' > "$c12/run/bios-generation"
-ZLYME_CONFIG_ROOT="$c12/cfg" ZLYME_RUN_DIR="$c12/run" \
-	ZLYME_LIBRARIES_FILE="$c12/run/libraries" ZLYME_LIBRARY_VOLUMES="$c12/run/library-volumes" \
-	ZLYME_BIOS_GENERATION="$c12/run/bios-generation" \
-	sh "$TOOL"
-printf 'zlyme-recents 1\nuuid-key\tRoms/GBA/Game.gba\tabcdef0123456789abcdef0123456789\nend\n' > "$c12/cfg/zlyme-ui/recents.tsv"
-ZLYME_CONFIG_ROOT="$c12/cfg" ZLYME_RUN_DIR="$c12/run" \
-	ZLYME_LIBRARIES_FILE="$c12/run/libraries" ZLYME_LIBRARY_VOLUMES="$c12/run/library-volumes" \
-	ZLYME_BIOS_GENERATION="$c12/run/bios-generation" \
-	sh "$TOOL" --resume-identity
-[ "$(grep -c 'uuid-key	Roms/GBA/Game.gba' "$c12/cfg/zlyme-ui/recents.tsv")" = 1 ] || fail "resume duplicated a native recents identity"
-grep -q 'abcdef0123456789abcdef0123456789' "$c12/cfg/zlyme-ui/recents.tsv" || fail "resume replaced a native launch attempt"
-
-# A newer live schema is not rewritten as schema 1.
-printf 'zlyme-recents 2\nend\n' > "$c12/cfg/zlyme-ui/recents.tsv"
-if ZLYME_CONFIG_ROOT="$c12/cfg" ZLYME_RUN_DIR="$c12/run" \
-	ZLYME_LIBRARIES_FILE="$c12/run/libraries" ZLYME_LIBRARY_VOLUMES="$c12/run/library-volumes" \
-	ZLYME_BIOS_GENERATION="$c12/run/bios-generation" \
-	sh "$TOOL" --resume-identity >/dev/null 2>&1; then
-	fail "newer recents schema was downgraded"
+printf 'TZif2 zone' > "$c/cfg/nextui/shared/localtime"
+printf 'Europe/Rome\n' > "$c/cfg/nextui/shared/localtime.zone"
+mkdir -p "$c/cfg/nextui/shared/vtree/theme" "$c/cfg/nextui/shared/.ra/offline" \
+	"$c/cfg/nextui/shared/Pico-8-native/bbs" "$c/cfg/nextui/shared/My Pak" \
+	"$c/cfg/nextui/my355/wine-prefix/drive_c" "$c/cfg/nextui/my355/.config/flycast" "$c/cfg/nextui/my355/logs"
+printf 'theme=dark\n' > "$c/cfg/nextui/shared/vtree/config.ini"
+printf 'mine\n' > "$c/cfg/nextui/shared/vtree/theme/Mine.ini"
+printf 'ledger\n' > "$c/cfg/nextui/shared/.ra/offline/ledger.bin"
+printf 'cart\n' > "$c/cfg/nextui/shared/Pico-8-native/bbs/cart.png"
+printf 'pak\n' > "$c/cfg/nextui/shared/My Pak/state"
+printf 'exe\n' > "$c/cfg/nextui/my355/wine-prefix/drive_c/a.exe"
+printf 'emu\n' > "$c/cfg/nextui/my355/.config/flycast/emu.cfg"
+python3 -c 'import struct,sys; sys.stdout.buffer.write(struct.pack("<9i",2,7,8,9,0,0,0,0,0))' \
+	> "$c/cfg/nextui/my355/msettings.bin"
+before=$(cd "$c/cfg/nextui/shared" && cat minuisettings.txt localtime vtree/config.ini .ra/offline/ledger.bin | sha256sum)
+migrate
+[ "$(status)" = committed ] || fail "a full card was not finished ($(status))"
+for line in clock=0 clock_24h=0 haptics=0 screen_timeout=60 suspend_timeout=600 keep_awake_usb=0; do
+	has zlyme-ui/shell.conf "$line"
+done
+"$ZLYME_CONFIG_CHECK" shell "$c/cfg/zlyme-ui/shell.conf" || fail "shell.conf is not readable"
+"$ZLYME_CONFIG_CHECK" appearance "$c/cfg/zlyme-ui/appearance.tsv" || fail "appearance.tsv is not readable"
+tab=$(printf '\t')
+for line in "weight${tab}normal" "palette${tab}custom" "recents${tab}off" "folder-backgrounds${tab}off" \
+	"prompts${tab}shapes" "color-selected${tab}#10AB20" "color-background${tab}#666666"; do
+	has zlyme-ui/appearance.tsv "$line"
+done
+for line in raEnable=1 raUsername=player=1 raPassword=supersecret raToken=tok123 raChallengeIndicators=0 \
+	raProgressNotificationDuration=0 notifyLoad=0; do
+	has zlyme/ra-policy "$line"
+done
+if grep -q 'clock\|future' "$c/cfg/zlyme/ra-policy"; then
+	fail "ra-policy took unrelated settings"
 fi
-grep -qx 'zlyme-recents 2' "$c12/cfg/zlyme-ui/recents.tsv" || fail "newer recents schema was rewritten"
+[ "$(stat -c %a "$c/cfg/zlyme/ra-policy")" = 600 ] || fail "ra-policy can be read by others"
+has zlyme/brightness 7
+has zlyme/localtime.zone Europe/Rome
+cmp -s "$c/cfg/nextui/shared/localtime" "$c/cfg/zlyme/localtime" || fail "the time zone was not kept"
+has zlyme/ra-offline/ledger.bin ledger
+has vtree/config.ini theme=dark
+has vtree/theme/Mine.ini mine
+has paks/shared/Pico-8-native/bbs/cart.png cart
+has "paks/shared/My Pak/state" pak
+has paks/home/wine-prefix/drive_c/a.exe exe
+has paks/home/.config/flycast/emu.cfg emu
+[ ! -e "$c/cfg/nextui/my355/wine-prefix" ] || fail "the Wine prefix is on the card twice"
+[ -d "$c/cfg/nextui/my355/logs" ] && [ ! -e "$c/cfg/paks/home/msettings.bin" ] || fail "a NextUI file was moved"
+[ "$before" = "$(cd "$c/cfg/nextui/shared" && cat minuisettings.txt localtime vtree/config.ini .ra/offline/ledger.bin | sha256sum)" ] ||
+	fail "a NextUI file was changed"
+
+# A second run and a later edit.
+printf 'zlyme-shell 1\nclock=1\nend\n' > "$c/cfg/zlyme-ui/shell.conf"
+migrate
+has zlyme-ui/shell.conf clock=1
+[ -z "$(find "$c/cfg" -name '.migrate-*')" ] || fail "temporary files were left"
+
+# Defaults: a card whose timeouts were never saved, and one set to Never.
+card defaults
+printf 'palette=Zlyme\ncolor1=0xFA7C08FF\n' > "$c/cfg/nextui/shared/minuisettings.txt"
+migrate
+has zlyme-ui/shell.conf screen_timeout=120
+has zlyme-ui/shell.conf suspend_timeout=600
+has zlyme-ui/appearance.tsv "palette${tab}theme"
+card never
+printf 'screentimeout=0\nsuspendTimeout=0\nhaptics=maybe\n' > "$c/cfg/nextui/shared/minuisettings.txt"
+migrate
+has zlyme-ui/shell.conf screen_timeout=0
+has zlyme-ui/shell.conf suspend_timeout=0
+has zlyme-ui/shell.conf haptics=1
+
+# Destinations that exist are kept, and a folder an emulator already made is filled.
+card existing
+printf 'showclock=0\n' > "$c/cfg/nextui/shared/minuisettings.txt"
+mkdir -p "$c/cfg/zlyme-ui" "$c/cfg/zlyme" "$c/cfg/paks/home/.config/ppsspp" "$c/cfg/nextui/my355/.config/flycast" \
+	"$c/cfg/nextui/my355/.config/ppsspp"
+printf 'zlyme-shell 1\nclock=1\nend\n' > "$c/cfg/zlyme-ui/shell.conf"
+printf 'raUsername=native\n' > "$c/cfg/zlyme/ra-policy"
+printf 'new\n' > "$c/cfg/paks/home/.config/ppsspp/controls.ini"
+printf 'old\n' > "$c/cfg/nextui/my355/.config/ppsspp/controls.ini"
+printf 'old\n' > "$c/cfg/nextui/my355/.config/flycast/emu.cfg"
+migrate
+has zlyme-ui/shell.conf clock=1
+has zlyme/ra-policy raUsername=native
+has paks/home/.config/ppsspp/controls.ini new
+has paks/home/.config/flycast/emu.cfg old
+has nextui/my355/.config/ppsspp/controls.ini old
+
+# A run that stops at any write or rename is finished by the next one.
+card stop
+base=$c
+printf 'showclock=0\nraUsername=player\n' > "$base/cfg/nextui/shared/minuisettings.txt"
+printf 'TZif2 zone' > "$base/cfg/nextui/shared/localtime"
+mkdir -p "$base/cfg/nextui/my355/OpenBOR" "$base/cfg/nextui/shared/Pico-8-native"
+printf 'bor\n' > "$base/cfg/nextui/my355/OpenBOR/a"
+printf 'pico\n' > "$base/cfg/nextui/shared/Pico-8-native/a"
+cat > "$work/stop.py" << 'EOF'
+import os, runpy, sys
+left = [int(sys.argv.pop(1))]
+def stopping(real):
+    def call(*args, **kwargs):
+        left[0] -= 1
+        if left[0] < 0:
+            os._exit(9)
+        return real(*args, **kwargs)
+    return call
+os.rename, os.replace = stopping(os.rename), stopping(os.replace)
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+EOF
+n=0
+while :; do
+	c=$work/stop.$n
+	cp -a "$base" "$c"
+	st=0
+	ZLYME_CONFIG_ROOT="$c/cfg" ZLYME_RUN_DIR="$c/run" python3 "$work/stop.py" "$n" "$TOOL" || st=$?
+	[ "$st" = 0 ] || [ "$st" = 9 ] || fail "stop $n ended with $st"
+	[ "$st" = 0 ] || [ "$(status)" = pending ] || fail "stop $n looked finished"
+	migrate
+	[ "$(status)" = committed ] || fail "stop $n was not continued"
+	has zlyme-ui/shell.conf clock=0
+	has zlyme/ra-policy raUsername=player
+	has zlyme/localtime 'TZif2 zone'
+	has paks/home/OpenBOR/a bor
+	has paks/shared/Pico-8-native/a pico
+	[ "$st" = 9 ] || break
+	n=$((n + 1))
+done
+[ "$n" -ge 6 ] || fail "only $n stops were tried"
+
+# Damaged input is named, the rest is converted, and it is not tried forever.
+card damaged
+printf 'showclock=0\0\n' > "$c/cfg/nextui/shared/minuisettings.txt"
+printf 'not a zone' > "$c/cfg/nextui/shared/localtime"
+printf 'short' > "$c/cfg/nextui/my355/msettings.bin"
+ln -s /etc/passwd "$c/cfg/nextui/shared/zlyme-prefs.txt"
+mkdir "$c/cfg/nextui/shared/Pico-8-native"
+if migrate 2> "$c/err"; then
+	fail "damaged input was reported as complete"
+fi
+[ "$(status)" = committed ] || fail "a damaged card would be converted at every start"
+[ "$(grep -c '^skipped=' "$c/cfg/zlyme-ui/migration")" = 3 ] || fail "skipped input is not recorded"
+[ -d "$c/cfg/paks/shared/Pico-8-native" ] || fail "damaged settings stopped the PAK folders"
+[ ! -e "$c/cfg/zlyme/localtime" ] && [ ! -e "$c/cfg/zlyme/brightness" ] || fail "damaged input was converted"
+
+# A linked configuration folder and a newer card are left alone.
+card linked
+mkdir "$work/elsewhere"
+ln -s "$work/elsewhere" "$c/cfg/zlyme-ui"
+if migrate 2>/dev/null; then
+	fail "a linked folder was accepted"
+fi
+[ -z "$(ls "$work/elsewhere")" ] || fail "a linked folder was written"
+card newer
+mkdir -p "$c/cfg/zlyme-ui"
+printf 'schema_version=2\nstatus=committed\n' > "$c/cfg/zlyme-ui/migration"
+printf 'showclock=0\n' > "$c/cfg/nextui/shared/minuisettings.txt"
+st=0
+migrate 2>/dev/null || st=$?
+[ "$st" = 3 ] && [ ! -e "$c/cfg/zlyme-ui/shell.conf" ] || fail "a newer card was changed"
+
+# Game choices and Recents follow the card. NextUI named the second slot SD2.
+card games
+os=$c/storage
+sd2=$c/usb/SD2
+mkdir -p "$os/Roms/Game Boy Advance (GBA)/Hacks" "$sd2/Roms/Game Boy Advance (GBA)"
+: > "$os/Roms/Game Boy Advance (GBA)/Game.gba"
+: > "$os/Roms/Game Boy Advance (GBA)/Hacks/Hack.gba"
+: > "$sd2/Roms/Game Boy Advance (GBA)/Game.gba"
+{
+	printf 'rom\tGBA\tstorage/Game.gba\tplay\tmgba\n'
+	printf 'rom\tGBA\tSD2/Game.gba\t\tgpsp\n'
+	printf 'folder\tGBA\tHacks\tsmart\t\n'
+	printf 'tag\tgba\t\t\tvba_next\n'
+	printf 'rom\tGBA\tCARD/Away.gba\theavy\tmgba\n'
+	printf 'broken\n'
+} > "$c/cfg/nextui/shared/zlyme-prefs.txt"
+printf '%s\n' "$sd2/Roms/Game Boy Advance (GBA)/Game.gba	Game" "$os/Roms/Game Boy Advance (GBA)/Game.gba" \
+	"$c/usb/CARD/Roms/Game Boy Advance (GBA)/Away.gba" > "$c/cfg/nextui/shared/.minui/recent.txt"
+migrate
+[ "$(status)" = committed-waiting-for-card ] || fail "choices without a card list were dropped"
+[ ! -e "$c/cfg/zlyme-ui/prefs.tsv" ] || fail "choices were written without a card"
+publish "$os" uuid-os "$sd2" uuid-os
+migrate --resume-identity
+[ ! -e "$c/cfg/zlyme-ui/prefs.tsv" ] || fail "a shared card id was used"
+publish "$os" uuid-os "$sd2" uuid-two
+migrate --resume-identity
+gba='Roms/Game Boy Advance (GBA)'
+for line in "uuid-os	$gba/Game.gba	mgba	governor=play" "uuid-two	$gba/Game.gba	gpsp" \
+	"uuid-os	$gba/Hacks	inherit	governor=smart" "uuid-os	$gba	vba_next" "uuid-two	$gba	vba_next"; do
+	has zlyme-ui/prefs.tsv "$line"
+done
+[ "$(sed -n 2,3p "$c/cfg/zlyme-ui/recents.tsv")" = "uuid-two	$gba/Game.gba	legacy
+uuid-os	$gba/Game.gba	legacy" ] || fail "Recents lost its order"
+"$ZLYME_CONFIG_CHECK" prefs "$c/cfg/zlyme-ui/prefs.tsv" || fail "prefs.tsv is not readable"
+"$ZLYME_CONFIG_CHECK" recents "$c/cfg/zlyme-ui/recents.tsv" || fail "recents.tsv is not readable"
+[ "$(cat "$c/cfg/zlyme-ui/prefs-legacy.txt")" = "rom	GBA	CARD/Away.gba	heavy	mgba" ] ||
+	fail "only the missing card's choice may wait"
+
+# The person clears one choice. The card that was away brings only its own rows.
+grep -v "uuid-two	$gba/Game.gba" "$c/cfg/zlyme-ui/prefs.tsv" > "$c/prefs"
+cp "$c/prefs" "$c/cfg/zlyme-ui/prefs.tsv"
+mkdir -p "$c/usb/CARD/$gba"
+: > "$c/usb/CARD/$gba/Away.gba"
+publish "$os" uuid-os "$sd2" uuid-two "$c/usb/CARD" uuid-away
+migrate --resume-identity
+has zlyme-ui/prefs.tsv "uuid-away	$gba/Away.gba	mgba	governor=heavy"
+has zlyme-ui/recents.tsv "uuid-away	$gba/Away.gba	legacy"
+if grep -q "uuid-two	$gba/Game.gba" "$c/cfg/zlyme-ui/prefs.tsv"; then
+	fail "a cleared choice came back"
+fi
+[ "$(status)" = committed ] || fail "nothing is waiting, but the card is not finished"
+
+# A newer native table is not rewritten, and nothing is lost.
+card table
+mkdir -p "$c/lib/Roms/GBA" "$c/cfg/zlyme-ui"
+: > "$c/lib/Roms/GBA/Game.gba"
+printf 'rom\tGBA\tlib/Game.gba\t\tmgba\n' > "$c/cfg/nextui/shared/zlyme-prefs.txt"
+printf 'zlyme-prefs 2\nend\n' > "$c/cfg/zlyme-ui/prefs.tsv"
+publish "$c/lib" uuid-lib
+if migrate 2>/dev/null; then
+	fail "a newer table was merged"
+fi
+has zlyme-ui/prefs.tsv 'zlyme-prefs 2'
+[ "$(status)" = pending ] || fail "a refused table was reported as done"
 
 echo "zlyme-migrate-45 ok"
