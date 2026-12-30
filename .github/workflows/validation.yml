@@ -143,15 +143,11 @@ jobs:
           while IFS= read -r path; do
             case "$path" in
               package/system/zlyme-artbook/*|\
-              package/system/zlyme-session/paks/Tools/*|\
               package/system/zlyme-systems/rom-dirs.txt|\
               Dockerfile|\
               scripts/tests/test_artbook.sh|\
               scripts/tests/test_artbook_rootfs.sh|\
-              scripts/tests/test_recent_art.sh|\
-              package/system/zlyme-session/zlyme-stock-seed|\
               board/my355/assert-input-rootfs.sh|\
-              .github/workflows/artbook.yml|\
               .github/workflows/validation.yml)
                 artbook=true
                 ;;
@@ -190,7 +186,7 @@ jobs:
       - name: Require the contact sheets
         run: |
           set -eu
-          for sheet in systems-light systems-dark tools-light tools-dark special-light special-dark; do
+          for sheet in systems-light systems-dark; do
             test -s "artbook-sheets/${sheet}.png"
           done
       - name: Upload contact sheets

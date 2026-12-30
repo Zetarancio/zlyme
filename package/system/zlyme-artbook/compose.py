@@ -1,23 +1,20 @@
 #!/usr/bin/env python3
 """Compose transparent Zlyme Art Book overlays on the build host.
 
-System strips come from the pinned Art Book Next archive. Tool pictures
-come from tools/<Name>.pak/background.png. A 454x1080 tool picture is
-clipped to the canonical alpha. The logo is the pak name, with a black
-contour and a 16px black shadow at 50% opacity. Artwork stays right of
-the native name column so scrolling names stay clear.
+System strips and logos come from the pinned Art Book Next archive. A
+logo has a black contour and a 16px black shadow at 50% opacity. Artwork
+stays right of the native name column so scrolling names stay clear.
 """
 
 from __future__ import annotations
 
 import argparse
-import html
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 WIDTH = 640
 HEIGHT = 480
@@ -29,7 +26,7 @@ LOGO_MAX_W = 228
 SHADOW = 16
 OUTLINE = 2
 REGION_W = WIDTH - SAFE_X
-MASK_SIZE = (454, 1080)
+RSVG = "/usr/bin/rsvg-convert"
 
 
 def fail(msg: str) -> None:
@@ -45,68 +42,6 @@ def load_rgba(path: Path) -> Image.Image:
     return image.convert("RGBA")
 
 
-def load_alpha_mask(path: Path) -> Image.Image:
-    try:
-        image = Image.open(path)
-        image.load()
-    except Exception as exc:
-        fail("cannot read mask %s (%s)" % (path, exc))
-    if image.size != MASK_SIZE:
-        fail("canonical mask is %s, not %dx%d" % (image.size, MASK_SIZE[0], MASK_SIZE[1]))
-    if image.mode == "L":
-        return image
-    if image.mode == "RGBA":
-        return image.getchannel("A")
-    fail("canonical mask must be L or RGBA")
-
-
-def silhouette_edges(alpha: Image.Image):
-    pixels = alpha.load()
-    width, height = alpha.size
-
-    def first(y: int):
-        for x in range(width):
-            if pixels[x, y]:
-                return x
-        return None
-
-    return first(0), first(height // 2), first(height - 1)
-
-
-def validate_mask(mask: Image.Image) -> None:
-    """The mask is a parallelogram, not a rectangle."""
-    if mask.mode != "L" or mask.size != MASK_SIZE:
-        fail("canonical mask has the wrong mode or size")
-    top, mid, bottom = silhouette_edges(mask)
-    if top is None or not 100 <= top <= 130:
-        fail("mask top edge is not the Art Book diagonal")
-    if bottom != 0:
-        fail("mask bottom edge does not reach x=0")
-    if mid is None or not bottom < mid < top:
-        fail("mask is not a diagonal parallelogram")
-
-
-def respects_mask(image: Image.Image, mask: Image.Image) -> bool:
-    """True when every visible pixel is inside the silhouette."""
-    if image.size != mask.size or image.mode != "RGBA" or mask.mode != "L":
-        return False
-    src = image.getchannel("A")
-    outside = ImageChops.subtract(src, mask)
-    return outside.getextrema() == (0, 0)
-
-
-def apply_canonical_mask(image: Image.Image, mask: Image.Image) -> Image.Image:
-    """Clip alpha to the silhouette. Interior color and interior alpha stay."""
-    if image.size != mask.size:
-        fail(
-            "tool background must be %dx%d, got %dx%d"
-            % (mask.size[0], mask.size[1], image.size[0], image.size[1])
-        )
-    bands = list(image.convert("RGBA").split())
-    bands[3] = ImageChops.darker(bands[3], mask)
-    return Image.merge("RGBA", bands)
-
-
 def fit(image: Image.Image, max_w: int, max_h: int) -> Image.Image:
     if image.width <= max_w and image.height <= max_h:
         return image
@@ -118,22 +53,6 @@ def fit(image: Image.Image, max_w: int, max_h: int) -> Image.Image:
 def save_png(image: Image.Image, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     image.save(path, "PNG", compress_level=9, optimize=False)
-
-
-def content_box(image: Image.Image):
-    pixels = image.convert("RGBA").load()
-    minx, miny, maxx, maxy = WIDTH, HEIGHT, -1, -1
-    transparent = 0
-    for y in range(image.height):
-        for x in range(image.width):
-            if pixels[x, y][3] == 0:
-                transparent += 1
-                continue
-            minx = min(minx, x)
-            miny = min(miny, y)
-            maxx = max(maxx, x)
-            maxy = max(maxy, y)
-    return minx, miny, maxx, maxy, transparent
 
 
 def styled_logo(image: Image.Image) -> Image.Image:
@@ -156,15 +75,11 @@ def styled_logo(image: Image.Image) -> Image.Image:
     return canvas
 
 
-def svg_text(label: str) -> str:
-    return html.escape(label, quote=True)
-
-
-def render_svg(rsvg: str, svg_text_body: str, width: int, height: int, work: Path) -> Image.Image:
+def render_svg(svg_text_body: str, width: int, height: int, work: Path) -> Image.Image:
     svg = work / "mark.svg"
     png = work / "mark.png"
     svg.write_text(svg_text_body, encoding="utf-8")
-    subprocess.run([rsvg, "-w", str(width), "-h", str(height), "-o", str(png), str(svg)], check=True)
+    subprocess.run([RSVG, "-w", str(width), "-h", str(height), "-o", str(png), str(svg)], check=True)
     return load_rgba(png)
 
 
@@ -178,16 +93,11 @@ def require_logo_font(font: Path):
     return face
 
 
-def wordmark(label: str, font: Path, rsvg: str, work: Path, upper: bool = False) -> Image.Image:
+def wordmark(label: str, font: Path) -> Image.Image:
     """Shrink, then wrap on spaces, until the styled logo fits the frame.
 
-    rsvg is unused. System SVG logos still go through it. These
-    wordmarks are FreeType glyphs from the font file. upper is for
-    Tool paks and Recently Played. Shared system labels stay as written.
+    The glyphs come from the font file through FreeType, not from an SVG.
     """
-    del rsvg, work
-    if upper:
-        label = label.upper()
     words = label.split()
     if not words:
         fail("empty logo")
@@ -230,8 +140,8 @@ def wordmark(label: str, font: Path, rsvg: str, work: Path, upper: bool = False)
 def logo_origin(mark: Image.Image) -> tuple[int, int]:
     """Center the styled logo in the artwork region right of the name column.
 
-    Systems and tools both use this. The mark's own box includes the
-    contour and the shadow. The background artwork is not part of it.
+    The mark's own box includes the contour and the shadow. The background
+    artwork is not part of it.
     """
     if mark.width > LOGO_MAX_W:
         fail("logo wider than %d" % LOGO_MAX_W)
@@ -250,17 +160,8 @@ def blank() -> Image.Image:
     return Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
 
 
-def place_art(canvas: Image.Image, art: Image.Image) -> None:
-    fitted = fit(art, REGION_W, HEIGHT)
-    x = WIDTH - fitted.width
-    y = (HEIGHT - fitted.height) // 2
-    if x < SAFE_X:
-        fail("artwork enters the name column")
-    canvas.alpha_composite(fitted, (x, y))
-
-
-def prepare_system_logo(logo_svg: Path, font: Path, rsvg: str, work: Path) -> Image.Image:
-    logo = render_svg(rsvg, logo_svg.read_text(encoding="utf-8").replace(
+def prepare_system_logo(logo_svg: Path, font: Path, work: Path) -> Image.Image:
+    logo = render_svg(logo_svg.read_text(encoding="utf-8").replace(
         "FONTFILE", font.resolve().as_uri()), 400, 120, work)
     bbox = logo.getbbox()
     if bbox:
@@ -282,60 +183,17 @@ def system_canvas(art_png: Path) -> Image.Image:
     return canvas
 
 
-def compose_system(art_png: Path, logo_svg: Path, font: Path, rsvg: str, work: Path) -> Image.Image:
+def compose_system(art_png: Path, logo_svg: Path, font: Path, work: Path) -> Image.Image:
     canvas = system_canvas(art_png)
-    place(canvas, prepare_system_logo(logo_svg, font, rsvg, work))
+    place(canvas, prepare_system_logo(logo_svg, font, work))
     return canvas
 
 
-def compose_shared_art(art_png: Path, label: str, font: Path, work: Path) -> Image.Image:
+def compose_shared_art(art_png: Path, label: str, font: Path) -> Image.Image:
     """Same strip as another system, with a generated wordmark."""
     canvas = system_canvas(art_png)
-    place(canvas, wordmark(label, font, "", work))
+    place(canvas, wordmark(label, font))
     return canvas
-
-
-def compose_tool(
-    background: Path,
-    label: str,
-    font: Path,
-    rsvg: str,
-    work: Path,
-    mask: Image.Image | None = None,
-    upper: bool = False,
-) -> Image.Image:
-    art = load_rgba(background)
-    if mask is not None:
-        art = apply_canonical_mask(art, mask)
-    canvas = blank()
-    place_art(canvas, art)
-    logo = wordmark(label, font, rsvg, work, upper)
-    place(canvas, logo)
-    return canvas
-
-
-# Folder name is the wordmark. The file name is the firmware asset.
-# Recently Played is not a Tool pak.
-SPECIALS = (("Recently Played", "recent.png"),)
-
-
-def compose_specials(mask: Image.Image, font: Path, rsvg: str, work: Path, stage: Path):
-    root = Path(__file__).resolve().parent / "special"
-    if not root.is_dir():
-        fail("special artwork directory is missing")
-    found = sorted(path.name for path in root.iterdir() if path.is_dir())
-    wanted = sorted(name for name, _filename in SPECIALS)
-    if found != wanted:
-        fail("special artwork inventory does not match: " + ", ".join(found))
-    images = []
-    for name, filename in SPECIALS:
-        background = root / name / "background.png"
-        if not background.is_file():
-            fail("missing special background for " + name)
-        image = compose_tool(background, name, font, rsvg, work, mask, True)
-        save_png(image, stage / filename)
-        images.append((name, image))
-    return images
 
 
 def load_map(path: Path):
@@ -348,9 +206,7 @@ def load_map(path: Path):
         tag, stem = parts[0], parts[1]
         label = parts[2] if len(parts) > 2 else tag
         shared = False
-        if stem == "-":
-            art = None
-        elif stem.startswith("="):
+        if stem.startswith("="):
             art = stem[1:]
             shared = True
             if not art or "/" in art or ".." in art:
@@ -359,27 +215,6 @@ def load_map(path: Path):
             art = stem
         rows.append((tag, art, label, shared))
     return rows
-
-
-def tool_sources(tools: Path) -> list[Path]:
-    return sorted(p for p in tools.iterdir() if p.is_dir() and p.name.endswith(".pak"))
-
-
-def check_tools(tools: Path, paks: Path) -> list[Path]:
-    found = tool_sources(tools)
-    names = [p.name for p in found]
-    stock = sorted(n for n in (p.name for p in paks.iterdir()) if n.endswith(".pak"))
-    missing = [name for name in stock if name not in names]
-    extra = [name for name in names if name not in stock]
-    if missing:
-        fail("shipped tool has no background: " + ", ".join(missing))
-    if extra:
-        fail("tool background has no shipped pak: " + ", ".join(extra))
-    for folder in found:
-        backs = list(folder.glob("background.png"))
-        if len(backs) != 1:
-            fail("%s needs exactly background.png" % folder.name)
-    return found
 
 
 def publish_tree(stage: Path, dest: Path) -> None:
@@ -414,72 +249,31 @@ def main() -> None:
     parser.add_argument("--upstream", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--map", type=Path, required=True)
-    parser.add_argument("--tools", type=Path, required=True)
-    parser.add_argument("--paks", type=Path, required=True)
     parser.add_argument("--font", type=Path, required=True)
-    parser.add_argument("--rsvg", default="rsvg-convert")
     parser.add_argument("--contact", type=Path)
     args = parser.parse_args()
     art_dir = args.upstream / "_inc" / "systems" / "artwork"
     logo_dir = args.upstream / "_inc" / "systems" / "logos"
     if not art_dir.is_dir() or not logo_dir.is_dir():
         fail("upstream artwork is missing")
-    mask_path = Path(__file__).resolve().parent / "resources" / "system-art-alpha.png"
-    mask = load_alpha_mask(mask_path)
-    validate_mask(mask)
-    folders = check_tools(args.tools, args.paks)
     with tempfile.TemporaryDirectory(prefix="zlyme-artbook-") as tmp:
         work = Path(tmp)
-        stage_system = work / "system"
-        stage_tools = work / "tools"
+        stage = work / "system"
         systems = []
         for tag, stem, label, shared in load_map(args.map):
-            if stem is None:
-                custom = args.tools / "custom" / tag / "background.png"
-                if not custom.is_file():
-                    fail("missing custom background for " + tag)
-                image = compose_tool(custom, label, args.font, args.rsvg, work)
-            elif shared:
-                image = compose_shared_art(
-                    art_dir / ("%s.png" % stem), label, args.font, work
-                )
+            art = art_dir / ("%s.png" % stem)
+            if shared:
+                image = compose_shared_art(art, label, args.font)
             else:
-                image = compose_system(
-                    art_dir / ("%s.png" % stem),
-                    logo_dir / ("%s.svg" % stem),
-                    args.font,
-                    args.rsvg,
-                    work,
-                )
-            save_png(image, stage_system / ("(%s).png" % tag))
+                image = compose_system(art, logo_dir / ("%s.svg" % stem), args.font, work)
+            save_png(image, stage / ("(%s).png" % tag))
             systems.append((tag, image))
-        tools = []
-        for folder in folders:
-            label = folder.name[:-4]
-            image = compose_tool(folder / "background.png", label, args.font, args.rsvg, work, mask, True)
-            save_png(image, stage_tools / ("%s.png" % label))
-            tools.append((label, image))
-        specials = compose_specials(mask, args.font, args.rsvg, work, work / "special")
-        tools_art = art_dir / "tools.png"
-        tools_logo = logo_dir / "tools.svg"
-        if not tools_art.is_file() or not tools_logo.is_file():
-            fail("upstream tools category art is missing")
-        # The pak pictures stay in tools/. This is the root category.
-        category = compose_system(tools_art, tools_logo, args.font, args.rsvg, work)
-        save_png(category, (work / "special") / "tools.png")
-        specials.append(("Tools", category))
-        # The stages are complete. Replacing now drops a renamed or removed entry.
-        publish_tree(stage_system, args.out / "system")
-        publish_tree(stage_tools, args.out / "tools")
-        publish_tree(work / "special", args.out / "special")
+        # The stage is complete. Replacing now drops a renamed or removed entry.
+        publish_tree(stage, args.out / "system")
         if args.contact:
             contact(systems, args.contact / "systems-light.png", True)
             contact(systems, args.contact / "systems-dark.png", False)
-            contact(tools, args.contact / "tools-light.png", True)
-            contact(tools, args.contact / "tools-dark.png", False)
-            contact(specials, args.contact / "special-light.png", True)
-            contact(specials, args.contact / "special-dark.png", False)
-    print("systems", len(systems), "tools", len(tools), "special", len(specials))
+    print("systems", len(systems))
 
 
 if __name__ == "__main__":

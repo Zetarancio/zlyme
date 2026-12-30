@@ -602,7 +602,7 @@ Eject and Format run `zlyme-storage` and `zlyme-storage-format` while the shell 
 
 ### System artwork
 
-`zlyme-artbook` runs only on the build host. It installs the finished system pictures, a picture for each stock Tool, `special/recent.png` and `special/tools.png` at `/usr/share/zlyme/artbook` in the root squashfs. The shell draws the system pictures. It does not draw the other two sets. The Flip does not download an artwork pack. User `.media` images stay on the card. The minimal image does not install these files. `board/my355/assert-input-rootfs.sh` checks the packed squashfs when `BR2_PACKAGE_ZLYME_SESSION` is selected. It requires the shell, the session and the tools, and refuses files of the retired frontend. A selected package with no session executable fails the image.
+`zlyme-artbook` runs only on the build host. It installs one finished picture for each system at `/usr/share/zlyme/artbook/system` in the root squashfs, and the shell draws it. Tools and Recently Played have no picture. The Flip does not download an artwork pack. User `.media` images stay on the card. The minimal image does not install these files. `board/my355/assert-input-rootfs.sh` checks the packed squashfs when `BR2_PACKAGE_ZLYME_SESSION` is selected. It requires the shell, the session and the tools, and refuses files of the retired frontend. A selected package with no session executable fails the image.
 
 ### Frontend source and Settings
 

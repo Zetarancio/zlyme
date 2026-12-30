@@ -1,7 +1,6 @@
 config BR2_PACKAGE_ZLYME_ARTBOOK
 	bool "zlyme-artbook"
 	help
-	  Transparent system and Tool artwork composed on the build
-	  host from Art Book Next. The
-	  finished PNGs are installed into the squashfs. Nothing is
+	  Transparent system artwork composed on the build host from
+	  Art Book Next. The finished PNGs are installed into the squashfs. Nothing is
 	  fetched on the Flip.

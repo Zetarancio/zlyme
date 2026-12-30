@@ -56,7 +56,6 @@ for path in (
     "package/emulators/amiberry",
     "package/system/nextui/zlyme/amiberry-whdboot.sh",
     "package/system/zlyme-session/paks/Tools/Amiga WHDBoot.pak",
-    "package/system/zlyme-artbook/tools/Amiga WHDBoot.pak",
 ):
     if (ROOT / path).exists():
         missing.append(path)

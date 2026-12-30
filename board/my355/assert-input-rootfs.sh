@@ -6,7 +6,7 @@ set -euo pipefail
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 
 # The tree is an unsquashfs destination or a fixture. It must contain
-# exactly the finished system and Tool PNGs plus NOTICE.md.
+# exactly the finished system PNGs plus NOTICE.md.
 check_artbook() {
 	local tree=$1
 	/usr/bin/python3 - "$tree" "$repo" << 'PY'
@@ -40,14 +40,7 @@ def tags():
         found.append(match.group(1))
     return found
 
-def tools():
-    paks = repo / "package/system/zlyme-session/paks/Tools"
-    return sorted(path.name[:-4] for path in paks.iterdir() if path.name.endswith(".pak"))
-
 expected = {"system/(%s).png" % tag for tag in tags()}
-expected.update("tools/%s.png" % name for name in tools())
-expected.add("special/recent.png")
-expected.add("special/tools.png")
 found = set()
 for path in base.rglob("*"):
     if path.is_dir():
@@ -72,7 +65,7 @@ def png_ok(path):
 for rel in sorted(expected):
     if not png_ok(base / rel):
         sys.exit("not a 640x480 RGBA PNG: " + rel)
-print("artbook rootfs", len(tags()), len(tools()), 2)
+print("artbook rootfs", len(expected))
 PY
 }
 

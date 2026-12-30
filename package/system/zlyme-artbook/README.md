@@ -1,24 +1,14 @@
-# Tool artwork
+# System artwork
 
-Each built-in Tool pak has one source image:
+`compose.py` draws one 640×480 RGBA PNG for each system in `systems.txt`, on the build host. The strip comes from Art Book Next `_inc/systems/artwork`, the logo from `_inc/systems/logos`, both at the commit in `zlyme-artbook.mk`. The logo gets a black contour and a shadow and is centered in the artwork region right of the native name column. The rest of the frame stays transparent.
 
-`tools/<Exact Pak Name>.pak/background.png`
+RPG Maker XP uses the upstream EasyRPG strip and its own MKXP-Z wordmark, drawn with the upstream wordmark font. A system that is missing upstream fails the build.
 
-The directory name is the pak basename, including `.pak` and spaces. `Music Player.pak` draws the logo `Music Player`. The compositor adds the black contour and the shadow, then centers that whole mark in the artwork region right of the native name column. System logos use the same center. It does not modify `background.png`. There is no per-tool logo file. A new pak needs a picture and a directory; the name on the picture comes from the directory.
+The finished PNGs are installed into the squashfs at `/usr/share/zlyme/artbook/system`. The full image and the normal OTA both carry that squashfs. The Flip does not download an artwork pack.
 
-A tool background is a 454×1080 RGBA PNG. The compositor clips its alpha to `resources/system-art-alpha.png`, then scales it into the artwork region right of the native name column without cropping. The rest of the 640×480 frame stays transparent. The result is `tools/<Name>.png` under `/usr/share/zlyme/artbook/`.
+Tools and Recently Played have no picture, because ZlymeUI does not show one.
 
-The mask, the copyable generation prompt, and how to add another picture are in [ARTWORK_GENERATION_PROMPT.md](ARTWORK_GENERATION_PROMPT.md). The SVG and the raster alpha are in [resources/README.md](resources/README.md).
-
-A shipped Tool without `background.png` fails the ArtBook build and names that pak. A background whose directory is not a shipped pak fails the same way. A pak a person installed later does not need a stock image.
-
-The finished PNGs are installed into the squashfs at `/usr/share/zlyme/artbook`. The full image and the normal OTA both carry that squashfs. The Flip does not download an artwork pack. ZlymeUI draws the system pictures only. It does not show `tools/` or `special/`.
-
-The Tools root is not a pak. The compositor reads Art Book Next `_inc/systems/artwork/tools.png` and `_inc/systems/logos/tools.svg` at the pinned commit and writes `special/tools.png`. The pak pictures stay in `tools/`.
-
-Recently Played is not a pak. Its source is `special/Recently Played/background.png`. The firmware file is `special/recent.png`, with the centered wordmark `Recently Played`.
-
-The tool pictures are original illustrations made for these menus. RPG Maker XP uses the upstream EasyRPG illustration and its own MKXP-Z wordmark. System artwork and the wordmark font are read from Art Book Next at build time and are not stored in this tree. The picture license is CC BY-NC-SA 2.0. The wordmark font is SIL Open Font License 1.1. Both are in `NOTICE.md`.
+System artwork and the wordmark font are read at build time and are not stored in this tree. The picture license is CC BY-NC-SA 2.0. The wordmark font is SIL Open Font License 1.1. Both are in `NOTICE.md`. The Art Book mask is in [resources/README.md](resources/README.md).
 
 Regenerate inside the build container:
 

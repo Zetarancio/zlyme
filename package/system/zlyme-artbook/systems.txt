@@ -1,5 +1,4 @@
 # Zlyme tag, ES-DE artwork stem, optional wordmark.
-# "-" means a vendored custom image in tools/custom/.
 # "=stem" uses that upstream artwork and a generated wordmark.
 GB gb
 GBC gbc

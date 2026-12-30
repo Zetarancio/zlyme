@@ -4,13 +4,8 @@
 # and removes what it wants the checker to miss.
 check=$ROOT/board/my355/assert-input-rootfs.sh
 host=${ZLYME_TEST_HOST_DIR:-$ROOT/output/host}
-art=${ZLYME_TEST_ARTBOOK:-$ROOT/output/target/usr/share/zlyme/artbook}
 [ -x "$host/bin/mksquashfs" ] && [ -x "$host/bin/unsquashfs" ] || {
 	echo "input-rootfs fixture: host squashfs tools are missing" >&2
-	exit 1
-}
-[ -d "$art" ] || {
-	echo "input-rootfs fixture: no built artbook at $art" >&2
 	exit 1
 }
 
@@ -28,9 +23,7 @@ fixture_tree() {
 	done
 	chmod 0755 "$tree/usr/bin/zlyme-ui" "$tree/usr/share/zlyme/github-release.py" "$tree/usr/sbin/zlyme-session"
 	ln -sf ../share/zlyme/github-release.py "$tree/usr/sbin/zlyme-release-preview"
-	cp -a "$art" "$tree/usr/share/zlyme/artbook"
-	# A retained artbook can lag a source NOTICE edit.
-	cp "$ROOT/package/system/zlyme-artbook/NOTICE.md" "$tree/usr/share/zlyme/artbook/NOTICE.md"
+	python3 "$ROOT/scripts/tests/artbook_fixture.py" "$ROOT" "$tree/usr/share/zlyme/artbook"
 	mkdir -p "$tree/bin"
 	printf 'busybox\n' > "$tree/bin/busybox"
 	ln -s busybox "$tree/bin/stat"

@@ -16,43 +16,7 @@ fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 base=$work/good/usr/share/zlyme/artbook
-mkdir -p "$base/system" "$base/tools"
-cp "$ROOT/package/system/zlyme-artbook/NOTICE.md" "$base/NOTICE.md"
-/usr/bin/python3 - "$ROOT" "$base" << 'PY'
-import re
-import struct
-import sys
-import zlib
-from pathlib import Path
-
-repo, base = map(Path, sys.argv[1:])
-
-def chunk(tag, data):
-    return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
-
-def png():
-    raw = b"".join(b"\x00" + (b"\x00" * 4 * 640) for _ in range(480))
-    ihdr = struct.pack(">IIBBBBB", 640, 480, 8, 6, 0, 0, 0)
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
-
-body = png()
-tags = []
-for line in (repo / "package/system/zlyme-systems/rom-dirs.txt").read_text().splitlines():
-    line = line.strip()
-    if not line or line.startswith("#"):
-        continue
-    tags.append(re.search(r"\(([^)]+)\)$", line).group(1))
-for tag in tags:
-    (base / "system" / ("(%s).png" % tag)).write_bytes(body)
-paks = repo / "package/system/zlyme-session/paks/Tools"
-for pak in paks.iterdir():
-    if pak.name.endswith(".pak"):
-        (base / "tools" / (pak.name[:-4] + ".png")).write_bytes(body)
-(base / "special").mkdir()
-(base / "special" / "recent.png").write_bytes(body)
-(base / "special" / "tools.png").write_bytes(body)
-print("fixture", len(tags), len(list(paks.glob("*.pak"))), 2)
-PY
+python3 "$ROOT/scripts/tests/artbook_fixture.py" "$ROOT" "$base"
 
 "$CHECK" --check-artbook "$work/good"
 
@@ -70,9 +34,14 @@ cp -a "$work/good" "$bad"
 rm -f "$bad/usr/share/zlyme/artbook/system/(GB).png"
 expect_reject "$bad" "inventory mismatch"
 
-cp -a "$work/good" "$work/notools"
-rm -f "$work/notools/usr/share/zlyme/artbook/special/tools.png"
-expect_reject "$work/notools" "inventory mismatch"
+# An output tree that is not clean can still hold the retired pictures.
+for old in tools/Files.png special/recent.png special/tools.png; do
+	rm -rf "$work/retired"
+	cp -a "$work/good" "$work/retired"
+	mkdir -p "$work/retired/usr/share/zlyme/artbook/${old%/*}"
+	cp "$base/system/(GB).png" "$work/retired/usr/share/zlyme/artbook/$old"
+	expect_reject "$work/retired" "inventory mismatch"
+done
 
 cp -a "$work/good" "$work/extra"
 mkdir -p "$work/extra/usr/share/zlyme/artbook/list"
@@ -84,13 +53,13 @@ printf '<svg/>' > "$work/svg/usr/share/zlyme/artbook/system/logo.svg"
 expect_reject "$work/svg" "source asset"
 
 cp -a "$work/good" "$work/size"
-printf 'not a png' > "$work/size/usr/share/zlyme/artbook/tools/Files.png"
+printf 'not a png' > "$work/size/usr/share/zlyme/artbook/system/(GB).png"
 expect_reject "$work/size" "not a 640x480 RGBA PNG"
 
 # A header-sized prefix used to pass. Pillow has to decode the image.
 cp -a "$work/good" "$work/trunc"
-dd if="$work/good/usr/share/zlyme/artbook/tools/Files.png" \
-	of="$work/trunc/usr/share/zlyme/artbook/tools/Files.png" \
+dd if="$work/good/usr/share/zlyme/artbook/system/(GB).png" \
+	of="$work/trunc/usr/share/zlyme/artbook/system/(GB).png" \
 	bs=32 count=1 status=none
 expect_reject "$work/trunc" "not a 640x480 RGBA PNG"
 
