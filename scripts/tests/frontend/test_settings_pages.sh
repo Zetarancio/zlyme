@@ -341,6 +341,9 @@ wait screen=settings-page settings=System
 shot $visual_dir/settings-system.png
 goto Backup now
 key confirm
+wait ask=Backup now? choice=Cancel
+key right
+key confirm
 wait settings-result=verified
 shot $visual_dir/settings-backup.png
 key back

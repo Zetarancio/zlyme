@@ -262,25 +262,29 @@ for kind in link folder; do
 	[ ! -e "$c/cfg/zlyme-ui/shell.conf" ] || fail "a $kind as the record was ignored"
 done
 
-# A normal boot recognizes the finished record itself. It asks the tool, which
-# starts Python, only about every other record.
+# Only an exact normal completion record takes the fast boot path. The
+# migrator decides about every other record, including skipped rows.
 eval "$(sed -n '/^migration_done() {/,/^}/p' "$ROOT/board/my355/fsoverlay/etc/init.d/S15bootpart")"
-[ "$(sed -n 's/^SCHEMA = //p' "$TOOL")" = "$(sed -n 's/.*schema_version=\([0-9]*\)\${_md_end}status.*/\1/p' \
-	"$ROOT/board/my355/fsoverlay/etc/init.d/S15bootpart")" ] || fail "S15 knows another schema than the tool"
+schema=$(sed -n 's/^SCHEMA = //p' "$TOOL")
 ZLYME_CFG=$work/boot
 mkdir -p "$ZLYME_CFG/zlyme-ui"
 record=$ZLYME_CFG/zlyme-ui/migration
 if migration_done; then fail "a missing record was taken as finished"; fi
-printf 'schema_version=1\nsource_version=zlyme44\nstatus=committed\nskipped=status=x\n' > "$record"
-migration_done || fail "a finished card starts Python at every boot"
+for source in clean zlyme44; do
+	printf 'schema_version=%s\nsource_version=%s\nstatus=committed\n' "$schema" "$source" > "$record"
+	migration_done || fail "a normal finished card starts Python at every boot"
+done
 for value in '' 'schema_version=1' 'schema_version=1\nstatus=pending' 'schema_version=2\nstatus=committed' \
 	'schema_version=1\nstatus=committed\nstatus=committed' 'schema_version=1\nstatus=committed\nstatus=pending' \
 	'schema_version=1\nschema_version=2\nstatus=committed' 'status=committed' \
-	'schema_version=1;status=committed'; do
+	'schema_version=1;status=committed' \
+	'schema_version=1\nsource_version=zlyme44\nstatus=committed\nskipped=status=x\n'; do
 	printf '%b' "$value" > "$record"
-	if migration_done; then fail "S15 took this record as finished: $value"; fi
+	if migration_done; then fail "S15 bypassed the migrator for: $value"; fi
 done
-printf 'schema_version=1\nstatus=committed\n' > "$work/boot-record"
+printf 'schema_version=1\nsource_version=zlyme44\nstatus=committed\n\000' > "$record"
+if migration_done; then fail "S15 bypassed the migrator for a NUL-containing record"; fi
+printf 'schema_version=1\nsource_version=zlyme44\nstatus=committed\n' > "$work/boot-record"
 rm "$record"
 ln -s "$work/boot-record" "$record"
 if migration_done; then fail "S15 took a linked record as finished"; fi

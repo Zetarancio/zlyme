@@ -52,22 +52,18 @@ mount_source() {
 	printf '%s\n' "$found"
 }
 
-# 0 for the exact record of a finished conversion. Every normal boot has it,
-# and starting Python here would delay the first frame. zlyme-migrate-45
-# decides about any other content.
+# The two normal records are byte-exact. Anything else, including a record
+# with skipped rows or damaged bytes, belongs to the migrator's own parser.
 migration_done() {
-	_md_file=$ZLYME_CFG/zlyme-ui/migration
-	[ -f "$_md_file" ] && [ ! -L "$_md_file" ] && [ ! -L "${_md_file%/*}" ] || return 1
-	_md_seen=
-	# A line cannot contain its own end, so it cannot stand for two lines.
-	_md_end='
-'
-	while IFS= read -r _md_line || [ -n "$_md_line" ]; do
-		case "$_md_line" in
-			schema_version=*|status=*) _md_seen="$_md_seen$_md_line$_md_end" ;;
-		esac
-	done < "$_md_file"
-	[ "$_md_seen" = "schema_version=1${_md_end}status=committed$_md_end" ]
+	_md_dir=$ZLYME_CFG/zlyme-ui
+	_md_file=$_md_dir/migration
+	[ -f "$_md_file" ] && [ ! -L "$_md_file" ] && [ ! -L "$_md_dir" ] &&
+		[ ! -L "$ZLYME_CFG" ] || return 1
+	for _md_source in clean zlyme44; do
+		printf 'schema_version=1\nsource_version=%s\nstatus=committed\n' "$_md_source" |
+			cmp -s - "$_md_file" && return 0
+	done
+	return 1
 }
 
 start() {

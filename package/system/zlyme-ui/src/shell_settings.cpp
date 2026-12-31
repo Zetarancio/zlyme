@@ -1924,6 +1924,8 @@ SettingsResult apply_settings(const SettingsAction& action, std::atomic<bool>* c
         break;
     case SettingsActionKind::ConfigBackup:
         if (section == SettingsSection::System) {
+            if (!action.confirmed)
+                return ask("Save current settings, including passwords? This replaces any previous native backup.", "Backup");
             const auto backed = command(kBackup, {"backup"}, cancel, backup_timeout_ms(), 2048);
             if (!backed.started)
                 return finish(SettingsOutcome::Failed, "Configuration backup helper is unavailable");

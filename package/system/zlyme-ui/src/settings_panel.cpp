@@ -425,6 +425,7 @@ bool SettingsPanel::input(Action action, const std::function<void()>& wake) {
                selected.kind == SettingsActionKind::SystemReset ||
                selected.kind == SettingsActionKind::RaReset ||
                selected.kind == SettingsActionKind::RaSync ||
+               selected.kind == SettingsActionKind::ConfigBackup ||
                selected.kind == SettingsActionKind::ConfigRestore ||
                selected.kind == SettingsActionKind::ResetSettings ||
                selected.kind == SettingsActionKind::FactoryReset ||

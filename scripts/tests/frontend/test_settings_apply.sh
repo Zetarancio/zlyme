@@ -432,6 +432,9 @@ key confirm
 wait settings=System
 goto Backup now
 key confirm
+wait ask=Backup now? choice=Cancel
+key right
+key confirm
 wait settings-result=failed
 shot $visual_dir/settings-backup-failed.png
 quit
@@ -455,6 +458,9 @@ key down
 key confirm
 wait settings=System
 goto Backup now
+key confirm
+wait ask=Backup now? choice=Cancel
+key right
 key confirm
 wait settings-result=failed
 quit

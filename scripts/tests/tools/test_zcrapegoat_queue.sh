@@ -193,6 +193,8 @@ printf '[{"id":1,"type":"artwork","rom_path":"%s/game.gb","status":"idle"}]' "$c
 "$bin" status | grep -q '^failed=1$' || fail "an item without a card stayed pending"
 
 # Shutdown stops a running queue without cancelling it.
+# Preserve the executed commands in the runner's failure output.
+set -x
 rm -f "$dest" "$qdir/queue.json"
 : > "$work/delay"
 "$bin" prepare "$console" artwork >/dev/null || fail "shutdown prepare failed"
@@ -290,6 +292,7 @@ printf '%s\tuuid-a\n%s\tuuid-c\n' "$lib" "$lib2" > "$work/volumes"
 "$work/takeover" keep || fail "the saved queue was not taken over"
 "$bin" status | grep -q '^pending=1$' || fail "leaving with work left dropped the saved queue"
 "$work/takeover" cancel || fail "the saved queue could not be cancelled"
+set +x
 "$bin" status | grep -q '^queue=absent$' || fail "cancelled work would start again"
 rm -f "$qdir/queue.json"
 

@@ -978,6 +978,7 @@ while IFS='|' read -r name page title accept calls; do
 done << 'EOF'
 eject|Storage|Eject library card|Eject|storage eject
 format|Format|GAMES|Erase|format format
+backup|-|Backup now|Backup|backup backup
 restore|-|Restore backup|Restore|task
 reset|Advanced|Reset Settings|Reset|task
 factory|Advanced|Factory Reset|Reset|task
