@@ -481,6 +481,7 @@ The host suites are in `scripts/tests/`, one directory for each subsystem. `scri
 | `python3 scripts/tests/run.py update/test_archive.sh` | One suite. `sh scripts/tests/update/test_archive.sh` is the same suite without the runner. |
 | `python3 scripts/tests/run.py` | Every suite this host can run. |
 | `python3 scripts/tests/run.py --ci` | What GitHub Validation runs. |
+| `python3 scripts/tests/run.py --require-all` | Every selected host suite must pass. Missing prerequisites fail this gate. |
 | `python3 scripts/tests/run.py --list` | The suites, and the reason when Validation leaves one out. |
 | `python3 scripts/tests/run.py --image FILE` | The packed-image check on a finished `<output>/images/rootfs.squashfs`. It reads the image, with the tools in the same output tree. |
 

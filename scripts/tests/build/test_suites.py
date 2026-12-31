@@ -72,6 +72,12 @@ def check_runner():
         code, output = run("--ci")
         if not code or "FAILED  sample/test_absent.sh" not in output or "test_local" in output:
             fail("Validation accepted a suite that did not run: " + output)
+        code, output = run("--require-all")
+        if code != 1 or "required suites not run: sample/test_absent.sh" not in output or "ok      sample/test_local.sh" not in output:
+            fail("the complete gate accepted a missing prerequisite: " + output)
+        code, output = run("--require-all", "sample/test_good.sh")
+        if code or "1 passed, 0 failed, 0 not run" not in output:
+            fail("the complete gate rejected a passing suite: " + output)
         suite("test_bad.sh", "echo reason\nexit 1\n")
         code, output = run("sample/test_good.sh", "sample/test_bad.sh")
         if code != 1 or "reason" not in output or "failed: sample/test_bad.sh" not in output:

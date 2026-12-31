@@ -32,7 +32,6 @@ zg_cc() {
 		-I"$work" -I"$zg/src" -I"$zg/third_party/cJSON" -I"$zg/third_party/md5" \
 		-I"$zg/third_party/miniz" -I"$zg/third_party/stb" $(pkg-config --cflags sdl2 libcurl) "$@"
 }
-command -v killall >/dev/null 2>&1 || missing "killall"
 pkg-config --exists sdl2 libcurl libcrypto || missing "the SDL2, libcurl and libcrypto headers"
 mkdir -p "$work/bin"
 bin="$work/bin/zcrapegoat"
@@ -208,11 +207,32 @@ done
 [ -n "$closes" ] || fail "the queue lock is inherited by child processes"
 sed -n '/^if pidof zcrapegoat/,/^fi/p' "$ROOT/board/my355/fsoverlay/usr/sbin/zlyme-halt" > "$work/halt-step"
 [ -s "$work/halt-step" ] || fail "zlyme-halt does not stop a scrape queue"
-# Its last command finds nothing left to kill.
-sh "$work/halt-step" || true
-if pidof zcrapegoat >/dev/null 2>&1; then
-	fail "the scrape queue outlived shutdown"
-fi
+# Execute the actual shutdown fragment against only this fixture's daemon.
+# A host test must never signal every process with the product's name.
+daemon_pid=$(cat "$qdir/daemon.pid")
+(
+	pidof() {
+		[ "$#" = 1 ] && [ "$1" = zcrapegoat ] || return 1
+		[ "$(readlink "/proc/$daemon_pid/exe" 2>/dev/null || true)" = "$bin" ] || return 1
+		printf '%s\n' "$daemon_pid"
+	}
+	killall() {
+		sig=TERM
+		if [ "$1" = -9 ]; then
+			sig=KILL
+			shift
+		fi
+		pidof "$@" >/dev/null || return 1
+		printf '%s\n' "$sig" >> "$work/halt-signals"
+		kill -s "$sig" "$daemon_pid"
+	}
+	. "$work/halt-step" || true
+	if pidof zcrapegoat >/dev/null; then
+		fail "the fixture scrape queue outlived shutdown"
+	fi
+)
+[ "$(cat "$work/halt-signals")" = TERM ] || fail "shutdown did not stop the fixture gracefully"
+wait_idle || fail "shutdown did not release queue ownership"
 "$bin" status | grep -q '^pending=1$' || fail "shutdown cancelled the unfinished item"
 rm -f "$work/delay"
 
@@ -220,18 +240,38 @@ rm -f "$work/delay"
 # cancelled must not start again on the next launch.
 cat > "$work/takeover.c" << 'EOF'
 #include "ui.c"
+#include <errno.h>
+#include <pthread.h>
+/* This case checks ownership of an unfinished saved queue on foreground
+ * exit, not the speed of a provider. The daemon cases run real workers. */
+int __wrap_pthread_create(pthread_t *thread, const pthread_attr_t *attr,
+                          void *(*start)(void *), void *arg) {
+    (void)thread; (void)attr; (void)start; (void)arg;
+    return EAGAIN;
+}
 int ap_queue_viewer(const ap_queue_opts *opts) { (void)opts; return AP_OK; }
 int main(int argc, char **argv) {
     app_settings settings = load_settings();
-    if (argc != 2 || systems_init() != 0)
+    if (argc != 2 || systems_init() != 0) {
+        fprintf(stderr, "takeover: platform catalog: %s\n", systems_last_error() ? systems_last_error() : "unavailable");
         return 2;
+    }
     queue_init();
     queue_set_settings(&settings);
-    if (!restore_daemon_queue(true, "done"))
+    free_settings(&settings);
+    if (!restore_daemon_queue(true, "done")) {
+        fprintf(stderr, "takeover: no restorable queue\n");
         return 3;
+    }
+    if (queue_get_stats().pending != 1 || !queue_has_unfinished_work()) {
+        fprintf(stderr, "takeover: expected one unfinished item\n");
+        return 4;
+    }
     if (strcmp(argv[1], "cancel") == 0)
         queue_cancel_all();
     drop_loaded_queue();
+    queue_shutdown();
+    systems_shutdown();
     return 0;
 }
 EOF
@@ -241,15 +281,15 @@ zg_cc -c -o "$work/takeover.o" "$work/takeover.c" || fail "takeover harness did 
 	echo 'void abort(void);'
 	nm -u "$work/takeover.o" | sed -n 's/^ *U \(ap_[a-z0-9_]*\)$/void \1(void) { abort(); }/p'
 } > "$work/drawing.c"
-zg_cc -o "$work/takeover" "$work/takeover.o" "$work/drawing.c" "$zg/src/daemon.c" "$zg/src/queue.c" \
+zg_cc -Wl,--wrap=pthread_create -o "$work/takeover" "$work/takeover.o" "$work/drawing.c" "$zg/src/daemon.c" "$zg/src/queue.c" \
 	"$zg/src/device.c" "$zg/src/screenscraper.c" "$zg/src/systems.c" "$zg/src/cheats.c" "$zg/src/zlyme_paths.c" \
 	"$zg/third_party/cJSON/cJSON.c" "$zg/third_party/md5/md5.c" "$zg"/third_party/miniz/miniz*.c \
 	$(pkg-config --libs sdl2 libcurl) -lcrypto -lm -lpthread || fail "takeover harness did not build"
 printf '%s\n%s\n' "$lib" "$lib2" > "$work/libraries"
 printf '%s\tuuid-a\n%s\tuuid-c\n' "$lib" "$lib2" > "$work/volumes"
-"$work/takeover" keep 2>/dev/null || fail "the saved queue was not taken over"
+"$work/takeover" keep || fail "the saved queue was not taken over"
 "$bin" status | grep -q '^pending=1$' || fail "leaving with work left dropped the saved queue"
-"$work/takeover" cancel 2>/dev/null || fail "the saved queue could not be cancelled"
+"$work/takeover" cancel || fail "the saved queue could not be cancelled"
 "$bin" status | grep -q '^queue=absent$' || fail "cancelled work would start again"
 rm -f "$qdir/queue.json"
 
@@ -318,6 +358,7 @@ done
 grep -q 'Library volume changed' "$qdir/queue.json" || fail "publication was not refused for the volume change"
 grep -qx 'keep-me' "$lib/Roms/Game Boy (GB)/unrelated.txt" || fail "unrelated destination file changed"
 "$bin" stop || true
+wait_idle || fail "replacement-card daemon did not release ownership"
 printf '%s\tuuid-a\n' "$lib" > "$work/volumes"
 rm -f "$work/hold" "$work/release" "$work/media-seen"
 

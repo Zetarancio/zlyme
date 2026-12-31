@@ -1003,7 +1003,7 @@ Suites that failed or were not reliable:
 
 ### Gate 4 procedure, not authorized
 
-1. Start from a clean checkout of the reviewed commit, with `ZLYME_DEV_VERSION` in place. Run `python3 scripts/tests/run.py`; every suite has to pass.
+1. Start from a clean checkout of the reviewed commit, with `ZLYME_DEV_VERSION` in place. Run `python3 scripts/tests/run.py --require-all`; every suite has to pass.
 2. Choose an output tree that does not exist, outside the repository. `./output` and `./output-coexist` built NextUI and are not used. Downloads and the compiler caches can be reused, because neither installs anything.
 3. Reuse `output-armhf`. Its recipes have not changed since it was built, and the build stops when a manifest does not match. If it does, run `scripts/build-armhf-sysroot.sh` first.
 4. Build:

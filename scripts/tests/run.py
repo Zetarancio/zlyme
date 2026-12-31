@@ -5,6 +5,7 @@
   run.py storage config  the suites of these directories
   run.py PATH...         single suites
   run.py --ci [...]      what Validation runs; a missing prerequisite fails
+  run.py --require-all   all selected suites must pass, including local-only ones
   run.py --list [...]    the suites, and why one is not in Validation
   run.py --image FILE    the packed-image check on OUTPUT/images/rootfs.squashfs
 
@@ -87,7 +88,10 @@ def start(suite, scratch):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("names", nargs="*", metavar="DIRECTORY|SUITE")
-    parser.add_argument("--ci", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--ci", action="store_true")
+    mode.add_argument("--require-all", action="store_true",
+                      help="fail if any selected suite lacks a prerequisite")
     parser.add_argument("--list", action="store_true")
     parser.add_argument("--image", metavar="FILE")
     parser.add_argument("-j", "--jobs", type=int, default=min(6, os.cpu_count() or 1))
@@ -97,7 +101,7 @@ def main():
         # target tree that the checker compares one binary with.
         image = Path(options.image).resolve()
         output = image.parent.parent
-        environment = dict({"HOST_DIR": str(output / "host"), "TARGET_DIR": str(output / "target")}, **os.environ)
+        environment = dict(os.environ, HOST_DIR=str(output / "host"), TARGET_DIR=str(output / "target"))
         sys.exit(subprocess.run(["bash", str(ROOT / "board/my355/assert-input-rootfs.sh"), str(image)],
                                 env=environment, check=False).returncode)
     chosen = suites(options.names)
@@ -123,6 +127,9 @@ def main():
     print("%d passed, %d failed, %d not run" % (len(chosen) - len(failed) - len(absent), len(failed), len(absent)))
     if failed:
         print("failed: " + " ".join(failed))
+    if absent and options.require_all:
+        print("required suites not run: " + " ".join(absent))
+    if failed or (absent and options.require_all):
         sys.exit(1)
 
 
