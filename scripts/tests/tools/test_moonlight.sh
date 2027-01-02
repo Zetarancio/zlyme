@@ -142,10 +142,29 @@ EOF
 	cat > "$work/menu.c" << 'EOF'
 #include <assert.h>
 #include <SDL2/SDL_ttf.h>
+#include <sys/wait.h>
+
+/* A queued Back can cancel the child before exec, depending on scheduling.
+ * Dismiss the pairing result only once the real child has been collected. */
+static int pair_notice_pending;
+static pid_t fixture_waitpid(pid_t pid, int *status, int options)
+{
+	pid_t result = waitpid(pid, status, options);
+	if (pair_notice_pending && result == pid && pid > 0) {
+		assert(WIFEXITED(*status) && WEXITSTATUS(*status) == 0);
+		pair_notice_pending = 0;
+		SDL_Event event = {.type = SDL_KEYDOWN};
+		event.key.keysym.sym = SDLK_x;
+		assert(SDL_PushEvent(&event) == 1);
+	}
+	return result;
+}
+#define waitpid fixture_waitpid
 #define TTF_OpenFont(file, size) ((void)(file), (void)(size), (TTF_Font *)1)
 #define main ui_main
 #include "zlyme-moonlight-ui.c"
 #undef main
+#undef waitpid
 static void keys(const SDL_Keycode *list)
 {
 	for (; *list; list++) {
@@ -157,7 +176,6 @@ static void keys(const SDL_Keycode *list)
 int main(void)
 {
 	static const SDL_Keycode add[] = {SDLK_c, SDLK_z, SDLK_SPACE, SDLK_SPACE, SDLK_x, 0};
-	static const SDL_Keycode back[] = {SDLK_x, 0};
 	static const SDL_Keycode drop[] = {SDLK_SPACE, SDLK_x, 0};
 	const char *conf = getenv("ZLYME_MOONLIGHT_UI_CONF");
 	char apps[ZML_MAX_APPS][ZML_APP_MAX];
@@ -174,8 +192,9 @@ int main(void)
 	assert(saved.server_count == 1 && saved.active_server == 0);
 	assert(strcmp(saved.servers[0].host, "1") == 0);
 
-	keys(back);
+	pair_notice_pending = 1;
 	pair_host(saved.servers[0].host);
+	assert(!pair_notice_pending);
 	assert(zml_config_load(conf, &saved) == 0 && saved.server_count == 1);
 	assert(fetch_apps("1", apps, ZML_MAX_APPS) == 2 && strcmp(apps[1], "Desktop") == 0);
 
@@ -195,6 +214,7 @@ int main(void)
 }
 EOF
 	: > "$work/font.ttf"
+	: > "$work/moonlight.conf"
 	# shellcheck disable=SC2046
 	cc -std=gnu11 -Wall -Wextra -Wno-unused-function \
 		-I"$ROOT/scripts/tests/tools/sdl2_ttf_stub" -I"$ROOT/package/system/zlyme-moonlight-ui" \
@@ -203,8 +223,9 @@ EOF
 		$(pkg-config --libs sdl2) -o "$work/menu"
 	SDL_VIDEODRIVER=dummy ZLYME_MOONLIGHT_FONT="$work/font.ttf" ZLYME_MOONLIGHT_BIN="$work/bin/fake-moonlight" \
 		ZLYME_MOONLIGHT_UI_CONF="$work/state/.config/moonlight/ui.conf" XDG_CONFIG_HOME="$work/state/.config" \
+		ZLYME_MOONLIGHT_CONF="$work/moonlight.conf" \
 		ZLYME_TEST_CALLS="$work/calls" timeout 60 "$work/menu" || fail "the menu did not add, pair, stream and delete a host"
-	grep -q "^pair .*-keydir $work/state/.config/moonlight/keydir 1\$" "$work/calls" || fail "pairing used another key folder"
+	grep -Fqx "pair -config $work/moonlight.conf -keydir $work/state/.config/moonlight/keydir 1" "$work/calls" || fail "pairing did not use the expected configuration and key folder ($(cat "$work/calls"))"
 	grep -qx 'keep-key' "$work/state/.config/moonlight/keydir/client.pem" || fail "the menu changed the pairing keys"
 fi
 
