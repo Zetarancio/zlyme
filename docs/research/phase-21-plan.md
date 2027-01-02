@@ -835,7 +835,7 @@ Maintainer direction. This section supersedes the coexistence-first hardware ord
 
 | Gate | Content | Covers |
 | --- | --- | --- |
-| 1 | Done, 2026-12-30. Offline parity of Settings, Games, Tools, Quick Menu and the runtime, with every deviation recorded. | offline part of 21R1–21R4; 21D–21G source |
+| 1 | Done, 2026-12-30; disposition corrections recorded 2027-01-02 below. Offline parity of Settings, Games, Tools, Quick Menu and the runtime. | offline part of 21R1–21R4; 21D–21G source |
 | 2 | Move still-needed shared functions to neutral owners, then remove NextUI. Keep user data, saves, credentials, calibration, configuration, migration inputs, licenses, provenance and recovery evidence. | rest of 21C and 21G; 21H source; 21J1 removal |
 | 3 | Group regression tests by contract and owner, after the removal. Coverage does not shrink. | test part of 21J1 and 21J2 |
 | 4 | Build one consolidated native-only development OTA. Needs its own authorization. | 21I candidate |
@@ -855,6 +855,8 @@ The per-row result is the [parity completion table](phase-21-capability-record.m
 - Two original Bluetooth rows are proposed for retirement, and the display colour setting has no native control. The maintainer decides these before step 7 below.
 
 Review of the earlier corrections, 2026-12-30. A fresh Git-capable review of `df24166a..943275ea`, with emphasis on `b4ce9259..943275ea`, reported seven defects. Six are corrected with host tests: a folder question that survived a card change behind Quick Menu, an unread HDMI mode that Confirm could save over, a folder result without its card, and three PortMaster location readings. The seventh stays: a session-only rebuild removes the `Overlays.pak/bin` copies that `minui-list` and `minui-presenter` install. The launcher finds both programs in `/usr/bin`, and step 7 removes both packages.
+
+**2027-01-02 correction to Gate 1:** The December 30 inventory missed Delete game, an eighth original action family, not an intentional omission. The pinned my355 frontend exposes it in per-game Options; Gate 2 implemented it. The display-colour controls were never exposed on my355, so they are not applicable, not an unresolved choice. Bluetooth diagnostics and Maximum sampling rate were subsequently retired by the maintainer because neither has a current BlueZ or PipeWire owner. The [corrected dispositions](phase-21-capability-record.md#january-2-gate-1-disposition-correction) supersede the December 30 summary. Gate 1 remains closed as a disposition gate; no implementation gap requiring a new parity cycle was identified. The surviving regression owners cover the corrected contracts; execution of the amended Settings tree check and independent verification belong to the still-open Gate 3. No hardware acceptance changes.
 
 ### Gate 2 record
 

@@ -539,7 +539,7 @@ Open for the maintainer: accept or refuse the two Bluetooth retirements. Neither
 
 ### December 30 parity completion
 
-This is the Gate 1 record of the [completion gates](phase-21-plan.md#completion-gates-2026-12-30). Where it differs from an earlier row, this table is current. "Host" means a host test or capture. Nothing here was run on the Flip.
+This is the Gate 1 record of the [completion gates](phase-21-plan.md#completion-gates-2026-12-30). This table records the December 30 audit before Gate 2. The January 2 correction and Gate 2 disposition below supersede its open or incorrect rows. "Host" means a host test or capture. Nothing here was run on the Flip.
 
 | Area | Result | State |
 | --- | --- | --- |
@@ -566,6 +566,19 @@ This is the Gate 1 record of the [completion gates](phase-21-plan.md#completion-
 | Quick Menu | Radios, services, volume, brightness and power. Sleep stays on the power button and lid. | intentional; host |
 
 Code scanning at `943275ea`, 17 alerts. MD5 in `zlyme-ra-account.py` is the signature the award request requires. The access-then-unlink in `zlyme-keylidmon.c` uses one fixed path under `/run/zlyme` and is a false positive. Two in `tool_menu.cpp` concern a random launch token in a private 0600 file and are false positives. Thirteen are paths given on the command line of test and developer scripts. No alert is a product vulnerability, and none was suppressed.
+
+### January 2 Gate 1 disposition correction
+
+The December 30 audit missed one original action family and left three rows unresolved or misclassified. The reference is NextUI `f0aef33555d64f9ddd3be0e00c1f64a55978d219`, `workspace/all/nextui/nextui.c` (per-game preferences) and `workspace/all/settings/settings.cpp` (my355 platform predicates). The original table stays as dated evidence.
+
+| Capability | Final disposition |
+| --- | --- |
+| Delete game | Missed original action, not an approved omission. Native in Gate 2; rechecks the ROM and card identity and preserves unrelated saves and choices. |
+| Display colour temperature, contrast/saturation, exposure, calibration | Not applicable to my355: the original platform predicates exclude it. The neutral kernel defaults replace the retired `zlyme-bcsh` writer. |
+| Bluetooth diagnostics | Intentionally retired by the maintainer: NextUI-specific logging, no current BlueZ owner. |
+| Maximum sampling rate | Intentionally retired by the maintainer: NextUI SDL output policy, no current PipeWire owner. |
+
+The existing functional regressions are `scripts/tests/frontend/test_delete_game_page.sh` (changed file, card generation, Cancel), `scripts/tests/library/test_delete_game.sh` (wrong or duplicate card identity, same-named saves and unrelated choices), `scripts/tests/frontend/test_tools_page.sh` (user PAKs), `scripts/tests/frontend/test_settings_tree.sh` (exact Bluetooth and Display rows, both timeout domains and guarded actions), and `scripts/tests/frontend/test_settings_resets.sh` (reset defaults and scope). The native shell preferences unit test covers fresh and inherited defaults. No test needs the retired source tree. The January 2 amendment adds the missing exact Screen timeout domain assertion; its host execution and independent verification remain Gate 3 work. Hardware-only evidence stays deferred to Gate 5.
 
 ### December 30 Gate 2 disposition
 

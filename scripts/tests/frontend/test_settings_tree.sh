@@ -492,6 +492,7 @@ is 'status LED' "$(choices system 'Status LED')" '*Auto|Green|Red|Off'
 is 'suspend timeout' "$(choices system 'Suspend timeout')" 'Never|5s|10s|15s|30s|45s|60s|90s|2m|4m|6m|*10m'
 is 'account name' "$(choices ra Username)" player
 is Display "$(order display)" 'Panel refresh|Screen timeout|Display resolution|Reset to defaults'
+is 'screen timeout' "$(choices display 'Screen timeout')" 'Never|5s|10s|15s|30s|45s|60s|90s|*2m|4m|6m|10m'
 is 'panel refresh' "$(choices display 'Panel refresh')" '*60 Hz|50 Hz (PAL)|40 Hz'
 is Advanced "$(order advanced)" 'GPU|CPU undervolt|ZRAM swap|USB OTG (top)|HDMI port|Second SD slot|System logs|Recovery|Reset Settings|Factory Reset'
 is GPU "$(choices advanced GPU)" 'Panfrost|*libmali'
