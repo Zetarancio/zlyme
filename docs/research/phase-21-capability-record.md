@@ -64,7 +64,7 @@ Seven exclusive controls: five toggles (Wi-Fi, Bluetooth, SSH, Samba, Syncthing)
 | qm.brightness | replace | 21C2, 21F | `dec.levels`. |
 | qm.wifi, qm.bluetooth | keep | 21F | `zlyme-wifi`, `zlyme-bluetooth`. Enabled is not associated. |
 | qm.ssh, qm.samba, qm.syncthing | keep | 21F | `zlyme-ctl` then `zlyme-net-services apply`. Saved and effective differ. |
-| status.route | keep | 21F | `zlyme-audio status`. |
+| status.route | keep | 21F | `zlyme-audio status`; current System → Audio → Active route shows the effective role separately from Output. The redesigned rail does not show the old route-specific glyphs. |
 | status.governor | keep | 21C2 | `zlyme-governor`. |
 
 ### Settings
@@ -517,13 +517,13 @@ Original: `workspace/all/settings/` at NextUI `f0aef33555d64f9ddd3be0e00c1f64a55
 | System | Display, Joysticks, Storage, Advanced | Same. |
 | System | Volume | Quick Menu only. Native Audio, the output choice, takes this place. |
 | System | Status LED (Auto, Green, Red, Off) | Same. |
-| System | Suspend timeout (5 s to 10 m) | Same choices, plus native Never, which is the default. The original card default is 10 m. |
+| System | Suspend timeout (5 s to 10 m) | Same choices, plus native Never. Fresh/reset default is 10 m in both; an existing native file missing the key keeps Never. |
 | System | Show clock, Show 24h time format | Same. |
 | System | Time zone, Left and Right over representative zones | Opens the full zone list. |
-| System | Haptic feedback | Same row. Pulses at start, restart and power off. No pulse at sleep or wake. |
+| System | Haptic feedback | Same row. Current native pulses at start, restart, power off and wake; no sleep pulse. |
 | System | Backup now, Restore backup, Reset to defaults | Same order, after a native Keep awake on USB row. Restore is a safety gate. |
 | System → Display | Brightness | Quick Menu only. |
-| System → Display | Panel refresh (60 Hz, 50 Hz (PAL), 40 Hz), Screen timeout (Never, 5 s to 10 m), Display resolution, Reset to defaults | Same rows and choices. The Screen timeout default is Never; the original default is 2 m. |
+| System → Display | Panel refresh (60 Hz, 50 Hz (PAL), 40 Hz), Screen timeout (Never, 5 s to 10 m), Display resolution, Reset to defaults | Same rows and choices. Fresh/reset default is 2 m in both; an existing native file missing the key keeps Never. |
 | System → Joysticks | Test Sticks, Calibrate Left, Calibrate Right, Tune Left Deadzone, Tune Right Deadzone, Values, Rumble Strength, Test Rumble | Same. Calibration does not save (safety gate). Native Reclaim and an unavailable Release follow. |
 | System → Storage | Eject library card, when a second library is mounted | Same place and condition. Safety gate. |
 | System → Storage | PortMaster location | Same. Cards use the names SD card 1, SD card 2 and USB. |

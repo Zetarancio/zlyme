@@ -32,7 +32,7 @@ Erase is not in this menu. Wiping the internal preloader is not MASKROM recovery
 
 ## Systems and emulators
 
-Folders sit under `Roms/` on any library. BIOS names are inside `Bios/` on any mounted library. "alt:" marks an emulator you can switch to from the MENU+Y Emulator row.
+Folders sit under `Roms/` on any library. BIOS names are inside `Bios/` on any mounted library. "alt:" marks an emulator you can switch to by highlighting a game, pressing Y to open Options, and selecting Emulator.
 
 
 | System                  | Emulator                                    | Folder                                            | Files                                                                        | Bios                                                                                        |

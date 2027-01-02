@@ -57,7 +57,13 @@ EOF
 tool zlyme-audio << 'EOF'
 #!/bin/sh
 case "$1" in
-	status) printf 'sink: bt\nstate: available\n' ;;
+	status)
+        route=${ZLYME_TEST_AUDIO_ROUTE:-bt}
+        case "$route" in
+            bt|codec|hdmi) printf 'sink: %s\nstate: available\n' "$route" ;;
+            missing) printf 'sink: \nstate: unavailable -- no sink\n' ;;
+            failed) printf 'sink: bt\nstate: available\n'; exit 1 ;;
+        esac ;;
 	get) if [ "$#" -gt 1 ]; then printf '40\n'; else printf 'auto\n'; fi ;;
 	*) printf '40\n' ;;
 esac
@@ -414,6 +420,7 @@ wait settings=System at=Advanced
 goto Audio
 key confirm
 wait settings=Audio
+dump $out/audio.tsv
 shot $out/40-audio.png
 key back
 wait settings=System at=Audio
@@ -537,6 +544,31 @@ is 'notes' "$(child update Notes | tr '|' '\n' | wc -l | tr -d ' ')" 30
 	fail "browsing the tree ran a connection action"
 is 'start pulse' "$(grep -c '^ff ' "$work/calls")" 1
 grep -qx 'ff pulse' "$work/calls" || fail "the start pulse did not use the pad helper"
+
+# The Audio page reports the effective route, independently of saved Automatic.
+is 'Bluetooth active route' "$(choices audio 'Active route')" Bluetooth
+is 'saved output' "$(choices audio Output)" '*Automatic|Speaker or headphones|HDMI|Bluetooth'
+cat > "$work/audio-route.txt" << EOF
+$enter
+goto System
+key confirm
+wait settings=System
+goto Audio
+key confirm
+wait settings=Audio
+dump $out/audio-route.tsv
+quit
+EOF
+for route in codec hdmi missing failed; do
+    run audio-route ZLYME_TEST_AUDIO_ROUTE="$route"
+    case "$route" in
+        codec) expected='Speaker or headphones' ;;
+        hdmi) expected=HDMI ;;
+        *) expected=Unavailable ;;
+    esac
+    is "$route active route" "$(choices audio-route 'Active route')" "$expected"
+    is "$route saved output" "$(choices audio-route Output)" '*Automatic|Speaker or headphones|HDMI|Bluetooth'
+done
 
 # Forget asks inside Options, keeps the exact ID and SSID, and Back cancels.
 cat > "$work/forget.txt" << EOF
