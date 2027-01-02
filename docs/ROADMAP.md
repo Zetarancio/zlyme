@@ -19,7 +19,7 @@ Phase 21 replaces NextUI with **ZlymeUI as the only frontend**. The order below 
 | 1 | Offline parity, deviations recorded | Done; December 30 dispositions corrected January 2. Focused regression verification remains with Gate 3. |
 | 2 | Finish the original actions, move shared functions to neutral owners, retire NextUI | Source retirement and current documentation done; closure verification awaits the native Tools-page artwork regression. |
 | 3 | Group regression tests by contract and owner | Open: restructuring implemented; [Validation 53332157428](https://github.com/Zetarancio/zlyme/actions/runs/53332157428) passed at `a52ca9f`. Complete 222-suite host run, coverage verification and final independent review pending. |
-| 4 | One native-only development OTA | Blocked by Gate 2 verification and Gate 3; not authorized. |
+| 4 | One native-only development OTA | Blocked by Gate 2 verification, Gate 3 and Flux host visual acceptance; not authorized. |
 | 5 | Hardware acceptance on that OTA | Not started. Deferred, not waived. |
 | 6 | Final integration, contract reconciliation, zlyme45 | Separate authorization |
 

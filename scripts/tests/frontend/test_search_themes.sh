@@ -95,7 +95,7 @@ import sys
 root = Path(sys.argv[1])
 def bg(name):
     return Image.open(root / name).convert("RGB").getpixel((631, 329))
-assert bg("feature-default.png") == (0, 0, 0), bg("feature-default.png")
+assert bg("feature-default.png") == (12, 13, 16), bg("feature-default.png")
 assert bg("feature-tide.png") == (9, 23, 27), bg("feature-tide.png")
 assert bg("feature-harbor.png") == (13, 20, 28), bg("feature-harbor.png")
 harbor = {line[0]: tuple(map(int, line[1:])) for line in

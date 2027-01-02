@@ -27,7 +27,7 @@ body {
 	flex-shrink: 0;
 	width: 64px;
 	height: 100%;
-	background-color: var(--color-background);
+	background-color: var(--color-surface-raised);
 	z-index: 2;
 }
 
@@ -54,7 +54,7 @@ body {
 	box-sizing: border-box;
 	width: 58px;
 	height: 76px;
-	margin: 4px 3px 0px 3px;
+	margin: 8px 3px 0px 3px;
 	padding: 0px;
 	font-size: 15px;
 	color: var(--color-muted);
@@ -64,17 +64,17 @@ body {
 }
 
 #rail-games {
-	margin-top: 8px;
+	margin-top: 36px;
 }
 
 .nav.active {
-	color: var(--color-selected);
-	background-color: var(--color-focus-idle);
+	color: var(--color-selected-text);
+	background-color: var(--color-selected);
 }
 
 .nav.focused {
-	border-width: 1px;
-	border-color: var(--color-selected);
+	border-width: 2px;
+	border-color: var(--color-text);
 }
 
 #stage.rail-focus .row.selected,
@@ -92,7 +92,7 @@ body {
 }
 
 .nav.active .nav-icon {
-	image-color: var(--color-selected);
+	image-color: var(--color-selected-text);
 }
 
 .nav.unavailable {
@@ -234,9 +234,24 @@ body {
 	z-index: 2;
 }
 
-#library {
+#library, #settings, #stage.tools-root #tools {
 	top: 8px;
 	height: 432px;
+}
+
+/* Root Settings has six rows; the reclaimed heading space belongs to its
+ * fixed description band. Nested pages retain their existing geometry. */
+#settings-body .help {
+	position: absolute;
+	bottom: 0px;
+	left: 0px;
+	height: 68px;
+	margin-top: 0px;
+	padding: 10px 8px 0px;
+	border-top: 1px solid var(--color-border);
+	font-size: 19px;
+	line-height: 23px;
+	color: var(--color-text);
 }
 
 #quick {
@@ -261,7 +276,7 @@ body {
 	column-gap: 8px;
 	background-color: var(--color-secondary);
 	border-width: 2px;
-	border-color: var(--color-secondary);
+	border-color: var(--color-border);
 	border-radius: var(--radius-card);
 }
 
@@ -284,14 +299,14 @@ body {
 	width: auto;
 	height: 8px;
 	background-color: var(--color-track);
-	border-radius: 4px;
+	border-radius: 0px;
 }
 
 .q-fill {
 	display: block;
 	height: 8px;
 	background-color: var(--color-selected);
-	border-radius: 4px;
+	border-radius: 0px;
 }
 
 /* The lane is the track minus the 18 px thumb. left: N% then moves the
@@ -312,7 +327,7 @@ body {
 	width: 18px;
 	height: 18px;
 	background-color: var(--color-selected);
-	border-radius: 9px;
+	border-radius: 0px;
 }
 
 .q-value {
@@ -358,7 +373,7 @@ body {
 	padding: 4px;
 	background-color: var(--color-secondary);
 	border-width: 2px;
-	border-color: var(--color-secondary);
+	border-color: var(--color-border);
 	border-radius: var(--radius-card);
 	color: var(--color-text);
 }
@@ -796,6 +811,8 @@ body {
 	width: auto;
 	height: 32px;
 	background-color: var(--color-background);
+	box-sizing: border-box;
+	border-top: 1px solid var(--color-border);
 	z-index: 2;
 }
 

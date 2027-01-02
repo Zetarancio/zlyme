@@ -6177,6 +6177,7 @@ void show_screen(Rml::ElementDocument* document) {
     if (Rml::Element* stage = document->GetElementById("stage")) {
         stage->SetClass("rail-focus", rail);
         stage->SetClass("wide-page", wide);
+        stage->SetClass("tools-root", model.screen == Screen::Tools);
     }
     if (Rml::Element* nav = document->GetElementById("rail-games")) {
         nav->SetClass("active", games_section);
@@ -6197,7 +6198,8 @@ void show_screen(Rml::ElementDocument* document) {
     }
     std::string heading = "Zlyme";
     std::string count;
-    bool show_heading = model.screen != Screen::Library && model.screen != Screen::Quick;
+    bool show_heading = model.screen != Screen::Library && model.screen != Screen::Quick &&
+                        model.screen != Screen::Tools && model.screen != Screen::Settings;
     if (model.screen == Screen::Library)
         count = std::to_string(model.list_count) + (model.list_count == 1 ? " system" : " systems");
     else if (model.screen == Screen::Games || model.screen == Screen::Collection || games_backdrop) {

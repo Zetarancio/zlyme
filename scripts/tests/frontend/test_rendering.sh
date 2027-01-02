@@ -253,16 +253,16 @@ int main(int argc, char** argv) {
         ok = systems->w == 640 && systems->h == 480 &&
              games->w == 640 && games->h == 480 && details->w == 640 && details->h == 480;
         int glyph = 0;
-        for (int y = 18; y < 52; ++y)
+        for (int y = 46; y < 80; ++y)
             for (int x = 15; x < 49; ++x)
-                if (near_pixel(games, x, y, 250, 124, 8))
+                if (near_pixel(games, x, y, 12, 13, 16))
                     ++glyph;
         // Options is a single-column list. The selected row is the orange bar.
         int action_run = 0;
         int longest_action = 0;
         for (int y = 40; y < 420; ++y) {
-            if (near_pixel(details, 200, y, 250, 124, 8) &&
-                near_pixel(details, 400, y, 250, 124, 8)) {
+            if (near_pixel(details, 200, y, 255, 121, 0) &&
+                near_pixel(details, 400, y, 255, 121, 0)) {
                 ++action_run;
                 if (action_run > longest_action)
                     longest_action = action_run;
@@ -270,9 +270,10 @@ int main(int argc, char** argv) {
                 action_run = 0;
             }
         }
-        ok = ok && near_pixel(systems, 380, 24, 250, 124, 8) &&
-             near_pixel(games, 380, 60, 250, 124, 8) &&
-             glyph >= 24 && near_pixel(games, 470, 90, 79, 81, 49) &&
+        ok = ok && near_pixel(systems, 380, 24, 255, 121, 0) &&
+             near_pixel(games, 380, 60, 255, 121, 0) &&
+             glyph >= 24 && near_pixel(games, 7, 42, 255, 121, 0) &&
+             near_pixel(games, 1, 200, 23, 25, 30) && near_pixel(games, 470, 90, 79, 81, 49) &&
              longest_action >= 40;
         if (longest_action < 40)
             std::fprintf(stderr, "options selection did not fill a list row (%d px)\n", longest_action);
@@ -332,7 +333,9 @@ near("brightness", quick["q-slider-1"], (72, 68, 560, 52))
 near("radios", quick["q-row-0"], (72, 128, 560, 100))
 near("services", quick["q-row-1"], (72, 236, 560, 100))
 near("power", quick["q-row-2"], (72, 344, 560, 100))
-near("settings-row", settings["row-0"], (72, 50, 560, 54))
+near("settings-row", settings["row-0"], (72, 8, 560, 54))
+if "heading-row" in settings and settings["heading-row"][3] > 0:
+    raise SystemExit("Flux Settings root has a repeated heading")
 tiles = [quick["q-tile-0"], quick["q-tile-1"]]
 if abs(tiles[0][2] - tiles[1][2]) > 1:
     raise SystemExit("radio tiles differ %s" % (tiles,))

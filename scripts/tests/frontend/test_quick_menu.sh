@@ -263,7 +263,7 @@ static bool near_pixel(SDL_Surface* surface, int x, int y, int red, int green, i
 static bool row_has_content(SDL_Surface* surface, int y) {
     int hits = 0;
     for (int x = 90; x < 620; x += 4)
-        if (!near_pixel(surface, x, y, 0, 0, 0, 18))
+        if (!near_pixel(surface, x, y, 12, 13, 16, 8))
             ++hits;
     return hits > 20;
 }
@@ -290,12 +290,12 @@ static std::vector<Band> content_bands(SDL_Surface* surface) {
     return bands;
 }
 
-static bool black_row(SDL_Surface* surface, int y, int x0, int x1) {
+static bool canvas_row(SDL_Surface* surface, int y, int x0, int x1) {
     int black = 0;
     int n = 0;
     for (int x = x0; x < x1; ++x) {
         ++n;
-        if (near_pixel(surface, x, y, 0, 0, 0, 12))
+        if (near_pixel(surface, x, y, 12, 13, 16, 8))
             ++black;
     }
     return n > 0 && black * 100 / n > 75;
@@ -328,7 +328,7 @@ int main(int argc, char** argv) {
             }
             int corrupt = 0;
             for (int y = bands[2].start + 16; y < bands[2].end - 16; ++y)
-                if (black_row(known, y, 110, 250))
+                if (canvas_row(known, y, 110, 250))
                     ++corrupt;
             if (corrupt)
                 ok = false;
@@ -336,7 +336,7 @@ int main(int argc, char** argv) {
             int track_left = -1;
             int track_right = -1;
             for (int x = 200; x < 560; ++x) {
-                const bool meter = near_pixel(known, x, mid, 250, 124, 8, 24) || near_pixel(known, x, mid, 58, 58, 59, 18);
+                const bool meter = near_pixel(known, x, mid, 255, 121, 0, 24) || near_pixel(known, x, mid, 52, 55, 64, 18);
                 if (meter && track_left < 0)
                     track_left = x;
                 if (meter)
@@ -350,15 +350,15 @@ int main(int argc, char** argv) {
                 std::fprintf(stderr, " %d-%d", band.start, band.end);
             std::fprintf(stderr, " track %d-%d corrupt %d\n", track_left, track_right, corrupt);
         }
-        const bool radio_on = bands.size() == 5 && near_pixel(radio, 200, bands[2].start + 40, 250, 124, 8);
-        const bool radio_focus = bands.size() == 5 && near_pixel(radio, 73, bands[2].start + 40, 242, 243, 245);
+        const bool radio_on = bands.size() == 5 && near_pixel(radio, 200, bands[2].start + 40, 255, 121, 0);
+        const bool radio_focus = bands.size() == 5 && near_pixel(radio, 73, bands[2].start + 40, 242, 238, 229);
         const bool blocked_tile = bands.size() == 5 && near_pixel(blocked, 520, bands[3].start + 40, 53, 38, 26, 20);
         // 40% of the 310 px track is about 124 px. x=300 sits inside that fill
         // when the meter starts near x=237, and stays gray once the fill is hidden.
-        const bool pending_clear = bands.size() == 5 && !near_pixel(pending, 300, bands[0].start + 26, 250, 124, 8, 24);
-        const bool failed_plain = bands.size() == 5 && !near_pixel(failed, 160, bands[3].start + 40, 250, 124, 8, 24);
-        const bool rail_plain = bands.size() == 5 && !near_pixel(rail, 73, bands[0].start + 20, 250, 124, 8, 24);
-        const bool recovered_fill = bands.size() == 5 && near_pixel(recovered, 300, bands[0].start + 26, 250, 124, 8, 24);
+        const bool pending_clear = bands.size() == 5 && !near_pixel(pending, 300, bands[0].start + 26, 255, 121, 0, 24);
+        const bool failed_plain = bands.size() == 5 && !near_pixel(failed, 160, bands[3].start + 40, 255, 121, 0, 24);
+        const bool rail_plain = bands.size() == 5 && !near_pixel(rail, 73, bands[0].start + 20, 255, 121, 0, 24);
+        const bool recovered_fill = bands.size() == 5 && near_pixel(recovered, 300, bands[0].start + 26, 255, 121, 0, 24);
         ok = ok && radio_on && radio_focus && blocked_tile && pending_clear && failed_plain && rail_plain && recovered_fill;
         if (!ok)
             std::fprintf(stderr, "quick radio=%d focus=%d blocked=%d pending=%d failed=%d rail=%d recovered=%d\n",
