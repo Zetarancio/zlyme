@@ -247,6 +247,29 @@ def system_canvas(art_png: Path) -> Image.Image:
     return canvas
 
 
+def ambient_variant(canvas: Image.Image) -> Image.Image:
+    """Flux straight-sRGB transform of the illustration, before any logo.
+
+    Preserve alpha exactly; transparent RGB is zero. No runtime filter.
+    """
+    if canvas.mode != "RGBA" or canvas.size != (WIDTH, HEIGHT):
+        fail("ambient source must be the full RGBA system canvas")
+    result = blank()
+    # The source strip is confined to the same safe region as root artwork.
+    # Transform every pixel to preserve the original alpha and silhouette.
+    pixels = []
+    for r, g, b, a in canvas.getdata():
+        if not a:
+            pixels.append((0, 0, 0, 0))
+            continue
+        y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        rgb = tuple(max(0, min(255, round(0.45 * (y + 0.35 * (c - y)) + 0.55 * shade)))
+                    for c, shade in zip((r, g, b), (9, 10, 13)))
+        pixels.append((*rgb, a))
+    result.putdata(pixels)
+    return result
+
+
 def compose_system(art_png: Path, logo_svg: Path, font: Path, work: Path) -> Image.Image:
     canvas = system_canvas(art_png)
     place(canvas, prepare_system_logo(logo_svg, font, work))
@@ -358,9 +381,14 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="zlyme-artbook-") as tmp:
         work = Path(tmp)
         stage = work / "system"
+        stage_ambient = work / "ambient"
         systems = []
+        ambient = []
         for tag, stem, label, shared in load_map(args.map):
             art = art_dir / ("%s.png" % stem)
+            muted = ambient_variant(system_canvas(art))
+            save_png(muted, stage_ambient / ("(%s).png" % tag))
+            ambient.append((tag, muted))
             if shared:
                 image = compose_shared_art(art, label, args.font)
             else:
@@ -376,10 +404,12 @@ def main() -> None:
             tools.append((label, image))
         # The stages are complete. Replacing now drops a renamed or removed entry.
         publish_tree(stage, args.out / "system")
+        publish_tree(stage_ambient, args.out / "ambient")
         publish_tree(stage_tools, args.out / "tools")
         if args.contact:
             contact(systems, args.contact / "systems-light.png", True)
             contact(systems, args.contact / "systems-dark.png", False)
+            contact(ambient, args.contact / "ambient-dark.png", False)
             contact(tools, args.contact / "tools-light.png", True)
             contact(tools, args.contact / "tools-dark.png", False)
     print("systems", len(systems), "tools", len(tools))

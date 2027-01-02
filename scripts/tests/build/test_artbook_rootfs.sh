@@ -31,6 +31,10 @@ cp -a "$work/good" "$bad"
 rm -f "$bad/usr/share/zlyme/artbook/system/(GB).png"
 expect_reject "$bad" "inventory mismatch"
 
+cp -a "$work/good" "$work/missing-ambient"
+rm -f "$work/missing-ambient/usr/share/zlyme/artbook/ambient/(GB).png"
+expect_reject "$work/missing-ambient" "inventory mismatch"
+
 # A missing Tool picture or a stale extra is a packed-root failure.
 cp -a "$work/good" "$work/missing-tool"
 rm -f "$work/missing-tool/usr/share/zlyme/artbook/tools/Files.png"

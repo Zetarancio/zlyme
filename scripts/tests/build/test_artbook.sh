@@ -69,7 +69,7 @@ upstream=$(find "$work" -maxdepth 1 -type d -name 'art-book-next-es-de-*' | head
 [ -n "$upstream" ] || fail "archive layout changed"
 
 sheets=${ZLYME_ARTBOOK_SHEETS:-$work/sheets}
-mkdir -p "$sheets" "$work/once/system" "$work/once/tools"
+mkdir -p "$sheets" "$work/once/system" "$work/once/ambient" "$work/once/tools"
 scratch() { find /tmp -maxdepth 1 -type d -name 'zlyme-artbook-*' | sort; }
 render() {
 	/usr/bin/python3 "$PKG/compose.py" --upstream "$upstream" \
@@ -78,19 +78,21 @@ render() {
 }
 before=$(scratch)
 echo stale > "$work/once/system/(GONE).png"
+echo stale > "$work/once/ambient/(GONE).png"
 echo stale > "$work/once/tools/GONE.png"
 render --out "$work/once" --map "$PKG/systems.txt" --contact "$sheets"
 render --out "$work/twice" --map "$PKG/systems.txt"
 diff -r "$work/once" "$work/twice" >/dev/null || fail "output is not deterministic"
 test ! -e "$work/once/system/(GONE).png" || fail "removed system art survived"
+test ! -e "$work/once/ambient/(GONE).png" || fail "removed ambient art survived"
 test ! -e "$work/once/tools/GONE.png" || fail "removed Tool art survived"
-[ "$(ls "$work/once" | tr '\n' ' ')" = "system tools " ] || fail "unexpected artwork output"
+[ "$(ls "$work/once" | tr '\n' ' ')" = "ambient system tools " ] || fail "unexpected artwork output"
 printf 'NOPE nope NOPE\n' > "$work/bad-map.txt"
 if render --out "$work/bad-out" --map "$work/bad-map.txt" 2>/dev/null; then
 	fail "a missing system picture was accepted"
 fi
 [ "$before" = "$(scratch)" ] || fail "temporary directory leaked"
-for sheet in systems-light systems-dark tools-light tools-dark; do
+for sheet in systems-light systems-dark ambient-dark tools-light tools-dark; do
 	[ -s "$sheets/$sheet.png" ] || fail "contact sheet missing: $sheet"
 done
 
@@ -120,6 +122,32 @@ for tag in tags:
     box = image.getchannel("A").getbbox()
     if box is None or box[0] < compose.SAFE_X:
         sys.exit("system art crosses the name column " + tag)
+
+# Flux Ambient must be derived before logo placement. Check every alpha
+# plane against the original illustration, and independently sample RGB.
+ambient = out.parent / "ambient"
+if {p.name for p in ambient.iterdir()} != {p.name for p in out.iterdir()}:
+    sys.exit("ambient inventory does not match root artwork")
+from PIL import ImageChops
+for tag, stem, _label, _shared in compose.load_map(Path(sys.argv[1]).parent / "systems.txt"):
+    original = compose.system_canvas(upstream / "_inc/systems/artwork" / (stem + ".png"))
+    muted = Image.open(ambient / ("(%s).png" % tag))
+    muted.load()
+    if muted.size != (640, 480) or muted.mode != "RGBA":
+        sys.exit("bad ambient image " + tag)
+    if ImageChops.difference(original.getchannel("A"), muted.getchannel("A")).getbbox():
+        sys.exit("ambient alpha changed " + tag)
+    if muted.getchannel("A").getbbox()[0] < compose.SAFE_X:
+        sys.exit("ambient crosses name column " + tag)
+    for y in range(0, 480, 17):
+        for x in range(0, 640, 13):
+            r, g, b, a = original.getpixel((x, y))
+            lum = .2126 * r + .7152 * g + .0722 * b
+            expected = (tuple(round(.45 * (lum + .35 * (channel - lum)) + .55 * shade)
+                              for channel, shade in zip((r, g, b), (9, 10, 13))) + (a,)
+                        if a else (0, 0, 0, 0))
+            if muted.getpixel((x, y)) != expected:
+                sys.exit("ambient RGB mismatch " + tag + " at " + str((x, y)))
 
 # The stock Tool inventory and the right-side composition are independent of system art.
 tools = out.parent / "tools"

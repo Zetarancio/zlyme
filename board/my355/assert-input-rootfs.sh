@@ -40,7 +40,7 @@ def tags():
         found.append(match.group(1))
     return found
 
-expected = {"system/(%s).png" % tag for tag in tags()}
+expected = {"%s/(%s).png" % (variant, tag) for variant in ("system", "ambient") for tag in tags()}
 stock = repo / "package/system/zlyme-session/paks/Tools"
 expected.update("tools/%s.png" % p.stem for p in stock.glob("*.pak") if p.is_dir())
 found = set()

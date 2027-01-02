@@ -15,7 +15,14 @@ mkdir -p "$work/visual-card/Roms/Game Boy (GB)" \
 	"$work/visual-card/Roms/Super Nintendo Entertainment System (SFC)"
 printf 'x\n' > "$work/visual-card/Roms/Game Boy (GB)/Super Mario Land.gb"
 printf 'x\n' > "$work/visual-card/Roms/Game Boy (GB)/Tetris.gb"
-mkdir -p "$work/artbook"
+mkdir -p "$work/artbook" "$work/ambient"
+python3 - "$work/ambient/(GB).png" << 'PY'
+from PIL import Image
+import sys
+im = Image.new("RGBA", (640, 480))
+im.paste((32, 48, 64, 255), (400, 0, 640, 480))
+im.save(sys.argv[1])
+PY
 python3 - "$work/artbook/(GB).png" << 'PY'
 import struct, sys, zlib
 def chunk(kind, data):
@@ -37,7 +44,7 @@ def chunk(kind, data):
     return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
 
 # A synthetic geometric cover, not a copied ROM cover or firmware asset.
-# The pane is 232x320, so a 116x320 cover has to letterbox.
+# Flux Showcase contains the entire portrait without distortion.
 w, h = 116, 320
 pixels = bytearray()
 for y in range(h):
@@ -161,7 +168,7 @@ def box_visible(name, box):
     visible = 0
     for yy in range(y, y + h):
         for xx in range(x, x + w):
-            if max(image.getpixel((xx, yy))) >= 16:
+            if max(abs(a - b) for a, b in zip(image.getpixel((xx, yy)), (23, 25, 30))) > 8:
                 visible += 1
     return visible
 # A known icon has ink somewhere in its reserved box. An unknown slot is blank
@@ -190,6 +197,12 @@ key confirm
 wait screen=games ready=1 row=0 focus=content
 boxes $visual_dir/games.boxes
 shot $visual_dir/games.png
+key down
+wait screen=games ready=1 row=1 focus=content
+boxes $visual_dir/missing-art.boxes
+shot $visual_dir/missing-art.png
+key up
+wait screen=games ready=1 row=0 focus=content
 key left
 wait screen=games focus=rail row=0
 shot $visual_dir/rail-games.png
@@ -274,6 +287,7 @@ int main(int argc, char** argv) {
              near_pixel(games, 380, 60, 255, 121, 0) &&
              glyph >= 24 && near_pixel(games, 7, 42, 255, 121, 0) &&
              near_pixel(games, 1, 200, 23, 25, 30) && near_pixel(games, 470, 90, 79, 81, 49) &&
+             near_pixel(games, 620, 90, 32, 48, 64) &&
              longest_action >= 40;
         if (longest_action < 40)
             std::fprintf(stderr, "options selection did not fill a list row (%d px)\n", longest_action);
@@ -325,7 +339,12 @@ near("heading", games["heading-row"], (72, 8, 320, 42))
 near("games", games["games"], (72, 50, 320, 378))
 near("game-list", games["game-list"], (72, 50, 320, 378))
 near("game-row", games["row-0"], (72, 50, 320, 54))
-near("game-art", games["game-art"], (458, 80, 116, 320))
+near("game-art", games["game-art"], (446, 20, 147, 408))
+missing_art = load("missing-art.boxes")
+near("missing art row", missing_art["row-0"], (72, 50, 560, 54))
+for element in ("game-art", "system-art"):
+    if element in missing_art and missing_art[element][2] > 0 and missing_art[element][3] > 0:
+        raise SystemExit("missing art retained " + element)
 near("system-art", systems["system-art"], (0, 0, 640, 480))
 near("quick", quick["quick"], (72, 8, 560, 436))
 near("volume", quick["q-slider-0"], (72, 8, 560, 52))
@@ -354,7 +373,7 @@ near("options-row", details["value-row-0"], (72, 50, 560, 54))
 print("layout boxes ok", "thumb", thumb, "track", track)
 PY
 
-# Rendered aspect ratios, not header parsing. Pane is 232x320 at absolute 400,80.
+# Rendered aspect ratios, not header parsing. Flux pane is 220x408 at absolute 410,20.
 art_fit_dir=$visual_dir/art_fit_dir
 mkdir -p "$art_fit_dir"
 python3 - "$work/visual-card/Roms/Game Boy (GB)/.media/Super Mario Land.png" << 'PY'
@@ -443,12 +462,12 @@ def near(label, got, exp, tol=1):
     for actual, wanted in zip(got, exp):
         if abs(actual - wanted) > tol:
             raise SystemExit("%s %s != %s" % (label, got, exp))
-near("landscape", load("landscape.boxes").get("game-art"), (400, 198, 232, 84))
-near("square", load("square.boxes").get("game-art"), (400, 124, 232, 232))
+near("landscape", load("landscape.boxes").get("game-art"), (410, 184, 220, 79))
+near("square", load("square.boxes").get("game-art"), (410, 114, 220, 220))
 bad = load("bad.boxes").get("game-art")
 if bad is not None and (bad[2] > 1 or bad[3] > 1):
     raise SystemExit("malformed artwork kept a visible pane %s" % (bad,))
-near("recover", load("recover.boxes").get("game-art"), (400, 198, 232, 84))
+near("recover", load("recover.boxes").get("game-art"), (410, 184, 220, 79))
 print("rendered artwork ratios ok")
 PY
 

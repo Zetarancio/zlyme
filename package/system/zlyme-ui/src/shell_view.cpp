@@ -3626,11 +3626,12 @@ bool open_system_options() {
     return true;
 }
 
-std::string game_art_path(std::string* background) {
+std::string game_art_path(std::string* background, std::string* ambient) {
     std::lock_guard<std::mutex> lock(library_mu);
-    if ((selection_held && model.screen != Screen::Search) ||
-        (model.screen != Screen::Search && model.screen != Screen::Games && model.screen != Screen::Details &&
-                           model.screen != Screen::Recents))
+    if (!library_ready || library_scanning.load() || library_serial != applied_serial ||
+        (selection_held && model.screen != Screen::Search) ||
+        (model.screen != Screen::Search && model.screen != Screen::Games &&
+         model.screen != Screen::Collection && model.screen != Screen::Recents))
         return {};
     const GameRow* game = nullptr;
     if (model.screen == Screen::Search) {
@@ -3641,6 +3642,27 @@ std::string game_art_path(std::string* background) {
         if (model.row >= 0 && static_cast<std::size_t>(model.row) < file.rows.size())
             game = catalog_game(file.rows[static_cast<std::size_t>(model.row)].volume,
                                 file.rows[static_cast<std::size_t>(model.row)].relative);
+    } else if (model.screen == Screen::Collection) {
+        std::string owner, name;
+        if (collection_identity(model.collection_index, &owner, &name)) {
+            int index = 0;
+            for (const auto& entry : library_view.collections) {
+                if (entry.owner != owner || entry.collection != name)
+                    continue;
+                if (index++ != model.row)
+                    continue;
+                if (!entry.missing && !entry.ambiguous) {
+                    const auto found = std::find_if(library_view.games.begin(), library_view.games.end(),
+                        [&](const GameRow& candidate) {
+                            return candidate.library == entry.library && candidate.relative == entry.relative &&
+                                   candidate.volume_id == entry.volume_id;
+                        });
+                    if (found != library_view.games.end())
+                        game = &*found;
+                }
+                break;
+            }
+        }
     } else {
         game = selected_game();
     }
@@ -3651,7 +3673,7 @@ std::string game_art_path(std::string* background) {
         return {};
     const std::string dir = game->path.substr(0, slash);
     if (background && appearance_panel && appearance_panel->active().folder_backgrounds) {
-        for (const char* name : {"bglist.png", "bg.png"}) {
+        for (const char* name : {"bglist.png", "bg.png", ".media/bglist.png", ".media/bg.png"}) {
             const auto candidate = dir + "/" + name;
             if (regular_under(candidate, 2 * 1024 * 1024)) {
                 *background = candidate;
@@ -3663,10 +3685,50 @@ std::string game_art_path(std::string* background) {
     const auto dot = stem.find_last_of('.');
     if (dot != std::string::npos)
         stem = stem.substr(0, dot);
-    const std::string media = dir + "/.media/" + stem + ".png";
-    if (regular_under(media, 2 * 1024 * 1024))
-        return media;
-    return system_art_unlocked();
+    if (ambient && find_system(library_view, game->tag) >= 0) {
+        const auto candidate = (std::filesystem::path(artbook_dir()).parent_path() /
+                                "ambient" / ("(" + game->tag + ").png")).string();
+        if (regular_under(candidate, 2 * 1024 * 1024))
+            *ambient = candidate;
+    }
+    for (const char* ext : {".png", ".jpg", ".jpeg"}) {
+        const std::string media = dir + "/.media/" + stem + ext;
+        if (regular_under(media, 2 * 1024 * 1024))
+            return media;
+    }
+    // Only a finished native BBS cartridge can act as its own label.
+    // The .media cover above takes precedence.
+    const std::string name = game->path.substr(slash + 1);
+    if ((game->tag == "PICO" || game->tag == "P8") &&
+        game->path.find("/Pico-8-native/bbs/") != std::string::npos &&
+        name.compare(0, 5, "temp-") != 0 && name.size() > 7 &&
+        name.compare(name.size() - 7, 7, ".p8.png") == 0 &&
+        regular_under(game->path, 2 * 1024 * 1024))
+        return game->path;
+    return {};
+}
+
+// The same decoded texture that is drawn must provide the dimensions.
+// Header-only dimensions must not reserve a Showcase for corrupt artwork.
+bool paint_art(Rml::Element* art, const std::string& path, bool full_canvas = false) {
+    if (!art)
+        return false;
+    if (art->GetAttribute<Rml::String>("src", "") != path)
+        art->SetAttribute("src", path);
+    art->SetClass("hidden", path.empty());
+    if (path.empty())
+        return false;
+    Rml::Vector2f size;
+    float ratio = 0.f;
+    if (!art->GetIntrinsicDimensions(size, ratio) ||
+        !(size.x >= 1.f && size.y >= 1.f && size.x <= 4096.f && size.y <= 4096.f) ||
+        (full_canvas && (size.x != 640.f || size.y != 480.f))) {
+        art->SetAttribute("src", "");
+        art->SetClass("hidden", true);
+        return false;
+    }
+    fit_game_art(art, path);
+    return !art->IsClassSet("hidden");
 }
 
 enum class BackendState { Ready, Missing, Unchecked, Failed };
@@ -6403,47 +6465,36 @@ void show_screen(Rml::ElementDocument* document) {
     if (Rml::Element* body = document->GetElementById("detail-body"))
         body->SetInnerRML("");
     {
-        const std::string system_path = system_art_path();
-        std::string background;
-        const std::string game_path = game_art_path(&background);
-        const bool rom = !game_path.empty() && game_path != system_path;
-        const bool system_show = !system_path.empty() && !rom &&
-                                 (model.screen == Screen::Library || model.screen == Screen::Games || games_backdrop);
-        const bool game_show = rom && (model.screen == Screen::Games || games_backdrop);
-        if (Rml::Element* art = document->GetElementById("system-art")) {
-            std::string shown = !background.empty() ? background : system_show ? system_path : "";
-            if (model.screen == Screen::Tools && !tool_art_name.empty()) {
-                const auto path = (std::filesystem::path(artbook_dir()).parent_path() /
-                                   "tools" / (tool_art_name + ".png")).string();
-                if (regular_under(path, 2 * 1024 * 1024))
-                    shown = path;
-            }
-            art->SetAttribute("src", shown);
-            if (model.screen == Screen::Tools && !shown.empty()) {
-                // A failed texture decode must not leave the previous Tool's art visible.
-                Rml::Vector2f size;
-                float ratio = 0.f;
-                if (!art->GetIntrinsicDimensions(size, ratio) || size.x != 640.f || size.y != 480.f) {
-                    shown.clear();
-                    art->SetAttribute("src", shown);
-                }
-            }
-            art->SetClass("hidden", shown.empty());
-            if (!shown.empty())
-                fit_game_art(art, shown);
+        std::string background, ambient;
+        const std::string game_path = game_art_path(&background, &ambient);
+        const bool game_show = paint_art(document->GetElementById("game-art"), game_path);
+        std::string stock;
+        if (model.screen == Screen::Library)
+            stock = system_art_path();
+        else if (model.screen == Screen::Tools && !tool_art_name.empty()) {
+            const auto path = (std::filesystem::path(artbook_dir()).parent_path() /
+                               "tools" / (tool_art_name + ".png")).string();
+            if (regular_under(path, 2 * 1024 * 1024))
+                stock = path;
         }
-        if (Rml::Element* art = document->GetElementById("game-art")) {
-            art->SetAttribute("src", game_show ? game_path : "");
-            art->SetClass("hidden", !game_show);
-            if (game_show)
-                fit_game_art(art, game_path);
-        }
-        if (model.screen == Screen::Overlays && overlays_panel && !overlays_panel->preview_path().empty()) {
-            if (Rml::Element* art = document->GetElementById("system-art")) {
-                art->SetAttribute("src", overlays_panel->preview_path());
-                art->SetClass("hidden", false);
-                fit_game_art(art, overlays_panel->preview_path());
-            }
+        auto* art = document->GetElementById("system-art");
+        bool stock_show = false;
+        if (model.screen == Screen::Overlays && overlays_panel)
+            paint_art(art, overlays_panel->preview_path());
+        else if (!background.empty())
+            paint_art(art, background);
+        else if (game_show)
+            paint_art(art, ambient, true);
+        else
+            stock_show = paint_art(art, stock, true);
+        // No stock ambient alone: only valid foreground art reserves its
+        // width. Root stock art also reserves the original safe column.
+        if (model.screen == Screen::Library || model.screen == Screen::Games ||
+            model.screen == Screen::Tools || model.screen == Screen::Collections ||
+            model.screen == Screen::Collection || model.screen == Screen::Recents ||
+            model.screen == Screen::Search) {
+            if (auto* stage = document->GetElementById("stage"))
+                stage->SetClass("wide-page", !game_show && !stock_show);
         }
     }
     frame_painted = false;

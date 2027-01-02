@@ -33,10 +33,11 @@ endef
 # incremental rebuild. A person's own pictures are not in this tree.
 define ZLYME_ARTBOOK_INSTALL_TARGET_CMDS
 	rm -rf $(TARGET_DIR)/usr/share/zlyme/artbook
-	$(INSTALL) -d $(TARGET_DIR)/usr/share/zlyme/artbook/system $(TARGET_DIR)/usr/share/zlyme/artbook/tools
+	$(INSTALL) -d $(TARGET_DIR)/usr/share/zlyme/artbook/system $(TARGET_DIR)/usr/share/zlyme/artbook/ambient $(TARGET_DIR)/usr/share/zlyme/artbook/tools
 	$(INSTALL) -D -m 0644 $(ZLYME_ARTBOOK_PKGDIR)/NOTICE.md \
 		$(TARGET_DIR)/usr/share/zlyme/artbook/NOTICE.md
 	cp -a $(@D)/out/system/. $(TARGET_DIR)/usr/share/zlyme/artbook/system/
+	cp -a $(@D)/out/ambient/. $(TARGET_DIR)/usr/share/zlyme/artbook/ambient/
 	cp -a $(@D)/out/tools/. $(TARGET_DIR)/usr/share/zlyme/artbook/tools/
 endef
 

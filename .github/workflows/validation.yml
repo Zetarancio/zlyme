@@ -149,7 +149,7 @@ jobs:
       - name: Require the contact sheets
         run: |
           set -eu
-          for sheet in systems-light systems-dark tools-light tools-dark; do
+          for sheet in systems-light systems-dark ambient-dark tools-light tools-dark; do
             test -s "artbook-sheets/${sheet}.png"
           done
       - name: Upload contact sheets

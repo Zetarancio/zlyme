@@ -793,10 +793,10 @@ body {
 
 .game-art {
 	position: absolute;
-	left: 336px;
-	top: 80px;
-	width: 232px;
-	height: 320px;
+	left: 346px;
+	top: 20px;
+	width: 220px;
+	height: 408px;
 	z-index: 1;
 }
 
