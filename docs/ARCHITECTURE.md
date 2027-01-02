@@ -70,7 +70,7 @@ product:         Miyoo Flip
 SoC:             Rockchip RK3566
 CPU:             4x Cortex-A55
 kernel DTB:      rk3566-miyoo-flip.dtb
-NextUI platform: my355
+PAK platform: my355
 ```
 
 ### Build-time device contract
