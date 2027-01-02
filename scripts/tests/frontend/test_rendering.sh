@@ -114,6 +114,19 @@ cat > "$work/rail-slots.txt" << EOF
 wait screen=library stable=1 wifi=connected bt=disconnected
 boxes $slot_dir/both-known.boxes
 shot $slot_dir/both-known.png
+markup $slot_dir/both-known.rml
+shell printf '%s\n' 'bluetooth=connected' > "$work/zlyme-bluetooth.out"
+wait wifi=connected bt=connected
+boxes $slot_dir/both-connected.boxes
+shot $slot_dir/both-connected.png
+markup $slot_dir/both-connected.rml
+shell printf '%s\n' 'wifi=off' > "$work/zlyme-wifi.out" && printf '%s\n' 'bluetooth=off' > "$work/zlyme-bluetooth.out"
+wait wifi=off bt=off
+boxes $slot_dir/both-off.boxes
+shot $slot_dir/both-off.png
+markup $slot_dir/both-off.rml
+shell printf '%s\n' 'bluetooth=disconnected' > "$work/zlyme-bluetooth.out"
+wait wifi=off bt=disconnected
 shell printf '%s\n' 'wifi=unknown' > "$work/zlyme-wifi.out"
 wait wifi=unknown bt=disconnected
 boxes $slot_dir/wifi-unknown.boxes
@@ -158,7 +171,7 @@ def near(label, got, exp):
             raise SystemExit("%s %s != %s" % (label, got, exp))
 wifi = (6, 418, 22, 22)
 bt = (36, 418, 22, 22)
-for name in ("both-known", "wifi-unknown", "bt-unknown", "both-unavailable", "restored"):
+for name in ("both-known", "both-connected", "both-off", "wifi-unknown", "bt-unknown", "both-unavailable", "restored"):
     boxes = load(name + ".boxes")
     near(name + " wifi", boxes.get("wifi-icon"), wifi)
     near(name + " bt", boxes.get("bt-icon"), bt)
@@ -175,6 +188,33 @@ def box_visible(name, box):
 # across the whole box, so a different glyph is not required to cover the center.
 if box_visible("both-known.png", wifi) < 8 or box_visible("both-known.png", bt) < 8:
     raise SystemExit("known radios did not draw")
+for name in ("both-connected", "both-off"):
+    if box_visible(name + ".png", wifi) < 8 or box_visible(name + ".png", bt) < 8:
+        raise SystemExit(name + " radios did not draw")
+# Check the actual state-specific masks as well as visible ink and layout.
+from html.parser import HTMLParser
+class Icons(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.icons = {}
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "img" and attrs.get("id") in ("wifi-icon", "bt-icon"):
+            self.icons[attrs["id"]] = attrs
+
+for name, wifi_src, bt_src, wifi_tone, bt_tone in (
+    ("both-known", "status-wifi.png", "status-bt-idle.png", "status-on", "status-idle"),
+    ("both-connected", "status-wifi.png", "status-bt.png", "status-on", "status-on"),
+    ("both-off", "status-wifi-off.png", "status-bt-off.png", "status-off", "status-off"),
+):
+    parser = Icons()
+    with open(root + "/" + name + ".rml") as markup:
+        parser.feed(markup.read())
+    for key, src, tone in (("wifi-icon", wifi_src, wifi_tone), ("bt-icon", bt_src, bt_tone)):
+        attrs = parser.icons.get(key, {})
+        classes = set(attrs.get("class", "").split())
+        if attrs.get("src") != src or classes.intersection({"status-on", "status-idle", "status-off"}) != {tone} or classes.intersection({"hidden", "status-blank"}):
+            raise SystemExit("%s %s wrong mask/state: %r" % (name, key, attrs))
 if box_visible("wifi-unknown.png", wifi) != 0 or box_visible("wifi-unknown.png", bt) < 8:
     raise SystemExit("wifi unknown shifted or drew a false icon")
 if box_visible("bt-unknown.png", wifi) < 8 or box_visible("bt-unknown.png", bt) != 0:
