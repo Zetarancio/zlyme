@@ -1,0 +1,7 @@
+id=harbor
+name=Harbor
+author=Zlyme contributors
+license=MIT
+theme_api=1
+layout=custom
+badge=none

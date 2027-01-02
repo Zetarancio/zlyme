@@ -1,7 +1,7 @@
 #!/bin/sh
 # One synthetic Splore launcher, and only while a native runtime pair
 # exists on an active library. The file lives in that library's Pico-8
-# folder. NextUI lists the folder it is actually browsing; a dummy on
+# folder. the frontend lists the folder it is actually browsing; a dummy on
 # a different card is not the catalog the runtime belongs to.
 # The packaged Splore.p8.png is the ownership proof. A different file
 # with "splore" in the name is left alone. cdata, bbs, and downloaded
@@ -11,8 +11,8 @@
 # ZLYME_PICO_SHARED, ZLYME_PICO_ART, and ZLYME_PICO_LIBRARIES are seams.
 
 SDCARD=${SDCARD_PATH:-/storage}
-SHARED=${ZLYME_PICO_SHARED:-${SHARED_USERDATA_PATH:-$SDCARD/.config/nextui/shared}/Pico-8-native}
-ART=${ZLYME_PICO_ART:-/usr/share/nextui/paks/Emus/PICO.pak/splore/Splore.p8.png}
+SHARED=${ZLYME_PICO_SHARED:-${SHARED_USERDATA_PATH:-$SDCARD/.config/paks/shared}/Pico-8-native}
+ART=${ZLYME_PICO_ART:-/usr/share/zlyme/paks/Emus/PICO.pak/splore/Splore.p8.png}
 marker=$SHARED/splore-installed
 rt=${ZLYME_PICO_RUNTIME:-/usr/share/zlyme/pico-runtime.sh}
 ROMDIR=
@@ -25,7 +25,7 @@ owned() {
 	[ -f "$1" ] && cmp -s "$1" "$ART"
 }
 
-# NextUI sorts "000) Name" before other rows and hides the prefix.
+# The frontend sorts "000) Name" before other rows and hides the prefix.
 NAME='000) Splore.p8'
 ART_NAME='000) Splore.png'
 OLD_NAME='Splore.p8'

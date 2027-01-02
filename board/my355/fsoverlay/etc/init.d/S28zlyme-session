@@ -1,0 +1,59 @@
+#!/bin/sh
+#
+# Start the frontend as soon as storage, panel, and ALSA exist. WiFi/BT
+# keep their later S## scripts so they do not delay the game list.
+# Shutdown still uses S90zlyme-session stop (higher number stops first).
+
+start() {
+	if [ -e /storage/.zlyme-ui-disable ]; then
+		echo "frontend: disabled"
+		return 0
+	fi
+	# OTA extracts then reboots. rcS waits for S18; this is a belt
+	# if something else calls S28 while boot-apply is still running.
+	if [ -f /tmp/zlyme-ota ]; then
+		echo "frontend: deferred (OTA)"
+		return 0
+	fi
+	# Same latch the session enforces. A restart must not be a bypass.
+	# Reboot clears /run, which is the recovery.
+	_latch=${ZLYME_PAK_CLEANUP_FAILED:-/run/zlyme/pak-cleanup-failed}
+	if [ -e "$_latch" ] || [ -L "$_latch" ]; then
+		echo "frontend session: pak cleanup unresolved"
+		return 0
+	fi
+	_session=${ZLYME_SESSION_BIN:-/usr/sbin/zlyme-session}
+	if [ ! -x "$_session" ]; then
+		echo "frontend session: missing"
+		return 0
+	fi
+	if pidof zlyme-session >/dev/null 2>&1; then
+		echo "frontend session: already running"
+		return 0
+	fi
+	mkdir -p /storage/.config/zlyme /tmp
+	printf "Starting frontend: "
+	if [ -x /usr/sbin/zlyme-stock-seed ]; then
+		/usr/sbin/zlyme-stock-seed || echo "stock configuration seed failed"
+	fi
+	if [ -x /usr/sbin/zlyme-core-sync ]; then
+		/usr/sbin/zlyme-core-sync || echo "libretro core sync failed"
+	fi
+	# The session descriptor stays on tmpfs. S15's seed already calls
+	# zlyme-logs in the background. Doing it here would sit on the
+	# first-frame path and could remount the boot volume.
+	_session_log=/tmp/zlyme-session.log
+	"$_session" >> "$_session_log" 2>&1 &
+	echo "OK"
+}
+
+stop() {
+	return 0
+}
+
+case "$1" in
+	start) start ;;
+	stop) stop ;;
+	restart|reload) start ;;
+	*) echo "usage: $0 {start|stop|restart}"; exit 1 ;;
+esac

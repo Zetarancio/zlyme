@@ -50,11 +50,10 @@ define LIBRETRO_AMIBERRY_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(@D)/libretro/amiberry_libretro.so \
 		$(TARGET_DIR)/usr/lib/libretro/amiberry_libretro.so
 	rm -f $(TARGET_DIR)/usr/bin/amiberry \
-		$(TARGET_DIR)/usr/share/zlyme/amiberry-whdboot.sh \
-		"$(TARGET_DIR)/usr/share/nextui/artbook/tools/Amiga WHDBoot.png"
+		$(TARGET_DIR)/usr/share/zlyme/amiberry-whdboot.sh
 	rm -rf $(TARGET_DIR)/usr/share/amiberry \
 		$(TARGET_DIR)/usr/lib/amiberry \
-		"$(TARGET_DIR)/usr/share/nextui/paks/Tools/Amiga WHDBoot.pak"
+		"$(TARGET_DIR)/usr/share/zlyme/paks/Tools/Amiga WHDBoot.pak"
 	mkdir -p $(TARGET_DIR)/usr/share/amiberry
 	cp -a $(@D)/whdboot $(TARGET_DIR)/usr/share/amiberry/
 endef

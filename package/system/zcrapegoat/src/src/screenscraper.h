@@ -8,6 +8,7 @@
 /* ── Constants ────────────────────────────────────────────── */
 
 #define SS_API_BASE   "https://api.screenscraper.fr/api2"
+const char *ss_api_base(void);
 #define SS_SOFT_NAME  "ZcrapeGoat-v2.3.0"
 #define SS_USER_AGENT "ZcrapeGoat/2.3.0"
 
@@ -70,7 +71,7 @@ int ss_search_rom(const ss_client *client, const rom_file *rom, int system_id,
  * JPEG images are converted to PNG. Uses temp file + rename for safety.
  * Returns 0 on success, -1 on error, -2 when cancelled. */
 int ss_download_media(const ss_client *client, const char *media_url,
-                      const char *dest_path);
+                      const char *dest_path, const char *rom_path);
 
 /* ── Console scraping (multithreaded) ─────────────────────── */
 

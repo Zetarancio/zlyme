@@ -1,0 +1,59 @@
+Subject: Let explicit downloader requests report real HTTPS errors
+
+ICMP reachability to unrelated IP addresses is not a prerequisite for HTTPS.
+Keep the existing cancellation, yt-dlp socket timeout and verified curl
+transport. The automatic queue-resume policy is unchanged.
+
+--- a/src/downloader.c
++++ b/src/downloader.c
+@@ -337,23 +337,9 @@
+     search_status.result_count = 0;
+     search_status.error_message[0] = '\0';
+ 
+-    // Check connectivity first to fail fast
+-    int conn = system("ping -c 1 -W 2 8.8.8.8 >/dev/null 2>&1");
+-    if (conn != 0) {
+-        conn = system("ping -c 1 -W 2 1.1.1.1 >/dev/null 2>&1");
+-    }
+-
+-    if (conn != 0) {
+-        strncpy(search_status.error_message, "No internet connection", sizeof(search_status.error_message) - 1);
+-        search_status.error_message[sizeof(search_status.error_message) - 1] = '\0';
+-        search_status.result_count = -1;
+-        search_status.searching = false;
+-        search_status.completed = true;
+-        search_running = false;
+-        youtube_state = DOWNLOADER_STATE_IDLE;
+-        return NULL;
+-    }
+-
++    // An ICMP failure is not an HTTPS failure. Let yt-dlp report the
++    // actual service/transport result, with its existing socket timeout.
++
+     if (search_should_stop) {
+         search_status.searching = false;
+         search_status.completed = true;
+@@ -1223,20 +1209,9 @@
+     memset(&update_plan, 0, sizeof(update_plan));
+     update_status.checking = true;
+ 
+-    // Check connectivity
+-    int conn = system("ping -c 1 -W 2 8.8.8.8 >/dev/null 2>&1");
+-    if (conn != 0) {
+-        conn = system("ping -c 1 -W 2 1.1.1.1 >/dev/null 2>&1");
+-    }
+-
+-    if (conn != 0) {
+-        strncpy(update_status.error_message, "No internet connection", sizeof(update_status.error_message) - 1);
+-        update_status.error_message[sizeof(update_status.error_message) - 1] = '\0';
+-        update_status.checking = false;
+-        update_running = false;
+-        return NULL;
+-    }
+-
++    // Do not gate a user-requested HTTPS check on ICMP to unrelated hosts.
++    // The existing bounded, certificate-verified GitHub fetch owns errors.
++
+     // Check for cancellation. Cancelling still has to land in a state a screen
+     // can read: a check that stopped without a verdict would leave the helpers
+     // screen waiting for one that never comes.

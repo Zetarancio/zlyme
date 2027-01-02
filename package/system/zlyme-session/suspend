@@ -1,0 +1,5 @@
+#!/bin/sh
+# Mem suspend. The caller has already stopped the radios and set idle.
+# Leave any RTC wake alarm alone. The kernel still provides the RTC.
+sync
+echo mem > /sys/power/state

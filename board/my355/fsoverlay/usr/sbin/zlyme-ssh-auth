@@ -200,6 +200,14 @@ cmd_get() {
 	fi
 }
 
+cmd_status() {
+	if [ -f "$passfile" ]; then
+		printf '%s\n' set
+	else
+		printf '%s\n' empty
+	fi
+}
+
 # Remove the password file and apply an empty shadow field. The
 # previous file is restored, and the previous hash reapplied, if the
 # empty field cannot be written. The password is not logged.
@@ -276,11 +284,12 @@ cmd_apply() {
 
 case "${1:-}" in
 	get) cmd_get ;;
+	status) cmd_status ;;
 	set) cmd_set ;;
 	clear) cmd_clear ;;
 	apply) cmd_apply ;;
 	*)
-		echo "usage: $0 {get|set|clear|apply}" >&2
+		echo "usage: $0 {get|status|set|clear|apply}" >&2
 		exit 2
 		;;
 esac

@@ -4,10 +4,9 @@
 /*
  * One mem request for a lid close.
  *
- * NextUI owns the screen while it is running and calls the same mem
- * helper itself. zlyme-keylidmon owns the screen only after that
- * process has been seen and has exited (a pak). Boot, before the
- * frontend has appeared, does not treat a closed lid as a pak.
+ * zlyme-ui does not read the lid or power devices, so this daemon
+ * requests mem while that shell is visible and while a pak runs. Boot,
+ * before the shell has appeared, does not treat a closed lid as a pak.
  *
  * A close while already suspended for this closed period is ignored.
  * The resume guard drops both a lid edge and a power edge. Opening
@@ -20,7 +19,7 @@
  */
 
 enum {
-	ZLYME_LID_EV_MENU = 1,
+	ZLYME_LID_EV_SHELL = 1,
 	ZLYME_LID_EV_PAK,
 	ZLYME_LID_EV_CLOSE,
 	ZLYME_LID_EV_OPEN,
@@ -28,8 +27,8 @@ enum {
 };
 
 struct zlyme_lid_policy {
-	int menu_seen;
-	int menu_owns;
+	int shell_seen;
+	int shell_devices;
 	int in_pak;
 	int pak_latched;
 	int lid_closed;
@@ -46,15 +45,15 @@ static inline int zlyme_lid_apply(struct zlyme_lid_policy *p, int ev, int guard)
 	int want = 0;
 
 	switch (ev) {
-	case ZLYME_LID_EV_MENU:
-		p->menu_seen = 1;
-		p->menu_owns = 1;
+	case ZLYME_LID_EV_SHELL:
+		p->shell_seen = 1;
+		p->shell_devices = 1;
 		p->in_pak = 0;
 		p->pak_latched = 0;
 		break;
 	case ZLYME_LID_EV_PAK:
-		p->menu_owns = 0;
-		if (!p->menu_seen || p->in_pak)
+		p->shell_devices = 0;
+		if (!p->shell_seen || p->in_pak)
 			break;
 		p->in_pak = 1;
 		p->pak_latched = 1;
@@ -63,7 +62,9 @@ static inline int zlyme_lid_apply(struct zlyme_lid_policy *p, int ev, int guard)
 		break;
 	case ZLYME_LID_EV_CLOSE:
 		p->lid_closed = 1;
-		if (p->menu_owns || !p->in_pak || p->asleep || guard || p->busy)
+		if (p->asleep || guard || p->busy)
+			break;
+		if (!p->in_pak && !p->shell_devices)
 			break;
 		want = 1;
 		break;
@@ -72,7 +73,7 @@ static inline int zlyme_lid_apply(struct zlyme_lid_policy *p, int ev, int guard)
 		p->asleep = 0;
 		break;
 	case ZLYME_LID_EV_POWER:
-		if (p->menu_owns || guard || p->busy)
+		if (guard || p->busy)
 			break;
 		want = 1;
 		break;
@@ -115,15 +116,6 @@ static inline void zlyme_lid_suspend_done(struct zlyme_lid_policy *p, int ok)
 	p->mem_requests++;
 	if (p->lid_closed)
 		p->asleep = 1;
-}
-
-/* NextUI lid-close edge. Screen timeout is not an argument. */
-static inline int zlyme_frontend_lid_wants_mem(int close_edge, int still_closed,
-	int resume_guard, int slept_for_this_close)
-{
-	if (!close_edge || !still_closed || resume_guard || slept_for_this_close)
-		return 0;
-	return 1;
 }
 
 #endif

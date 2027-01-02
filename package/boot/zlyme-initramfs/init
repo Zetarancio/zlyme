@@ -266,7 +266,7 @@ do_root() {
 	mount -t devtmpfs none /dev 2>/dev/null || true
 
 	# Full A55s for MMC wait + squashfs loop. rcS sets this again.
-	# nextui-session applies smart before the list. S27led is LEDs only.
+	# zlyme-session applies smart before the list. S27led is LEDs only.
 	for g in /sys/devices/system/cpu/cpufreq/policy*/scaling_governor; do
 		[ -w "$g" ] && echo performance > "$g"
 	done
@@ -274,7 +274,7 @@ do_root() {
 	# Loop the splash in the background so MMC mount is not waiting
 	# on fb0. Leave it running across switch_root until S12splash
 	# restarts it from the squashfs copy (initramfs splash cannot
-	# see /usr/share/zlyme). NextUI kills it when KMSDRM takes the panel.
+	# see /usr/share/zlyme). The frontend kills it when KMSDRM takes the panel.
 	# The ramdisk still paints immediately. The splash process retries
 	# /boot_root/*.anim, so the boot volume does not need to be mounted
 	# first and must not be guessed by partition number.

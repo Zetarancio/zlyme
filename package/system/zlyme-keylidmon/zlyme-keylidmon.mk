@@ -2,7 +2,8 @@
 #
 # zlyme-keylidmon
 #
-# Volume, brightness, lid, and power while a pak owns the screen.
+# Volume, brightness, lid, and power, in the shell and in a pak.
+#
 ################################################################################
 
 ZLYME_KEYLIDMON_VERSION = local
@@ -10,16 +11,11 @@ ZLYME_KEYLIDMON_SITE = $(BR2_EXTERNAL_ZLYME_PATH)/package/system/zlyme-keylidmon
 ZLYME_KEYLIDMON_SITE_METHOD = local
 ZLYME_KEYLIDMON_LICENSE = GPL-2.0
 ZLYME_KEYLIDMON_LICENSE_FILES = LICENSE
-# msettings.h is installed to staging by nextui. This package does not
-# read the NextUI source tree.
-ZLYME_KEYLIDMON_DEPENDENCIES = nextui libdrm
 
 define ZLYME_KEYLIDMON_BUILD_CMDS
 	$(TARGET_CC) $(TARGET_CFLAGS) -Wall -Wextra -Werror \
-		-I$(STAGING_DIR)/usr/include \
 		-I$(BR2_EXTERNAL_ZLYME_PATH)/package/system/zlyme-input \
-		-o $(@D)/zlyme-keylidmon $(@D)/zlyme-keylidmon.c \
-		-L$(STAGING_DIR)/usr/lib -lmsettings -lrt -ldrm
+		-o $(@D)/zlyme-keylidmon $(@D)/zlyme-keylidmon.c -lrt
 endef
 
 define ZLYME_KEYLIDMON_INSTALL_TARGET_CMDS

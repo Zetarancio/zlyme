@@ -22,7 +22,7 @@ The build runs inside the Docker container built from `Dockerfile`. Its base ima
 
 ZcrapeGoat may embed ScreenScraper developer credentials. Local builds read `package/system/zcrapegoat/credentials.local` (gitignored). The official GitHub build reads the Actions secrets `SCREENSCRAPER_DEV_ID` and `SCREENSCRAPER_DEV_PASSWORD`. `build.sh` forwards those environment names into Docker and does not put the values on the command line. Do not commit or log the values. The credential-bearing compile sets `CCACHE_DISABLE=1` so the persistent CI ccache cannot store them. A build with neither source still compiles; the official GitHub build fails closed if either secret is missing.
 
-Buildroot builds the target cross-toolchain. Target software is cross-compiled. The AArch64 image uses the AArch64 toolchain. The ARMHF runtime uses `configs/zlyme_my355_armhf_defconfig` and `arm-buildroot-linux-gnueabihf-gcc`. qemu-user runs only the small probe in `scripts/tests/test_armhf_qemu.sh`, inside a disposable image named `zlyme-qemu-armhf`. That image is not `zlyme-build`, it is not a package dependency, and nothing from it is installed on the target. Package builds do not start qemu-user or qemu-system.
+Buildroot builds the target cross-toolchain. Target software is cross-compiled. The AArch64 image uses the AArch64 toolchain. The ARMHF runtime uses `configs/zlyme_my355_armhf_defconfig` and `arm-buildroot-linux-gnueabihf-gcc`. qemu-user runs only the small probe in `scripts/tests/armhf/test_qemu.sh`, inside a disposable image named `zlyme-qemu-armhf`. That image is not `zlyme-build`, it is not a package dependency, and nothing from it is installed on the target. Package builds do not start qemu-user or qemu-system.
 
 ## Pinned baseline
 
@@ -32,7 +32,7 @@ The source column is authoritative. Update this table when a pin changes.
 | --- | --- | --- |
 | Buildroot | `2026.08.2` | `tag` and `commit` in `board/my355/buildroot-pins/selection` |
 | Mesa | `26.1.8` | Mesa package in the pinned Buildroot release. The product defconfig selects `BR2_PACKAGE_MESA3D_VULKAN_DRIVER_PANFROST`. The minimal defconfig keeps Panfrost GLES and does not select PanVK |
-| SDL3 | `3.4.22` | `board/my355/buildroot-pins/phase-20d6-platforms.patch`. Its Vulkan backend is built when the Vulkan loader and headers are selected. SDL2 stays `2.32.10` with its three KMSDRM patches |
+| SDL3 | `d106d0adf6cec2849368d9cf1c786c23802a4e25` | `board/my355/buildroot-pins/phase-20d6-platforms.patch`. GitHub archive of `release-3.4.x`. The sources declare `3.4.23`. This is not an SDL `3.4.23` release tarball. Vulkan is built when the loader and headers are selected. SDL2 stays `2.32.10` with its three KMSDRM patches |
 | PipeWire | `1.6.12` | Same pin patch |
 | WirePlumber | `0.5.19` | Same pin patch. `zlyme-policy.lua` still chooses the sink after the stock default-node finder |
 | BlueZ | `5.88` | Same pin patch, plus `board/my355/product-patches/bluez5_utils/0001-keep-runtime-state-link.patch`. That directory is on the product and minimal patch paths. ARMHF stays on `board/my355/patches`, which holds the SDL2 patches. |
@@ -49,7 +49,7 @@ A later authorized base change uses this order. Confirm the old managed files st
 
 U-Boot 2026.10 is downloaded from `https://git.u-boot-project.org/u-boot/u-boot/-/releases/v2026.10/downloads`. Buildroot 2026.08.2 still names `ftp.denx.de`. `board/my355/board.mk` replaces that site only when the resolved version is 2026.10, and the archive name stays `u-boot-2026.10.tar.bz2`.
 
-Both defconfigs carry the same kernel, U-Boot, and rkbin lines. The kernel pin moved in Phase 12D and to Linux 7.3.7 in Phase 20D. The 7.2.10 preflight is `docs/research/phase-12d-linux-7.2.10-preflight.md` and that host validation is `docs/research/phase-12d-linux-7.2.10-migration.md`. The defconfigs do not pin GCC or binutils, so those stay on the Buildroot 2026.08.2 defaults: GCC 15.3.0 and binutils 2.45.1. glibc is `2.44-57-g34106fee698c83eb0af71d4d0381e66b399be746`. Kernel headers use Buildroot's `7.1.x or later` series because that release has no 7.3 series symbol. `BR2_KERNEL_HEADERS_AS_KERNEL` makes the linux-headers package follow the kernel pin. An earlier 7.3.7 kernel build installed those headers into an AArch64 sysroot whose GCC and glibc had already been built, so that tree was not a consistent userspace baseline. The `zlyme44.6` candidate of 2026-12-05 was configured with `BR2_KERNEL_HEADERS_AS_KERNEL` before GCC final. Its cross compiler was built in the previous container, and the later packages were built after the Dockerfile change. The Phase 20 plan records that split. A later image whose headers move after GCC and glibc starts from a clean output. The ARMHF defconfig keeps `BR2_KERNEL_HEADERS_7_1` and does not follow this pin. The rkbin commit itself comes from the Buildroot version. TPL and BL31 must be a matching pair. On a normal card boot only BL31 from that pair runs, because the Miyoo SPI-NAND preloader has already done DDR init. The product version is the `ZLYME_VERSION` file. The NextUI pin is `NEXTUI_VERSION` (`docs/MAINTENANCE.md`).
+Both defconfigs carry the same kernel, U-Boot, and rkbin lines. The kernel pin moved in Phase 12D and to Linux 7.3.7 in Phase 20D. The 7.2.10 preflight is `docs/research/phase-12d-linux-7.2.10-preflight.md` and that host validation is `docs/research/phase-12d-linux-7.2.10-migration.md`. The defconfigs do not pin GCC or binutils, so those stay on the Buildroot 2026.08.2 defaults: GCC 15.3.0 and binutils 2.45.1. glibc is `2.44-57-g34106fee698c83eb0af71d4d0381e66b399be746`. Kernel headers use Buildroot's `7.1.x or later` series because that release has no 7.3 series symbol. `BR2_KERNEL_HEADERS_AS_KERNEL` makes the linux-headers package follow the kernel pin. An earlier 7.3.7 kernel build installed those headers into an AArch64 sysroot whose GCC and glibc had already been built, so that tree was not a consistent userspace baseline. The `zlyme44.6` candidate of 2026-12-05 was configured with `BR2_KERNEL_HEADERS_AS_KERNEL` before GCC final. Its cross compiler was built in the previous container, and the later packages were built after the Dockerfile change. The Phase 20 plan records that split. A later image whose headers move after GCC and glibc starts from a clean output. The ARMHF defconfig keeps `BR2_KERNEL_HEADERS_7_1` and does not follow this pin. The rkbin commit itself comes from the Buildroot version. TPL and BL31 must be a matching pair. On a normal card boot only BL31 from that pair runs, because the Miyoo SPI-NAND preloader has already done DDR init. The product version is the `ZLYME_VERSION` file.
 
 ## Defconfigs
 
@@ -70,7 +70,18 @@ To change configuration, edit `configs/*_defconfig` directly, then run `build.sh
 
 `./build.sh --config zlyme_my355_defconfig` is the product image: frontend, emulators, PortMaster, Wine/Box64, and the other services.
 
+While `ZLYME_DEV_VERSION` exists in the repository root, that image is a development candidate. It stamps the content of the file (`zlyme21-dev`) in `/usr/share/zlyme/version`, and `ZLYME_VERSION` stays the product name. The archived OTA packs `post-update-dev.sh`, which does not arm the zlyme44.6 bootloader write and does not repeat the product clean-up of old card files. Release tooling rejects the development name. Preparing a release removes the file.
+
+An output tree that ever built NextUI is not a candidate. Buildroot does not remove what a deselected package installed, and `assert-input-rootfs.sh` refuses the leftovers. Use a new tree:
+
+```bash
+ZLYME_OUTPUT=/path/to/a/new/output \
+./build.sh --config zlyme_my355_defconfig
+```
+
 Keep shared configuration decisions synchronized deliberately. Do not blindly copy the entire full defconfig over the minimal one.
+
+A candidate is inspected from the packed root, not from `output/target`. The isolated archive fixture is `scripts/tests/config/test_archive_fixture.sh`.
 
 ## Build commands
 
@@ -102,6 +113,14 @@ Paths come from the environment: `ZLYME_BUILDROOT`, `ZLYME_OUTPUT`, `ZLYME_DL`, 
 `scripts/build-armhf-sysroot.sh` builds `configs/zlyme_my355_armhf_defconfig` into `output-armhf` and writes `zlyme-armhf-runtime.manifest` and `zlyme-box86.manifest`. That tree is not the Flip image. After an option change, dirclean only the affected ARMHF package and run the script again. A library that installs again replaces its private copy. Staging rejects a private ELF with a non-empty RPATH or RUNPATH. A product build that selects `zlyme-armhf-runtime` and `zlyme-box86` reads it at `/zlyme/armhf` and fails if either selected manifest is missing or does not match the tree. It does not start the ARMHF build. Each package version is its manifest hash, so changed bytes install again without coupling the Box86 artifact list to the library list. A recipe or install-script edit is the local-package fingerprint below, and that dirclean does not rebuild the ARMHF glibc. `ZLYME_FINGERPRINT_CHECK=1` records that dirclean and exits before Docker and before defconfig. A product build leaves it unset. The GitHub `Build` workflow builds that sysroot in an `armhf` job, checks the manifests, and passes the runtime tree to the image stages. A cache hit still has to pass both checks. The image job downloads one tar, extracts it, and checks it. The tar keeps the loader mode, relative symlinks, nested Mesa driver directories, and the hidden `.config` and `.zlyme-defconfig`. A loose artifact upload does not. The directory cache can still skip a glibc rebuild. The image job does not skip the check. `--clean` still refuses a directory whose name is not `output`, so it does not delete `output-armhf`; the Buildroot `clean` target can reset that derived tree when a toolchain-language option changed.
 
 Do not run two builds against the same output tree simultaneously.
+
+## Incremental package file lists
+
+Buildroot 2026.08.2, commit `cd8011d7c9965e1bcfc9c18d4272943f9c333b68`, records a package's installed paths from the generic package makefile in the pinned checkout. `pkg_size_before` runs in the configure step and writes `.files-list.before`, `.files-list-staging.before`, `.files-list-images.before`, and `.files-list-host.before`. `pkg_size_after` runs when the install stamp is written. It diffs those snapshots, writes `.files-list.txt` and the three suffixed lists, then deletes the snapshots. `check-bin-arch` reads the target list.
+
+A later `<pkg>-rebuild` does not configure again when `.stamp_configured` already exists, so the snapshots are not taken. `comm` then fails because the `.before` file is missing, and the shell redirect leaves a zero-byte list. On 2026-12-15 the lists under `output/build/zlyme-ui-local` and `output/build/zlyme-session-local` were empty after successful installs. `output/build/packages-file-list.txt` still named `zlyme-ui,./usr/bin/zlyme-ui` from an earlier accounting pass. The package target did not rebuild that aggregate. An empty list makes `check-bin-arch` inspect no ELF from that package. `scripts/reconcile-rootfs-paths.py` compares a target `packages-file-list.txt` with a squashfs path list. It does not repair a list a rebuild emptied, and this tree has no new packed rootfs from these rebuilds.
+
+Keeping the previous `.files-list.txt` when the snapshot is missing would omit a path the package added and would keep a path it removed. That is not a valid install record. The report from November 2020 (`https://lists.buildroot.org/pipermail/buildroot/2020-November/283841.html`) and the patch proposal of 2026-11-13 (`https://lists.busybox.net/pipermail/buildroot/2026-November/816674.html`) are not applied to this pin. A correction that takes the snapshot at the start of each install belongs in a later pin change, with a regression test. It is not part of this tree. Do not hide the `comm` error, and do not write an empty snapshot by hand. Confirm an installed ELF with `readelf` or `file` on `output/target`. A package rebuild does not refresh a rootfs overlay such as `zlyme-storage` or `zlyme-audio`.
 
 ## Configured graph export
 
@@ -152,7 +171,7 @@ A regular-file path or symlink record that this text cannot represent fails the 
 
 The metadata holds the image SHA-256 and size, the producer version, the path-list SHA-256, the counts, and `completeness` `representable-regular-files-and-symlinks`. The image digest is SHA-256 of the input file, read in 1 MiB chunks. The tool hashes the image again after extraction and refuses to publish if the bytes changed. `exhaustive_inode_inventory`, `release_specific_claim`, and `build_observed` stay false. There is no build-label argument. Extended attributes are not recorded. A consumer checks `path_list_sha256` against the path list. The tool is for a locally trusted image and a locally trusted `unsquashfs`. It is not a sandbox for a hostile image in a privileged service.
 
-Both output paths must be new. A symlink, a directory, an existing file, the image, the other output, or another name for the same inode is rejected. The files are created with exclusive, non-following opens. The path list is created first and the metadata second. If the metadata creation fails, only a file this run created is removed. A file that was already there is left byte for byte. The optional image round trip in `scripts/tests/test_squashfs_path_list.py` runs when `ZLYME_UNSQUASHFS` and `ZLYME_MKSQUASHFS` name the two local binaries. Without those variables the round trip is skipped.
+Both output paths must be new. A symlink, a directory, an existing file, the image, the other output, or another name for the same inode is rejected. The files are created with exclusive, non-following opens. The path list is created first and the metadata second. If the metadata creation fails, only a file this run created is removed. A file that was already there is left byte for byte. The optional image round trip in `scripts/tests/build/test_squashfs_path_list.py` runs when `ZLYME_UNSQUASHFS` and `ZLYME_MKSQUASHFS` name the two local binaries. Without those variables the round trip is skipped.
 
 ## Source fingerprints
 
@@ -160,14 +179,13 @@ Buildroot copies a local package's source once and does not notice a later edit.
 
 | Package | Fingerprinted paths |
 | --- | --- |
-| `nextui` | `package/system/nextui`, `package/system/zlyme-input/virtpad.h` |
-| `minui-list` | `package/system/minui-list`, `package/system/nextui/nextui.mk` |
-| `minui-presenter` | `package/system/minui-presenter`, `package/system/minui-list`, `package/system/nextui/nextui.mk` |
 | `zcrapegoat` | `package/system/zcrapegoat` |
-| `zlyme-keylidmon` | `package/system/zlyme-keylidmon`, `package/system/zlyme-input/virtpad.h`, `package/system/nextui/nextui.mk` |
+| `zlyme-keylidmon` | `package/system/zlyme-keylidmon`, `package/system/zlyme-input/virtpad.h` |
 | `openbor` | `package/emulators/openbor` |
 | `ppsspp` | `package/emulators/ppsspp` |
 | `zlyme-input` | `package/system/zlyme-input` |
+| `zlyme-systems` | `package/system/zlyme-systems` |
+| `zlyme-emu-paks` | `package/system/zlyme-emu-paks` |
 | `zlyme-jackd` | `package/system/zlyme-jackd` |
 | `miyoo-flip-gamepad` | `package/drivers/miyoo-flip-gamepad` |
 | `rk3568-dmc` | `package/drivers/rk3568-dmc` |
@@ -182,12 +200,17 @@ Buildroot copies a local package's source once and does not notice a later edit.
 | `zlyme-armhf-runtime` | `package/system/zlyme-armhf-runtime` |
 | `zlyme-armhf-probe` | `package/system/zlyme-armhf-probe` |
 | `zlyme-box86` | `package/system/zlyme-box86` |
+| `zlyme-hdmi` | `package/system/zlyme-hdmi` |
+| `zlyme-session` | `package/system/zlyme-session`, `package/system/zlyme-input/virtpad.h` |
+| `zlyme-ui` | `package/system/zlyme-ui`, `package/system/rmlui/rmlui.mk`, `package/system/rmlui/rmlui.hash`, `package/system/rmlui/Config.in` |
+| `zlyme-config` | `package/system/zlyme-config` |
+| `zlyme-migrate-45` | `package/system/zlyme-migrate-45` |
 
-When the hash of a package's listed paths changes, `build.sh` runs that package's `-dirclean` before the image build. The downloaded NextUI tree is not fingerprinted. Package-only targets do not run this refresh. A missing fingerprint file also dircleans that package once, so the first image build after the entry is added installs the current files.
+When the hash of a package's listed paths changes, `build.sh` runs that package's `-dirclean` before the image build. Package-only targets do not run this refresh. A missing fingerprint file also dircleans that package once, so the first image build after the entry is added installs the current files.
 
-Every package with `SITE_METHOD = local` is in this table. A local package that must stay out of it is named in `scripts/tests/fingerprint-exceptions.txt` with a rationale. There are no such exceptions. `<pkg>-reinstall` copies the source again but can keep a previously compiled binary.
+Every package with `SITE_METHOD = local` is in this table. A local package that must stay out of it is named in `scripts/tests/build/fingerprint-exceptions.txt` with a rationale. There are no such exceptions. `<pkg>-reinstall` copies the source again but can keep a previously compiled binary.
 
-Other files that a downloaded package installs from its own package directory are not fingerprinted, such as the InputPlumber YAML and init script or the PortMaster wrappers. `<pkg>-reinstall` copies them again. `zlyme-initramfs` is fingerprinted because `splash.rgb565`, `progress.rgb565`, `splash.anim`, and `progress.anim` live in that package directory and the install copies them into the initramfs directory, `/usr/share/zlyme`, and `output/images`. `board/my355/board.mk` makes `$(LINUX_DIR)/.stamp_built` depend on the initramfs install stamp. After the dirclean, the image build recreates that stamp, rebuilds the kernel so `Image` embeds the new stills, and packs `Image.gz`, the rootfs copies, and the update archive from those outputs. It does not dirclean the toolchain or the kernel sources. Linux rebuilds `initramfs_data.cpio` when an included file is newer than the cpio. `vtree` is fingerprinted at the recipe directory so an install-command change, including `lang/`, is picked up. The downloaded VTree tree is not hashed.
+Other files that a downloaded package installs from its own package directory are not fingerprinted, such as the InputPlumber YAML and init script or the PortMaster wrappers. `<pkg>-reinstall` copies them again. `zlyme-initramfs` is fingerprinted because `splash.rgb565`, `progress.rgb565`, `splash.anim`, and `progress.anim` live in that package directory and the install copies them into the initramfs directory, `/usr/share/zlyme`, and `output/images`. `board/my355/board.mk` makes `$(LINUX_DIR)/.stamp_built` depend on the initramfs install stamp. After the dirclean, the image build recreates that stamp, rebuilds the kernel so `Image` embeds the new stills, and packs `Image.gz`, the rootfs copies, and the update archive from those outputs. It does not dirclean the toolchain or the kernel sources. Linux rebuilds `initramfs_data.cpio` when an included file is newer than the cpio. `vtree` is fingerprinted at the recipe directory so an install-command change, including `lang/`, is picked up. The downloaded VTree tree is not hashed. `zlyme-ui` fingerprints its package directory and the RmlUi recipe files that choose the downloaded commit. It does not hash that extracted tree or `output/build`.
 
 PortMaster's Buildroot package installs `PortMaster.zip` and the Zlyme integration files. It does not unpack a live tree into the rootfs. The pin is `PORTMASTER_VERSION` in `package/system/portmaster/portmaster.mk`, with the zip hash in `portmaster.hash`. The current pin is the upstream stable release `2026.06.23-0015`. Do not point the package at GitHub `latest`. A newer tag whose release text says beta or alpha is not the stable channel. Review a newer stable release when one is published. A compatibility fix from a beta or alpha tag needs a named benefit and a named regression risk, and it does not move the pin by itself. `zlyme-portmaster-prepare` unpacks the seed on the selected library at first use. `portmaster-theora-compat` is libtheora 1.1.1's decoder, installed under `/usr/lib/compat` for PortMaster. It does not replace the system libtheora. `portmaster-rocknix-compat` installs the pinned allowlist in that directory and does not install the archive's SDL2 objects.
 
@@ -234,7 +257,7 @@ Hardware facts do not come from KNULLI merely because it has a similar SoC. For 
 
 ## Image date
 
-`build.sh` sets `ZLYME_IMAGE_DATE` once, at the start of a real build, to UTC `YYYY-MM-DD` when the variable is unset. The displayed OS string and the OTA stamp both come from that value. The NextUI package date in `/usr/share/nextui/build-date.txt` is package metadata and is not the OS date. An explicit override must round-trip through `board/my355/image-date.sh` as a real calendar date. `ZLYME_VERSION` stays the product name, such as `zlyme44`, with no date attached.
+`build.sh` sets `ZLYME_IMAGE_DATE` once, at the start of a real build, to UTC `YYYY-MM-DD` when the variable is unset. The displayed OS string and the OTA stamp both come from that value. An explicit override must round-trip through `board/my355/image-date.sh` as a real calendar date. `ZLYME_VERSION` stays the product name, such as `zlyme44`, with no date attached. A development candidate stamps `ZLYME_DEV_VERSION` instead.
 
 ## Release artifacts
 
@@ -408,7 +431,7 @@ board-specific sysfs / ALSA / PulseAudio / GPIO / DRM implementation
 
 Keep hardware details on the bottom side of that boundary.
 
-`zlyme-usb-transfer` is the MTP command. The lower USB-C controller name is `ZLYME_USB_GADGET_UDC` in the board `device.conf` (`fcc00000.usb` on my355). The product defconfig selects Buildroot's `umtprd` 1.8.1. fstab does not mount configfs. The helper mounts it when a transfer starts, and only if that path is not already some other filesystem. Shares are the mounted roots `/storage`, `/mnt/sd2`, and `/mnt/media/<name>` when the filesystem is kernel exFAT, VFAT, or ext4. The responder runs inside the mount namespace built by `/usr/sbin/zlyme-usb-enter` (`package/system/zlyme-usb-transfer/zlyme-usb-enter.c`). The helper and the Tools PAK are exercised by `scripts/tests/test_usb_transfer.sh`, which substitutes configfs, the UDC class, the mount table, and the responder. `scripts/tests/test_usb_link.sh` substitutes the PHY extcon and `soft_connect` file and does not open a host UDC. `scripts/tests/usb_transfer_confined.sh` runs that jail in a user namespace and checks symlink, sibling, and nested-mount confinement. Those tests leave the host USB controllers untouched and run without a loop-mounted ext4 image. On the host product rebuild that added MTP, `Image` stayed 25843720 bytes and `Image.gz` stayed 12080450. The squashfs file went from 672518144 bytes to 672563200, and the OTA file from 735191040 bytes to 735232000. `zlyme.img` stayed 1409306624. The 272 modules stayed 19640992 bytes. The hardening rebuild kept those file sizes. The packed helper and Tools PAK changed. The ext4 jail rebuild kept `Image`, `Image.gz`, `zlyme.img`, and the 272 modules at those sizes. The squashfs file went from 672563200 bytes to 672571392, and the OTA file from 735232000 bytes to 735242240. That is a host size measurement. It is not a USB enumeration result.
+`zlyme-usb-transfer` is the MTP command. The lower USB-C controller name is `ZLYME_USB_GADGET_UDC` in the board `device.conf` (`fcc00000.usb` on my355). The product defconfig selects Buildroot's `umtprd` 1.8.1. fstab does not mount configfs. The helper mounts it when a transfer starts, and only if that path is not already some other filesystem. Shares are the mounted roots `/storage`, `/mnt/sd2`, and `/mnt/media/<name>` when the filesystem is kernel exFAT, VFAT, or ext4. The responder runs inside the mount namespace built by `/usr/sbin/zlyme-usb-enter` (`package/system/zlyme-usb-transfer/zlyme-usb-enter.c`). The helper and the Tools PAK are exercised by `scripts/tests/storage/test_usb_transfer.sh`, which substitutes configfs, the UDC class, the mount table, and the responder. `scripts/tests/storage/test_usb_link.sh` substitutes the PHY extcon and `soft_connect` file and does not open a host UDC. `scripts/tests/storage/usb_transfer_confined.sh` runs that jail in a user namespace and checks symlink, sibling, and nested-mount confinement. Those tests leave the host USB controllers untouched and run without a loop-mounted ext4 image. On the host product rebuild that added MTP, `Image` stayed 25843720 bytes and `Image.gz` stayed 12080450. The squashfs file went from 672518144 bytes to 672563200, and the OTA file from 735191040 bytes to 735232000. `zlyme.img` stayed 1409306624. The 272 modules stayed 19640992 bytes. The hardening rebuild kept those file sizes. The packed helper and Tools PAK changed. The ext4 jail rebuild kept `Image`, `Image.gz`, `zlyme.img`, and the 272 modules at those sizes. The squashfs file went from 672563200 bytes to 672571392, and the OTA file from 735232000 bytes to 735242240. That is a host size measurement. It is not a USB enumeration result.
 
 ## Boot-time development
 
@@ -420,6 +443,14 @@ Classify work as:
 - on demand.
 
 Do not add optional work to `rcS` without a demonstrated dependency.
+
+## Host UI rendering
+
+The interactive workstation preview is retired. Automated host rendering stays. `scripts/dev/build-zlyme-ui-host.sh` builds the native shell from the pinned RmlUi source and the C++ sources the target package uses. `--host-test` adds the script interpreter and defines `ZLYME_UI_HOST_TEST`. The product recipe does not.
+
+Prerequisites are host SDL 3, SDL3_image, FreeType, GLib, cmake, a C++17 compiler, Python 3, and the pinned RmlUi tree under `output/build`. The persistent RmlUi build lives in `.cache/zlyme-ui-host`, which Git ignores. `scripts/dev/zlyme-ui-host-libs.sh` finds the `sdl3-image` pkg-config module, including a private `$HOME/.local/zlyme-sdl3-image-*` prefix, and checks that `libSDL3_image.so.0` is an x86-64 library. The host binary records that directory as RUNPATH. A missing SONAME, module, or directory is reported before the host binary starts.
+
+The suites in `scripts/tests/frontend/` drive the compiled frontend with `ZLYME_UI_SCRIPT`. They share `scripts/tests/lib/ui.sh`: the stand-in commands, `run_script`, and one build of the shell for one state of the sources, kept in `.cache/zlyme-ui-host/tests`. `ZLYME_UI_TEST_OUT=<dir>` keeps the captures of a suite. `scripts/tests/frontend/test_settings_tree.sh` walks every Settings page and checks row order, choices and Back focus. `ZLYME_UI_TREE_OUT=<dir>` keeps its captures, and `ZLYME_UI_TREE_APPEARANCE=<file>` renders them with another font, weight or palette. `scripts/dev/contact-sheet.py <dir> <prefix>` tiles a capture directory. The isolated archive fixture does not set `ZLYME_RESTORE_ALLOW_LIVE`. `zlyme-config-check` compiles from the Appearance persistence sources and does not need RmlUi, SDL3, or `.cache/zlyme-ui-host`. `ZLYME_UI_RENDER_DRIVER=opengl` selects the accelerated renderer. `software` selects the software renderer. Production rendering policy is unchanged. Dummy commands refuse device writes and are not Miyoo Flip acceptance. Contact sheets need Python Pillow.
 
 ## Validation
 
@@ -436,9 +467,69 @@ full image build when relevant
 real-device test when hardware behavior changed
 ```
 
-Host-side tests live in `scripts/tests/`. Run one directly, for example `sh scripts/tests/test_delta_stage.sh` or `python3 scripts/tests/test_doc_links.py`. The image build also asserts on its own: `build.sh` fails when a defconfig `=y` line does not survive kconfig, `post-build.sh` checks the radio and gamepad modules and the NextUI platform, and `assert-input-rootfs.sh` checks the packed squashfs.
+The image build also asserts on its own: `build.sh` fails when a defconfig `=y` line does not survive kconfig, `post-build.sh` checks the radio and gamepad modules and the frontend, and `assert-input-rootfs.sh` checks the packed squashfs.
 
 Do not claim hardware validation based on compilation.
+
+### Host suites
+
+The host suites are in `scripts/tests/`, one directory for each subsystem. `scripts/tests/run.py` starts them:
+
+| Command | What it runs |
+|---|---|
+| `python3 scripts/tests/run.py storage config` | The suites of these subsystems. |
+| `python3 scripts/tests/run.py update/test_archive.sh` | One suite. `sh scripts/tests/update/test_archive.sh` is the same suite without the runner. |
+| `python3 scripts/tests/run.py` | Every suite this host can run. |
+| `python3 scripts/tests/run.py --ci` | What GitHub Validation runs. |
+| `python3 scripts/tests/run.py --require-all` | Every selected host suite must pass. Missing prerequisites fail this gate. |
+| `python3 scripts/tests/run.py --list` | The suites, and the reason when Validation leaves one out. |
+| `python3 scripts/tests/run.py --image FILE` | The packed-image check on a finished `<output>/images/rootfs.squashfs`. It reads the image, with the tools in the same output tree. |
+
+A suite exits 0 when it passed and 77 when the host lacks something it needs. The runner prints `NOT RUN` and the missing item. That is not a pass, and under `--ci` it is a failure. The whole set needs ShellCheck, Lua, bubblewrap, SDL 3 with SDL3_image, SDL2, FFmpeg, Go, Docker with an ARM interpreter, the two Buildroot output trees, and a BusyBox 1.38 for the host.
+
+Validation runs every suite that has no `# CI: no. REASON` line near its top. A new suite is in Validation without a change to the workflow. `scripts/tests/build/test_suites.py` checks the tree and the runner.
+
+### Radio isolation
+
+Host radio lifecycle tests must not change the development machine's real radios, network, Bluetooth store, or module state. A temporary directory and a modified `PATH` are not enough: production helpers call absolute paths, `rfkill`, sysfs, module tools, and the system bus. `scripts/tests/lib/radio-sandbox.sh` runs those tests in the already installed unprivileged `bwrap` binary. The wrapper builds a minimal synthetic root. It does not bind the host root filesystem or the host executable trees under `/usr`, `/bin`, `/sbin`, `/opt`, or their aliases. It copies only the required test tools, binds the required dynamic loader and runtime libraries, and mounts the repository read-only. Writable state stays in an isolated temporary directory. The sandbox has a private network namespace, an empty capability bounding set, a synthetic `/dev`, empty `/sys` and `/run`, and no host D-Bus, home directory, or radio store. Production radio command paths are fail-closed sentinels. Session-bus and home-credential checks use the current uid, `XDG_RUNTIME_DIR`, `HOME`, and `/home/*` or `/root` credential directories. They do not hardcode one workstation uid or home path. An environment marker alone is not that boundary. Without `bwrap` a suite reports that it did not run. A missing wrapper, library, or fixture fails closed. There is no host fallback.
+
+A suite needs that environment when it calls a production radio helper that can enable, disable, scan, connect, change country, start or stop an init script, or otherwise reach host radio tools. It sets `isolated=1` before it sources `scripts/tests/lib/test.sh`, which starts it again through the wrapper. The suites in `scripts/tests/network/` do this. `scripts/tests/network/test_bluetooth_cancel.sh` compiles with the host toolchain first. The wrapper copies only the compiled fixture and its runtime libraries. The sandbox does not receive the host compiler. The suites in `scripts/tests/frontend/` use stand-in radio commands and do not call a production helper.
+
+`scripts/tests/network/test_radio_status.sh` runs without the wrapper. It calls only `zlyme-wifi link` and `zlyme-bluetooth status` against fixture sysfs or hci paths and mock `wpa_cli` or `dbus-send` helpers. Those verbs read association or adapter state. They do not enable, disable, scan, or change a radio. Tests that only grep radio source, or that call a mock helper on `PATH`, do not need the isolation guard.
+
+Host radio tests that need BusyBox ash, `timeout`, `flock`, or `setsid` use a BusyBox 1.38 fixture. The fixture path is `ZLYME_TEST_BUSYBOX`, or `/tmp/zlyme-bb-host/busybox` when that variable is unset. Without it the suite does not run. The fixture is a multicall binary and still contains radio and module applets. Isolation does not depend on hiding those applets. The product BusyBox configuration is not changed for host test isolation. `scripts/tests/network/test_radio_isolation.sh` inspects namespaces, mounts, capabilities, devices, sockets, environment, descriptors, and path substitution. It does not write under `/sys`, block a radio, load a module, or change host networking. Do not run a radio mutation test on the host outside that environment. Do not use the Miyoo Flip as a substitute fixture.
+
+### Test organization
+
+[Engineering principles](ENGINEERING_PRINCIPLES.md#26-validate-contracts-not-just-compilation) decide what a test is for. These are the working rules.
+
+Where a test goes:
+
+- The owner is the subsystem that would have to change if the test failed for a real defect. A launcher that saves a file in the wrong place is `emulation`, even when the save root code finds it.
+- Extend the suite that owns the contract. A new section, a `( fresh ... )` block, is the usual form.
+- A new file is justified by a contract no suite owns, by a prerequisite the rest of the suite does not have, or by isolation the rest does not need. An assertion alone does not justify one.
+- Name it `test_<contract>`, in its subsystem's directory. No phase, date, or defect number goes in the name.
+
+What a suite looks like:
+
+- A shell suite sources `scripts/tests/lib/test.sh`, which gives it `ROOT`, a scratch directory `work`, `fail` and `missing`. `scratch_copy` copies a target script with its `/tmp` files moved to the scratch directory.
+- A fixture moves to `scripts/tests/lib/` when a second suite needs the same one for the same reason. Until then it stays in its suite.
+- A suite does not read `/storage`, a real account, or a public server, does not change the repository, and can run beside every other suite. A loopback server is allowed. Something the host decides, such as a running process or its own `start-stop-daemon`, is replaced by a stand-in.
+- A suite that can reach a radio sets `isolated=1`. A test of a destructive command uses a mock command or a scratch file. It never takes a real device path.
+- A wait has an observable condition and a bound, for example `wait_for`. A fixed delay is only for proving that something did not happen. A suite that fails sometimes has a race in the test or in the product. Find it. Do not repeat the suite until it passes.
+
+What it reports:
+
+- A missing tool, source tree, or fixture is `missing "<what>"`. A wrong result is `fail "<what is broken>"`. A suite that ran only a part says which part did not run.
+- A search that proves absence has to be able to fail. `grep -R` ends with an error on a dangling link, and `if grep` reads that as absent. Use `grep -r`.
+- `# CI: no. REASON` keeps a suite out of Validation because of what the runner lacks. An unreliable suite is not a reason.
+- A hardware script lives in `scripts/device/`. It needs `ZLYME_HARDWARE_ACCEPT=1` and the expected root hash, and it stops when either is wrong. The runner does not start it.
+
+When behavior changes:
+
+- The behavior and its test are in one commit.
+- An assertion for a wrong device, an unexpected exit, an interrupted or failed write, a corrupt file, a destructive confirmation, or malformed input stays covered when its suite moves or is merged. Break the product code in a scratch copy and see the new test fail.
+- Delete an assertion only when its behavior was retired, or when a named test still fails for the same reason. The commit says which. The check that a retired program does not return is one line in the suite of its former owner.
 
 An AI-assisted search for a defect follows `docs/AUDITING.md`. The gates above are the ordinary pre-commit checks.
 

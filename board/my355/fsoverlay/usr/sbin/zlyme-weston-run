@@ -1,6 +1,6 @@
 #!/bin/sh
 # One temporary Weston for a single client. Not started at boot.
-# NextUI's session already drops DRM master before a pak; this does
+# The session already drops DRM master before a pak; this does
 # it again so an SSH launch is the same sequence.
 #
 #   zlyme-weston-run command [args...]

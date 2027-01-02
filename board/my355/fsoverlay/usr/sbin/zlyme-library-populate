@@ -8,7 +8,7 @@ set -eu
 
 root=${1:-}
 libs=${ZLYME_LIBRARIES_FILE:-/run/zlyme/libraries}
-manifest=${ZLYME_ROM_DIRS:-/usr/share/nextui/rom-dirs.txt}
+manifest=${ZLYME_ROM_DIRS:-/usr/share/zlyme/systems/rom-dirs.txt}
 
 [ -n "$root" ] || exit 2
 case $root in

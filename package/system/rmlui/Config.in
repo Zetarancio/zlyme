@@ -1,0 +1,12 @@
+config BR2_PACKAGE_RMLUI
+	bool "rmlui"
+	depends on BR2_INSTALL_LIBSTDCPP
+	select BR2_PACKAGE_FREETYPE
+	help
+	  RmlUi 6.3, commit ba95ffe8bfb6370efb2cdcca927eaad4710c5413.
+	  Samples, Lua, Lottie, and SVG stay off. The font engine is FreeType.
+
+	  https://github.com/mikke89/RmlUi
+
+comment "rmlui needs a C++ toolchain"
+	depends on !BR2_INSTALL_LIBSTDCPP

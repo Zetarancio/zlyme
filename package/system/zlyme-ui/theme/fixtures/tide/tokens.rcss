@@ -1,0 +1,16 @@
+body {
+	--color-selected: #64dcca;
+	--color-secondary: #15252a;
+	--color-glyph: #d6ede9;
+	--color-selected-text: #081315;
+	--color-hint: #ffab87;
+	--color-background: #09171b;
+	--color-muted: #a4c5c6;
+	--color-focus-idle: #173435;
+	--color-track: #3a555b;
+	--color-surface-raised: #13262b;
+	--color-border: #42636a;
+	--radius-row: 2px;
+	--radius-card: 5px;
+	--radius-dialog: 4px;
+}

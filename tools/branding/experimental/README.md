@@ -3,7 +3,7 @@
 Host-side scripts that composite animated discs into the Zlyme lockup
 (circle above “zlyme”) and write GIF89a splash loops. They are for
 making the art. Shipped splash and OTA frames come from
-`package/system/nextui/res/branding/` via `scripts/rasterize-zlyme-branding.py`.
+`tools/branding/source/` via `scripts/rasterize-zlyme-branding.py`.
 
 ## License
 
@@ -65,8 +65,8 @@ stored as 30 ms). Slime is 135 frames (4.5 s). Galaxy and stars are
 
 `stack.py` and `gif89a.py` are imported; you do not run them directly.
 
-The loops NextUI ships are `Bases/Base_TEST6.png` renders copied to
-`package/system/nextui/res/branding/zlyme_{slime,stars}_loop.gif`. After
+The loops the image ships are `Bases/Base_TEST6.png` renders copied to
+`tools/branding/source/zlyme_{slime,stars}_loop.gif`. After
 changing those sources, copy the TEST6 GIFs there and run
 `python3 scripts/rasterize-zlyme-branding.py` from the repository root.
 

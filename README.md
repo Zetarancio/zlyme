@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="package/system/nextui/res/branding/zlyme_slime_loop.gif" alt="Zlyme" width="333">
+  <img src="tools/branding/source/zlyme_slime_loop.gif" alt="Zlyme" width="333">
 </p>
 
 <p align="center">
@@ -8,7 +8,7 @@
 
 Zlyme is a custom OS for the **Miyoo Flip**, built with Buildroot on a mainline Linux kernel. It's engineered to ooze, cultured for speed. Hardware facts come from this device, and emulator recipes are harvested where they already exist. Every emulator and tool is pinned to a revision that's known to work here, not whatever upstream published last night. The set is curated so it fits the Flip, instead of shipping a hundred cores nobody on this board will use.
 
-The frontend is Zlyme's fork of [NextUI](https://github.com/LoveRetro/NextUI) (itself from [MinUI](https://github.com/shauninman/MinUI) by [Shaun Inman](https://github.com/shauninman)). No desktop, and no compositor sitting in the background: the menu and the games draw straight to the screen.
+The menu is ZlymeUI, written for this device. It took over from Zlyme's fork of [NextUI](https://github.com/LoveRetro/NextUI) (itself from [MinUI](https://github.com/shauninman/MinUI) by [Shaun Inman](https://github.com/shauninman)), and it still feels like home if you came from there. No desktop, and no compositor sitting in the background: the menu and the games draw straight to the screen.
 
 <p align="center">
   <strong>“It’s not buttery smooth. It’s slime-smooth.”</strong>
@@ -93,7 +93,8 @@ Which BIOS copy wins, where new saves go, multi-disc playlists and box art are i
 - **MENU tap** = quick menu
 - **Vol -/+** = volume
 - **MENU+Vol** = brightness
-- **MENU+Y** = emulator / governor for the highlighted console, folder or ROM. On a ROM it also offers Delete game.
+- **Y** = options for the highlighted system or game: emulator, governor, favorites, collections, and Delete game.
+- **X** = search
 - **Power** = deep sleep
 - **Close lid** = sleep, the same as a short press of power. Opening the lid wakes the Flip.
 
@@ -106,17 +107,17 @@ Speaker and headphones switch by themselves. Bluetooth audio follows the headset
 
 ## Settings and Tools
 
-**Settings** is part of Zlyme's NextUI fork and opens from Tools. The [user guide](docs/USER_GUIDE.md#settings) goes page by page.
+**Settings** and **Tools** are on the bar at the left. The [user guide](docs/USER_GUIDE.md#settings) goes page by page.
 
 - **RetroArch**: Tools → RetroArch opens RetroArch with no game. Quitting that menu returns to the list. Games you start from a library still use their own launchers.
 
 The community tools below were adapted to Zlyme's paths, controls and bundled binaries.
 
-- **ZcrapeGoat**: artwork, manuals and metadata from ScreenScraper, and cheats from Libretro. Bring your own ScreenScraper account for art; cheats don't need one. Based on [ScrapeGoat](https://github.com/Helaas/nextui-scrapegoat-pak) v2.3.0 and [Apostrophe](https://github.com/Helaas/Apostrophe) by Kevin Vranken. Usage: [user guide](docs/USER_GUIDE.md#zcrapegoat).
-- **Overlays**: community bezels, one game folder at a time. [NextUI Overlays](https://github.com/zolek86/NextUI-Overlays) v0.1.1 by zolek86; the bezels come from the [NextUI community overlays](https://github.com/LoveRetro/nextui-community-overlays).
-- **Moonlight**: stream a PC game to the Flip. The menu is [nextui-moonlight-pak](https://github.com/richieszemeredi/nextui-moonlight-pak) by Richie Szemeredi; the streamer is [moonlight-embedded](https://github.com/moonlight-stream/moonlight-embedded).
+- **ZcrapeGoat**: artwork, manuals and metadata from ScreenScraper, and cheats from Libretro. Bring your own ScreenScraper account for art; cheats don't need one. Based on [ScrapeGoat](https://github.com/Helaas/nextui-scrapegoat-pak) v2.3.0 by Kevin Vranken. Usage: [user guide](docs/USER_GUIDE.md#zcrapegoat).
+- **Overlays**: community bezels, one game folder at a time. The idea is from [NextUI Overlays](https://github.com/zolek86/NextUI-Overlays) by zolek86; the bezels come from the [NextUI community overlays](https://github.com/LoveRetro/nextui-community-overlays).
+- **Moonlight**: stream a PC game to the Flip. It started from [nextui-moonlight-pak](https://github.com/richieszemeredi/nextui-moonlight-pak) by Richie Szemeredi, and has its own menu now; the streamer is [moonlight-embedded](https://github.com/moonlight-stream/moonlight-embedded).
 - **PortMaster**: install game ports. From [PortMaster-GUI](https://github.com/PortsMaster/PortMaster-GUI) by Jacob. Install location and colours: [user guide](docs/USER_GUIDE.md#portmaster).
-- **USB Transfer**: a Tools pak that copies files over MTP on the lower USB-C port. It can share the main card and other storage that is already available. [User guide](docs/USER_GUIDE.md#usb-file-transfer).
+- **USB Transfer**: copies files over MTP on the lower USB-C port. It can share the main card and other storage that is already available. [User guide](docs/USER_GUIDE.md#usb-file-transfer).
 - **Files**: a file browser, [vtree](https://github.com/MustardOS/vtree) from MustardOS. [User guide](docs/USER_GUIDE.md#files).
 - **Music Player**: [nextui-music-player](https://github.com/nborodikhin/nextui-music-player) v1.17.0 by nborodikhin. Local music in `/storage/Music`, podcasts in `/storage/Podcasts`, and online radio. The optional YouTube helpers download only when you ask.
 
@@ -157,7 +158,7 @@ cp storage.sh.example storage.sh   # optional; set local paths
 ./build.sh --config zlyme_my355_defconfig
 ```
 
-The image and the update tar land in `output/images/`. `./build.sh --help` lists the options. To ship a pak with the OS, put it under `package/system/nextui/paks/Emus` or `package/system/nextui/paks/Tools`. [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) covers rebuilding one package at a time, so you don't sit through a full image for every edit.
+The image and the update tar land in `output/images/`. `./build.sh --help` lists the options. To ship a pak with the OS, put an emulator pak under `package/system/zlyme-emu-paks/paks/Emus` or a Tool under `package/system/zlyme-session/paks/Tools`. [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) covers rebuilding one package at a time, so you don't sit through a full image for every edit.
 
 ## Documentation
 
@@ -170,7 +171,7 @@ The image and the update tar land in `output/images/`. `./build.sh --help` lists
 ## Thanks
 
 - [Sundownersport](https://github.com/Sundownersport) and the community behind [SpruceOS](https://spruceui.github.io/) for their continuing work and support, for the original Zlyme Installer, and for hosting Zlyme's corner of the SpruceOS Discord.
-- The frontend is based on [NextUI](https://github.com/LoveRetro/NextUI), a fork of [MinUI](https://github.com/shauninman/MinUI) by [Shaun Inman](https://github.com/shauninman). SD multiboot (repaired preloader) is derived from [apommel](https://github.com/apommel)’s work in [FlipBase](https://github.com/apommel/FlipBase).
+- Zlyme grew up on [NextUI](https://github.com/LoveRetro/NextUI), a fork of [MinUI](https://github.com/shauninman/MinUI) by [Shaun Inman](https://github.com/shauninman). The emulator launchers still follow its pak layout. SD multiboot (repaired preloader) is derived from [apommel](https://github.com/apommel)’s work in [FlipBase](https://github.com/apommel/FlipBase).
 - The joystick calibration workflow is based in part on Joe's Calibrage by Kevin Vranken, MIT.
 - A huge debt to the other bigs in the biz [Knulli](https://github.com/knulli-cfw/knulli-linux), [Rocknix](https://github.com/ROCKNIX/distribution) and [Batocera](https://github.com/batocera-linux/).
 - [Anthony Caccese](https://github.com/anthonycaccese) and the contributors to [Art Book Next](https://github.com/anthonycaccese/art-book-next-es-de) for the artwork and visual inspiration used in Zlyme's system and Tools backgrounds.
@@ -178,4 +179,4 @@ The image and the update tar land in `output/images/`. `./build.sh --help` lists
 
 ## License
 
-See [LICENSE](LICENSE). Original Zlyme glue is MIT. This tree is **not** one license. NextUI (LoveRetro) is PolyForm Noncommercial 1.0.0 and must stay that way; it is a fork of MinUI by Shaun Inman. minui-list and minui-presenter are MIT (Jose Diaz-Gonzalez) and, on this image, link NextUI. Each package and pak ships its own terms.
+See [LICENSE](LICENSE). Original Zlyme glue is MIT. This tree is **not** one license. Most emulator launchers come from the pak layout of NextUI (LoveRetro), a fork of MinUI by Shaun Inman. They are PolyForm Noncommercial 1.0.0 and must stay that way. Each package and pak ships its own terms.

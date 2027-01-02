@@ -1,6 +1,0 @@
-#!/bin/sh
-# NextUI BIN_PATH/suspend. Radios already stopped in PWR_enterSleep.
-# Leave any RTC wake alarm alone. The kernel still provides the RTC.
-sync
-echo mem > /sys/power/state
-exit 0

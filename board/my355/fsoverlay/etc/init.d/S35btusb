@@ -31,7 +31,7 @@ start() {
 		echo "OK"
 	else
 		echo "FAIL"
-		return 0
+		return 1
 	fi
 
 	printf "Waiting for hci0: "
@@ -42,11 +42,10 @@ start() {
 	done
 	if [ -d /sys/class/bluetooth/hci0 ]; then
 		echo "OK"
-	else
-		echo "absent -- check rtl_bt firmware loaded"
+		return 0
 	fi
-
-	return 0
+	echo "absent -- check rtl_bt firmware loaded"
+	return 1
 }
 
 stop() {

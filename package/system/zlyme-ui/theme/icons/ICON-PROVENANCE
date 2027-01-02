@@ -1,0 +1,47 @@
+Tabler Icons, outline set.
+
+Upstream: https://github.com/tabler/tabler-icons
+Release: v3.59.0
+Commit: c703485ba549bed90bbaae32d87b74f794f97f9f
+License: MIT. Copyright (c) 2020-2026 Paweł Kuna. The notice is `icons/tabler/LICENSE`.
+These masks are not original Zlyme drawings. The earlier sentences in `COLOR-PROVENANCE` record the masks they replaced.
+
+The SVG files in `icons/tabler/` are the upstream outline files, unmodified.
+`toolbox.svg` is not in this release. Tools uses `tools.svg`.
+Bluetooth has no separate disconnected drawing. Connected status uses `bluetooth-connected.svg`, disconnected status uses `bluetooth.svg`, and off uses `bluetooth-off.svg`. The orange and gray tints still come from the stylesheet.
+
+Rasterizer: rsvg-convert 2.63.4.
+The stored SVG is not edited. The only conversion change is replacing `currentColor` with `#ffffff` in the pipe, so the PNG is a white transparent mask:
+
+```sh
+sed 's/currentColor/#ffffff/g' icons/tabler/<source>.svg | rsvg-convert -w <px> -h <px> -o <output>.png
+```
+
+Rail masks are 68 px, Quick Menu masks are 56 px, and status masks are 44 px. The stylesheet still places them in the 34 px, 28 px, and 22 px boxes.
+
+| Output | Source | px |
+| --- | --- | --- |
+| rail-games.png | device-gamepad.svg | 68 |
+| rail-tools.png | tools.svg | 68 |
+| rail-settings.png | settings.svg | 68 |
+| rail-quick.png | adjustments-horizontal.svg | 68 |
+| q-volume.png | volume.svg | 56 |
+| q-bright.png | sun.svg | 56 |
+| q-wifi.png | wifi.svg | 56 |
+| q-bt.png | bluetooth.svg | 56 |
+| q-ssh.png | terminal-2.svg | 56 |
+| q-samba.png | folder.svg | 56 |
+| q-sync.png | arrows-exchange.svg | 56 |
+| q-sleep.png | moon.svg | 56 |
+| q-power.png | power.svg | 56 |
+| q-reboot.png | reload.svg | 56 |
+| status-wifi.png | wifi.svg | 44 |
+| status-wifi-idle.png | wifi-0.svg | 44 |
+| status-wifi-off.png | wifi-off.svg | 44 |
+| status-bt.png | bluetooth-connected.svg | 44 |
+| status-bt-idle.png | bluetooth.svg | 44 |
+| status-bt-off.png | bluetooth-off.svg | 44 |
+| status-battery.png | battery-4.svg | 44 |
+| status-charging.png | battery-charging.svg | 44 |
+
+The SVG sources are not installed on the target. The package installs the PNG masks and `Tabler-LICENSE`.

@@ -1,7 +1,8 @@
 /*
- * Volume, MENU+vol brightness, and lid suspend while a pak owns the screen.
- * NextUI already applies volume/brightness in PWR_update; do not steal
- * those keys while nextui.elf is running. Stay the msettings shm host.
+ * Volume, MENU+volume brightness, lid suspend, and power. zlyme-ui does
+ * not read those devices, so this daemon owns them while the shell is
+ * visible and while a pak runs. It asks zlyme-audio and zlyme-brightness
+ * for every change.
  */
 #include <dirent.h>
 #include <errno.h>
@@ -18,9 +19,33 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "keylid_owner.h"
 #include "lid_policy.h"
-#include "msettings.h"
 #include "virtpad.h"
+#include "osd_notify.h"
+#include "bounded_cmd.h"
+
+#ifndef ZLYME_KEYLID_AUDIO
+#define ZLYME_KEYLID_AUDIO "/usr/sbin/zlyme-audio"
+#endif
+#ifndef ZLYME_KEYLID_BRIGHTNESS
+#define ZLYME_KEYLID_BRIGHTNESS "/usr/sbin/zlyme-brightness"
+#endif
+#ifndef ZLYME_KEYLID_IDLE_REQ
+#define ZLYME_KEYLID_IDLE_REQ "/run/zlyme/idle-suspend"
+#endif
+#ifndef ZLYME_KEYLID_CHARGER
+#define ZLYME_KEYLID_CHARGER "/sys/class/power_supply/charger/online"
+#endif
+#ifndef ZLYME_KEYLID_SHELL_CONF
+#define ZLYME_KEYLID_SHELL_CONF "/storage/.config/zlyme-ui/shell.conf"
+#endif
+#ifndef ZLYME_KEYLID_UDC
+#define ZLYME_KEYLID_UDC "/sys/class/udc"
+#endif
+#ifndef ZLYME_KEYLID_FF
+#define ZLYME_KEYLID_FF "/usr/sbin/zlyme-gamepad-ff"
+#endif
 
 #define VOL_NAME "gpio-keys-volume"
 #define HALL_NAME "gpio-keys-hall"
@@ -28,7 +53,7 @@
 #define MAX_PADS 8
 #define VOLUME_MAX 20
 #define BRIGHTNESS_MAX 10
-/* Same window NextUI uses after resume (pwr.resume_tick). */
+/* The queued wake press arrives inside this window after resume. */
 #define POWER_RESUME_GUARD_MS 1000
 
 /* 0 means no guard. Armed only after radios resume returns. */
@@ -53,16 +78,17 @@ static void on_term(int sig)
 	quit = 1;
 }
 
-static int menu_owns_keys(void)
+/* One scan. The shell is alive, or a pak owns the screen. */
+static int screen_event(void)
 {
 	DIR *dir;
 	struct dirent *ent;
-	int alive = 0;
+	int shell = 0;
 
 	dir = opendir("/proc");
 	if (!dir)
-		return 0;
-	while ((ent = readdir(dir))) {
+		return ZLYME_LID_EV_PAK;
+	while (!shell && (ent = readdir(dir))) {
 		char path[320];
 		char comm[64];
 		FILE *f;
@@ -73,18 +99,12 @@ static int menu_owns_keys(void)
 		f = fopen(path, "r");
 		if (!f)
 			continue;
-		if (fgets(comm, sizeof(comm), f)) {
-			if (strncmp(comm, "nextui.elf", 10) == 0 ||
-			    strncmp(comm, "minui.elf", 9) == 0 ||
-			    strncmp(comm, "settings.elf", 12) == 0)
-				alive = 1;
-		}
+		if (fgets(comm, sizeof(comm), f))
+			shell = zlyme_keylid_shell_comm(comm);
 		fclose(f);
-		if (alive)
-			break;
 	}
 	closedir(dir);
-	return alive;
+	return shell ? ZLYME_LID_EV_SHELL : ZLYME_LID_EV_PAK;
 }
 
 static int open_by_name(const char *want)
@@ -154,18 +174,80 @@ static int guard_active(void)
 	return now < power_ignore_until_ms;
 }
 
+static void clear_idle_request(void)
+{
+	unlink(ZLYME_KEYLID_IDLE_REQ);
+}
+
+/* One 0 or 1 of a key=value settings file. */
+static int conf_flag(const char *path, const char *key, int fallback)
+{
+	FILE *f = fopen(path, "r");
+	size_t len = strlen(key);
+	char line[128];
+
+	if (!f)
+		return fallback;
+	while (fgets(line, sizeof line, f)) {
+		if (strncmp(line, key, len) == 0)
+			fallback = line[len] != '0';
+	}
+	fclose(f);
+	return fallback;
+}
+
+static int shell_flag(const char *key, int fallback)
+{
+	return conf_flag(ZLYME_KEYLID_SHELL_CONF, key, fallback);
+}
+
+/* The shell runs the pulse in the background, so resume does not wait for
+ * it. There is no pulse on the way in: the upload and the erase wait for
+ * InputPlumber where the freezer cannot interrupt them, and suspend would
+ * fail or have to wait for the motor. */
+static void wake_pulse(void)
+{
+	if (shell_flag("haptics=", 1))
+		run_command(ZLYME_KEYLID_FF " pulse >/dev/null 2>&1 &");
+}
+
 /* Lid and power both use this. Radios run once on the way in and out. */
 static void do_mem_sleep(void)
 {
 	int st = -1;
 	int ok = 0;
 
+	/* A lid, power or idle mem is a wake boundary. A leftover idle
+	 * request must not suspend again as soon as this sleep returns. */
+	clear_idle_request();
+
+#ifdef ZLYME_KEYLIDMON_IDLE_TEST
+	{
+		const char *mark = getenv("ZLYME_IDLE_SLEEP_MARK");
+		FILE *f;
+
+		if (mark && mark[0]) {
+			f = fopen(mark, "w");
+			if (f) {
+				fputs("sleep\n", f);
+				fclose(f);
+			}
+		}
+		st = 0;
+		ok = 1;
+		wake_pulse();
+		zlyme_lid_suspend_done(&lid_policy, ok);
+		clear_idle_request();
+		return;
+	}
+#endif
 	run_command("/usr/sbin/zlyme-governor idle >/dev/null 2>&1");
 	run_command("/usr/sbin/zlyme-radios pre >/dev/null 2>&1");
-	if (access("/usr/share/nextui/bin/suspend", X_OK) == 0)
-		st = system("/usr/share/nextui/bin/suspend");
+	if (access("/usr/sbin/zlyme-suspend", X_OK) == 0)
+		st = system("/usr/sbin/zlyme-suspend");
 	else
 		st = system("echo mem > /sys/power/state");
+	wake_pulse();
 	run_command("/usr/sbin/zlyme-governor resume >/dev/null 2>&1");
 	run_command("/usr/sbin/zlyme-radios resume >/dev/null 2>&1");
 	/*
@@ -183,6 +265,85 @@ static void do_mem_sleep(void)
 	if (st >= 0 && WIFEXITED(st) && WEXITSTATUS(st) == 0)
 		ok = 1;
 	zlyme_lid_suspend_done(&lid_policy, ok);
+	clear_idle_request();
+}
+
+static int read_flag_file(const char *path, const char *want)
+{
+	char buf[32];
+	FILE *f = fopen(path, "r");
+	size_t n;
+
+	if (!f)
+		return 0;
+	if (!fgets(buf, sizeof buf, f)) {
+		fclose(f);
+		return 0;
+	}
+	fclose(f);
+	n = strcspn(buf, "\r\n");
+	buf[n] = '\0';
+	return strcmp(buf, want) == 0;
+}
+
+static int charger_online(void)
+{
+	return read_flag_file(ZLYME_KEYLID_CHARGER, "1");
+}
+
+static int usb_attached(void)
+{
+	DIR *dir = opendir(ZLYME_KEYLID_UDC);
+	struct dirent *ent;
+	int attached = 0;
+
+	if (!dir)
+		return 0;
+	while ((ent = readdir(dir))) {
+		char path[320];
+		char state[32];
+		FILE *f;
+		size_t n;
+
+		if (ent->d_name[0] == '.')
+			continue;
+		snprintf(path, sizeof path, "%s/%s/state", ZLYME_KEYLID_UDC, ent->d_name);
+		f = fopen(path, "r");
+		if (!f)
+			continue;
+		if (fgets(state, sizeof state, f)) {
+			n = strcspn(state, "\r\n");
+			state[n] = '\0';
+			if (strcmp(state, "not attached") != 0)
+				attached = 1;
+		}
+		fclose(f);
+		if (attached)
+			break;
+	}
+	closedir(dir);
+	return attached;
+}
+
+static void maybe_idle_suspend(int screen)
+{
+	const char *req = ZLYME_KEYLID_IDLE_REQ;
+
+	if (screen != ZLYME_LID_EV_SHELL)
+		return;
+	if (access(req, F_OK) != 0)
+		return;
+	if (guard_active())
+		return;
+	if (charger_online())
+		return;
+	if (shell_flag("keep_awake_usb=", 1) && usb_attached())
+		return;
+	/* Unlink is the consume. A wake that already removed the request
+	 * makes this fail, and idle suspend does not start. */
+	if (unlink(req) != 0)
+		return;
+	do_mem_sleep();
 }
 
 static void maybe_lid(int ev)
@@ -191,30 +352,97 @@ static void maybe_lid(int ev)
 		do_mem_sleep();
 }
 
-static void sync_owner(int hall_fd, int menu)
+static void sync_owner(int hall_fd, int ev)
 {
 	zlyme_lid_observe(&lid_policy, hall_switch_closed(hall_fd));
-	maybe_lid(menu ? ZLYME_LID_EV_MENU : ZLYME_LID_EV_PAK);
+	maybe_lid(ev);
 }
 
-static void apply_vol(int up)
+static int read_int_command(char *const argv[], int timeout_ms, int *out)
 {
-	int v = GetVolume();
+	char buf[32];
+	char *end = NULL;
+	long value;
 
-	if (up && v < VOLUME_MAX)
-		SetVolume(v + 1);
-	else if (!up && v > 0)
-		SetVolume(v - 1);
+	if (timeout_ms < 1)
+		return -1;
+	if (zlyme_run_bounded(argv, timeout_ms, buf, sizeof buf, NULL) != 0)
+		return -1;
+	value = strtol(buf, &end, 10);
+	if (end == buf)
+		return -1;
+	*out = (int)value;
+	return 0;
 }
 
-static void apply_bri(int up)
+static void apply_vol(int up, int notify)
 {
-	int v = GetBrightness();
+	int saved = -1;
+	int status;
+	char value[16];
+	long started = zlyme_mono_ms();
+	int remain = ZLYME_CMD_TIMEOUT_MS;
 
-	if (up && v < BRIGHTNESS_MAX)
-		SetBrightness(v + 1);
-	else if (!up && v > 0)
-		SetBrightness(v - 1);
+	{
+		char *args[] = { (char *)ZLYME_KEYLID_AUDIO, "setSystemVolume",
+				 up ? "+5" : "-5", NULL };
+
+		status = zlyme_run_bounded(args, remain, NULL, 0, NULL);
+	}
+	if (!notify)
+		return;
+	if (started != 0) {
+		long elapsed = zlyme_mono_ms() - started;
+
+		remain = ZLYME_CMD_TIMEOUT_MS - (int)elapsed;
+	}
+	{
+		char *args[] = { (char *)ZLYME_KEYLID_AUDIO, "getSystemVolume", NULL };
+
+		if (read_int_command(args, remain, &saved) != 0)
+			saved = -1;
+	}
+	if (status != 0 || saved < 0) {
+		zlyme_osd_publish("volume", "failed", saved, "failed");
+		return;
+	}
+	snprintf(value, sizeof value, "%d", saved);
+	zlyme_osd_publish("volume", value, saved, "ok");
+}
+
+static void apply_bri(int up, int notify)
+{
+	int saved = -1;
+	int status;
+	char value[16];
+	long started = zlyme_mono_ms();
+	int remain = ZLYME_CMD_TIMEOUT_MS;
+
+	{
+		char *args[] = { (char *)ZLYME_KEYLID_BRIGHTNESS, "adjust",
+				 up ? "+1" : "-1", NULL };
+
+		status = zlyme_run_bounded(args, remain, NULL, 0, NULL);
+	}
+	if (!notify)
+		return;
+	if (started != 0) {
+		long elapsed = zlyme_mono_ms() - started;
+
+		remain = ZLYME_CMD_TIMEOUT_MS - (int)elapsed;
+	}
+	{
+		char *args[] = { (char *)ZLYME_KEYLID_BRIGHTNESS, "get", NULL };
+
+		if (read_int_command(args, remain, &saved) != 0)
+			saved = -1;
+	}
+	if (status != 0 || saved < 0) {
+		zlyme_osd_publish("brightness", "failed", saved, "failed");
+		return;
+	}
+	snprintf(value, sizeof value, "%d", saved * 10);
+	zlyme_osd_publish("brightness", value, saved, "ok");
 }
 
 struct menu_pad {
@@ -306,49 +534,27 @@ static void drain_inotify(int fd)
 		;
 }
 
-/* Platform directory is ZLYME_NEXTUI_PLATFORM. my355 remains the
- * fallback when device.conf is missing. */
-static void zlyme_set_userdata_path(void)
+
+#ifdef ZLYME_KEYLIDMON_IDLE_TEST
+int main(int argc, char **argv)
 {
-	FILE *f;
-	char line[160];
-	char plat[64];
-	char path[160];
-	char *p;
-	size_t n;
+	int screen = ZLYME_LID_EV_SHELL;
 
-	if (getenv("USERDATA_PATH"))
-		return;
-	plat[0] = '\0';
-	f = fopen("/usr/share/zlyme/device.conf", "r");
-	if (f) {
-		while (fgets(line, sizeof(line), f)) {
-			if (strncmp(line, "ZLYME_NEXTUI_PLATFORM=", 22) != 0)
-				continue;
-			p = line + 22;
-			while (*p == ' ' || *p == '\t' || *p == '\'' || *p == '"')
-				p++;
-			n = strcspn(p, "\r\n'\"");
-			if (n > 0 && n < sizeof(plat)) {
-				memcpy(plat, p, n);
-				plat[n] = '\0';
-			}
-			break;
-		}
-		fclose(f);
+	if (argc > 1 && strcmp(argv[1], "pak") == 0)
+		screen = ZLYME_LID_EV_PAK;
+	if (argc > 1 && strcmp(argv[1], "lid") == 0) {
+		do_mem_sleep();
+		return 0;
 	}
-	if (plat[0] == '\0')
-		snprintf(plat, sizeof(plat), "my355");
-	snprintf(path, sizeof(path), "/storage/.config/nextui/%s", plat);
-	setenv("USERDATA_PATH", path, 0);
+	maybe_idle_suspend(screen);
+	return 0;
 }
-
+#else
 int main(void)
 {
 	struct menu_pad pads[MAX_PADS];
 	int npads = 0;
 	int vol_fd, hall_fd, pwr_fd, ino;
-	int grabbed = 0;
 	int menu = 0;
 	struct sigaction sa = {0};
 
@@ -356,8 +562,6 @@ int main(void)
 	sigaction(SIGTERM, &sa, NULL);
 	sigaction(SIGINT, &sa, NULL);
 
-	zlyme_set_userdata_path();
-	InitSettings();
 
 	vol_fd = open_by_name(VOL_NAME);
 	hall_fd = open_by_name(HALL_NAME);
@@ -376,19 +580,17 @@ int main(void)
 	if (vol_fd < 0 && hall_fd < 0 && pwr_fd < 0)
 		return 1;
 
+	if (vol_fd >= 0)
+		ioctl(vol_fd, EVIOCGRAB, 1);
+
 	while (!quit) {
 		struct pollfd pf[MAX_PADS + 4];
 		int nfd = 0;
-		int in_game = !menu_owns_keys();
+		int screen = screen_event();
 		int i;
 
-		sync_owner(hall_fd, !in_game);
-
-		if (vol_fd >= 0 && grabbed != in_game) {
-			int g = in_game ? 1 : 0;
-			ioctl(vol_fd, EVIOCGRAB, g);
-			grabbed = in_game;
-		}
+		sync_owner(hall_fd, screen);
+		maybe_idle_suspend(screen);
 
 		for (i = 0; i < npads; i++) {
 			pf[nfd].fd = pads[i].fd;
@@ -463,12 +665,12 @@ int main(void)
 				if (pf[i].fd == vol_fd && ev.type == EV_KEY &&
 				    (ev.value == 1 || ev.value == 2) &&
 				    (ev.code == KEY_VOLUMEUP || ev.code == KEY_VOLUMEDOWN)) {
-					if (!in_game)
-						continue;
 					if (menu)
-						apply_bri(ev.code == KEY_VOLUMEUP);
+						apply_bri(ev.code == KEY_VOLUMEUP,
+							  screen == ZLYME_LID_EV_SHELL);
 					else
-						apply_vol(ev.code == KEY_VOLUMEUP);
+						apply_vol(ev.code == KEY_VOLUMEUP,
+							  screen == ZLYME_LID_EV_SHELL);
 				}
 			}
 		}
@@ -488,3 +690,4 @@ int main(void)
 		close(ino);
 	return 0;
 }
+#endif

@@ -7,8 +7,7 @@
 #include "zlyme_paths.h"
 #include "systems.h"
 
-#include "apostrophe.h"
-#include "apostrophe_widgets.h"
+#include "zg_ui.h"
 
 #include <errno.h>
 #include <dirent.h>
@@ -2594,6 +2593,25 @@ static void show_daemon_status_screen(void) {
     ap_queue_viewer(&opts);
 }
 
+/* The saved queue was loaded here, so its file no longer says what is left. */
+static bool g_saved_queue_loaded;
+
+/* Called on an ordinary exit with nothing left to do. Without it, work that
+ * was finished or cancelled here would start again on the next launch. */
+static void drop_loaded_queue(void) {
+    int op;
+
+    if (!g_saved_queue_loaded || queue_has_unfinished_work())
+        return;
+    op = daemon_op_lock();
+    if (op < 0)
+        return;
+    if (daemon_probe_owner() == DAEMON_OWNER_IDLE)
+        daemon_cleanup_all();
+    daemon_op_unlock(op);
+    g_saved_queue_loaded = false;
+}
+
 static bool restore_daemon_queue(bool show_progress_once,
                                  const char *summary_label) {
     queue_item *items = malloc(sizeof(queue_item) * QUEUE_MAX_ITEMS);
@@ -2610,8 +2628,9 @@ static bool restore_daemon_queue(bool show_progress_once,
     }
 
     queue_load_items(items, count);
+    g_saved_queue_loaded = true;
     free(items);
-    daemon_cleanup_all();
+    daemon_cleanup_ipc();
 
     if (show_progress_once || stats.pending > 0) {
         show_progress_screen();
@@ -2918,13 +2937,19 @@ void run_app(void) {
                     }
                     if (pending_count <= 0) {
                         free(snapshot);
+                        drop_loaded_queue();
                         return;
                     }
 
-                    int launch_ret = daemon_launch(snapshot, snap_count);
+                    int op = daemon_op_lock();
+                    int launch_ret = -1;
+                    if (op >= 0) {
+                        launch_ret = daemon_launch(snapshot, snap_count);
+                        daemon_op_unlock(op);
+                    }
 
                     if (launch_ret != 0) {
-                        daemon_cleanup_all();
+                        daemon_cleanup_ipc();
                         queue_load_items(snapshot, snap_count);
                         free(snapshot);
                         show_error("Failed to start background\n"
@@ -2932,6 +2957,7 @@ void run_app(void) {
                         continue;
                     }
                     free(snapshot);
+                    g_saved_queue_loaded = false;
                 }
 
                 if (action == QUIT_QUEUE_EXIT_AND_CANCEL) {
@@ -2955,6 +2981,7 @@ void run_app(void) {
                 }
                 /* Exit or Background (after daemon launched) */
             }
+            drop_loaded_queue();
             return;
         }
         }

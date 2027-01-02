@@ -24,44 +24,24 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          # Two suites run an older version of a script from the history.
+          fetch-depth: 0
           persist-credentials: false
-      - name: Run the lightweight checks
+      - name: Prepare the runner
         run: |
           set -eu
-          # scripts/tests/test_ota_compat.sh is a local host integration
-          # test. It needs the published zlyme44.5 commit, mksquashfs, and
-          # a user namespace. A green source job does not mean it ran.
-          python3 scripts/tests/test_doc_links.py
-          python3 scripts/tests/test_doc_contracts.py
-          python3 scripts/tests/test_systems_table.py
-          python3 scripts/tests/test_amiberry_recipe.py
-          python3 scripts/tests/test_logbook_order.py
-          if ! python3 -c 'from zoneinfo import ZoneInfo; ZoneInfo("Europe/Rome")' >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y tzdata
-          fi
-          python3 scripts/tests/test_timezone_selector.py
-          python3 scripts/tests/test_zlyme_release.py
-          sh scripts/tests/test_build_publish_gate.sh
-          sh scripts/tests/test_build_job_permissions.sh
-          sh scripts/tests/test_armhf_export_key.sh
-          sh scripts/tests/test_build_completion.sh
-          sh scripts/tests/test_ccache_policy.sh
-          python3 scripts/tests/test_release_assets.py
-          sh scripts/tests/test_ci_container_image.sh
-          sh scripts/tests/test_changelog_release_notes.sh
-          sh scripts/tests/test_release_tag_target.sh
-          sh scripts/tests/test_armhf_defconfig.sh
-          sh scripts/tests/test_dsperate_launch.sh
-          sh scripts/tests/test_portmaster_root.sh
-          sh scripts/tests/test_portmaster_prepare.sh
-          sh scripts/tests/test_buildroot_pins.sh
-          python3 scripts/tests/test_package_inventory.py
-          python3 scripts/tests/test_configured_inventory.py
-          python3 scripts/tests/test_cyclonedx_export.py
-          python3 scripts/tests/test_rootfs_reconciliation.py
-          python3 scripts/tests/test_squashfs_path_list.py
-          sh scripts/tests/test_dependabot_config.sh
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends lua5.4 squashfs-tools \
+            bsdextrautils libdrm-dev libcurl4-openssl-dev libssl-dev \
+            libsdl2-dev psmisc python3-pil
+      # Every suite of scripts/tests runs, except one that says "CI: no." and
+      # why. "run.py --list" prints those. A green job does not mean they ran.
+      - name: Run the host suites
+        env:
+          # Synthetic udev events need a user and mount namespace of their own,
+          # and hosted runners refuse that.
+          ZLYME_UDEV_NAMESPACE: '0'
+        run: python3 scripts/tests/run.py --ci
 
   artbook-changes:
     runs-on: ubuntu-24.04
@@ -123,15 +103,14 @@ jobs:
           while IFS= read -r path; do
             case "$path" in
               package/system/zlyme-artbook/*|\
-              package/system/nextui/paks/Tools/*|\
-              package/system/nextui/rom-dirs.txt|\
+              package/system/zlyme-session/paks/Tools/*|\
+              package/system/zlyme-systems/rom-dirs.txt|\
               Dockerfile|\
-              scripts/tests/test_artbook.sh|\
-              scripts/tests/test_artbook_rootfs.sh|\
-              scripts/tests/test_recent_art.sh|\
-              package/system/nextui/zlyme/zlyme-stock-seed|\
+              scripts/tests/build/test_artbook.sh|\
+              scripts/tests/build/test_artbook_rootfs.sh|\
+              scripts/tests/lib/artbook.py|\
+              scripts/tests/lib/test.sh|\
               board/my355/assert-input-rootfs.sh|\
-              .github/workflows/artbook.yml|\
               .github/workflows/validation.yml)
                 artbook=true
                 ;;
@@ -149,14 +128,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Checkout the pinned NextUI
-        run: |
-          set -eu
-          ref=$(sed -n 's/^NEXTUI_VERSION = //p' package/system/nextui/nextui.mk)
-          printf '%s' "$ref" | grep -Eq '^[0-9a-fA-F]{40}$'
-          git clone --filter=blob:none --no-checkout https://github.com/Zetarancio/NextUI.git NextUI
-          git -C NextUI fetch --depth 1 origin "$ref"
-          git -C NextUI checkout FETCH_HEAD
       - name: Build the branch image
         run: |
           set -eu
@@ -173,13 +144,12 @@ jobs:
             -w /zlyme/src \
             -e ZLYME_ARTBOOK_DL=/dl \
             -e ZLYME_ARTBOOK_SHEETS=/sheets \
-            -e ZLYME_NEXTUI_SRC=/zlyme/src/NextUI \
             zlyme-build \
-            sh scripts/tests/test_artbook.sh
+            sh scripts/tests/build/test_artbook.sh
       - name: Require the contact sheets
         run: |
           set -eu
-          for sheet in systems-light systems-dark tools-light tools-dark special-light special-dark; do
+          for sheet in systems-light systems-dark ambient-dark tools-light tools-dark; do
             test -s "artbook-sheets/${sheet}.png"
           done
       - name: Upload contact sheets

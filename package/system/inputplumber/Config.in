@@ -5,7 +5,7 @@ config BR2_PACKAGE_INPUTPLUMBER
 	select BR2_PACKAGE_EUDEV
 	select BR2_PACKAGE_DBUS
 	help
-	  InputPlumber v0.82.0. The daemon starts after NextUI's
+	  InputPlumber v0.82.0. The daemon starts after the frontend's
 	  first frame. auto_manage is false, so it manages no
 	  controller until something asks it to.
 

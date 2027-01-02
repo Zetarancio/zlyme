@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Restore or show Miyoo Flip gamepad calibration.
 #
-# The kernel never opens these files. Settings writes each file by
-# creating a temporary file, fsyncing it, and renaming it into place.
-# This helper only reads them and restores them after the first frame.
+# The kernel never opens these files. Calibration and deadzone files are
+# written via a temporary file, best-effort sync (exFAT does not guarantee
+# power-failure-atomic metadata durability), and rename into place.
 #
 #   /storage/.config/zlyme/miyoo-flip-gamepad/joypad.config
 #   /storage/.config/zlyme/miyoo-flip-gamepad/joypad_right.config
@@ -305,11 +305,131 @@ show() {
 	cat "$dev/deadzone_right"
 }
 
+set_deadzone() {
+	left=$1
+	right=$2
+	case "$left$right" in
+	*[!0-9]* | "")
+		echo "deadzone must be 0..30" >&2
+		return 1
+		;;
+	esac
+	[ "$left" -le 30 ] && [ "$right" -le 30 ] || {
+		echo "deadzone must be 0..30" >&2
+		return 1
+	}
+	mkdir -p "$CAL_DIR" || return 1
+	tmp=$(mktemp "$CAL_DIR/deadzone.config.XXXXXX") || return 1
+	printf 'left=%s\nright=%s\n' "$left" "$right" > "$tmp" || {
+		rm -f "$tmp"
+		return 1
+	}
+	sync "$tmp" 2>/dev/null || sync 2>/dev/null || true
+	mv -f "$tmp" "$DZ_FILE" || {
+		rm -f "$tmp"
+		return 1
+	}
+	parse_deadzone "$DZ_FILE" >/dev/null || return 1
+	restore || {
+		echo "deadzone saved; active apply was not confirmed" >&2
+		return 1
+	}
+}
+
+# Applies a new calibration and saves it. The kernel takes it first, so a
+# refused range leaves the saved file alone. 3: applied but not saved.
+set_calibration() {
+	side=$1
+	shift
+	case "$side" in
+	left) file=$LEFT_FILE ;;
+	right) file=$RIGHT_FILE ;;
+	*) return 1 ;;
+	esac
+	dev=$(find_dev) || return 1
+	mkdir -p "$CAL_DIR" || return 1
+	tmp=$(mktemp "$file.XXXXXX") || return 1
+	printf 'x_min=%s\nx_zero=%s\nx_max=%s\ny_min=%s\ny_zero=%s\ny_max=%s\n' "$@" > "$tmp" || {
+		rm -f "$tmp"
+		return 1
+	}
+	line=$(parse_cal "$tmp") || {
+		rm -f "$tmp"
+		return 1
+	}
+	if ! printf 'apply %s\n' "$line" > "$dev/calibration_$side"; then
+		rm -f "$tmp"
+		echo "$side: kernel rejected calibration" >&2
+		return 1
+	fi
+	sync "$tmp" 2>/dev/null || sync 2>/dev/null || true
+	mv -f "$tmp" "$file" || {
+		rm -f "$tmp"
+		return 3
+	}
+}
+
+deadzone_values() {
+	if [ ! -f "$DZ_FILE" ]; then
+		printf '%s\n' '0 0'
+		return 0
+	fi
+	line=$(parse_deadzone "$DZ_FILE") || return 1
+	# parse_deadzone prints apply_left pct_left apply_right pct_right.
+	# Keep that status. A pipeline would hide a malformed file.
+	# shellcheck disable=SC2086
+	set -- $line
+	[ "${1:-}" = 1 ] && [ "${3:-}" = 1 ] || return 1
+	printf '%s %s\n' "$2" "$4"
+}
+
+# One line per sample. A capture asks for several, about 50 a second.
+sticks() {
+	count=${1:-1}
+	case "$count" in
+	'' | *[!0-9]*) return 1 ;;
+	esac
+	if [ -n "${ZLYME_STICKS_FILE:-}" ] && [ -r "$ZLYME_STICKS_FILE" ]; then
+		cat "$ZLYME_STICKS_FILE"
+		return 0
+	fi
+	dev=$(find_dev) || {
+		echo "stick test unavailable" >&2
+		return 1
+	}
+	[ -r "$dev/raw_axes" ] || {
+		echo "stick test unavailable" >&2
+		return 1
+	}
+	while [ "$count" -gt 0 ]; do
+		cat "$dev/raw_axes" || return 1
+		count=$((count - 1))
+		[ "$count" -eq 0 ] || sleep 0.02
+	done
+}
+
 case "${1:-}" in
 restore) restore ;;
 show) show ;;
+set-deadzone)
+	[ "$#" -eq 3 ] || {
+		echo "usage: $0 set-deadzone LEFT RIGHT" >&2
+		exit 1
+	}
+	set_deadzone "$2" "$3"
+	;;
+set-calibration)
+	[ "$#" -eq 8 ] || {
+		echo "usage: $0 set-calibration left|right X_MIN X_ZERO X_MAX Y_MIN Y_ZERO Y_MAX" >&2
+		exit 1
+	}
+	shift
+	set_calibration "$@"
+	;;
+sticks) sticks "${2:-1}" ;;
+deadzone) deadzone_values ;;
 *)
-	echo "usage: $0 {restore|show}" >&2
+	echo "usage: $0 {restore|show|set-deadzone|set-calibration|sticks|deadzone}" >&2
 	exit 1
 	;;
 esac

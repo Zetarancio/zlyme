@@ -117,7 +117,7 @@ ZLYME_DEVICE_ID=my355
 ZLYME_DEVICE_NAME='Miyoo Flip'
 ZLYME_SOC=rk3566
 ZLYME_DTB=rk3566-miyoo-flip.dtb
-ZLYME_NEXTUI_PLATFORM=my355
+ZLYME_PAK_PLATFORM=my355
 ZLYME_PORTMASTER_HW_DEVICE=miyoo-flip
 ZLYME_UPDATE_PREFIX=zlyme-my355
 ZLYME_OS_DISK=/dev/mmcblk0
@@ -168,10 +168,10 @@ zlyme-governor emu <tag>
 `emu <tag>` applies the SpruceOS per-system CPU floor, resolved to the lowest my355 OPP at or above it, on top of the `play` profile. A tag with no Spruce floor keeps `heavy` (PS2, GC, Wii) or `play`. Other callers request a semantic profile:
 
 ```text
-smart        the NextUI list (NextUI CPU_SPEED_AUTO)
+smart        the frontend
 play         Tools PAKs such as PortMaster, Files, and Moonlight
 heavy        heavy consoles, 1104 MHz floor
-idle         screen-off sleep (NextUI CPU_SPEED_POWERSAVE)
+idle         screen-off sleep
 performance  heavy, or overclock when the boost flag is on
 overclock    allows the 1992 MHz OPP; serial debug only
 auto         alias of smart
@@ -182,7 +182,7 @@ powersave    alias of idle
 
 Callers must not know RK3566 sysfs paths.
 
-The implementation is `package/system/nextui/zlyme/governor.sh`, installed by the nextui package as `/usr/sbin/zlyme-governor`. It is RK3566/my355-specific (OPP list, core hotplug, DMC rates) even though it does not live under `board/my355`. `gpudriver` (`package/system/gpudriver`) is in the same position. A second device must move or parameterize both.
+The implementation is `package/system/zlyme-session/governor.sh`, installed by `zlyme-session` as `/usr/sbin/zlyme-governor`. It is RK3566/my355-specific (OPP list, core hotplug, DMC rates) even though it does not live under `board/my355`. `gpudriver` (`package/system/gpudriver`) is in the same position. A second device must move or parameterize both.
 
 ### `zlyme-led`
 
@@ -190,11 +190,23 @@ Owns board LED behavior. Verbs: `apply`, `battery`, `green`, `red`, `amber`, `of
 
 ### `zlyme-ssh-auth`
 
-Owns the root SSH password. Verbs: `get`, `set`, `clear`, `apply`. `set` reads the password on stdin. The plaintext file is `/storage/.config/zlyme/ssh.password`. A missing file is an empty password. `apply` bind-mounts a generated shadow from `/run` over `/etc/shadow` and replaces only the root field. `clear` restores the previous file and hash if the empty field cannot be written.
+Owns the root SSH password. Verbs: `get`, `status`, `set`, `clear`, `apply`. `status` prints `set` or `empty` and does not print the password. `set` reads the password on stdin. The plaintext file is `/storage/.config/zlyme/ssh.password`. A missing file is an empty password. `apply` bind-mounts a generated shadow from `/run` over `/etc/shadow` and replaces only the root field. `clear` restores the previous file and hash if the empty field cannot be written.
+
+### `zlyme-gamepad-cal`
+
+Owns built-in stick calibration and deadzone restore. Verbs: `restore`, `show`, `deadzone`, `set-deadzone LEFT RIGHT`, `set-calibration left|right X_MIN X_ZERO X_MAX Y_MIN Y_ZERO Y_MAX`, `sticks [N]`. `set-calibration` applies one stick to the driver, then saves it. Status 3 means it was applied and not saved. `deadzone` prints the saved left and right values. A missing file reports `0 0`. A malformed, duplicate or out-of-range file fails closed. `set-deadzone` writes the file, then restores it. A saved file with a failed apply is not success.
+
+### `zlyme-gamepad-ff`
+
+Owns rumble gain. Verbs: `gain PCT`, `save PCT`, `show`, `restore`, `test`, `pulse`. `test` plays the full-strength check for 250 ms. `pulse` is the 100 ms, half-strength frontend pulse. `show` prints `gain=0..100`. A missing file reports the product default of 40. A malformed file fails closed. `save` writes `rumble.config`, then applies the hardware gain. Status 2 means the preference was saved and the apply was not confirmed. Status 3 means it was saved while InputPlumber holds the pad, which drops a gain change, so it applies at the next boot. While InputPlumber holds the pad, `test` and `pulse` play through its virtual pads.
+
+### `zlyme-samba-auth`
+
+Owns the Samba account password. Verbs: `prepare`, `set`, `status`. `status` prints `default`, `set` or `unavailable` and does not print the password or the NT hash. `set` reads the password on stdin.
 
 ### `zlyme-halt`
 
-Owns safe shutdown/reboot details specific to the device/storage layout. `zlyme-halt [poweroff|reboot]` is exec'd by `nextui-session`.
+Owns safe shutdown/reboot details specific to the device/storage layout. `zlyme-halt [poweroff|reboot]` is exec'd by `zlyme-session`.
 
 ### `zlyme-update`
 
@@ -206,27 +218,17 @@ Owns the MTP session on the lower USB-C port. Verbs: `start`, `stop`, `status`.
 
 The controller name is `ZLYME_USB_GADGET_UDC` in `device.conf`. On my355 that is `fcc00000.usb`, the DWC3 at `usb@fcc00000`. `start` binds that UDC only, and only after FunctionFS endpoints `ep1`, `ep2`, and `ep3` exist. Another controller, or a gadget that already owns this one, is left untouched and `start` fails. The helper writes no USB role and no regulator. On my355 it also owns a session watcher for the RK3566 case where binding `fcc00000.usb` with no VBUS fails to enable `ep0out`. The watcher reads that controller's USB2 PHY extcon and writes only `soft_connect` on `fcc00000.usb`: disconnect without SDP or CDP, connect once when SDP or CDP is present. DCP is not a trigger. The watcher exits with the session. The writes were accepted on a Flip on 2026-10-12 and the gadget did not enumerate. Enumeration is not part of this command contract.
 
-The Tools PAK lives in the nextui Tools tree as USB Transfer. It calls `start` after confirmation. A normal exit calls `stop` and shows a teardown failure when `stop` does not succeed. MENU+START signals the identity-pinned `zlyme-pak-spawn` waiter, which performs bounded SIGTERM and SIGKILL cleanup of the PAK session. That behavior is not special to this PAK. `start` has already spawned a `setsid` reaper outside that session, and the reaper calls `stop` when the PAK leader exits. No init script calls the helper. Session files stay under `/run/zlyme/usb-transfer`.
+The Tools PAK is USB Transfer. It runs the USB Transfer page of `zlyme-ui`, which calls `start` after confirmation. A normal exit calls `stop` and shows a teardown failure when `stop` does not succeed. MENU+START signals the identity-pinned `zlyme-pak-spawn` waiter, which performs bounded SIGTERM and SIGKILL cleanup of the PAK session. That behavior is not special to this PAK. `start` has already spawned a `setsid` reaper outside that session, and the reaper calls `stop` when the PAK leader exits. No init script calls the helper. Session files stay under `/run/zlyme/usb-transfer`.
 
-Exports are the mounted roots `/storage` (`SDCARD1`), `/mnt/sd2` (`SDCARD2`, when listed and mounted), and each `/mnt/media/<name>` volume listed in `/run/zlyme/libraries` (`OTG`, then `OTG 2`). The names are the MTP labels. The mountpoints stay. A `Roms` directory is not required. The filesystem has to be kernel exFAT, VFAT, or ext4. A read-only volume is exported with uMTP's `ro` option and is not remounted. `/boot` and a mount whose source is the boot device are not exports. The boot identity is that mount source, or `ZLYME_BOOT_DEVICE`, not a filesystem label and not an `mmcblk` number. The responder is Buildroot `umtprd` 1.8.1, which follows symlinks. `start` execs it through `/usr/sbin/zlyme-usb-enter` (`package/system/zlyme-usb-transfer/zlyme-usb-enter.c`), a private mount namespace that contains only those filesystem roots, the FunctionFS mount, and the files the responder needs. A symlink export root is refused. A nested mount under `/storage` refuses the session. A nested mount under another volume skips that volume and is left out of the cloned tree. Other filesystem types stay mounted and are not exported. The implementation is `package/system/zlyme-usb-transfer/zlyme-usb-transfer`. Host tests are `scripts/tests/test_usb_transfer.sh` and `scripts/tests/usb_transfer_confined.sh`. The tests substitute the mount table and leave the host USB controllers untouched. The enumeration sentence above is the 2026-10-12 session. 12D-E21 later enumerated on one host port. A file copy has not been checked.
+Exports are the mounted roots `/storage` (`SDCARD1`), `/mnt/sd2` (`SDCARD2`, when listed and mounted), and each `/mnt/media/<name>` volume listed in `/run/zlyme/libraries` (`OTG`, then `OTG 2`). The names are the MTP labels. The mountpoints stay. A `Roms` directory is not required. The filesystem has to be kernel exFAT, VFAT, or ext4. A read-only volume is exported with uMTP's `ro` option and is not remounted. `/boot` and a mount whose source is the boot device are not exports. The boot identity is that mount source, or `ZLYME_BOOT_DEVICE`, not a filesystem label and not an `mmcblk` number. The responder is Buildroot `umtprd` 1.8.1, which follows symlinks. `start` execs it through `/usr/sbin/zlyme-usb-enter` (`package/system/zlyme-usb-transfer/zlyme-usb-enter.c`), a private mount namespace that contains only those filesystem roots, the FunctionFS mount, and the files the responder needs. A symlink export root is refused. A nested mount under `/storage` refuses the session. A nested mount under another volume skips that volume and is left out of the cloned tree. Other filesystem types stay mounted and are not exported. The implementation is `package/system/zlyme-usb-transfer/zlyme-usb-transfer`. Host tests are `scripts/tests/storage/test_usb_transfer.sh` and `scripts/tests/storage/usb_transfer_confined.sh`. The tests substitute the mount table and leave the host USB controllers untouched. The enumeration sentence above is the 2026-10-12 session. 12D-E21 later enumerated on one host port. A file copy has not been checked.
 
 ## Frontend platform contract
 
-The selected device defines the NextUI platform name. my355 maps to `workspace/my355`.
+`ZLYME_PAK_PLATFORM` in `device.conf` names the platform folder of the PAKs, `/storage/Emus/<platform>` and `/storage/Tools/<platform>`. A PAK reads the same name from `PLATFORM`.
 
-The hidden string `BR2_PACKAGE_NEXTUI_PLATFORM` in `Config.in` defaults to `my355` from the device choice. `nextui.mk` builds `workspace/$(BR2_PACKAGE_NEXTUI_PLATFORM)` and stops when the string is empty. `post-build.sh` checks it against `ZLYME_NEXTUI_PLATFORM` in `device.conf`.
+`zlyme-session` still sets `PLATFORM=my355` and `DEVICE=my355` itself and uses the my355 folders directly. A second device must derive those from `device.conf`.
 
-Do not hardcode:
-
-```make
-NEXTUI_PLATFORM = my355
-```
-
-as a universal package constant.
-
-A future device can then add its own NextUI platform directory without forking the package recipe.
-
-Runtime code does not read the platform from `device.conf`. `nextui-session` sets `PLATFORM=my355` and `DEVICE=my355` and uses `/storage/Emus/my355` and `/storage/Tools/my355`. `rc.late` copies the NextUI log to `/storage/.config/nextui/my355/logs`. A second device must derive those from `device.conf`.
+The frontend has no device code. It calls the commands above.
 
 ## Board overlay vs common overlay
 
@@ -245,7 +247,7 @@ Keep in `board/my355/fsoverlay`:
 - joypad/lid/LED behavior;
 - board-specific boot/update hooks.
 
-Known exceptions: `zlyme-governor` ships from the nextui package and `gpudriver` from its own package, both under `package/system`. See `zlyme-governor` above.
+Known exceptions: `zlyme-governor` ships from the `zlyme-session` package and `gpudriver` from its own package, both under `package/system`. See `zlyme-governor` above.
 
 Candidates for a future common overlay:
 - generic logging helpers;

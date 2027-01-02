@@ -1,8 +1,8 @@
 #!/bin/sh
 #
-# Class A: start before NextUI so zlyme-keylidmon is the msettings shm host.
-# Volume/brightness only while a pak runs. Lid is hybrid screen-off;
-# power button is mem. NextUI owns both while it is on screen.
+# Class A: start before the frontend. It owns volume, lid, and power,
+# with and without a PAK. zlyme-ui does not read those devices. Lid is
+# mem. Power is mem.
 
 DAEMON=/usr/sbin/zlyme-keylidmon
 PIDFILE=/var/run/zlyme-keylidmon.pid
@@ -14,7 +14,6 @@ start() {
 		return 0
 	fi
 	printf "Starting zlyme-keylidmon: "
-	export USERDATA_PATH=/storage/.config/nextui/my355
 	if start-stop-daemon -S -q -b -m -p "$PIDFILE" --exec "$DAEMON"; then
 		echo OK
 	else

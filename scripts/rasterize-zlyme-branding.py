@@ -6,8 +6,7 @@ the canvas, which is 30% larger than the previous 75% fit. A switch
 does not jump. Sources stay the GIFs in branding/; this script
 never writes those files. `splash.rgb565` is slime frame 0;
 `splash.anim` is every slime frame. Stars go to `progress.*`.
-Charging is a mid-loop still from the stars GIF; NextUI background
-is a mid-loop still from slime. README uses zlyme_slime_loop.gif.
+README uses zlyme_slime_loop.gif.
 Keep every unique frame. ZLYA delay is 33 ms (30 FPS).
 """
 from __future__ import annotations
@@ -150,11 +149,6 @@ def rasterize_gif(
     delay = frame_delay_ms(src_delay_ms(im), n, len(frames))
     return frames, still, wall, delay
 
-
-def write_png(im: Image.Image, path: Path, mode: str = "RGB") -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    im.convert(mode).save(path, "PNG", optimize=True)
-    print(f"wrote {path} {im.size}")
 
 
 def rgb565_bytes(im: Image.Image) -> bytes:
@@ -313,16 +307,11 @@ def load_art(branding: Path, names: list[str], svg_width: int) -> Image.Image:
 
 
 def main() -> None:
-    repo = Path("/home/ale/ZETAOS")
+    repo = Path(__file__).resolve().parents[1]
     branding = Path(
         sys.argv[1]
         if len(sys.argv) > 1
-        else repo / "package/system/nextui/res/branding"
-    )
-    res = Path(
-        sys.argv[2]
-        if len(sys.argv) > 2
-        else repo / "package/system/nextui/res"
+        else repo / "tools/branding/source"
     )
     ramfs = repo / "package/boot/zlyme-initramfs"
 
@@ -338,8 +327,6 @@ def main() -> None:
             break
 
     if slime is not None:
-        _, _, wall, _ = rasterize_gif(slime, 1.0, 3)
-        write_png(wall, res / "background.png")
         splash_frames, splash_still, _, _ = rasterize_gif(
             slime, SPLASH_SCALE, ANIM_FRAMES
         )
@@ -352,18 +339,9 @@ def main() -> None:
             800,
         )
         bg = place_on_canvas(wordmark, W, H)
-        write_png(bg, res / "background.png")
-        write_png(bg, res / "charging-640-480.png")
         write_rgb565(bg, ramfs / "splash.rgb565")
 
     stars = branding / STARS_NAME
-    if stars.is_file():
-        _, _, wall, _ = rasterize_gif(stars, 1.0, 3)
-        write_png(wall, res / "charging-640-480.png")
-    elif slime is not None:
-        _, _, wall, _ = rasterize_gif(slime, 1.0, 3)
-        write_png(wall, res / "charging-640-480.png")
-
     if stars.is_file():
         s_frames, s_still, _, _ = rasterize_gif(
             stars, SPLASH_SCALE, ANIM_FRAMES

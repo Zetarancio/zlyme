@@ -1,0 +1,550 @@
+#!/usr/bin/env python3
+"""Move a card from the NextUI frontend (zlyme44.x) to ZlymeUI.
+
+The NextUI files under /storage/.config/nextui are read and never changed.
+Folders that PAKs and emulators own are moved, because a Wine prefix can be
+larger than the free space. A destination that exists is kept.
+
+Every file is written beside its destination and renamed, and every folder is
+one rename, so an interrupted run continues where it stopped. zlyme-ui/migration
+is written last. Game choices and Recents need the identity of a card. They wait
+in zlyme-ui/prefs-legacy.txt and recents-legacy.txt, and each card gets its rows
+once, when it is first seen. zlyme-ui/legacy-cards lists those cards.
+
+usage: zlyme-migrate-45 [--migrate|--resume-identity|--status|--stage]
+--stage converts the zlyme44 backup that zlyme-config-backup unpacked, instead
+of the live configuration.
+0 done, 1 failed or something was skipped, 3 the card is from a newer version.
+"""
+import fcntl
+import os
+import re
+import stat
+import struct
+import subprocess
+import sys
+import tempfile
+
+SCHEMA = 1
+TEXT_MAX = 65536
+RUN = "/run/zlyme"
+CHECK = "/usr/sbin/zlyme-config-check"
+LIBRARIES = RUN + "/libraries"
+VOLUMES = RUN + "/library-volumes"
+STAGE = "/storage/.config/zlyme/restore-stage/.config"
+
+
+def work_on(config):
+    """Every other path is below this one. There is no option for it."""
+    global CONFIG, LEGACY, UI, MANIFEST, CARDS
+    CONFIG = config
+    LEGACY = os.path.join(CONFIG, "nextui")
+    UI = os.path.join(CONFIG, "zlyme-ui")
+    MANIFEST = os.path.join(UI, "migration")
+    CARDS = os.path.join(UI, "legacy-cards")
+
+
+work_on("/storage/.config")
+
+# What NextUI itself owned. Everything else in these folders belongs to a PAK
+# or an emulator.
+FRONTEND_FILES = {
+    "my355": {"msettings.bin", "logs", ".hooks", "minuisettings.txt"},
+    "shared": {"minuisettings.txt", ".minui", "zlyme-prefs.txt", "localtime", "localtime.zone",
+               "vtree", ".ra", "artbook"},
+}
+skipped = []
+
+
+def note(text):
+    print("zlyme-migrate-45: " + text, file=sys.stderr)
+
+
+def skip(text):
+    skipped.append(text)
+    note("skipped: " + text)
+
+
+def linked(path):
+    """True when a component below the configuration root is a symlink."""
+    base = CONFIG
+    if os.path.islink(base):
+        return True
+    for part in os.path.relpath(path, base).split(os.sep):
+        base = os.path.join(base, part)
+        if os.path.islink(base):
+            return True
+    return False
+
+
+def read(path, limit=TEXT_MAX):
+    """The bytes of one regular file. None when it is absent or refused."""
+    if not os.path.lexists(path):
+        return None
+    if linked(path) or not stat.S_ISREG(os.lstat(path).st_mode):
+        skip(path + " is not a regular file")
+        return None
+    if os.path.getsize(path) > limit:
+        skip(path + " is too large")
+        return None
+    with open(path, "rb") as handle:
+        return handle.read()
+
+
+def text(path):
+    data = read(path)
+    if data is None:
+        return None
+    if b"\0" in data:
+        skip(path + " is damaged")
+        return None
+    return data.decode("utf-8", "replace").replace("\r", "")
+
+
+def write(path, data, mode=0o644, replace=False):
+    if os.path.lexists(path) and not replace:
+        return False
+    if linked(path):
+        raise OSError(path + " is a symlink")
+    folder = os.path.dirname(path)
+    os.makedirs(folder, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".migrate-", dir=folder)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data if isinstance(data, bytes) else data.encode("utf-8"))
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except OSError:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+    return True
+
+
+# PAK and emulator folders ----------------------------------------------------
+
+def move_pak_state():
+    for scope, target in (("my355", "home"), ("shared", "shared")):
+        source = os.path.join(LEGACY, scope)
+        if not os.path.isdir(source):
+            continue
+        if linked(source):
+            skip(source + " is a symlink")
+            continue
+        folder = os.path.join(CONFIG, "paks", target)
+        if linked(folder):
+            skip(folder + " is a symlink")
+            continue
+        os.makedirs(folder, exist_ok=True)
+        for name in sorted(os.listdir(source)):
+            if name in FRONTEND_FILES[scope] or name.startswith(".zlyme-"):
+                continue
+            merge_move(os.path.join(source, name), os.path.join(folder, name))
+
+
+def merge_move(source, target):
+    if not os.path.lexists(target):
+        os.rename(source, target)
+    elif os.path.isdir(source) and os.path.isdir(target) and not os.path.islink(source) \
+            and not os.path.islink(target):
+        # An emulator that already ran here made its folder first.
+        for name in sorted(os.listdir(source)):
+            merge_move(os.path.join(source, name), os.path.join(target, name))
+        if not os.listdir(source):
+            os.rmdir(source)
+    else:
+        note("kept %s; the old copy stays at %s" % (target, source))
+
+
+# Settings --------------------------------------------------------------------
+
+def load_settings():
+    for scope in ("shared", "my355"):
+        body = text(os.path.join(LEGACY, scope, "minuisettings.txt"))
+        if body is not None:
+            # NextUI takes the last value of a key and ignores other lines.
+            return dict(line.split("=", 1) for line in body.split("\n") if "=" in line)
+    return None
+
+
+def number(settings, key, default, low, high):
+    value = settings.get(key, "")
+    if re.fullmatch(r"-?[0-9]{1,5}", value) and low <= int(value) <= high:
+        return int(value)
+    if value:
+        note("%s=%s is not valid; using %s" % (key, value, default))
+    return default
+
+
+def convert_settings(settings):
+    def flag(key, default):
+        return number(settings, key, default, 0, 1)
+
+    # NextUI wrote a missing timeout as 120 or 600 at every start. 0 is Never.
+    write(os.path.join(UI, "shell.conf"), "\n".join((
+        "zlyme-shell 1",
+        "clock=%d" % flag("showclock", 1),
+        "clock_24h=%d" % flag("clock24h", 1),
+        "haptics=%d" % flag("haptics", 1),
+        "show_empty=0",
+        "screen_timeout=%d" % number(settings, "screentimeout", 120, 0, 600),
+        "suspend_timeout=%d" % number(settings, "suspendTimeout", 600, 0, 600),
+        "keep_awake_usb=%d" % flag("keepAwakeWhenUSB", 0),
+        "notify_save=1", "notify_load=1", "notify_shot=1", "end", "")))
+
+    roles = ("selected", "secondary", "glyph", "text", "selected-text", "hint", "background")
+    colors = []
+    for index, role in enumerate(roles, 1):
+        match = re.fullmatch(r"0x([0-9A-Fa-f]{6})[0-9A-Fa-f]{2}", settings.get("color%d" % index, ""))
+        if match:
+            colors.append("color-%s\t#%s" % (role, match.group(1).upper()))
+    custom = settings.get("palette", "Zlyme") != "Zlyme" and len(colors) == len(roles)
+    prompts = {0: "abxy", 1: "cardinals", 2: "shapes"}
+    write(os.path.join(UI, "appearance.tsv"), "\n".join([
+        "zlyme-appearance 1",
+        "theme\tdefault",
+        "font\tatkinson",
+        "weight\t" + ("bold" if number(settings, "fontStyle", 1, 0, 1) else "normal"),
+        "palette\t" + ("custom" if custom else "theme"),
+        "recents\t" + ("on" if flag("recents", 1) else "off"),
+        "folder-backgrounds\t" + ("on" if flag("romfolderbg", 1) else "off"),
+        "prompts\t" + prompts.get(number(settings, "inputPromptStyle", -1, -1, 2), "text"),
+    ] + (colors if custom else []) + ["end", ""]))
+
+    names = {"raShowChallengeIndicators": "raChallengeIndicators"}
+    policy = []
+    for key in ("raEnable", "raUsername", "raPassword", "raToken", "raHardcoreMode", "raShowNotifications",
+                "raNotificationDuration", "raProgressNotificationDuration", "raShowChallengeIndicators",
+                "notifyManualSave", "notifyLoad", "notifyScreenshot", "notifyDuration"):
+        if key in settings:
+            policy.append("%s=%s\n" % (names.get(key, key), settings[key]))
+    if policy:
+        write(os.path.join(CONFIG, "zlyme", "ra-policy"), "".join(policy), 0o600)
+
+
+def copy_files():
+    """Small NextUI files that another owner reads from now on."""
+    zone = read(os.path.join(LEGACY, "shared", "localtime"))
+    if zone is not None and not zone.startswith(b"TZif"):
+        skip("localtime is not a time zone")
+        zone = None
+    target = os.path.join(CONFIG, "zlyme", "localtime")
+    if zone is not None and not os.path.lexists(target):
+        # The name goes first. A run that stops in between comes back here.
+        name = read(os.path.join(LEGACY, "shared", "localtime.zone"), 256)
+        if name is not None:
+            write(target + ".zone", name)
+        write(target, zone)
+    # The older Moonlight Tool kept its servers in its PAK folder.
+    servers = read(os.path.join(CONFIG, "paks", "shared", "moonlight", "config.txt"))
+    if servers is not None:
+        write(os.path.join(CONFIG, "moonlight", "ui.conf"), servers, 0o600)
+    ledger = read(os.path.join(LEGACY, "shared", ".ra", "offline", "ledger.bin"), 16 << 20)
+    if ledger is not None:
+        write(os.path.join(CONFIG, "zlyme", "ra-offline", "ledger.bin"), ledger, 0o600)
+    vtree = os.path.join(LEGACY, "shared", "vtree")
+    if os.path.isdir(vtree) and not linked(vtree):
+        for folder in ("", "theme"):
+            source = os.path.join(vtree, folder)
+            for name in sorted(os.listdir(source)) if os.path.isdir(source) and not linked(source) else ():
+                if name.endswith(".ini") or name == ".zlyme-vtree-v1":
+                    data = read(os.path.join(source, name))
+                    if data is not None:
+                        write(os.path.join(CONFIG, "vtree", folder, name), data)
+    levels = read(os.path.join(LEGACY, "my355", "msettings.bin"), 256)
+    if levels is not None and len(levels) == 36:
+        version, brightness = struct.unpack_from("<2i", levels)
+        if version == 2 and 0 <= brightness <= 10:
+            write(os.path.join(CONFIG, "zlyme", "brightness"), "%d\n" % brightness)
+
+
+# Game choices and Recents ----------------------------------------------------
+
+def publication():
+    """Root to volume id of each inserted card that has an identity of its own."""
+    try:
+        with open(os.path.join(RUN, "generation.lock"), "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_SH)
+            with open(LIBRARIES, encoding="utf-8") as handle:
+                roots = [line for line in handle.read().split("\n") if line]
+            with open(VOLUMES, encoding="utf-8") as handle:
+                rows = [line.split("\t") for line in handle.read().split("\n") if line]
+    except OSError:
+        return {}
+    if any(len(row) != 2 for row in rows):
+        return {}
+    ids = dict(rows)
+    used = [row[1] for row in rows]
+    return {root: ids[root] for root in roots
+            if ids.get(root, "-") not in ("", "-", "ambiguous") and used.count(ids[root]) == 1}
+
+
+def escape(value):
+    for plain, code in (("\\", "\\\\"), ("\t", "\\t"), ("\n", "\\n"), ("\r", "\\r")):
+        value = value.replace(plain, code)
+    return value
+
+
+def badge(root):
+    """How NextUI named a card in a ROM row."""
+    if root == "/storage":
+        return ""
+    return "SD2" if root == "/mnt/sd2" else os.path.basename(root)
+
+
+def on_card(root, relative):
+    """The path of a file on a card. None when the row leaves the card."""
+    path = os.path.normpath(os.path.join(root, relative))
+    if not path.startswith(root + os.sep):
+        return None
+    return path if os.path.lexists(path) else None
+
+
+def consoles(root, tag):
+    roms = os.path.join(root, "Roms")
+    for name in sorted(os.listdir(roms)) if os.path.isdir(roms) else ():
+        # A name that is not UTF-8 cannot be a row of a native table.
+        if any(0xDC80 <= ord(char) <= 0xDCFF for char in name):
+            continue
+        own = name[name.rfind("(") + 1:-1] if name.endswith(")") and "(" in name else name
+        if own.lower() == tag.lower() and os.path.isdir(os.path.join(roms, name)):
+            yield "Roms/" + name
+
+
+def place_choice(kind, tag, relative, cards):
+    """Every inserted card and path that one NextUI row meant."""
+    found = []
+    for root, volume in cards.items():
+        inner = relative
+        if kind == "rom":
+            mark = badge(root)
+            if mark:
+                if not relative.startswith(mark + "/"):
+                    continue
+                inner = relative[len(mark) + 1:]
+        for console in consoles(root, tag):
+            path = console if kind == "tag" else console + "/" + inner
+            if on_card(root, path):
+                found.append((volume, path))
+    return found
+
+
+def merge(kind, live, header, rows):
+    """Adds rows to a native table. Its own rows win."""
+    fd, tmp = tempfile.mkstemp(prefix=".migrate-", dir=UI)
+    os.close(fd)
+    out = tmp + ".out"
+
+    def accepted(some):
+        with open(tmp, "w", encoding="utf-8") as handle:
+            handle.write(header + " 1\n" + "".join(row + "\n" for row in some) + "end\n")
+        return subprocess.run([CHECK, kind, tmp], check=False).returncode == 0
+
+    try:
+        # The native reader takes 64 KiB. What does not fit is left out.
+        room = TEXT_MAX - 64 - (os.path.getsize(live) if os.path.lexists(live) else 0)
+        fits = 0
+        for row in rows:
+            room -= len(row.encode("utf-8")) + 1
+            if room < 0:
+                break
+            fits += 1
+        if fits < len(rows):
+            skip("%d rows of the old %s file do not fit" % (len(rows) - fits, kind))
+            rows = rows[:fits]
+        # One refused row would make the whole table unreadable. Halves find it
+        # without one check per row.
+        def readable(some):
+            if accepted(some):
+                return some
+            if len(some) == 1:
+                return []
+            half = len(some) // 2
+            return readable(some[:half]) + readable(some[half:])
+
+        if not accepted(rows):
+            good = readable(rows)
+            skip("%d damaged rows of the old %s file" % (len(rows) - len(good), kind))
+            rows = good
+            if not rows:
+                return
+            if not accepted(rows):
+                raise OSError("the old %s file was refused" % kind)
+        if not os.path.lexists(live):
+            with open(tmp, "rb") as handle:
+                write(live, handle.read())
+            return
+        if subprocess.run([CHECK, "merge-" + kind, live, tmp, out], check=False).returncode != 0:
+            raise OSError("the %s table on the card was refused" % kind)
+        with open(out, "rb") as handle:
+            write(live, handle.read(), replace=True)
+    finally:
+        for path in (tmp, out):
+            if os.path.exists(path):
+                os.unlink(path)
+
+
+def pending(name, legacy_path):
+    """Rows that still wait for their card. The first run takes them all."""
+    path = os.path.join(UI, name)
+    if os.path.lexists(path):
+        return text(path) or ""
+    if os.path.exists(MANIFEST):
+        return ""
+    return text(legacy_path) or ""
+
+
+def keep_pending(name, lines):
+    path = os.path.join(UI, name)
+    if lines:
+        write(path, "".join(line + "\n" for line in lines), replace=True)
+    elif os.path.lexists(path):
+        os.unlink(path)
+
+
+def convert_choices(cards):
+    rows, waiting, seen = [], [], set()
+    # Development images from December 2026 kept the file in the zlyme folder.
+    old = os.path.join(CONFIG, "zlyme", "zlyme-prefs.txt")
+    if not os.path.lexists(old):
+        old = os.path.join(LEGACY, "shared", "zlyme-prefs.txt")
+    for line in pending("prefs-legacy.txt", old).split("\n"):
+        fields = line.split("\t")
+        kind = fields[0].lower()
+        if len(fields) < 4 or kind not in ("rom", "folder", "tag") or not fields[1]:
+            continue
+        governor, emulator = fields[3].strip(), fields[4].strip() if len(fields) > 4 else ""
+        if not governor and not emulator:
+            continue
+        places = place_choice(kind, fields[1], fields[2], cards)
+        # A folder or a system can be on a card that is inserted later.
+        if kind != "rom" or not places:
+            waiting.append(line)
+        for volume, path in places:
+            if (volume, path) not in seen:
+                seen.add((volume, path))
+                rows.append("\t".join([escape(volume), escape(path), escape(emulator or "inherit")] +
+                                      (["governor=" + escape(governor)] if governor else [])))
+    if rows:
+        merge("prefs", os.path.join(UI, "prefs.tsv"), "zlyme-prefs", rows)
+    keep_pending("prefs-legacy.txt", waiting)
+
+
+def convert_recents(cards):
+    rows, waiting, seen = [], [], set()
+    for line in pending("recents-legacy.txt", os.path.join(LEGACY, "shared", ".minui", "recent.txt")).split("\n"):
+        path = line.split("\t")[0]
+        if not path.startswith("/"):
+            continue
+        if path.startswith("/Roms/"):
+            path = "/storage" + path
+        root = max((root for root in cards if path.startswith(root + "/")), key=len, default=None)
+        if path in seen:
+            continue
+        seen.add(path)
+        # Another card can be mounted where the right one was.
+        if root is None or root != "/storage" and not on_card(root, path[len(root) + 1:]):
+            waiting.append(line)
+        elif len(rows) < 20:
+            rows.append("%s\t%s\tlegacy" % (escape(cards[root]), escape(path[len(root) + 1:])))
+    if rows:
+        merge("recents", os.path.join(UI, "recents.tsv"), "zlyme-recents", rows)
+    keep_pending("recents-legacy.txt", waiting[:20])
+
+
+# -----------------------------------------------------------------------------
+
+def status():
+    if not os.path.lexists(MANIFEST):
+        return "pending"
+    body = text(MANIFEST)
+    if body is None:
+        return "corrupt"
+    versions = [line.partition("=")[2] for line in body.split("\n")
+                if line.startswith("schema_version=")]
+    # Refuse a newer schema even if the rest of its record is unfamiliar.
+    # Bound conversion: a damaged card can contain an arbitrarily long number.
+    if len(versions) != 1 or not re.fullmatch(r"[1-9][0-9]*", versions[0]):
+        return "corrupt"
+    version = versions[0]
+    if len(version) > len(str(SCHEMA)) or int(version) > SCHEMA:
+        return "higher-schema"
+    states = [line.partition("=")[2] for line in body.split("\n")
+              if line.startswith("status=")]
+    if version != str(SCHEMA) or states != ["committed"]:
+        return "corrupt"
+    return "committed"
+
+
+def main():
+    action = sys.argv[1] if len(sys.argv) == 2 else "--migrate"
+    if len(sys.argv) > 2 or action not in ("--migrate", "--resume-identity", "--status", "--stage"):
+        print(__doc__, file=sys.stderr)
+        return 2
+    stage = action == "--stage"
+    if stage:
+        work_on(STAGE)
+        action = "--migrate"
+        if not os.path.isdir(CONFIG):
+            note("there is no unpacked backup")
+            return 1
+    state = status()
+    if action == "--status":
+        print(state)
+        return {"higher-schema": 3, "corrupt": 1}.get(state, 0)
+    # Do not silently repeat an already committed conversion or reinterpret
+    # a damaged completion record as a new card. Missing records can resume.
+    if state == "higher-schema":
+        note("this card was used with a newer version")
+        return 3
+    if state == "corrupt":
+        note("migration record is invalid; recover it before retrying")
+        return 1
+    if state == "committed" and action == "--migrate":
+        return 0
+    for folder in (CONFIG, LEGACY, UI):
+        if os.path.islink(folder):
+            note(folder + " is a symlink")
+            return 1
+    os.makedirs(RUN, exist_ok=True)
+    os.makedirs(UI, exist_ok=True)
+    with open(os.path.join(RUN, "migrate-45.lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        state = status()
+        if state == "higher-schema":
+            note("this card was used with a newer version")
+            return 3
+        if state == "corrupt":
+            note("migration record is invalid; recover it before retrying")
+            return 1
+        if (state == "committed") != (action == "--resume-identity"):
+            return 0
+        first = state == "pending"
+        if first:
+            move_pak_state()
+            copy_files()
+            settings = load_settings()
+            if settings is not None:
+                convert_settings(settings)
+        known = (text(CARDS) or "").split()
+        cards = {root: volume for root, volume in publication().items() if volume not in known}
+        convert_choices(cards)
+        convert_recents(cards)
+        if cards:
+            write(CARDS, "".join(volume + "\n" for volume in known + list(cards.values())), replace=True)
+        if first:
+            write(MANIFEST, "schema_version=%d\nsource_version=%s\nstatus=committed\n%s" % (
+                SCHEMA, "zlyme44" if os.path.isdir(LEGACY) else "clean",
+                "".join("skipped=%s\n" % line for line in skipped)), replace=True)
+    # The record of a stage names what was skipped, and the caller goes on.
+    return 1 if skipped and not stage else 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except OSError as error:
+        note(str(error))
+        sys.exit(1)

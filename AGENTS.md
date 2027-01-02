@@ -53,7 +53,7 @@ For build/package/toolchain work also read:
 - `docs/DEVELOPMENT.md`
 - `docs/UPSTREAMS.md`
 
-For maintenance, kernel-patch review, package updates, vendored helpers, the NextUI fork, and releases, also read:
+For maintenance, kernel-patch review, package updates, vendored helpers, and releases, also read:
 
 - `docs/MAINTENANCE.md`
 
@@ -95,12 +95,12 @@ Preserve these unless the task explicitly requires changing them:
 - Software that cannot use direct KMS may use an application-scoped compatibility runtime such as Weston/WestonPack.
 - BusyBox init is the normal init system.
 - Optional services must not delay the frontend first frame.
-- One PipeWire daemon is the mixer on both the product image and the minimal image, with WirePlumber and `pipewire-pulse`. ALSA is the hardware backend. PipeWire's BlueZ monitor owns A2DP. `zlyme-audio` chooses the sink. The minimal image omits emulators and NextUI. It does not use a second audio backend.
+- One PipeWire daemon is the mixer on both the product image and the minimal image, with WirePlumber and `pipewire-pulse`. ALSA is the hardware backend. PipeWire's BlueZ monitor owns A2DP. `zlyme-audio` chooses the sink. The minimal image omits emulators and the frontend. It does not use a second audio backend.
 - The root filesystem is read-only squashfs; persistent state belongs under `/storage`.
 - The curated emulator model is intentional. Do not add alternate cores merely because they exist.
 - Hardware safety, thermal protection, and filesystem integrity outrank benchmark results.
 - Do not redistribute ROMs, BIOS files, keys, commercial software, or vendor binaries without a verified right or a named exception in `docs/UPSTREAMS.md`. An unknown license is not that right. See Licensing.
-- Zlyme `main` pins one immutable `NEXTUI_VERSION` commit that is reachable from `Zetarancio/NextUI` branch `zlyme`. Do not point Buildroot at a moving branch or upgrade NextUI silently. A development branch may use a matching NextUI branch temporarily. That commit has to land on NextUI `zlyme` before it is the pin on Zlyme `main`. NextUI `main` stays the separate upstream line. The procedure is in `docs/MAINTENANCE.md`.
+- ZlymeUI (`package/system/zlyme-ui`) is the only frontend. Do not add a second one, a frontend selector, or a hidden fallback. Every capability has one implementation: a page of the shell or a supervised standalone program, not both.
 
 ## Superseded designs
 
@@ -111,7 +111,8 @@ These were replaced. Do not revive them.
 - A mergerfs pool of `/storage/Roms`. Each card is its own library, and the active libraries are listed in `/run/zlyme/libraries`. The mergerfs package is not in the tree.
 - The Artwork Scraper and Cheat Downloader tools. ZcrapeGoat replaced both. `board/my355/post-update.sh` removes old card copies.
 - A cloned PortMaster theme directory (`PortMaster/themes/Zlyme`). Zlyme is a color scheme inside PortMaster's default theme.
-- KNULLI/Batocera `/userdata` paths and NextUI `/mnt/SDCARD/.userdata/shared` paths. `/userdata` does not exist on the read-only root. `/mnt/SDCARD` is a symlink to `/storage`, so a copied `.userdata` path silently writes onto the OS card. Persistent configuration is `/storage/.config/<owner>`. NextUI's own state is `/storage/.config/nextui/shared` and `/storage/.config/nextui/my355`.
+- KNULLI/Batocera `/userdata` paths and NextUI `/mnt/SDCARD/.userdata/shared` paths. `/userdata` does not exist on the read-only root. `/mnt/SDCARD` is a symlink to `/storage`, so a copied `.userdata` path silently writes onto the OS card. Persistent configuration is `/storage/.config/<owner>`. PAK state is `/storage/.config/paks/home` and `/storage/.config/paks/shared`.
+- NextUI, `minui-list`, `minui-presenter`, `libmsettings`, and the coexistence image. `/storage/.config/nextui` is an input of `zlyme-migrate-45`, not live state. Published zlyme44.6 still contains that frontend; `docs/MAINTENANCE.md` has the rule for it.
 - A permanent compositor. Weston runs for one application at a time through `zlyme-weston-run`. WestonPack belongs to PortMaster.
 - Patching `/boot/zlyme` in place. A delta reconstructs a new root under `/storage/.update/reconstruct`, and initramfs copies the verified `pending/zlyme` on reboot. `/boot` stays read-only at runtime. Writes go through `zlyme-boot-write`.
 - Software reboot to MASKROM: `zlyme-maskrom`, the boot-FAT request, and the U-Boot consumer that was meant to call `rbrom`. MASKROM recovery is the one-entry recovery preloader. Erasing the preloader is not that path. Production U-Boot patches stay `001`–`007`. The diagnostic boot-delay patch and the MASKROM-request patches are not in the stack.
@@ -127,7 +128,7 @@ Good boundaries:
 - Board-specific Buildroot hooks belong in the board's make integration, not in the global `external.mk`, when they only apply to that board.
 - Device-specific runtime implementations may expose stable Zlyme commands such as `zlyme-audio`, `zlyme-governor`, `zlyme-led`, and `zlyme-halt`.
 - Generic callers depend on the command contract, not RK817 mixer names, GPIO numbers, DRM connector names, or sysfs paths.
-- NextUI platform selection is a device property, not a universal constant.
+- The PAK platform name is a device property, not a universal constant.
 - Update artifact prefix and DTB name are device properties, not universal constants.
 
 Do not create a generic abstraction solely because a second device might exist someday. Extract an interface only when it cleanly describes the current implementation.
@@ -145,7 +146,7 @@ For a nontrivial bug fix or design choice, follow the upstream-first procedure i
 5. Validate with the narrowest useful test.
 6. Inspect the final diff for unrelated modifications.
 
-After a nontrivial implementation change, and after the relevant tests, perform an independent post-change review against the recorded baseline before finalizing or committing. A high-risk change, as named in `docs/AUDITING.md`, requires this review. A typo, a comment, a documentation-only edit, or a behavior-neutral metadata change may skip it. Say why it was skipped.
+After a nontrivial implementation change, and after the relevant tests, perform an independent post-change review against the recorded baseline before finalizing or committing. A high-risk change, as named in `docs/AUDITING.md`, requires this review. A typo, a comment, a documentation-only edit, or a behavior-neutral metadata change may skip it. Say why it was skipped. A change to a requirement in `AGENTS.md`, `docs/ENGINEERING_PRINCIPLES.md`, `docs/ARCHITECTURE.md`, `docs/architecture/audio.md`, `docs/WRITING.md`, `docs/AUDITING.md`, `docs/DEVELOPMENT.md`, `docs/DEVICE_PORTING.md`, `docs/UPSTREAMS.md`, `docs/OPERATIONS.md`, or `docs/MAINTENANCE.md` does not use that skip. Wording that leaves the requirement the same may skip the reviewer, and the commit says why.
 
 That review is not a dedicated audit. `docs/AUDITING.md` applies only when its own trigger conditions are met.
 
@@ -153,7 +154,7 @@ The review is one named diff. Cursor implements it with `.cursor/agents/zlyme-co
 
 Use a fresh reviewer context. Pass the baseline SHA, the current worktree state, and the review scope. Do not pass findings, rationale, a suggested fix, or a previous reviewer's verdict. A fresh context is not independent when the prompt already contains the conclusion. A fresh context that uses the same model is a separate context. It is not a second model. Report whether the reviewer ran. If it was unavailable, blocked, or not actually invoked, say so. Do not describe the change as independently reviewed.
 
-Verify an actionable finding against the source. Correct only a defect the task authorizes. Rerun the affected checks. The review cadence in `docs/AUDITING.md` is one comprehensive post-change review and one follow-up after a substantive correction. A serious confirmed finding is not waived silently. Deferral follows `docs/AUDITING.md`: an explicit decision and a recorded limitation.
+Verify an actionable finding against the source. Correct only a defect the task authorizes. Rerun the affected checks. The review cadence in `docs/AUDITING.md` is one comprehensive post-change review and one follow-up after a substantive correction. A maintainer-authorized large or high-risk task may add one final independent verification pass. A serious confirmed finding is not waived silently. Deferral follows `docs/AUDITING.md`: an explicit decision and a recorded limitation.
 
 Do not perform drive-by refactors.
 
@@ -253,6 +254,24 @@ Keep ownership and cleanup obvious.
 
 Project-owned C/C++ should compile cleanly with at least `-Wall -Wextra` where practical.
 
+## Native UI
+
+The native shell is C++17, RmlUi, and SDL3. These rules apply to the screens that exist and to a later native screen:
+
+- C++ owns application state, focus, navigation, actions, and values.
+- RML owns the element hierarchy.
+- RCSS owns presentation and layout.
+- RmlUi calculates element positions and dimensions.
+- SDL3 owns display presentation and input integration.
+- A parent container places its children. Prefer normal flow, flexible layout, and parent-relative sizing.
+- A fixed length is an intentional design constraint, such as the 64 px rail, the 320 px list column, a 54 px row, or an 18 px thumb.
+- Do not copy the same length into both application code and a stylesheet.
+- Absolute positioning is for an overlay, background artwork, or an element anchored to its containing box.
+- Do not add a C++ layout engine, and do not add a second frontend for another resolution.
+- The production logical composition stays 640×480 until a later display gate. A future scale is one renderer logical presentation. Do not also scale the RmlUi context.
+- Reuse a function, caller, or component that already owns the behavior. `docs/ENGINEERING_PRINCIPLES.md` section 11 is the rule: extract shared code when the duplicated behavior has the same reason to change, and do not merge unrelated subsystems.
+- Standard interface glyphs come from one pinned open-source family. This shell uses Tabler Icons. Do not draw a new glyph for a symbol that family already provides. Keep the upstream license, the selected revision, and the recorded raster command.
+
 ## Runtime
 
 Distinguish mandatory hardware from optional features.
@@ -315,6 +334,8 @@ Do not assume source availability means redistribution permission.
 
 Do not remove copyright or license notices.
 
+Attribute original maintainer work to Zetarancio or Zlyme contributors. Do not introduce the maintainer's personal identity into repository content, commit metadata or generated artifacts. Preserve third-party attribution and license notices.
+
 A third-party or vendor binary with no usable license text may be redistributed only when every one of these is true:
 
 - the maintainer explicitly chose to redistribute that specific artifact;
@@ -333,7 +354,7 @@ Two artifacts are the current exceptions. `package/system/zlyme-preloader/preloa
 
 ## Validation
 
-Run the narrowest applicable checks first.
+Run the narrowest applicable checks first. The approved behavior and the architecture decide the implementation. A test guards that behavior. It does not define it, and a host test is not hardware acceptance. The detail is in `docs/ENGINEERING_PRINCIPLES.md`, and the working rules for a test are in `docs/DEVELOPMENT.md` under Test organization.
 
 Examples:
 - Buildroot external-tree checks for package metadata/style.

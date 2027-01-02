@@ -1,4 +1,5 @@
 #include "cheats.h"
+#include "daemon.h"
 #include "systems.h"
 
 #include <ctype.h>
@@ -404,6 +405,8 @@ static int run_git_streaming(const char **argv, const char *cwd,
     }
 
     if (pid == 0) {
+        /* git starts helpers. One group lets an interrupt end them all. */
+        setpgid(0, 0);
         close(pipe_fd[0]);
         dup2(pipe_fd[1], STDERR_FILENO);
         close(pipe_fd[1]);
@@ -419,6 +422,7 @@ static int run_git_streaming(const char **argv, const char *cwd,
         _exit(127);
     }
 
+    setpgid(pid, pid);
     close(pipe_fd[1]);
 
     char buf[4096];
@@ -429,7 +433,7 @@ static int run_git_streaming(const char **argv, const char *cwd,
 
     while (1) {
         if (interrupt_signal && atomic_load(interrupt_signal) != 0 && !killed) {
-            kill(pid, SIGKILL);
+            kill(-pid, SIGKILL);
             killed = 1;
         }
 
@@ -1171,8 +1175,12 @@ const char *match_cheat(const char *rom_display, cheat_list *list,
 
 /* ── File copy helper ─────────────────────────────────────── */
 
-int copy_cheat_file(const char *src, const char *dst) {
+int copy_cheat_file_for_rom(const char *src, const char *dst, const char *rom_path) {
+    if (rom_path && !queue_rom_volume_ok(rom_path))
+        return -1;
     ensure_parent_dir(dst);
+    if (rom_path && !queue_rom_volume_ok(rom_path))
+        return -1;
 
     char tmp_path[PATH_MAX];
     snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", dst);
@@ -1205,16 +1213,24 @@ int copy_cheat_file(const char *src, const char *dst) {
         ok = 0;
 
     if (!ok) {
-        unlink(tmp_path);
+        if (!rom_path || queue_rom_volume_ok(rom_path))
+            unlink(tmp_path);
         return -1;
     }
 
+    if (rom_path && !queue_rom_volume_ok(rom_path))
+        return -1;
     if (rename(tmp_path, dst) != 0) {
-        unlink(tmp_path);
+        if (!rom_path || queue_rom_volume_ok(rom_path))
+            unlink(tmp_path);
         return -1;
     }
 
     return 0;
+}
+
+int copy_cheat_file(const char *src, const char *dst) {
+    return copy_cheat_file_for_rom(src, dst, NULL);
 }
 
 /* ── Cheat existence check ───────────────────────────────── */

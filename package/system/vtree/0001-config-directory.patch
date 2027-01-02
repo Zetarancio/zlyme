@@ -1,0 +1,21 @@
+Subject: Read and save the settings in a writable folder
+
+config.ini and theme/ were looked up beside the program, which is on a
+read-only root, so a saved setting was lost. VTREE_CONFIG_DIR names the folder.
+
+--- a/config.c
++++ b/config.c
+@@ -56,6 +56,13 @@
+ // /proc/self/exe; falls back to CWD filename if that fails.
+ // ---------------------------------------------------------------------------
+ static void get_sibling_path(const char *filename, char *out) {
++    // Zlyme installs the program on a read-only root. The launcher names the
++    // writable folder that holds the user's config.ini and theme directory.
++    const char *dir = getenv("VTREE_CONFIG_DIR");
++    if (dir && dir[0] == '/') {
++        snprintf(out, MAX_PATH, "%s/%s", dir, filename);
++        return;
++    }
+     strncpy(out, filename, MAX_PATH - 1);
+     out[MAX_PATH - 1] = '\0';
+     char exe_buf[MAX_PATH];

@@ -4,7 +4,7 @@
 # adds exactly one new /proc/self/mountinfo id at the target. The
 # registry line is that id, a tab, and the path. A remount does not
 # add an id. A successful umount drops a line only when that id is
-# gone. nextui-session runs zlyme-portmaster-cleanup outside the pak
+# gone. zlyme-session runs zlyme-portmaster-cleanup outside the pak
 # process group. Cleanup unmounts a line only when that id is the
 # visible mount at the path. proc_pid_mountinfo(5) identifies it: the
 # mount at that path which is not the parent of any other mount there,

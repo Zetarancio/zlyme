@@ -10,12 +10,6 @@ config BR2_ZLYME_DEVICE_MY355
 
 endchoice
 
-# NextUI workspace directory for the selected device. Hidden: the
-# default follows the choice above. my355 stays my355.
-config BR2_PACKAGE_NEXTUI_PLATFORM
-	string
-	default "my355" if BR2_ZLYME_DEVICE_MY355
-
 menu "Zlyme"
 
 comment "Boot"

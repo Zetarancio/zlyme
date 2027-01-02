@@ -1,17 +1,15 @@
 #!/usr/bin/env python3
 """Compose transparent Zlyme Art Book overlays on the build host.
 
-System strips come from the pinned Art Book Next archive. Tool pictures
-come from tools/<Name>.pak/background.png. A 454x1080 tool picture is
-clipped to the canonical alpha. The logo is the pak name, with a black
-contour and a 16px black shadow at 50% opacity. Artwork stays in the
-right half so scrolling names stay clear.
+System strips and logos come from the pinned Art Book Next archive.
+Local Tool illustrations use its canonical alpha mask. A
+logo has a black contour and a 16px black shadow at 50% opacity. Artwork
+stays right of the native name column so scrolling names stay clear.
 """
 
 from __future__ import annotations
 
 import argparse
-import html
 import shutil
 import subprocess
 import tempfile
@@ -21,11 +19,15 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 WIDTH = 640
 HEIGHT = 480
-SAFE_X = 320
-LOGO_MAX_W = 291
+# Native ZlymeUI keeps a 64 px rail, an 8 px page inset, and a 320 px
+# list. The name column ends at 392. An 8 px gap keeps the styled logo
+# off that column.
+SAFE_X = 400
+LOGO_MAX_W = 228
 SHADOW = 16
 OUTLINE = 2
 REGION_W = WIDTH - SAFE_X
+RSVG = "/usr/bin/rsvg-convert"
 MASK_SIZE = (454, 1080)
 
 
@@ -117,22 +119,6 @@ def save_png(image: Image.Image, path: Path) -> None:
     image.save(path, "PNG", compress_level=9, optimize=False)
 
 
-def content_box(image: Image.Image):
-    pixels = image.convert("RGBA").load()
-    minx, miny, maxx, maxy = WIDTH, HEIGHT, -1, -1
-    transparent = 0
-    for y in range(image.height):
-        for x in range(image.width):
-            if pixels[x, y][3] == 0:
-                transparent += 1
-                continue
-            minx = min(minx, x)
-            miny = min(miny, y)
-            maxx = max(maxx, x)
-            maxy = max(maxy, y)
-    return minx, miny, maxx, maxy, transparent
-
-
 def styled_logo(image: Image.Image) -> Image.Image:
     """Black 16px shadow at 50%, then a 2px black contour, then the mark."""
     image = image.convert("RGBA")
@@ -153,15 +139,11 @@ def styled_logo(image: Image.Image) -> Image.Image:
     return canvas
 
 
-def svg_text(label: str) -> str:
-    return html.escape(label, quote=True)
-
-
-def render_svg(rsvg: str, svg_text_body: str, width: int, height: int, work: Path) -> Image.Image:
+def render_svg(svg_text_body: str, width: int, height: int, work: Path) -> Image.Image:
     svg = work / "mark.svg"
     png = work / "mark.png"
     svg.write_text(svg_text_body, encoding="utf-8")
-    subprocess.run([rsvg, "-w", str(width), "-h", str(height), "-o", str(png), str(svg)], check=True)
+    subprocess.run([RSVG, "-w", str(width), "-h", str(height), "-o", str(png), str(svg)], check=True)
     return load_rgba(png)
 
 
@@ -175,16 +157,11 @@ def require_logo_font(font: Path):
     return face
 
 
-def wordmark(label: str, font: Path, rsvg: str, work: Path, upper: bool = False) -> Image.Image:
+def wordmark(label: str, font: Path) -> Image.Image:
     """Shrink, then wrap on spaces, until the styled logo fits the frame.
 
-    rsvg is unused. System SVG logos still go through it. These
-    wordmarks are FreeType glyphs from the font file. upper is for
-    Tool paks and Recently Played. Shared system labels stay as written.
+    The glyphs come from the font file through FreeType, not from an SVG.
     """
-    del rsvg, work
-    if upper:
-        label = label.upper()
     words = label.split()
     if not words:
         fail("empty logo")
@@ -225,10 +202,10 @@ def wordmark(label: str, font: Path, rsvg: str, work: Path, upper: bool = False)
 
 
 def logo_origin(mark: Image.Image) -> tuple[int, int]:
-    """Center the styled logo in the right-hand 320x480 region.
+    """Center the styled logo in the artwork region right of the name column.
 
-    Systems and tools both use this. The mark's own box includes the
-    contour and the shadow. The background artwork is not part of it.
+    The mark's own box includes the contour and the shadow. The background
+    artwork is not part of it.
     """
     if mark.width > LOGO_MAX_W:
         fail("logo wider than %d" % LOGO_MAX_W)
@@ -247,17 +224,8 @@ def blank() -> Image.Image:
     return Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
 
 
-def place_art(canvas: Image.Image, art: Image.Image) -> None:
-    fitted = fit(art, REGION_W, HEIGHT)
-    x = WIDTH - fitted.width
-    y = (HEIGHT - fitted.height) // 2
-    if x < SAFE_X:
-        fail("artwork enters the name column")
-    canvas.alpha_composite(fitted, (x, y))
-
-
-def prepare_system_logo(logo_svg: Path, font: Path, rsvg: str, work: Path) -> Image.Image:
-    logo = render_svg(rsvg, logo_svg.read_text(encoding="utf-8").replace(
+def prepare_system_logo(logo_svg: Path, font: Path, work: Path) -> Image.Image:
+    logo = render_svg(logo_svg.read_text(encoding="utf-8").replace(
         "FONTFILE", font.resolve().as_uri()), 400, 120, work)
     bbox = logo.getbbox()
     if bbox:
@@ -279,60 +247,49 @@ def system_canvas(art_png: Path) -> Image.Image:
     return canvas
 
 
-def compose_system(art_png: Path, logo_svg: Path, font: Path, rsvg: str, work: Path) -> Image.Image:
+def ambient_variant(canvas: Image.Image) -> Image.Image:
+    """Flux straight-sRGB transform of the illustration, before any logo.
+
+    Preserve alpha exactly; transparent RGB is zero. No runtime filter.
+    """
+    if canvas.mode != "RGBA" or canvas.size != (WIDTH, HEIGHT):
+        fail("ambient source must be the full RGBA system canvas")
+    result = blank()
+    # The source strip is confined to the same safe region as root artwork.
+    # Transform every pixel to preserve the original alpha and silhouette.
+    pixels = []
+    for r, g, b, a in canvas.getdata():
+        if not a:
+            pixels.append((0, 0, 0, 0))
+            continue
+        y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        rgb = tuple(max(0, min(255, round(0.45 * (y + 0.35 * (c - y)) + 0.55 * shade)))
+                    for c, shade in zip((r, g, b), (9, 10, 13)))
+        pixels.append((*rgb, a))
+    result.putdata(pixels)
+    return result
+
+
+def compose_system(art_png: Path, logo_svg: Path, font: Path, work: Path) -> Image.Image:
     canvas = system_canvas(art_png)
-    place(canvas, prepare_system_logo(logo_svg, font, rsvg, work))
+    place(canvas, prepare_system_logo(logo_svg, font, work))
     return canvas
 
 
-def compose_shared_art(art_png: Path, label: str, font: Path, work: Path) -> Image.Image:
+def compose_shared_art(art_png: Path, label: str, font: Path) -> Image.Image:
     """Same strip as another system, with a generated wordmark."""
     canvas = system_canvas(art_png)
-    place(canvas, wordmark(label, font, "", work))
+    place(canvas, wordmark(label, font))
     return canvas
 
 
-def compose_tool(
-    background: Path,
-    label: str,
-    font: Path,
-    rsvg: str,
-    work: Path,
-    mask: Image.Image | None = None,
-    upper: bool = False,
-) -> Image.Image:
-    art = load_rgba(background)
-    if mask is not None:
-        art = apply_canonical_mask(art, mask)
+def compose_tool(background: Path, label: str, font: Path, mask: Image.Image) -> Image.Image:
+    art = apply_canonical_mask(load_rgba(background), mask)
+    strip = fit(art, REGION_W, HEIGHT)
     canvas = blank()
-    place_art(canvas, art)
-    logo = wordmark(label, font, rsvg, work, upper)
-    place(canvas, logo)
+    canvas.alpha_composite(strip, (WIDTH - strip.width, (HEIGHT - strip.height) // 2))
+    place(canvas, wordmark(label.upper(), font))
     return canvas
-
-
-# Folder name is the wordmark. The file name is the firmware asset.
-# Recently Played is not a Tool pak.
-SPECIALS = (("Recently Played", "recent.png"),)
-
-
-def compose_specials(mask: Image.Image, font: Path, rsvg: str, work: Path, stage: Path):
-    root = Path(__file__).resolve().parent / "special"
-    if not root.is_dir():
-        fail("special artwork directory is missing")
-    found = sorted(path.name for path in root.iterdir() if path.is_dir())
-    wanted = sorted(name for name, _filename in SPECIALS)
-    if found != wanted:
-        fail("special artwork inventory does not match: " + ", ".join(found))
-    images = []
-    for name, filename in SPECIALS:
-        background = root / name / "background.png"
-        if not background.is_file():
-            fail("missing special background for " + name)
-        image = compose_tool(background, name, font, rsvg, work, mask, True)
-        save_png(image, stage / filename)
-        images.append((name, image))
-    return images
 
 
 def load_map(path: Path):
@@ -345,9 +302,7 @@ def load_map(path: Path):
         tag, stem = parts[0], parts[1]
         label = parts[2] if len(parts) > 2 else tag
         shared = False
-        if stem == "-":
-            art = None
-        elif stem.startswith("="):
+        if stem.startswith("="):
             art = stem[1:]
             shared = True
             if not art or "/" in art or ".." in art:
@@ -411,72 +366,53 @@ def main() -> None:
     parser.add_argument("--upstream", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--map", type=Path, required=True)
+    parser.add_argument("--font", type=Path, required=True)
     parser.add_argument("--tools", type=Path, required=True)
     parser.add_argument("--paks", type=Path, required=True)
-    parser.add_argument("--font", type=Path, required=True)
-    parser.add_argument("--rsvg", default="rsvg-convert")
     parser.add_argument("--contact", type=Path)
     args = parser.parse_args()
     art_dir = args.upstream / "_inc" / "systems" / "artwork"
     logo_dir = args.upstream / "_inc" / "systems" / "logos"
     if not art_dir.is_dir() or not logo_dir.is_dir():
         fail("upstream artwork is missing")
-    mask_path = Path(__file__).resolve().parent / "resources" / "system-art-alpha.png"
-    mask = load_alpha_mask(mask_path)
+    mask = load_alpha_mask(Path(__file__).resolve().parent / "resources" / "system-art-alpha.png")
     validate_mask(mask)
     folders = check_tools(args.tools, args.paks)
     with tempfile.TemporaryDirectory(prefix="zlyme-artbook-") as tmp:
         work = Path(tmp)
-        stage_system = work / "system"
-        stage_tools = work / "tools"
+        stage = work / "system"
+        stage_ambient = work / "ambient"
         systems = []
+        ambient = []
         for tag, stem, label, shared in load_map(args.map):
-            if stem is None:
-                custom = args.tools / "custom" / tag / "background.png"
-                if not custom.is_file():
-                    fail("missing custom background for " + tag)
-                image = compose_tool(custom, label, args.font, args.rsvg, work)
-            elif shared:
-                image = compose_shared_art(
-                    art_dir / ("%s.png" % stem), label, args.font, work
-                )
+            art = art_dir / ("%s.png" % stem)
+            muted = ambient_variant(system_canvas(art))
+            save_png(muted, stage_ambient / ("(%s).png" % tag))
+            ambient.append((tag, muted))
+            if shared:
+                image = compose_shared_art(art, label, args.font)
             else:
-                image = compose_system(
-                    art_dir / ("%s.png" % stem),
-                    logo_dir / ("%s.svg" % stem),
-                    args.font,
-                    args.rsvg,
-                    work,
-                )
-            save_png(image, stage_system / ("(%s).png" % tag))
+                image = compose_system(art, logo_dir / ("%s.svg" % stem), args.font, work)
+            save_png(image, stage / ("(%s).png" % tag))
             systems.append((tag, image))
         tools = []
+        stage_tools = work / "tools"
         for folder in folders:
             label = folder.name[:-4]
-            image = compose_tool(folder / "background.png", label, args.font, args.rsvg, work, mask, True)
-            save_png(image, stage_tools / ("%s.png" % label))
+            image = compose_tool(folder / "background.png", label, args.font, mask)
+            save_png(image, stage_tools / (label + ".png"))
             tools.append((label, image))
-        specials = compose_specials(mask, args.font, args.rsvg, work, work / "special")
-        tools_art = art_dir / "tools.png"
-        tools_logo = logo_dir / "tools.svg"
-        if not tools_art.is_file() or not tools_logo.is_file():
-            fail("upstream tools category art is missing")
-        # The nine pak pictures stay in tools/. This is the root category.
-        category = compose_system(tools_art, tools_logo, args.font, args.rsvg, work)
-        save_png(category, (work / "special") / "tools.png")
-        specials.append(("Tools", category))
         # The stages are complete. Replacing now drops a renamed or removed entry.
-        publish_tree(stage_system, args.out / "system")
+        publish_tree(stage, args.out / "system")
+        publish_tree(stage_ambient, args.out / "ambient")
         publish_tree(stage_tools, args.out / "tools")
-        publish_tree(work / "special", args.out / "special")
         if args.contact:
             contact(systems, args.contact / "systems-light.png", True)
             contact(systems, args.contact / "systems-dark.png", False)
+            contact(ambient, args.contact / "ambient-dark.png", False)
             contact(tools, args.contact / "tools-light.png", True)
             contact(tools, args.contact / "tools-dark.png", False)
-            contact(specials, args.contact / "special-light.png", True)
-            contact(specials, args.contact / "special-dark.png", False)
-    print("systems", len(systems), "tools", len(tools), "special", len(specials))
+    print("systems", len(systems), "tools", len(tools))
 
 
 if __name__ == "__main__":

@@ -1,7 +1,9 @@
 #include "queue.h"
 #include "cheats.h"
+#include "daemon.h"
 #include "screenscraper.h"
 #include "systems.h"
+#include "zlyme_paths.h"
 
 #include <limits.h>
 #include <pthread.h>
@@ -267,9 +269,17 @@ static void *artwork_worker_fn(void *arg) {
 
         char dest[PATH_MAX];
         artwork_src_path(item.rom_path, item.rom_display, dest, sizeof(dest));
+        if (!queue_rom_volume_ok(item.rom_path)) {
+            set_item_error(queue_index, QUEUE_ERROR, "Library volume changed");
+            continue;
+        }
 
         int download_ret = ss_download_media(&g_artwork_work.client,
-                                             result.media_url, dest);
+                                             result.media_url, dest, item.rom_path);
+        if (download_ret == 0 && !queue_rom_volume_ok(item.rom_path)) {
+            set_item_error(queue_index, QUEUE_ERROR, "Library volume changed");
+            continue;
+        }
         if (download_ret == -2)
             break;
         if (download_ret == 0)
@@ -352,9 +362,17 @@ static void *manual_worker_fn(void *arg) {
         manual_dest_path(g_manual_work.manual_download_dir,
                          item.system_tag, item.rom_display,
                          dest, sizeof(dest));
+        if (!queue_rom_volume_ok(item.rom_path)) {
+            set_item_error(queue_index, QUEUE_ERROR, "Library volume changed");
+            continue;
+        }
 
         int download_ret = ss_download_media(&g_manual_work.client,
-                                             result.media_url, dest);
+                                             result.media_url, dest, item.rom_path);
+        if (download_ret == 0 && !queue_rom_volume_ok(item.rom_path)) {
+            set_item_error(queue_index, QUEUE_ERROR, "Library volume changed");
+            continue;
+        }
         if (download_ret == -2)
             break;
         if (download_ret == 0)
@@ -528,7 +546,9 @@ static void process_cheat_item(int queue_index, app_settings *settings) {
     snprintf(dest_path, sizeof(dest_path), "%s/%s/%s.cht",
              cheats_base, item.system_tag, item.rom_display);
 
-    if (copy_cheat_file(src_path, dest_path) == 0)
+    if (!queue_rom_volume_ok(item.rom_path))
+        set_item_error(queue_index, QUEUE_ERROR, "Library volume changed");
+    else if (copy_cheat_file_for_rom(src_path, dest_path, item.rom_path) == 0)
         set_item_status(queue_index, QUEUE_DONE);
     else
         set_item_error(queue_index, QUEUE_ERROR,
@@ -628,9 +648,15 @@ static void process_artwork_batch(app_settings *settings) {
                 char dest[PATH_MAX];
                 artwork_src_path(item.rom_path, item.rom_display,
                                  dest, sizeof(dest));
-                if (ss_download_media(&g_artwork_work.client,
-                                      result.media_url, dest) == 0) {
-                    set_item_status(first_index, QUEUE_DONE);
+                if (!queue_rom_volume_ok(item.rom_path)) {
+                    set_item_error(first_index, QUEUE_ERROR, "Library volume changed");
+                } else if (ss_download_media(&g_artwork_work.client,
+                                      result.media_url, dest, item.rom_path) == 0) {
+                    if (!queue_rom_volume_ok(item.rom_path)) {
+                        set_item_error(first_index, QUEUE_ERROR, "Library volume changed");
+                    } else {
+                        set_item_status(first_index, QUEUE_DONE);
+                    }
                 } else {
                     const char *err = ss_get_last_error();
                     set_item_error(first_index, QUEUE_ERROR,
@@ -778,9 +804,15 @@ static void process_manual_batch(app_settings *settings) {
                 manual_dest_path(g_manual_work.manual_download_dir,
                                  item.system_tag, item.rom_display,
                                  dest, sizeof(dest));
-                if (ss_download_media(&g_manual_work.client,
-                                      result.media_url, dest) == 0) {
-                    set_item_status(first_index, QUEUE_DONE);
+                if (!queue_rom_volume_ok(item.rom_path)) {
+                    set_item_error(first_index, QUEUE_ERROR, "Library volume changed");
+                } else if (ss_download_media(&g_manual_work.client,
+                                      result.media_url, dest, item.rom_path) == 0) {
+                    if (!queue_rom_volume_ok(item.rom_path)) {
+                        set_item_error(first_index, QUEUE_ERROR, "Library volume changed");
+                    } else {
+                        set_item_status(first_index, QUEUE_DONE);
+                    }
                 } else {
                     const char *err = ss_get_last_error();
                     set_item_error(first_index, QUEUE_ERROR,
@@ -891,6 +923,31 @@ static void *manager_thread_fn(void *arg) {
     g_worker_running = false;
     pthread_mutex_unlock(&g_mutex);
     return NULL;
+}
+
+/* Which card the ROM is on now. A ROM on an unknown card is not queued. */
+static bool rom_volume(const char *rom_path, char *volume, size_t len) {
+    char library[PATH_MAX];
+
+    snprintf(library, sizeof(library), "%s", zlyme_library_of(rom_path));
+    return library[0] && zlyme_library_volume(library, volume, len) == 0;
+}
+
+bool queue_rom_volume_ok(const char *rom_path) {
+    char volume[sizeof(((queue_item *)0)->volume)] = "";
+
+    if (!rom_path)
+        return false;
+    pthread_mutex_lock(&g_mutex);
+    for (int i = 0; i < g_count; i++) {
+        if (strcmp(g_items[i].rom_path, rom_path) != 0)
+            continue;
+        snprintf(volume, sizeof(volume), "%s", g_items[i].volume);
+        if (!is_terminal_status(g_items[i].status))
+            break;
+    }
+    pthread_mutex_unlock(&g_mutex);
+    return zlyme_path_volume_matches(rom_path, volume);
 }
 
 static void ensure_manager_started(void) {
@@ -1052,6 +1109,10 @@ static bool queue_add_artwork_internal(const rom_file *rom,
     if (!force && artwork_exists(rom->path, rom->display))
         return false;
 
+    char volume[sizeof(((queue_item *)0)->volume)];
+    if (!rom_volume(rom->path, volume, sizeof(volume)))
+        return false;
+
     pthread_mutex_lock(&g_mutex);
     for (int i = 0; i < g_count; i++) {
         if (g_items[i].type == QUEUE_TYPE_ARTWORK &&
@@ -1075,6 +1136,7 @@ static bool queue_add_artwork_internal(const rom_file *rom,
     item->type = QUEUE_TYPE_ARTWORK;
     snprintf(item->rom_display, sizeof(item->rom_display), "%s", rom->display);
     snprintf(item->rom_path, sizeof(item->rom_path), "%s", rom->path);
+    snprintf(item->volume, sizeof(item->volume), "%s", volume);
     snprintf(item->system_tag, sizeof(item->system_tag), "%s", console->tag);
     snprintf(item->system_display, sizeof(item->system_display), "%s", console->display);
     snprintf(item->console_path, sizeof(item->console_path), "%s", console->path);
@@ -1102,6 +1164,10 @@ static bool queue_add_cheat_internal(const rom_file *rom,
     if (!force && cheat_exists(console->tag, rom->display))
         return false;
 
+    char volume[sizeof(((queue_item *)0)->volume)];
+    if (!rom_volume(rom->path, volume, sizeof(volume)))
+        return false;
+
     pthread_mutex_lock(&g_mutex);
     for (int i = 0; i < g_count; i++) {
         if (g_items[i].type == QUEUE_TYPE_CHEAT &&
@@ -1125,6 +1191,7 @@ static bool queue_add_cheat_internal(const rom_file *rom,
     item->type = QUEUE_TYPE_CHEAT;
     snprintf(item->rom_display, sizeof(item->rom_display), "%s", rom->display);
     snprintf(item->rom_path, sizeof(item->rom_path), "%s", rom->path);
+    snprintf(item->volume, sizeof(item->volume), "%s", volume);
     snprintf(item->system_tag, sizeof(item->system_tag), "%s", console->tag);
     snprintf(item->system_display, sizeof(item->system_display), "%s", console->display);
     snprintf(item->console_path, sizeof(item->console_path), "%s", console->path);
@@ -1210,6 +1277,10 @@ static bool queue_add_manual_internal(const rom_file *rom,
     if (!force && manual_exists(manual_dir, console->tag, rom->display))
         return false;
 
+    char volume[sizeof(((queue_item *)0)->volume)];
+    if (!rom_volume(rom->path, volume, sizeof(volume)))
+        return false;
+
     pthread_mutex_lock(&g_mutex);
     for (int i = 0; i < g_count; i++) {
         if (g_items[i].type == QUEUE_TYPE_MANUAL &&
@@ -1233,6 +1304,7 @@ static bool queue_add_manual_internal(const rom_file *rom,
     item->type = QUEUE_TYPE_MANUAL;
     snprintf(item->rom_display, sizeof(item->rom_display), "%s", rom->display);
     snprintf(item->rom_path, sizeof(item->rom_path), "%s", rom->path);
+    snprintf(item->volume, sizeof(item->volume), "%s", volume);
     snprintf(item->system_tag, sizeof(item->system_tag), "%s", console->tag);
     snprintf(item->system_display, sizeof(item->system_display), "%s", console->display);
     snprintf(item->console_path, sizeof(item->console_path), "%s", console->path);

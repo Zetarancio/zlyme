@@ -1,0 +1,20 @@
+DejaVu Sans, packaged as the fallback face and as the second Appearance font.
+
+File: DejaVuSans.ttf
+SHA-256: 6038a160b491e121c1f12c7bccb4a9c8730296e3adc1086a059404ed84b7451c
+Bytes: 759720
+Upstream: DejaVu fonts 2.37
+Local package: ttf-dejavu 2.37+18+g9b5d1b2f-8
+License: Bitstream Vera, with DejaVu changes in the public domain and Arev glyphs copyright Tavmjong Bah. The notice is DejaVu-LICENSE.
+This is not a copy of the private prototype font files.
+The face is a fallback so the shell can draw text. It is not a claim that the metrics match Atkinson Hyperlegible.
+ZLYME_UI_FONT may point at another face during development. The product path is this file beside the theme.
+
+File: DejaVuSans-Bold.ttf
+SHA-256: e6476c1b80502924294eed40894c5b18e06c181444ca953e5334262df9c27724
+Bytes: 705684
+Upstream: DejaVu fonts 2.37, unmodified from the release archive
+Archive: https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.tar.bz2
+Archive SHA-256: fa9ca4d13871dd122f61258a80d01751d603b4d3ee14095d65453b4e846e17d7
+License: the same DejaVu-LICENSE. The archive's LICENSE is byte-identical to it.
+It is the Bold font style for DejaVu Sans. RmlUi does not synthesize a weight.

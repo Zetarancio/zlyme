@@ -19,7 +19,7 @@ The README is for users and potential contributors. It says what Zlyme is, why i
 
 ## User guide and how-to material
 
-`docs/USER_GUIDE.md` owns detailed end-user operation. Write task by task: where the setting is, what it does, what it leaves alone. Use the labels the pinned NextUI fork shows on screen. Don't explain internals a user can't act on.
+`docs/USER_GUIDE.md` owns detailed end-user operation. Write task by task: where the setting is, what it does, what it leaves alone. Use the labels ZlymeUI shows on screen. Don't explain internals a user can't act on.
 
 ## Technical documentation
 
@@ -28,7 +28,7 @@ The canonical technical docs are listed in `AGENTS.md`. `docs/README.md` is only
 - Present tense for current behavior. Name the owner of each mechanism (a file, a package, a command).
 - Give exact versions or SHAs when state depends on them. Don't write "latest", "current" or "now" without a subject. A version in a current contract is the selected source. A dated research row keeps the version it recorded. Neither one is a ban on later maintenance. `docs/ENGINEERING_PRINCIPLES.md` owns that distinction.
 - Keep the source-of-truth model. Source is the authority for what Zlyme ships, and the hardware wiki for hardware facts. `docs/ROADMAP.md` is the current sequence. An active phase plan is temporary sequencing, not architecture. Closed research, `docs/LOGBOOK.md`, and `docs/archive/` are history.
-- Link to the owning document instead of copying its content. When an exact value has to be repeated, `scripts/tests/test_doc_contracts.py` can check it against source.
+- Link to the owning document instead of copying its content. When an exact value has to be repeated, `scripts/tests/docs/test_contracts.py` can check it against source.
 - A new current-state document needs one ongoing reader and one fact that no current owner holds. Otherwise change the owner. A one-off hardware, licensing, provenance, destructive-test, or recovery record can still be KEEP ON DEMAND under Documentation retention.
 - When a change accepts behavior, update the current-state statement in the owning document in that same change. A temporary plan does not replace that statement.
 - Never claim hardware validation that did not happen. Keep built, booted, launched, tested and stress-tested apart. Uncertain work stays uncertain.
@@ -81,7 +81,7 @@ Retirement removes. It does not relocate:
 
 The exception is evidence that check 5 protects. Safety, reproducibility, licensing, and provenance evidence that has no shorter safe form stays, as KEEP ON DEMAND or MANUAL REVIEW.
 
-Existing logbook entries keep their text and their checksums in `scripts/tests/logbook_entries.sha256`. Retiring logbook text is its own maintainer-approved change, and it does not weaken that test. How that checksum treats a retired entry is a separate decision. It is not part of an ordinary retirement batch.
+Existing logbook entries keep their text and their checksums in `scripts/tests/docs/logbook_entries.sha256`. Retiring logbook text is its own maintainer-approved change, and it does not weaken that test. How that checksum treats a retired entry is a separate decision. It is not part of an ordinary retirement batch.
 
 ## Changing an authoritative contract
 
@@ -113,7 +113,7 @@ A contract migration starts from a recorded clean commit on a dedicated branch. 
 
 ## Historical link repair
 
-An approved retirement may replace one relative Markdown link in an ordinary archived roadmap or closed research document with a commit-pinned GitHub link to that file. The file and anchor exist at that commit. The label stays, and no date, SHA, command, measurement, result, limitation, or other byte changes. The original stays in that commit and a verified backup. Record both destinations; restoring only them reproduces the file byte for byte. Excluded: `docs/LOGBOOK.md` and its entries, `scripts/tests/logbook_entries.sha256`, `scripts/tests/test_logbook_order.py`, raw hardware evidence, license and provenance records, and third-party documents. They stay in the link check and are not edited to match current source. No allowed repair keeps the candidate. Do not move `archive/pre-phase-19-docs`.
+An approved retirement may replace one relative Markdown link in an ordinary archived roadmap or closed research document with a commit-pinned GitHub link to that file. The file and anchor exist at that commit. The label stays, and no date, SHA, command, measurement, result, limitation, or other byte changes. The original stays in that commit and a verified backup. Record both destinations; restoring only them reproduces the file byte for byte. Excluded: `docs/LOGBOOK.md` and its entries, `scripts/tests/docs/logbook_entries.sha256`, `scripts/tests/test_logbook_order.py`, raw hardware evidence, license and provenance records, and third-party documents. They stay in the link check and are not edited to match current source. No allowed repair keeps the candidate. Do not move `archive/pre-phase-19-docs`.
 
 ## Roadmap
 

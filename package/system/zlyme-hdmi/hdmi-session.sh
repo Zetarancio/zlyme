@@ -1,6 +1,6 @@
 #!/bin/sh
 # Apply the gated HDMI policy to this process and to its children.
-# eval alone leaves the assignments in this shell. nextui.elf and
+# eval alone leaves the assignments in this shell. zlyme-ui and
 # RetroArch are children, so the values have to be exported.
 # A failed query clears a previous success. It does not keep it.
 zlyme_hdmi_clear() {

@@ -2,11 +2,11 @@
 #
 # Drop squashfs bind/overlay mounts, unmount primary storage, then
 # force poweroff or reboot. Plain busybox poweroff remounts root ro
-# while NextUI still has image paks bind-mounted from squashfs, which
+# while the frontend still has image paks bind-mounted from squashfs, which
 # shows as SQUASHFS read errors and a machine that never actually goes
 # down.
 #
-# nextui-session does `cd /storage` and then execs this script. When
+# zlyme-session does `cd /storage` and then execs this script. When
 # system logs are on, stdout/stderr are under /storage/.logs. Both holds
 # have to be dropped before umount. A lazy umount of /storage does not
 # finish exFAT teardown before power is cut, so it is not used here.
@@ -58,6 +58,17 @@ if pidof smbd >/dev/null 2>&1 || pidof nmbd >/dev/null 2>&1; then
 fi
 if pidof syncthing >/dev/null 2>&1; then
 	[ -x /etc/init.d/S75syncthing ] && /etc/init.d/S75syncthing stop
+fi
+# A ZcrapeGoat queue runs on after its window closes and keeps files open on
+# /storage. SIGTERM makes it save the unfinished items and exit.
+if pidof zcrapegoat >/dev/null 2>&1; then
+	killall zcrapegoat 2>/dev/null
+	n=0
+	while [ "$n" -lt 50 ] && pidof zcrapegoat >/dev/null 2>&1; do
+		sleep 0.1
+		n=$((n + 1))
+	done
+	killall -9 zcrapegoat 2>/dev/null
 fi
 
 sync

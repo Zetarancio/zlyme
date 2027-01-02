@@ -10,7 +10,7 @@
 STATIC_BIN="pico8_64"
 SDCARD="${SDCARD_PATH:-/storage}"
 BIOS="${BIOS_PATH:-$SDCARD/Bios}"
-SHARED="${SHARED_USERDATA_PATH:-$SDCARD/.config/nextui/shared}"
+SHARED="${SHARED_USERDATA_PATH:-$SDCARD/.config/paks/shared}"
 HOME_DIR="${SHARED}/Pico-8-native"
 ROM="$1"
 DB="${SDL_GAMECONTROLLERCONFIG_FILE:-/usr/lib/gamecontrollerdb.txt}"
@@ -105,5 +105,12 @@ fi
 if [ "${ZLYME_PICO_CMD:-}" = 1 ]; then
 	printf '%s\n' "$@"
 	exit 0
+fi
+_zlyme_exec=${ZLYME_EXEC_EMULATOR_SH:-/usr/share/zlyme/exec-emulator.sh}
+# shellcheck disable=SC1090
+[ -r "$_zlyme_exec" ] && . "$_zlyme_exec"
+unset _zlyme_exec
+if command -v zlyme_exec_emulator >/dev/null 2>&1; then
+	zlyme_exec_emulator "$@"
 fi
 exec "$@"

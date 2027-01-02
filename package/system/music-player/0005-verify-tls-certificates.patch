@@ -1,0 +1,120 @@
+Subject: Check the server certificate of every HTTPS connection
+
+The radio, lyrics, artwork and download code accepted any certificate. It now
+requires one that the system CA bundle can verify for the requested host and
+that is valid today. The bundled mbedTLS gets its date check and its locks from
+its own configuration. The connections run on several threads and share the
+roots, and an RSA key stores a value on first use.
+
+--- /dev/null
++++ b/src/zlyme_tls.h
+@@ -0,0 +1,34 @@
++#ifndef ZLYME_TLS_H
++#define ZLYME_TLS_H
++
++#include <pthread.h>
++#include <stdio.h>
++
++#include "mbedtls/ssl.h"
++#include "mbedtls/x509_crt.h"
++
++#ifndef ZLYME_TLS_CA_BUNDLE
++#define ZLYME_TLS_CA_BUNDLE "/etc/ssl/certs/ca-certificates.crt"
++#endif
++
++__attribute__((weak)) mbedtls_x509_crt zlyme_tls_roots;
++__attribute__((weak)) pthread_once_t zlyme_tls_once = PTHREAD_ONCE_INIT;
++
++static inline void zlyme_tls_load(void)
++{
++	mbedtls_x509_crt_init(&zlyme_tls_roots);
++	/* A positive result counts roots this build cannot parse. */
++	if (mbedtls_x509_crt_parse_file(&zlyme_tls_roots, ZLYME_TLS_CA_BUNDLE) < 0)
++		fprintf(stderr, "music-player: the CA bundle could not be read\n");
++}
++
++/* The roots are shared and never freed. Without them every HTTPS connection
++ * fails, which is the intended result. */
++static inline void zlyme_tls_require_ca(mbedtls_ssl_config *conf)
++{
++	pthread_once(&zlyme_tls_once, zlyme_tls_load);
++	mbedtls_ssl_conf_ca_chain(conf, &zlyme_tls_roots, NULL);
++	mbedtls_ssl_conf_authmode(conf, MBEDTLS_SSL_VERIFY_REQUIRED);
++}
++
++#endif
+--- a/src/include/mbedtls_config.h
++++ b/src/include/mbedtls_config.h
+@@ -8,6 +8,9 @@
+ /* System support */
+ #define MBEDTLS_HAVE_ASM
+ #define MBEDTLS_HAVE_TIME
++#define MBEDTLS_HAVE_TIME_DATE
++#define MBEDTLS_THREADING_C
++#define MBEDTLS_THREADING_PTHREAD
+ 
+ /* mbed TLS feature support */
+ #define MBEDTLS_CIPHER_MODE_CBC
+--- a/src/http_download.c
++++ b/src/http_download.c
+@@ -1,5 +1,6 @@
+ #define _GNU_SOURCE
+ #include "http_download.h"
++#include "zlyme_tls.h"
+ #include "radio_net.h"
+ 
+ #include <stdio.h>
+@@ -100,7 +101,7 @@
+             goto cleanup;
+         }
+ 
+-        mbedtls_ssl_conf_authmode(&ssl_ctx->conf, MBEDTLS_SSL_VERIFY_NONE);
++        zlyme_tls_require_ca(&ssl_ctx->conf);
+         mbedtls_ssl_conf_rng(&ssl_ctx->conf, mbedtls_ctr_drbg_random, &ssl_ctx->ctr_drbg);
+ 
+         if (mbedtls_ssl_setup(&ssl_ctx->ssl, &ssl_ctx->conf) != 0) {
+--- a/src/radio.c
++++ b/src/radio.c
+@@ -1,5 +1,6 @@
+ #define _GNU_SOURCE  // For strcasestr
+ #include "radio.h"
++#include "zlyme_tls.h"
+ #include "radio_net.h"
+ #include "album_art.h"
+ #include "radio_hls.h"
+@@ -403,7 +404,7 @@
+     );
+ 
+     // Skip certificate verification (radio streams use various CAs)
+-    mbedtls_ssl_conf_authmode(&radio.ssl_conf, MBEDTLS_SSL_VERIFY_NONE);
++    zlyme_tls_require_ca(&radio.ssl_conf);
+     mbedtls_ssl_conf_rng(&radio.ssl_conf, mbedtls_ctr_drbg_random, &radio.ctr_drbg);
+ 
+     // Set up SSL context
+--- a/src/radio_net.c
++++ b/src/radio_net.c
+@@ -1,5 +1,6 @@
+ #define _GNU_SOURCE
+ #include "radio_net.h"
++#include "zlyme_tls.h"
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -177,7 +178,7 @@
+         mbedtls_ssl_conf_max_tls_version(
+             &ssl_ctx->conf, MBEDTLS_SSL_VERSION_TLS1_2
+         );
+-        mbedtls_ssl_conf_authmode(&ssl_ctx->conf, MBEDTLS_SSL_VERIFY_NONE);
++        zlyme_tls_require_ca(&ssl_ctx->conf);
+         mbedtls_ssl_conf_rng(&ssl_ctx->conf, mbedtls_ctr_drbg_random, &ssl_ctx->ctr_drbg);
+ 
+         ssl_ret = mbedtls_ssl_setup(&ssl_ctx->ssl, &ssl_ctx->conf);
+@@ -707,7 +708,7 @@
+             mbedtls_ssl_conf_max_tls_version(
+                 &ssl_ctx->conf, MBEDTLS_SSL_VERSION_TLS1_2
+             );
+-            mbedtls_ssl_conf_authmode(&ssl_ctx->conf, MBEDTLS_SSL_VERIFY_NONE);
++            zlyme_tls_require_ca(&ssl_ctx->conf);
+             mbedtls_ssl_conf_rng(&ssl_ctx->conf, mbedtls_ctr_drbg_random, &ssl_ctx->ctr_drbg);
+             if (mbedtls_ssl_setup(&ssl_ctx->ssl, &ssl_ctx->conf) != 0) {
+                 goto resolve_cleanup;

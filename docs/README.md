@@ -13,7 +13,7 @@ This is a map. The fact lives in the linked document, and `AGENTS.md` remains th
 | [Device porting](DEVICE_PORTING.md) | How board-specific work stays behind a boundary |
 | [Development](DEVELOPMENT.md) | How to build and package |
 | [Operations](OPERATIONS.md) | Live-device operation and recovery |
-| [Maintenance](MAINTENANCE.md) | Package updates, the NextUI pin, and releases |
+| [Maintenance](MAINTENANCE.md) | Package updates and releases |
 | [Upstreams](UPSTREAMS.md) | Upstream hierarchy, pins, and provenance |
 | [Engineering principles](ENGINEERING_PRINCIPLES.md) | How to change the code |
 | [Auditing](AUDITING.md) | How an AI-assisted audit finds and classifies a defect |

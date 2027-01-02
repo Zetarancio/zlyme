@@ -715,44 +715,6 @@ int scan_roms(const char *console_path, bool show_hidden, rom_file **out) {
     return count;
 }
 
-int zlyme_dump_paths(void) {
-    zlyme_strlist roots = {0};
-    char state[PATH_MAX];
-    char cheats[PATH_MAX];
-    console_dir *consoles = NULL;
-    int console_count;
-    int i;
-
-    if (zlyme_library_roots(&roots) != 0)
-        return 1;
-    for (i = 0; i < roots.count; i++)
-        printf("library %s\n", roots.item[i]);
-    zlyme_strlist_free(&roots);
-    zlyme_state_root(state, sizeof(state));
-    zlyme_cheats_root(cheats, sizeof(cheats));
-    printf("state %s\n", state);
-    printf("cheats %s\n", cheats);
-
-    console_count = scan_console_dirs(false, &consoles);
-    for (i = 0; i < console_count; i++) {
-        rom_file *roms = NULL;
-        int rom_count;
-        int r;
-
-        printf("system %s %s\n", consoles[i].tag, consoles[i].path);
-        rom_count = scan_roms(consoles[i].path, false, &roms);
-        for (r = 0; r < rom_count; r++) {
-            char art[PATH_MAX];
-            zlyme_artwork_path(roms[r].path, roms[r].display, art, sizeof(art));
-            printf("rom %s art %s cheat %s/%s/%s.cht\n",
-                   roms[r].path, art, cheats, consoles[i].tag, roms[r].display);
-        }
-        free(roms);
-    }
-    free(consoles);
-    return 0;
-}
-
 /* ── Artwork helpers ─────────────────────────────────────── */
 
 bool artwork_exists(const char *rom_path, const char *display_name) {

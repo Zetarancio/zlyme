@@ -1,7 +1,7 @@
 #!/bin/sh
 #
 # InputPlumber after system D-Bus. Class B only: rc.late starts this
-# after nextui-first-flip. It does not grab the Flip pad; auto_manage
+# after the frontend is ready. It does not grab the Flip pad; auto_manage
 # stays false until an explicit manage-all.
 
 DAEMON="${INPUTPLUMBER_BIN:-/usr/bin/inputplumber}"

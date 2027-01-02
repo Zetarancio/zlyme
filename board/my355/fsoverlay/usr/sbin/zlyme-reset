@@ -8,7 +8,6 @@
 root=${ZLYME_RESET_ROOT:-}
 cfg=${ZLYME_CFG:-$root/storage/.config}
 zlyme=$cfg/zlyme
-shared=$cfg/nextui/shared
 
 reset_flags() {
 	mkdir -p "$zlyme" || return 1
@@ -41,23 +40,39 @@ reset_flags() {
 	return "$rc"
 }
 
+# ra-policy holds the RetroAchievements options and the account. Only the
+# options go back to their defaults.
+reset_ra_options() {
+	policy=$zlyme/ra-policy
+	[ -e "$policy" ] || [ -L "$policy" ] || return 0
+	keep=
+	if [ -f "$policy" ] && [ ! -L "$policy" ]; then
+		keep=$(sed -n '/^raUsername=/p; /^raPassword=/p; /^raToken=/p' "$policy") || return 1
+	fi
+	if [ -z "$keep" ]; then
+		rm -f "$policy"
+		return
+	fi
+	tmp=$(umask 077 && mktemp "$policy.XXXXXX") || return 1
+	if printf '%s\n' "$keep" > "$tmp" && mv -f "$tmp" "$policy"; then
+		return 0
+	fi
+	rm -f "$tmp"
+	return 1
+}
+
 reset_ui() {
 	rc=0
-	rm -f "$shared/minuisettings.txt" "$shared/.zlyme-clock-on-default" || rc=1
-	rm -f "$shared/localtime" "$shared/localtime.zone" || rc=1
+	rm -f "$zlyme/localtime" "$zlyme/localtime.zone" || rc=1
 	tz=${ZLYME_TZ_BIN:-/usr/sbin/zlyme-timezone}
 	if [ -x "$tz" ]; then
-		ZLYME_TZ_FILE=$shared/localtime "$tz" ensure || rc=1
+		ZLYME_TZ_FILE=$zlyme/localtime "$tz" ensure || rc=1
 	fi
-	rm -f "$shared/vtree/config.ini" "$shared/vtree/.zlyme-vtree-v1" || rc=1
-	card=${ZLYME_CARD_DEFAULTS:-/usr/sbin/zlyme-card-defaults}
-	if [ -x "$card" ]; then
-		SHARED_USERDATA_PATH=$shared \
-		BIOS_PATH=$root/storage/Bios \
-		SAVES_PATH=$root/storage/Saves \
-		CHEATS_PATH=$root/storage/Cheats \
-			"$card" || rc=1
-	fi
+	rm -f "$cfg/vtree/config.ini" "$cfg/vtree/.zlyme-vtree-v1" || rc=1
+	# ZlymeUI settings and Appearance. An absent file is the default. Recents,
+	# library choices and themes stay.
+	rm -f "$cfg/zlyme-ui/shell.conf" "$cfg/zlyme-ui/appearance.tsv" || rc=1
+	reset_ra_options || rc=1
 	return "$rc"
 }
 

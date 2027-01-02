@@ -43,3 +43,5 @@ Phase files are chronological. A later section in the same file, and the phase s
 | [phase-14-nextui-theme-manager.md](phase-14-nextui-theme-manager.md) | 14 | Art Book picture ownership. |
 | [phase-15d-button-layouts.md](phase-15d-button-layouts.md) | 15D, 2026-10-26 | Face-button audit. The RetroArch menu result on a26f96b is in the logbook. PPSSPP's map was not accepted. |
 | [phase-15d-save-bind-ownership.md](phase-15d-save-bind-ownership.md) | 15D, 2026-10-27 | Why the three save-bind scripts stay separate in this pass. |
+| [phase-21-plan.md](phase-21-plan.md) | 21, from 2026-12-13 | Active native frontend migration sequence, release isolation, baseline, ownership and acceptance gates. |
+| [phase-21-capability-record.md](phase-21-capability-record.md) | 21, from 2026-12-13 | Capability IDs, state IDs, dispositions, open decisions, and the gate that owns each. |

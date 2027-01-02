@@ -1,7 +1,7 @@
 #!/bin/sh
-# After PortMaster exits, publish one NextUI image per launcher.
+# After PortMaster exits, publish one image per launcher.
 # PortMaster 2026.06.23-0015 stores cover.png, cover.jpg, screenshot.png,
-# and screenshot.jpg in the port directory. NextUI reads
+# and screenshot.jpg in the port directory. The frontend reads
 # Roms/Ports (PORTS)/.media/<launcher stem>.png, then .jpg, then .jpeg,
 # on that same card. An existing image of any of those names stays.
 # A JPEG is copied as .jpg. Nothing is re-encoded.

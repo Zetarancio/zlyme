@@ -45,4 +45,11 @@ if [ -f "$bios/firmware.bin" ] && [ ! -L "$bios/firmware.bin" ]; then
 	set -- "$@" --firmware "$bios/firmware.bin"
 fi
 
+_zlyme_exec=${ZLYME_EXEC_EMULATOR_SH:-/usr/share/zlyme/exec-emulator.sh}
+# shellcheck disable=SC1090
+[ -r "$_zlyme_exec" ] && . "$_zlyme_exec"
+unset _zlyme_exec
+if command -v zlyme_exec_emulator >/dev/null 2>&1; then
+	zlyme_exec_emulator dsperate "$ROM" "$@"
+fi
 exec dsperate "$ROM" "$@"

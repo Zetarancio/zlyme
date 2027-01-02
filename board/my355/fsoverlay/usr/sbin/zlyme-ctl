@@ -129,11 +129,12 @@ apply_refresh() {
 		50|40|60) ;;
 		*) hz=60 ;;
 	esac
-	for c in /sys/class/drm/card*-DSI-*; do
+	root=${ZLYME_DRM_CLASS:-/sys/class/drm}
+	for c in "$root"/card*-DSI-*; do
 		[ -e "$c/mode" ] || continue
-		printf '%s\n' "640x480@${hz}" > "$c/mode" 2>/dev/null && return 0
+		printf '%s\n' "640x480@${hz}" 2>/dev/null > "$c/mode" && return 0
 	done
-	return 0
+	return 1
 }
 
 apply_led() {
@@ -142,9 +143,15 @@ apply_led() {
 
 # Compose every dtbo into one FDTOVERLAYS line. Replacing the line with
 # only undervolt used to wipe HDMI/OTG/SD2 overlays.
+# Missing prerequisites fail. A matching configuration is left unwritten.
+# Publication goes through zlyme-boot-write. A failed write is not a rollback.
 apply_overlays() {
-	conf=/boot/extlinux/extlinux.conf
-	[ -f "$conf" ] || return 0
+	conf=${ZLYME_EXTLINUX:-/boot/extlinux/extlinux.conf}
+	writer=${ZLYME_BOOT_WRITE:-/usr/sbin/zlyme-boot-write}
+	if [ ! -f "$conf" ]; then
+		echo "zlyme-ctl: boot configuration is not available" >&2
+		return 1
+	fi
 	ovl=""
 	val=$(get undervolt)
 	case "$val" in
@@ -154,24 +161,47 @@ apply_overlays() {
 	want hdmi || ovl="$ovl /overlays/rk3566-disable-hdmi.dtbo"
 	want sd2 || ovl="$ovl /overlays/rk3566-disable-sd2.dtbo"
 	ovl=$(printf '%s' "$ovl" | sed 's/^ //')
-	tmp=$(mktemp) || return 0
-	out=$(mktemp) || { rm -f "$tmp"; return 0; }
-	grep -v FDTOVERLAYS "$conf" > "$tmp"
-	if [ -n "$ovl" ]; then
-		awk -v ovl="$ovl" '
-			/^[ \t]*FDT / { print; print "    FDTOVERLAYS " ovl; next }
-			{ print }
-		' "$tmp" > "$out"
-	else
-		cat "$tmp" > "$out"
+	out=$(mktemp) || {
+		echo "zlyme-ctl: overlay temporary file was not created" >&2
+		return 1
+	}
+	# Require an actual FDT directive before accepting the composed file.
+	# Preserve unrelated lines; replace only the overlay directives.
+	awk -v ovl="$ovl" '
+		/^[ \t]*FDTOVERLAYS([ \t]|$)/ { next }
+		/^[ \t]*FDT[ \t]+[^ \t]/ {
+			print
+			if (length(ovl)) print "    FDTOVERLAYS " ovl
+			fdt = 1
+			next
+		}
+		{ print }
+		END { if (!fdt) exit 1 }
+	' "$conf" > "$out" || {
+		rm -f "$out"
+		echo "zlyme-ctl: overlay composition failed (boot configuration or FDT unavailable)" >&2
+		return 1
+	}
+	if [ ! -s "$out" ]; then
+		rm -f "$out"
+		echo "zlyme-ctl: overlay composition produced no configuration" >&2
+		return 1
 	fi
-	rm -f "$tmp"
-	if [ ! -x /usr/sbin/zlyme-boot-write ]; then
+	if cmp -s "$out" "$conf"; then
 		rm -f "$out"
 		return 0
 	fi
-	/usr/sbin/zlyme-boot-write cp -f "$out" "$conf"
+	if [ ! -x "$writer" ]; then
+		rm -f "$out"
+		echo "zlyme-ctl: boot write is not available" >&2
+		return 1
+	fi
+	"$writer" cp -f "$out" "$conf"
 	rc=$?
+	if [ "$rc" -eq 0 ] && ! cmp -s "$out" "$conf"; then
+		echo "zlyme-ctl: overlay publication was not verified" >&2
+		rc=1
+	fi
 	rm -f "$out"
 	return "$rc"
 }
@@ -184,8 +214,6 @@ apply_undervolt() {
 apply_gov() {
 	if [ -x /usr/sbin/zlyme-governor ]; then
 		/usr/sbin/zlyme-governor smart
-	elif [ -x /usr/share/nextui/bin/governor.sh ]; then
-		/usr/share/nextui/bin/governor.sh smart
 	fi
 }
 
@@ -201,9 +229,22 @@ apply_zram() {
 apply_hdmi_mode() {
 	mode=$(get display_mode)
 	[ -n "$mode" ] || return 0
-	for c in /sys/class/drm/card*-HDMI-A-1; do
+	root=${ZLYME_DRM_CLASS:-/sys/class/drm}
+	for c in "$root"/card*-HDMI-A-1; do
 		[ -e "$c/mode" ] || continue
-		printf '%s\n' "$mode" > "$c/mode" 2>/dev/null && return 0
+		printf '%s\n' "$mode" 2>/dev/null > "$c/mode" && return 0
+	done
+	return 1
+}
+
+# One mode per line from the HDMI connector. An empty list means no
+# attached HDMI modes. Settings does not read DRM paths.
+hdmi_modes() {
+	root=${ZLYME_DRM_CLASS:-/sys/class/drm}
+	for c in "$root"/card*-HDMI-A-1; do
+		[ -r "$c/modes" ] || continue
+		cat "$c/modes"
+		return 0
 	done
 	return 0
 }
@@ -299,6 +340,7 @@ case "$cmd" in
 	reconcile-boot-logs) reconcile_boot_logs ;;
 	reconcile-boot-logs-locked) reconcile_boot_logs_locked ;;
 	apply-hdmi-mode) apply_hdmi_mode ;;
+	hdmi-modes) hdmi_modes ;;
 	apply-settings) apply_settings ;;
 	status)
 		for n in wifi bluetooth ssh samba syncthing gpu display_mode refresh undervolt led otg hdmi sd2 zram logs update_channel; do
@@ -306,7 +348,7 @@ case "$cmd" in
 		done
 		;;
 	*)
-		echo "usage: zlyme-ctl {get|want|set|toggle|apply-refresh|apply-undervolt|apply-overlays|apply-led|apply-gov|apply-zram|apply-logs|latch-logs|reconcile-boot-logs|apply-hdmi-mode|apply-settings|status} [name] [value]" >&2
+		echo "usage: zlyme-ctl {get|want|set|toggle|apply-refresh|apply-undervolt|apply-overlays|apply-led|apply-gov|apply-zram|apply-logs|latch-logs|reconcile-boot-logs|apply-hdmi-mode|hdmi-modes|apply-settings|status} [name] [value]" >&2
 		exit 1
 		;;
 esac

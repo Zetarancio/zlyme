@@ -288,9 +288,9 @@ test-queue: $(APOSTROPHE_DIR)/include/apostrophe.h
 	cc -std=gnu11 -O0 -g -DPLATFORM_MAC -Isrc $(COMMON_INCLUDES) \
 		$(shell pkg-config --cflags sdl2 SDL2_ttf SDL2_image libcurl) \
 		-o $(BUILD_DIR)/tests/test_queue tests/test_queue.c \
-		src/cheats.c src/device.c src/screenscraper.c src/systems.c \
+		src/cheats.c src/device.c src/screenscraper.c src/systems.c src/zlyme_paths.c \
 		third_party/cJSON/cJSON.c third_party/md5/md5.c $(wildcard third_party/miniz/*.c) \
-		$(shell pkg-config --libs sdl2 SDL2_ttf SDL2_image libcurl) -lm -lpthread
+		$(shell pkg-config --libs sdl2 SDL2_ttf SDL2_image libcurl) -lcrypto -lm -lpthread
 	@./$(BUILD_DIR)/tests/test_queue
 
 test-scripts:

@@ -40,20 +40,18 @@ remain GPL-2.0-only.
 Third-party software
 --------------------
 
-Each package and each NextUI pak ships its own LICENSE. Those terms
-control that component. In particular:
+Each package and each PAK ships its own LICENSE. Those terms control
+that component. In particular:
 
   NextUI          PolyForm Noncommercial 1.0.0
-                  Zetarancio/NextUI at the commit in nextui.mk
-                  /usr/share/nextui/LICENSE on the image
+                  The frontend is not part of this tree. Launchers and
+                  helpers that came from it keep its terms. A LICENSE in
+                  the PAK or a PROVENANCE file beside the source names
+                  them.
 
   MinUI (origin)  No formal SPDX license. NextUI's NOTICE records that.
-                  /usr/share/nextui/NOTICE on the image
-
-  minui-list /    MIT, Jose Diaz-Gonzalez. Binaries on this image
-  minui-presenter also contain NextUI objects (PolyForm NC).
-                  package/system/minui-list/LICENSE
-                  package/system/minui-presenter/LICENSE
+                  package/system/zlyme-emu-paks/NOTICE
+                  /usr/share/zlyme/emu-paks/NOTICE on the image
 
   RetroArch, libretro cores, emulators, vtree, PortMaster, Syncthing,
   and the rest: see the LICENSE next to each package and pak.

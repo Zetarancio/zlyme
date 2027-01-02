@@ -13,7 +13,7 @@ if [ -z "$ROM" ] || [ ! -e "$ROM" ]; then
 	exit 1
 fi
 
-_lib=${ZLYME_LIBRARY_SH:-/usr/share/nextui/bin/zlyme-library.sh}
+_lib=${ZLYME_LIBRARY_SH:-/usr/share/zlyme/zlyme-library.sh}
 if [ -r "$_lib" ]; then
 	# shellcheck disable=SC1090
 	. "$_lib"
@@ -47,7 +47,7 @@ export ZLYME_PS2_SAVES="$SAVES_PATH/PS2"
 export ZLYME_PS2_STATES="$SAVES_PATH/PS2/armsx2"
 export ZLYME_PS2_CONFIG="$CFG"
 export ZLYME_PS2_RESOURCES=/usr/share/armsx2/resources
-export HOME="${USERDATA_PATH:-$OS_CONFIG/nextui/${PLATFORM:-my355}}"
+export HOME="${USERDATA_PATH:-$OS_CONFIG/paks/home}"
 export XDG_CONFIG_HOME="$OS_CONFIG"
 export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-kmsdrm}"
 if [ -r /usr/share/zlyme/pak-input.sh ]; then

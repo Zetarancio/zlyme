@@ -1,5 +1,5 @@
 #!/bin/sh
-# Passive, bounded observer for one normal NextUI/PortMaster launch.
+# Passive, bounded observer for one normal the frontend/PortMaster launch.
 # It does not start, signal, mount, unmount, or inject input.
 set -eu
 
@@ -33,7 +33,7 @@ proc_snapshot() {
 		fi
 		cwd=$(readlink "/proc/$pid/cwd" 2>/dev/null || true)
 		case "$cmd:$cwd" in
-			*nextui* | *PortMaster* | *harbourmaster* | *gptokeyb* | \
+			*zlyme-ui* | *PortMaster* | *harbourmaster* | *gptokeyb* | \
 			*zlyme-pak* | *box86* | *box64* | *wine* | *weston* | \
 			*love.* | *ags* | *frt* | *mkxp* | *gmloader* | *openal* | \
 			*abombniball* | *retroarch* | */roms/ports/* | */Roms/Ports/* | \

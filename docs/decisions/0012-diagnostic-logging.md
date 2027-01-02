@@ -26,7 +26,7 @@ Persistent diagnostics do not grow without a bound. The bound is part of `zlyme-
 
 Logs do not deliberately record a password, a token, or a full URL that carries either. Output from a program we do not control is not claimed to be clean.
 
-Effective logs off does not start a new persistent diagnostic, except the two `rc.late` copies of boot timing and `nextui.txt`. Those stay so a hung panel can still leave evidence. First-party event lines carry the UTC wall clock and the monotonic seconds since boot. The wall clock can be wrong until NTP. The monotonic value does not jump when the clock is corrected. A program's own message format is left as it is. Snapshot time is not labeled as the time of each line inside the snapshot.
+Effective logs off does not start a new persistent diagnostic, except the `rc.late` copy of boot timing. When the selected frontend is NextUI, `rc.late` also copies `nextui.txt`. A native shell writes that temporary file and that copy is skipped, so the NextUI card log stays. Boot timing still stays so a hung panel can leave evidence. First-party event lines carry the UTC wall clock and the monotonic seconds since boot. The wall clock can be wrong until NTP. The monotonic value does not jump when the clock is corrected. A program's own message format is left as it is. Snapshot time is not labeled as the time of each line inside the snapshot.
 
 A new service or launcher brings a host test for logs on and logs off. A host test, a reading of source, and a Flip run are different evidence.
 

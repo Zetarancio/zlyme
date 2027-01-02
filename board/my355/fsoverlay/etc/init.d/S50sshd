@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# sshd after Wi-Fi (S30). NextUI is S28 and does not wait on this.
+# sshd after Wi-Fi (S30). the frontend is S28 and does not wait on this.
 # Host key lives on exFAT and is copied to tmpfs (exFAT has no mode bits;
 # sshd refuses a world-readable HostKey).
 

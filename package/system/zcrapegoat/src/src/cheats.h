@@ -102,6 +102,7 @@ const char *match_cheat(const char *rom_display, cheat_list *list,
 
 /* Copy a cheat file from src to dst with temp+rename safety. */
 int copy_cheat_file(const char *src, const char *dst);
+int copy_cheat_file_for_rom(const char *src, const char *dst, const char *rom_path);
 
 /* ── Cheat description parsing ───────────────────────────── */
 

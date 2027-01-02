@@ -1,0 +1,21 @@
+governor.sh and suspend
+
+governor.sh was added in this repository at
+0c72077fcd74876742c35fe9e20abc0907c450c9. suspend was added at
+083e8061c47354325e7356966541642bb3062cfe. They are not files from
+LoveRetro/NextUI or from MinUI.
+
+The SpruceOS commit recorded in docs/UPSTREAMS.md is the source of
+the CPU floor table inside governor.sh. That record is not a claim
+that the script itself is a Spruce file.
+
+Both scripts are my355 policy: the RK3566 OPP list, DMC rates, and
+core hotplug stay in governor.sh. Moving them into this package does
+not make that policy generic. The minimal image does not select
+zlyme-session, so it does not install them.
+
+The repository LICENSE grants MIT to original Zlyme sources unless a
+file or directory says otherwise. These scripts are that source.
+The NextUI package LICENSE is PolyForm Noncommercial 1.0.0 and covers
+NextUI. It does not name these scripts. The session package LICENSE
+is not what makes the grant true.

@@ -2,3 +2,10 @@
 # does not get this fragment. The device is an NTP client, not a server.
 CONFIG_NTPD=y
 # CONFIG_FEATURE_NTPD_SERVER is not set
+# Runtime helpers call timeout and stat -c. Host PATH must not hide a
+# packed image that omitted those applets.
+CONFIG_STAT=y
+CONFIG_FEATURE_STAT_FORMAT=y
+CONFIG_TIMEOUT=y
+CONFIG_FLOCK=y
+CONFIG_SETSID=y

@@ -23,10 +23,13 @@ start() {
 	fi
 	mkdir -p /run/bluetooth
 	[ -x /usr/sbin/zlyme-bluetooth ] && /usr/sbin/zlyme-bluetooth restore
-	DAEMON=$(daemon) || return 0
+	DAEMON=$(daemon) || {
+		echo "bluetoothd: daemon missing"
+		return 1
+	}
 	if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null; then
 		echo "Starting $NAME: already running"
-		[ -x /usr/sbin/zlyme-bluetooth ] && /usr/sbin/zlyme-bluetooth adapter-on
+		[ -x /usr/sbin/zlyme-bluetooth ] && /usr/sbin/zlyme-bluetooth adapter-on || return 1
 		[ -x /usr/sbin/zlyme-bluetooth ] && /usr/sbin/zlyme-bluetooth agent
 		return 0
 	fi
@@ -35,9 +38,9 @@ start() {
 		echo "OK"
 	else
 		echo "FAIL"
-		return 0
+		return 1
 	fi
-	[ -x /usr/sbin/zlyme-bluetooth ] && /usr/sbin/zlyme-bluetooth adapter-on
+	[ -x /usr/sbin/zlyme-bluetooth ] && /usr/sbin/zlyme-bluetooth adapter-on || return 1
 	[ -x /usr/sbin/zlyme-bluetooth ] && /usr/sbin/zlyme-bluetooth agent
 }
 

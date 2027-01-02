@@ -200,6 +200,7 @@ in_container() {
         -e SCREENSCRAPER_DEV_PASSWORD \
         -e ZLYME_REQUIRE_SCRAPEGOAT_CREDENTIALS \
         -e ZLYME_IMAGE_DATE \
+        -e ZLYME_DEFCONFIG \
         -v "${REPO}:/zlyme/src:ro" \
         -v "${ZLYME_BUILDROOT}:/zlyme/buildroot" \
         -v "${ZLYME_OUTPUT}:/zlyme/output" \
@@ -287,6 +288,7 @@ fi
 . "${REPO}/board/my355/image-date.sh"
 zlyme_require_image_date || die "ZLYME_IMAGE_DATE must be YYYY-MM-DD (got ${ZLYME_IMAGE_DATE})"
 export ZLYME_IMAGE_DATE
+export ZLYME_DEFCONFIG
 say "image date ${ZLYME_IMAGE_DATE}"
 
 if [ "${ACTION}" = shell ]; then
@@ -387,27 +389,10 @@ refresh_compiled_package() {
 # Every SITE_METHOD=local package. A full image build is the only caller.
 # Package-only targets do not refresh. dirclean is that package alone.
 refresh_local_packages() {
-    refresh_compiled_package nextui BR2_PACKAGE_NEXTUI \
-        package/system/nextui package/system/zlyme-input/virtpad.h \
-        package/system/zlyme-hdmi
-    # Helpers link objects built from the NextUI pin in nextui.mk.
-    # Presenter also compiles minui-list's vendored parson.c.
-    # Do not fingerprint output/build or the downloaded NextUI tree.
-    refresh_compiled_package minui-list BR2_PACKAGE_MINUI_LIST \
-        package/system/minui-list \
-        package/system/nextui/nextui.mk
-    refresh_compiled_package minui-presenter BR2_PACKAGE_MINUI_PRESENTER \
-        package/system/minui-presenter \
-        package/system/minui-list \
-        package/system/nextui/nextui.mk
-    # keylidmon compiles the msettings.h that the nextui package
-    # installs into staging. The pin lives in nextui.mk. Do not
-    # fingerprint the downloaded NextUI tree.
     refresh_compiled_package zcrapegoat BR2_PACKAGE_ZCRAPEGOAT \
         package/system/zcrapegoat
     refresh_compiled_package zlyme-keylidmon BR2_PACKAGE_ZLYME_KEYLIDMON \
-        package/system/zlyme-keylidmon package/system/zlyme-input/virtpad.h \
-        package/system/nextui/nextui.mk
+        package/system/zlyme-keylidmon package/system/zlyme-input/virtpad.h
     refresh_compiled_package openbor BR2_PACKAGE_OPENBOR package/emulators/openbor
     refresh_compiled_package ppsspp BR2_PACKAGE_PPSSPP package/emulators/ppsspp
     # Local patches apply once. A later edit of 0001/0002 must rebuild.
@@ -421,6 +406,10 @@ refresh_local_packages() {
     # directories are the installed bytes, so they count.
     refresh_compiled_package zlyme-input BR2_PACKAGE_ZLYME_INPUT \
         package/system/zlyme-input
+    refresh_compiled_package zlyme-systems BR2_PACKAGE_ZLYME_SYSTEMS \
+        package/system/zlyme-systems
+    refresh_compiled_package zlyme-emu-paks BR2_PACKAGE_ZLYME_EMU_PAKS \
+        package/system/zlyme-emu-paks
     refresh_compiled_package zlyme-jackd BR2_PACKAGE_ZLYME_JACKD \
         package/system/zlyme-jackd
     refresh_compiled_package zlyme-preloader BR2_PACKAGE_ZLYME_PRELOADER \
@@ -462,6 +451,24 @@ refresh_local_packages() {
         package/system/zlyme-box86
     refresh_compiled_package zlyme-hdmi BR2_PACKAGE_ZLYME_HDMI \
         package/system/zlyme-hdmi
+    refresh_compiled_package zlyme-session BR2_PACKAGE_ZLYME_SESSION \
+        package/system/zlyme-session package/system/zlyme-input/virtpad.h
+    refresh_compiled_package zlyme-moonlight-ui BR2_PACKAGE_ZLYME_MOONLIGHT_UI \
+        package/system/zlyme-moonlight-ui
+    refresh_compiled_package zlyme-migrate-45 BR2_PACKAGE_ZLYME_MIGRATE_45 \
+        package/system/zlyme-migrate-45
+    refresh_compiled_package zlyme-config BR2_PACKAGE_ZLYME_CONFIG \
+        package/system/zlyme-config
+    refresh_compiled_package music-player BR2_PACKAGE_MUSIC_PLAYER \
+        package/system/music-player
+    # The tracer compiles RmlUi's SDL backend from the downloaded tree.
+    # Fingerprint the recipe that selects that tree, not output/build
+    # and not the extracted sources.
+    refresh_compiled_package zlyme-ui BR2_PACKAGE_ZLYME_UI \
+        package/system/zlyme-ui \
+        package/system/rmlui/rmlui.mk \
+        package/system/rmlui/rmlui.hash \
+        package/system/rmlui/Config.in
 }
 
 # Host test: record which packages would be dircleaned. No Docker,

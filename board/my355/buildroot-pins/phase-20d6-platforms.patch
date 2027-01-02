@@ -60,31 +60,39 @@ index 9f66db0f..46737fde 100644
  PIPEWIRE_SITE = https://gitlab.freedesktop.org/pipewire/pipewire/-/archive/$(PIPEWIRE_VERSION)
  PIPEWIRE_LICENSE = MIT, LGPL-2.1+ (libspa-alsa), GPL-2.0 (libjackserver)
 diff --git a/package/sdl3/sdl3.hash b/package/sdl3/sdl3.hash
-index 7340628d..4d325ca2 100644
 --- a/package/sdl3/sdl3.hash
 +++ b/package/sdl3/sdl3.hash
-@@ -1,5 +1,5 @@
- # Locally calculated after checking
+@@ -1,5 +1,7 @@
+-# Locally calculated after checking
 -# https://www.libsdl.org/release/SDL3-3.4.12.tar.gz.sig
 -sha256  f07b958a9ac5020fb7a44cadb957f658b2149c3c8abb4f63145fac9303249db7  SDL3-3.4.12.tar.gz
-+# https://www.libsdl.org/release/SDL3-3.4.22.tar.gz.sig
-+sha256  60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427  SDL3-3.4.22.tar.gz
++# Locally calculated
++# https://github.com/libsdl-org/SDL/archive/d106d0adf6cec2849368d9cf1c786c23802a4e25
++# release-3.4.x maintenance snapshot. The sources declare 3.4.23.
++# This is not the SDL3-3.4.23 release tarball.
++sha256  06ec19cb83e03b8b30a6ad5f696def384551ce017e7bf74f5b40c04db3aa1acc  sdl3-d106d0adf6cec2849368d9cf1c786c23802a4e25.tar.gz
  # Locally calculated
  sha256  1c040b8271b37e5076359f8fd54240e371114112924d2df81ef87c7d6a1dfdfd  LICENSE.txt
 diff --git a/package/sdl3/sdl3.mk b/package/sdl3/sdl3.mk
-index ddd2e2d0..5bf78f56 100644
 --- a/package/sdl3/sdl3.mk
 +++ b/package/sdl3/sdl3.mk
-@@ -4,7 +4,7 @@
+@@ -4,9 +4,11 @@
  #
  ################################################################################
  
 -SDL3_VERSION = 3.4.12
-+SDL3_VERSION = 3.4.22
- SDL3_SOURCE = SDL3-$(SDL3_VERSION).tar.gz
- SDL3_SITE = http://www.libsdl.org/release
+-SDL3_SOURCE = SDL3-$(SDL3_VERSION).tar.gz
+-SDL3_SITE = http://www.libsdl.org/release
++# release-3.4.x at this commit. The sources declare 3.4.23.
++# This is not an SDL3-3.4.23 release tarball.
++SDL3_VERSION = d106d0adf6cec2849368d9cf1c786c23802a4e25
++SDL3_SITE = $(call github,libsdl-org,SDL,$(SDL3_VERSION))
++SDL3_SOURCE = sdl3-$(SDL3_VERSION).tar.gz
  SDL3_LICENSE = Zlib
-@@ -29,7 +29,6 @@ SDL3_CONF_OPTS = \
+ SDL3_LICENSE_FILES = LICENSE.txt
+ SDL3_CPE_ID_VENDOR = libsdl
+@@ -27,8 +29,7 @@
+ 	-DSDL_RPATH=OFF \
  	-DSDL_STATIC=ON \
  	-DSDL_UNIX_CONSOLE_BUILD=ON \
 -	-DSDL_VIVANTE=OFF \
@@ -93,17 +101,16 @@ index ddd2e2d0..5bf78f56 100644
  
  # SDL3 fails to build in Thumb mode on some ARM architectures
  ifeq ($(BR2_ARM_INSTRUCTIONS_THUMB),y)
-@@ -36,7 +35,7 @@ SDL3_CONF_ENV += CFLAGS="$(TARGET_CFLAGS) -marm"
+@@ -36,7 +37,7 @@
  endif
  
  # SDL3 needs <fenv.h> when Arm Neon is enabled.
 -# https://github.com/libsdl-org/SDL/blob/release-3.4.12/src/audio/SDL_audiotypecvt.c#L26
-+# https://github.com/libsdl-org/SDL/blob/release-3.4.22/src/audio/SDL_audiotypecvt.c#L26
++# https://github.com/libsdl-org/SDL/blob/d106d0adf6cec2849368d9cf1c786c23802a4e25/src/audio/SDL_audiotypecvt.c#L26
  # The <fenv.h> header is not available by default in uClibc, so we
  # disable Neon in that specific case.
  ifeq ($(BR2_TOOLCHAIN_USES_UCLIBC)$(BR2_ARM_CPU_HAS_NEON),yy)
-@@ -136,6 +135,16 @@ else
- else
+@@ -137,6 +138,16 @@
  SDL3_CONF_OPTS += -DSDL_KMSDRM=OFF
  endif
  
@@ -119,6 +126,7 @@ index ddd2e2d0..5bf78f56 100644
 +
  # SDL3 installs a copy of its license on the target, drop it
  define SDL3_REMOVE_LICENSES
+ 	rm -rf $(TARGET_DIR)/usr/share/licenses/SDL3
 diff --git a/package/wireplumber/wireplumber.hash b/package/wireplumber/wireplumber.hash
 index b180d9d2..4f3bc432 100644
 --- a/package/wireplumber/wireplumber.hash

@@ -6,13 +6,26 @@ This is the sequencing map. It is not the architecture. A phase outcome is [docs
 
 Phase 19 is closed with limitations, 2026-11-29. It did not change firmware. The outcome is [Phase 19](phases/phase-19.md).
 
-Phase 20 is accepted on the installed candidate and is not published. The installed root is the corrected image in the [Phase 20 plan](research/phase-20-plan.md#phase-20g-publication-2026-12-13). The automatic bootloader write completed and the device rebooted. `zlyme45` is reserved for after Phase 21, and Phase 21 is not defined. `ZLYME_VERSION` is `zlyme44.6`. The acceptance record and the remaining limitations are in that plan.
+Phase 20 is accepted on the Phase 20 installed candidate. [Zlyme 44.6](https://github.com/Zetarancio/zlyme/releases/tag/zlyme-49263409927) was published on 2026-12-14. The Phase 20 installed root is the corrected image in the [Phase 20 plan](research/phase-20-plan.md#phase-20g-publication-2026-12-13). The automatic bootloader write completed and the device rebooted. `zlyme45` is reserved for after Phase 21. The maintainer authorized Phase 21 development before publication on 2026-12-13; work is isolated on `phase-21`. A later native development boot was observed on 2026-12-20 and is not Phase 20 acceptance. The last hash-verified installed development candidate is the December 28 coexistence image from `c0f3bc162705e2ea2fe815d6922379af51cf55f0`, root `2899357242035def1ce4c171de5dc7e7ff3e9a7acba226231cf33e846a2a8883`. SSH hash-verified that root. It is not the accepted Phase 20 baseline. 21R1 hardware acceptance remains open. See [Phase 21 plan](research/phase-21-plan.md). `ZLYME_VERSION` is `zlyme44.6`. The acceptance record and the remaining limitations are in that plan.
 
 Phase 18 is closed, 2026-11-21, after `zlyme44.5` was published and this documentation was reconciled. The original plan named `zlyme45`, and that name was not used. 18A and 18B are closed. 18C remains closed as an investigation. The 2026-11-18 launches are later evidence: the five GBA ZIPs started, an ASCII Windows program started, and a non-ASCII Windows filename did not. 18D is closed for the accepted DSperate scope. 18E is accepted by the maintainer. 18F3 is hardware-accepted. 18F4 is in the published source, is source and host-tested, and is not hardware-accepted. The published image has not been installed. The outcome is [Phase 18](phases/phase-18.md).
 
 ## Next action
 
-Publication is a maintainer-approved `Build` dispatch from this `main`, with `publish_release` set true. Do not start Phase 21 before zlyme44.6 is published. The accepted gates and the FlipBase comparison stay in the Phase 20 plan.
+Phase 21 replaces NextUI with **ZlymeUI as the only frontend**. The order below is current since 2026-12-30. It supersedes the earlier plan to accept a coexistence image on the Flip first. The detail is in [Completion gates](research/phase-21-plan.md#completion-gates-2026-12-30).
+
+| Gate | Content | State |
+| --- | --- | --- |
+| 1 | Offline parity, deviations recorded | Done; December 30 dispositions corrected January 2. Focused regression verification remains with Gate 3. |
+| 2 | Finish the original actions, move shared functions to neutral owners, retire NextUI | Source retirement and current documentation done; closure verification awaits the native Tools-page artwork regression. |
+| 3 | Group regression tests by contract and owner | Open: restructuring implemented; [Validation 53332157428](https://github.com/Zetarancio/zlyme/actions/runs/53332157428) passed at `a52ca9f`. Complete 222-suite host run, coverage verification and final independent review pending. |
+| 4 | One native-only development OTA | Blocked by Gate 2 verification, Gate 3 and Flux host visual acceptance; not authorized. |
+| 5 | Hardware acceptance on that OTA | Not started. Deferred, not waived. |
+| 6 | Final integration, contract reconciliation, zlyme45 | Separate authorization |
+
+Phases 21A–21J and checks 21R1–21R4 keep their names, and the gate table in the plan maps them. 21A is accepted for planning. 21B is implemented with hardware limitations. 21C–21J remain open, and 21R1–21R4 have not passed.
+
+On `phase-21`, NextUI is removed and ZlymeUI is the only frontend. No image of the completed retirement source has been built or booted. The earlier native-only development boot is not acceptance of this source. `main` and the published zlyme44.6 still contain NextUI. The last hash-verified installed development image is the December 28 coexistence root `28993572` from `c0f3bc16`. The coexistence image from `4e8ff42d` is built and not installed, and installing it is not required. `main` and zlyme44.6 stay unchanged. There is no intermediate merge or public Phase 21 release. Merge, device installation, migration on a device and publication keep their own authorizations.
 
 ## Blockers and deferred work
 
@@ -26,9 +39,9 @@ These limitations remain. They are not open release blockers:
 - Older SD2 `EIO`, `EUCLEAN`, and superblock write errors are a maintenance concern.
 - Phase 16 still defers a failed `/storage` unmount that continues into forced shutdown, status 125 recovery, a direct `reboot` without `-f` on the Flip, and the prelaunch window.
 
-## Latest installed acceptance
+## Phase 20 installed baseline
 
-The installed root is SHA-256 `c7d8e16601f5b7d4d6a9a473ee78240ecb119ba687215da80dbb586ca3f6821b`, from `output/images/zlyme-my355-20261212-archive-pre-phase-19-docs-240-g63aae00c8a30.tar`, source `63aae00c8a3078ea7b150286b69082f382a75bea`. NextUI was running. The automatic bootloader write read back the expected pair and rebooted. Earlier installed roots stay in the Phase 20 plan. The published release is still zlyme44.5.
+The accepted Phase 20 installed root is SHA-256 `c7d8e16601f5b7d4d6a9a473ee78240ecb119ba687215da80dbb586ca3f6821b`, from `output/images/zlyme-my355-20261212-archive-pre-phase-19-docs-240-g63aae00c8a30.tar`, source `63aae00c8a3078ea7b150286b69082f382a75bea`. NextUI was running. The automatic bootloader write read back the expected pair and rebooted. Earlier installed roots stay in the Phase 20 plan. The published release is zlyme44.6; this Phase 20 installed-baseline record is not acceptance of the hosted release bytes, and it is not the currently installed Phase 21 candidate.
 
 ## Phase index
 
@@ -54,7 +67,8 @@ The installed root is SHA-256 `c7d8e16601f5b7d4d6a9a473ee78240ecb119ba687215da80
 | 17 | Closed, 2026-11-04. Documentation and local agents. Not firmware. | [Phase 17](phases/phase-17.md) |
 | 18 | Closed, 2026-11-21. Published `zlyme44.5`. | [Phase 18](phases/phase-18.md) |
 | 19 | Closed with limitations, 2026-11-29. Not firmware. The 19F image SBOM was not produced. | [Phase 19](phases/phase-19.md) |
-| 20 | Accepted, 2026-12-13. Not published. Phase 21 has not started. | [Phase 20](phases/phase-20.md) |
+| 20 | Accepted, 2026-12-13; zlyme44.6 published 2026-12-14. | [Phase 20](phases/phase-20.md) |
+| 21 | Open. Offline parity, then NextUI retirement, then one native-only hardware candidate. | [Phase 21 plan](research/phase-21-plan.md) |
 
 ## Historical records
 

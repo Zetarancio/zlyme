@@ -52,6 +52,20 @@ mount_source() {
 	printf '%s\n' "$found"
 }
 
+# The two normal records are byte-exact. Anything else, including a record
+# with skipped rows or damaged bytes, belongs to the migrator's own parser.
+migration_done() {
+	_md_dir=$ZLYME_CFG/zlyme-ui
+	_md_file=$_md_dir/migration
+	[ -f "$_md_file" ] && [ ! -L "$_md_file" ] && [ ! -L "$_md_dir" ] &&
+		[ ! -L "$ZLYME_CFG" ] || return 1
+	for _md_source in clean zlyme44; do
+		printf 'schema_version=1\nsource_version=%s\nstatus=committed\n' "$_md_source" |
+			cmp -s - "$_md_file" && return 0
+	done
+	return 1
+}
+
 start() {
 	printf "Mounting %s: " "$ZLYME_STORAGE"
 
@@ -89,8 +103,18 @@ start() {
 		echo "$_up S15-mounted" >> "${ZLYME_BOOT_TIMING:-/tmp/boot-timing}"
 	fi
 
+	# The first start after an upgrade from zlyme44 converts the older
+	# frontend's configuration. It has to come before anything below
+	# writes a default into the same files.
+	_migrate=${ZLYME_MIGRATE_BIN:-/usr/sbin/zlyme-migrate-45}
+	# The migrator validates its own completion record. A nonempty file
+	# alone is not evidence that conversion completed.
+	if [ -x "$_migrate" ] && ! migration_done; then
+		"$_migrate" >> /tmp/zlyme-migrate.log 2>&1 || echo "configuration upgrade is not complete"
+	fi
+
 	# /etc/localtime points here. The file must exist before rcS
-	# reaches NextUI. The rest of the seed stays off the critical path.
+	# reaches the frontend. The rest of the seed stays off the critical path.
 	[ -x /usr/sbin/zlyme-timezone ] && /usr/sbin/zlyme-timezone ensure
 
 	# Latch System logs before any producer. The seed's snapshot stays
@@ -117,10 +141,6 @@ seed() {
 	for d in "$ZLYME_CFG" "$ZLYME_CFG/ssh" "$ZLYME_CFG/seedrng" \
 		"$ZLYME_CFG/retroarch" "$ZLYME_CFG/zlyme" \
 		"$ZLYME_CFG/samba" "$ZLYME_CFG/syncthing"; do
-		[ -d "$d" ] || mkdir -p "$d" 2>/dev/null
-	done
-
-	for d in "$ZLYME_CFG/nextui/shared" "$ZLYME_CFG/nextui/my355"; do
 		[ -d "$d" ] || mkdir -p "$d" 2>/dev/null
 	done
 

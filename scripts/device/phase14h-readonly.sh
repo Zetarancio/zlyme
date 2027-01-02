@@ -26,7 +26,7 @@ if [ -f /boot/zlyme ]; then
 fi
 ls /boot/*.dtb 2>/dev/null || true
 say "-- processes"
-ps | awk '/nextui|inputplumber|sshd|smbd|syncthing/ && !/awk/ { print }'
+ps | awk '/zlyme-ui|inputplumber|sshd|smbd|syncthing/ && !/awk/ { print }'
 say "-- gpu and display files"
 if [ -f /storage/.config/zlyme/gpu ]; then
 	printf 'gpu='; cat /storage/.config/zlyme/gpu; printf '\n'
@@ -62,7 +62,7 @@ else
 	say "debugfs dri state not mounted"
 fi
 say "-- session hdmi"
-pid=$(pidof nextui.elf 2>/dev/null || true)
+pid=$(pidof zlyme-ui 2>/dev/null || true)
 if [ -n "$pid" ] && [ -r "/proc/$pid/environ" ]; then
 	tr '\0' '\n' < "/proc/$pid/environ" | grep -E '^(ZLYME_HDMI|SDL_VIDEODRIVER)=' || say "no hdmi env"
 fi
@@ -71,9 +71,9 @@ if [ -x /usr/bin/zlyme-hdmi ]; then
 	ZLYME_HDMI_720P=1 /usr/bin/zlyme-hdmi export || say "hdmi query failed"
 fi
 say "-- artbook"
-if [ -d /usr/share/nextui/artbook ]; then
-	find /usr/share/nextui/artbook -name '*.png' | wc -l
-	ls /usr/share/nextui/artbook/special 2>/dev/null || true
+if [ -d /usr/share/zlyme/artbook ]; then
+	find /usr/share/zlyme/artbook -name '*.png' | wc -l
+	ls /usr/share/zlyme/artbook/special 2>/dev/null || true
 fi
 say "-- armhf"
 ls -l /lib/ld-linux-armhf.so.3 /usr/lib/zlyme-armhf/libc.so.6 2>&1 || true

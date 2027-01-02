@@ -1,6 +1,6 @@
 #!/bin/sh
 # Drop PortMaster resources left after a port exits or is killed.
-# nextui-session calls this from outside the pak process group, including
+# zlyme-session calls this from outside the pak process group, including
 # after MENU+START has already killed that group. Idempotent.
 #
 # WestonPack at /tmp/weston is still cleaned here: TERM holders, KILL
@@ -286,7 +286,7 @@ if pm_load; then
 else
 	rc=1
 fi
-libsh=${ZLYME_LIBRARY_SH:-/usr/share/nextui/bin/zlyme-library.sh}
+libsh=${ZLYME_LIBRARY_SH:-/usr/share/zlyme/zlyme-library.sh}
 if [ -r "$libsh" ]; then
 	# shellcheck disable=SC1090
 	. "$libsh"

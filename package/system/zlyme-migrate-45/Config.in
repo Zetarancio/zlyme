@@ -1,0 +1,5 @@
+config BR2_PACKAGE_ZLYME_MIGRATE_45
+	bool "zlyme-migrate-45"
+	help
+	  Converts the configuration of a zlyme44 card for ZlymeUI. S15bootpart
+	  runs it once, on the first start after the upgrade.

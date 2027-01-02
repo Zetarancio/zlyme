@@ -2,7 +2,7 @@
 # Flip the running splash to the galaxy lockup (first-boot resize / OTA).
 # Do not kill zlyme-splash; it already holds fb0 and just swaps frames.
 # persist = also plant a flag on FAT so the next initramfs starts on
-# galaxy instead of slime (OTA reboot → copy squashfs → NextUI).
+# galaxy instead of slime (OTA reboot → copy squashfs → the frontend).
 
 touch_flag() {
 	: > "$1" 2>/dev/null || true
@@ -26,7 +26,7 @@ case "$mode" in
 		killall -USR1 zlyme-splash >/dev/null 2>&1 || true
 		;;
 	keep)
-		# Stay on galaxy until NextUI, but do not persist past this boot.
+		# Stay on galaxy until the frontend, but do not persist past this boot.
 		if [ -e /boot/zlyme-splash.progress ] && [ -x /usr/sbin/zlyme-boot-write ]; then
 			zlyme-boot-write rm -f /boot/zlyme-splash.progress || true
 		fi
