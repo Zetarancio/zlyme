@@ -961,7 +961,7 @@ CodeQL, compared with `main`: 75 alerts on the pull request at `830655b2`, 3 of 
 
 Open after this closeout, and not proven on the host: a backup file from a real zlyme44 Flip, exFAT and power loss, and the time of a large Wine prefix, because the menu stops the check of a backup after 10 minutes. **Backup now** replaces the only native backup without a question. Whether it should ask is the maintainer's decision.
 
-Gate 2 is complete in source and on the host. Nothing here is device acceptance.
+Gate 2 was reported complete in source and on the host at this December 30 checkpoint. The January 2 retirement closeout supersedes that gate verdict. Nothing here is device acceptance.
 
 ### Gate 3 record, 2026-12-30
 
