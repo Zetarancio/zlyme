@@ -32,8 +32,107 @@ READERS = {
 }
 
 
-def main():
+# Tests may mention retired artifacts to prove absence, or create inert
+# substitutes that must never execute. Match dependency names, not the word
+# NextUI: migration state and attribution remain valid test inputs.
+TEST_RETIRED = re.compile(
+    RETIRED.pattern
+    + r"|\bpackage/system/(?:minarch|apostrophe|libmsettings)"
+    + r"|\busr/share/(?:nextui|minui)"
+    + r"|\b(?:minui-list|minui-presenter|S28minui|libmsettings\.so|(?:minarch|nextval)(?:\\)?\.elf)\b"
+)
+# Exempt only the classified lines, not entire suites. A new dependency in
+# one of these same files must still fail.
+TEST_ABSENCE_LINES = {
+    # Synthetic retired files must make the packed-rootfs check refuse.
+    "scripts/tests/build/test_packed_rootfs.sh": {
+        "for path in usr/bin/nextui.elf usr/bin/settings.elf usr/bin/show.elf usr/bin/minui-list \\",
+        "usr/lib/libmsettings.so usr/sbin/nextui-session etc/init.d/S28minui usr/share/nextui/res/font1.ttf; do",
+        "rm -rf \"$work/tree/usr/share/nextui\"",
+    },
+    # Historical closed-plan links are not source dependencies.
+    "scripts/tests/docs/test_links.py": {
+        "CLOSED_PATHS = (\"package/system/nextui/\", \"scripts/tests/\")",
+    },
+    # Assert obsolete package paths are absent.
+    "scripts/tests/emulation/test_amiberry.py": {
+        "\"package/system/nextui/zlyme/amiberry-whdboot.sh\",",
+    },
+    # Fake show.elf must never be invoked.
+    "scripts/tests/session/test_launch_errors.sh": {
+        "cat > \"$card/.config/zlyme/bin/show.elf\" << EOF",
+        "chmod 0755 \"$card/.config/zlyme/bin/show.elf\"",
+        "[ ! -e \"$work/show-called\" ] || fail \"the native session invoked show.elf\"",
+        "[ ! -e \"$work/show-called\" ] || fail \"a failed native pak invoked show.elf\"",
+    },
+    # Assert the retired list helper is not invoked.
+    "scripts/tests/frontend/test_overlays_page.sh": {
+        "# Native Overlays uses zlyme-overlays, not minui-list or minui-presenter.",
+        "grep -R minui-list \"$work/features-overlays.err\" && fail \"native Overlays invoked minui-list\"",
+    },
+    # Assert the native binary and launcher have no retired dependency.
+    "scripts/tests/tools/test_moonlight.sh": {
+        "if strings \"$work/zlyme-moonlight-ui\" | grep -Eq 'nextval\\.elf|minuisettings\\.txt|/usr/share/nextui|apostrophe|\\.userdata'; then",
+        "# 3. Launcher routing: native session uses zlyme-moonlight-ui without font1.ttf or show.elf.",
+    },
+    # Assert independent packaging and a never-invoked fake show.elf.
+    "scripts/tests/tools/test_music_package.sh": {
+        "if grep -q 'BR2_PACKAGE_NEXTUI' \"$ROOT/package/system/music-player/Config.in\"; then",
+        "fail \"Config.in still depends on BR2_PACKAGE_NEXTUI\"",
+        "grep -Eq '(NEXTUI_ROOT|NEXTUI_DIR|libmsettings|-lmsettings|\\bnextui\\b)'; then",
+        "# 4. Launcher contract: native session must not invoke show.elf when binary missing.",
+        "cat > \"$work/bin/show.elf\" << EOF",
+        "chmod +x \"$work/bin/show.elf\"",
+        "[ ! -e \"$work/show.log\" ] || fail \"native session invoked show.elf on missing Music Player\"",
+    },
+    # Assert the native binary and launcher have no retired dependency.
+    "scripts/tests/tools/test_zcrapegoat_ui.sh": {
+        "if grep -q '/usr/share/nextui/res/font1\\.ttf' \\",
+        "if strings \"$work/zcrapegoat\" | grep -Eq 'nextval\\.elf|minuisettings\\.txt|/usr/share/nextui|apostrophe'; then",
+    },
+}
+
+
+def test_dependency_failures(name, source):
+    allowed = TEST_ABSENCE_LINES.get(name, ())
     failures = []
+    for number, line in enumerate(source.splitlines(), 1):
+        found = TEST_RETIRED.search(line)
+        if found and line.strip() not in allowed:
+            failures.append("%s:%d names retired test dependency %s" %
+                            (name, number, found.group(0)))
+    return failures
+
+
+def check_dependency_guard():
+    # Exercise the same scanner used on the tracked tree. These mutations
+    # have ordinary suite names; the retired-suite filename check misses them.
+    ordinary = "scripts/tests/frontend/test_library.sh"
+    for dependency in (
+        'cc "$ROOT/package/system/nextui/example.c"',
+        'cc "$ROOT/package/system/minarch/example.c"',
+        '"$target/usr/bin/nextui.elf"',
+        "cc -lmsettings fixture.c",
+        "minui-list",
+    ):
+        if not test_dependency_failures(ordinary, dependency):
+            return ["test dependency guard accepted " + dependency]
+    migration = 'mkdir -p "$card/.config/nextui/my355"'
+    if test_dependency_failures("scripts/tests/config/test_migration.sh", migration):
+        return ["test dependency guard rejected migration state"]
+    historical = "scripts/tests/docs/test_links.py"
+    absence = 'CLOSED_PATHS = ("package/system/nextui/", "scripts/tests/")'
+    if test_dependency_failures(historical, absence):
+        return ["test dependency guard rejected a classified historical path"]
+    if not test_dependency_failures(historical, absence + "\n" + dependency):
+        return ["test dependency guard accepted a new dependency in a classified suite"]
+    if not test_dependency_failures(ordinary, absence):
+        return ["test dependency guard allowed a historical exception in an ordinary suite"]
+    return []
+
+
+def main():
+    failures = check_dependency_guard()
     config = (ROOT / "configs/zlyme_my355_defconfig").read_text().splitlines()
     failures += ["the defconfig does not select " + name for name in REQUIRED
                  if "BR2_PACKAGE_%s=y" % name not in config]
@@ -51,6 +150,12 @@ def main():
             failures.append("retired coexistence configuration: " + name)
         if re.search(r"^scripts/tests/(?:[^/]+/)*test_(?:nextui|minui|minarch|coexist)(?:[_.]|$)", name):
             failures.append("retired frontend suite: " + name)
+        if name.startswith("scripts/tests/") and name != "scripts/tests/build/test_product_config.py":
+            path = ROOT / name
+            if path.is_symlink():
+                failures += test_dependency_failures(name, str(path.readlink()))
+            elif path.is_file():
+                failures += test_dependency_failures(name, path.read_bytes().decode("utf-8", "replace"))
     listed = subprocess.check_output(
         ["git", "-C", str(ROOT), "ls-files", "-z", "--", "package", "board", "configs",
          "Config.in", "external.mk", "build.sh", ".github", "scripts/device"])
