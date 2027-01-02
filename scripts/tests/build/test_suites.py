@@ -88,6 +88,14 @@ def check_runner():
         code, output = run("--list")
         if "sample/test_local.sh  (local: It needs the lab.)" not in output:
             fail("--list does not give the reason: " + output)
+        code, output = run("--ci", "sample/test_local.sh")
+        if code != 1 or "no suites selected for execution" not in output:
+            fail("Validation accepted an empty selection: " + output)
+        for path in (tree / "sample").glob("test_*.sh"):
+            path.unlink()
+        code, output = run("--require-all")
+        if code != 1 or "no suites selected for execution" not in output:
+            fail("the complete gate accepted an empty tree: " + output)
 
 
 check_tree()

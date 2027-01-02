@@ -112,6 +112,8 @@ def main():
         return
     if options.ci:
         chosen = [suite for suite in chosen if local_reason(suite) is None]
+    if not chosen:
+        sys.exit("run.py: no suites selected for execution")
     failed, absent = [], []
     with concurrent.futures.ThreadPoolExecutor(max(1, options.jobs)) as pool:
         for suite, code, seconds, output in pool.map(run, chosen):
