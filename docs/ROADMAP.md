@@ -18,14 +18,14 @@ Phase 21 replaces NextUI with **ZlymeUI as the only frontend**. The order below 
 | --- | --- | --- |
 | 1 | Offline parity, deviations recorded | Done; December 30 dispositions corrected January 2. Focused regression verification remains with Gate 3. |
 | 2 | Finish the original actions, move shared functions to neutral owners, retire NextUI | Source retirement and current documentation done; closure verification awaits the native Tools-page artwork regression. |
-| 3 | Group regression tests by contract and owner | Open: restructuring implemented; hosted Validation passed at `9673379f` after the Moonlight fixture correction. Retirement-test dependency guard extended; current-head Validation, complete local run and final independent review pending. |
+| 3 | Group regression tests by contract and owner | Open: restructuring implemented; [Validation 53332157428](https://github.com/Zetarancio/zlyme/actions/runs/53332157428) passed at `a52ca9f`. Complete 222-suite host run, coverage verification and final independent review pending. |
 | 4 | One native-only development OTA | Blocked by Gate 2 verification and Gate 3; not authorized. |
 | 5 | Hardware acceptance on that OTA | Not started. Deferred, not waived. |
 | 6 | Final integration, contract reconciliation, zlyme45 | Separate authorization |
 
 Phases 21A–21J and checks 21R1–21R4 keep their names, and the gate table in the plan maps them. 21A is accepted for planning. 21B is implemented with hardware limitations. 21C–21J remain open, and 21R1–21R4 have not passed.
 
-On `phase-21`, NextUI is removed and ZlymeUI is the only frontend. No image without NextUI has been built or booted. `main` and the published zlyme44.6 still contain NextUI. The last hash-verified installed development image is the December 28 coexistence root `28993572` from `c0f3bc16`. The coexistence image from `4e8ff42d` is built and not installed, and installing it is not required. `main` and zlyme44.6 stay unchanged. There is no intermediate merge or public Phase 21 release. Merge, device installation, migration on a device and publication keep their own authorizations.
+On `phase-21`, NextUI is removed and ZlymeUI is the only frontend. No image of the completed retirement source has been built or booted. The earlier native-only development boot is not acceptance of this source. `main` and the published zlyme44.6 still contain NextUI. The last hash-verified installed development image is the December 28 coexistence root `28993572` from `c0f3bc16`. The coexistence image from `4e8ff42d` is built and not installed, and installing it is not required. `main` and zlyme44.6 stay unchanged. There is no intermediate merge or public Phase 21 release. Merge, device installation, migration on a device and publication keep their own authorizations.
 
 ## Blockers and deferred work
 
