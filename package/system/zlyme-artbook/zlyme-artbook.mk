@@ -23,6 +23,8 @@ define ZLYME_ARTBOOK_BUILD_CMDS
 		--upstream $(@D) \
 		--out $(@D)/out \
 		--map $(ZLYME_ARTBOOK_PKGDIR)/systems.txt \
+		--tools $(ZLYME_ARTBOOK_PKGDIR)/tools \
+		--paks $(ZLYME_ARTBOOK_PKGDIR)/../zlyme-session/paks/Tools \
 		--font $(@D)/_inc/fonts/ChangaOne-Italic.ttf
 endef
 
@@ -31,10 +33,11 @@ endef
 # incremental rebuild. A person's own pictures are not in this tree.
 define ZLYME_ARTBOOK_INSTALL_TARGET_CMDS
 	rm -rf $(TARGET_DIR)/usr/share/zlyme/artbook
-	$(INSTALL) -d $(TARGET_DIR)/usr/share/zlyme/artbook/system
+	$(INSTALL) -d $(TARGET_DIR)/usr/share/zlyme/artbook/system $(TARGET_DIR)/usr/share/zlyme/artbook/tools
 	$(INSTALL) -D -m 0644 $(ZLYME_ARTBOOK_PKGDIR)/NOTICE.md \
 		$(TARGET_DIR)/usr/share/zlyme/artbook/NOTICE.md
 	cp -a $(@D)/out/system/. $(TARGET_DIR)/usr/share/zlyme/artbook/system/
+	cp -a $(@D)/out/tools/. $(TARGET_DIR)/usr/share/zlyme/artbook/tools/
 endef
 
 $(eval $(generic-package))
@@ -45,7 +48,11 @@ $(eval $(generic-package))
 $(BUILD_DIR)/zlyme-artbook.local-inputs: zlyme-artbook-local-inputs-check
 	mkdir -p $(dir $@)
 	find $(ZLYME_ARTBOOK_PKGDIR) -type f ! -name '.*' -print0 \
-		| LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1 > $@.new
+		| LC_ALL=C sort -z | xargs -0 sha256sum > $@.inputs
+	find $(ZLYME_ARTBOOK_PKGDIR)/../zlyme-session/paks/Tools -mindepth 1 -maxdepth 1 -type d -name '*.pak' \
+		| LC_ALL=C sort >> $@.inputs
+	sha256sum $@.inputs | cut -d' ' -f1 > $@.new
+	rm -f $@.inputs
 	if ! cmp -s $@.new $@; then mv $@.new $@; else rm -f $@.new; fi
 
 $(ZLYME_ARTBOOK_TARGET_BUILD): $(BUILD_DIR)/zlyme-artbook.local-inputs

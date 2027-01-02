@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Compose transparent Zlyme Art Book overlays on the build host.
 
-System strips and logos come from the pinned Art Book Next archive. A
+System strips and logos come from the pinned Art Book Next archive.
+Local Tool illustrations use its canonical alpha mask. A
 logo has a black contour and a 16px black shadow at 50% opacity. Artwork
 stays right of the native name column so scrolling names stay clear.
 """
@@ -14,7 +15,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 WIDTH = 640
 HEIGHT = 480
@@ -27,6 +28,7 @@ SHADOW = 16
 OUTLINE = 2
 REGION_W = WIDTH - SAFE_X
 RSVG = "/usr/bin/rsvg-convert"
+MASK_SIZE = (454, 1080)
 
 
 def fail(msg: str) -> None:
@@ -40,6 +42,68 @@ def load_rgba(path: Path) -> Image.Image:
     except Exception as exc:
         fail("cannot read %s (%s)" % (path, exc))
     return image.convert("RGBA")
+
+
+def load_alpha_mask(path: Path) -> Image.Image:
+    try:
+        image = Image.open(path)
+        image.load()
+    except Exception as exc:
+        fail("cannot read mask %s (%s)" % (path, exc))
+    if image.size != MASK_SIZE:
+        fail("canonical mask is %s, not %dx%d" % (image.size, MASK_SIZE[0], MASK_SIZE[1]))
+    if image.mode == "L":
+        return image
+    if image.mode == "RGBA":
+        return image.getchannel("A")
+    fail("canonical mask must be L or RGBA")
+
+
+def silhouette_edges(alpha: Image.Image):
+    pixels = alpha.load()
+    width, height = alpha.size
+
+    def first(y: int):
+        for x in range(width):
+            if pixels[x, y]:
+                return x
+        return None
+
+    return first(0), first(height // 2), first(height - 1)
+
+
+def validate_mask(mask: Image.Image) -> None:
+    """The mask is a parallelogram, not a rectangle."""
+    if mask.mode != "L" or mask.size != MASK_SIZE:
+        fail("canonical mask has the wrong mode or size")
+    top, mid, bottom = silhouette_edges(mask)
+    if top is None or not 100 <= top <= 130:
+        fail("mask top edge is not the Art Book diagonal")
+    if bottom != 0:
+        fail("mask bottom edge does not reach x=0")
+    if mid is None or not bottom < mid < top:
+        fail("mask is not a diagonal parallelogram")
+
+
+def respects_mask(image: Image.Image, mask: Image.Image) -> bool:
+    """True when every visible pixel is inside the silhouette."""
+    if image.size != mask.size or image.mode != "RGBA" or mask.mode != "L":
+        return False
+    src = image.getchannel("A")
+    outside = ImageChops.subtract(src, mask)
+    return outside.getextrema() == (0, 0)
+
+
+def apply_canonical_mask(image: Image.Image, mask: Image.Image) -> Image.Image:
+    """Clip alpha to the silhouette. Interior color and interior alpha stay."""
+    if image.size != mask.size:
+        fail(
+            "tool background must be %dx%d, got %dx%d"
+            % (mask.size[0], mask.size[1], image.size[0], image.size[1])
+        )
+    bands = list(image.convert("RGBA").split())
+    bands[3] = ImageChops.darker(bands[3], mask)
+    return Image.merge("RGBA", bands)
 
 
 def fit(image: Image.Image, max_w: int, max_h: int) -> Image.Image:
@@ -196,6 +260,15 @@ def compose_shared_art(art_png: Path, label: str, font: Path) -> Image.Image:
     return canvas
 
 
+def compose_tool(background: Path, label: str, font: Path, mask: Image.Image) -> Image.Image:
+    art = apply_canonical_mask(load_rgba(background), mask)
+    strip = fit(art, REGION_W, HEIGHT)
+    canvas = blank()
+    canvas.alpha_composite(strip, (WIDTH - strip.width, (HEIGHT - strip.height) // 2))
+    place(canvas, wordmark(label.upper(), font))
+    return canvas
+
+
 def load_map(path: Path):
     rows = []
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -215,6 +288,27 @@ def load_map(path: Path):
             art = stem
         rows.append((tag, art, label, shared))
     return rows
+
+
+def tool_sources(tools: Path) -> list[Path]:
+    return sorted(p for p in tools.iterdir() if p.is_dir() and p.name.endswith(".pak"))
+
+
+def check_tools(tools: Path, paks: Path) -> list[Path]:
+    found = tool_sources(tools)
+    names = [p.name for p in found]
+    stock = sorted(n for n in (p.name for p in paks.iterdir()) if n.endswith(".pak"))
+    missing = [name for name in stock if name not in names]
+    extra = [name for name in names if name not in stock]
+    if missing:
+        fail("shipped tool has no background: " + ", ".join(missing))
+    if extra:
+        fail("tool background has no shipped pak: " + ", ".join(extra))
+    for folder in found:
+        backs = list(folder.glob("background.png"))
+        if len(backs) != 1:
+            fail("%s needs exactly background.png" % folder.name)
+    return found
 
 
 def publish_tree(stage: Path, dest: Path) -> None:
@@ -250,12 +344,17 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--map", type=Path, required=True)
     parser.add_argument("--font", type=Path, required=True)
+    parser.add_argument("--tools", type=Path, required=True)
+    parser.add_argument("--paks", type=Path, required=True)
     parser.add_argument("--contact", type=Path)
     args = parser.parse_args()
     art_dir = args.upstream / "_inc" / "systems" / "artwork"
     logo_dir = args.upstream / "_inc" / "systems" / "logos"
     if not art_dir.is_dir() or not logo_dir.is_dir():
         fail("upstream artwork is missing")
+    mask = load_alpha_mask(Path(__file__).resolve().parent / "resources" / "system-art-alpha.png")
+    validate_mask(mask)
+    folders = check_tools(args.tools, args.paks)
     with tempfile.TemporaryDirectory(prefix="zlyme-artbook-") as tmp:
         work = Path(tmp)
         stage = work / "system"
@@ -268,12 +367,22 @@ def main() -> None:
                 image = compose_system(art, logo_dir / ("%s.svg" % stem), args.font, work)
             save_png(image, stage / ("(%s).png" % tag))
             systems.append((tag, image))
-        # The stage is complete. Replacing now drops a renamed or removed entry.
+        tools = []
+        stage_tools = work / "tools"
+        for folder in folders:
+            label = folder.name[:-4]
+            image = compose_tool(folder / "background.png", label, args.font, mask)
+            save_png(image, stage_tools / (label + ".png"))
+            tools.append((label, image))
+        # The stages are complete. Replacing now drops a renamed or removed entry.
         publish_tree(stage, args.out / "system")
+        publish_tree(stage_tools, args.out / "tools")
         if args.contact:
             contact(systems, args.contact / "systems-light.png", True)
             contact(systems, args.contact / "systems-dark.png", False)
-    print("systems", len(systems))
+            contact(tools, args.contact / "tools-light.png", True)
+            contact(tools, args.contact / "tools-dark.png", False)
+    print("systems", len(systems), "tools", len(tools))
 
 
 if __name__ == "__main__":

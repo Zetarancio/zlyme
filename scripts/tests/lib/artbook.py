@@ -23,3 +23,8 @@ for line in (root / "package/system/zlyme-systems/rom-dirs.txt").read_text().spl
     if line.strip() and not line.startswith("#"):
         tag = re.search(r"\(([^)]+)\)$", line.strip()).group(1)
         (dest / "system" / ("(%s).png" % tag)).write_bytes(picture)
+
+(dest / "tools").mkdir()
+for pak in (root / "package/system/zlyme-session/paks/Tools").glob("*.pak"):
+    if pak.is_dir():
+        (dest / "tools" / (pak.stem + ".png")).write_bytes(picture)

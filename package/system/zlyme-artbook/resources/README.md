@@ -6,4 +6,4 @@
 
 The two agree on the parallelogram: upper left near x=112, upper right near x=452, lower left at x=0, lower right near x=340.
 
-Nothing in the build reads these two files. They are the reference for a system picture that the upstream archive does not have. The upstream system-art library is not stored here.
+The compositor reads the raster alpha to clip the local Tool illustrations. The SVG is the reference silhouette. The upstream system-art library is not stored here.

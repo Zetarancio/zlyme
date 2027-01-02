@@ -103,6 +103,7 @@ jobs:
           while IFS= read -r path; do
             case "$path" in
               package/system/zlyme-artbook/*|\
+              package/system/zlyme-session/paks/Tools/*|\
               package/system/zlyme-systems/rom-dirs.txt|\
               Dockerfile|\
               scripts/tests/build/test_artbook.sh|\
@@ -148,7 +149,7 @@ jobs:
       - name: Require the contact sheets
         run: |
           set -eu
-          for sheet in systems-light systems-dark; do
+          for sheet in systems-light systems-dark tools-light tools-dark; do
             test -s "artbook-sheets/${sheet}.png"
           done
       - name: Upload contact sheets

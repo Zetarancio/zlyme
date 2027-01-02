@@ -69,25 +69,30 @@ upstream=$(find "$work" -maxdepth 1 -type d -name 'art-book-next-es-de-*' | head
 [ -n "$upstream" ] || fail "archive layout changed"
 
 sheets=${ZLYME_ARTBOOK_SHEETS:-$work/sheets}
-mkdir -p "$sheets" "$work/once/system"
+mkdir -p "$sheets" "$work/once/system" "$work/once/tools"
 scratch() { find /tmp -maxdepth 1 -type d -name 'zlyme-artbook-*' | sort; }
 render() {
 	/usr/bin/python3 "$PKG/compose.py" --upstream "$upstream" \
-		--font "$upstream/_inc/fonts/ChangaOne-Italic.ttf" "$@"
+		--font "$upstream/_inc/fonts/ChangaOne-Italic.ttf" \
+		--tools "$PKG/tools" --paks "$ROOT/package/system/zlyme-session/paks/Tools" "$@"
 }
 before=$(scratch)
 echo stale > "$work/once/system/(GONE).png"
+echo stale > "$work/once/tools/GONE.png"
 render --out "$work/once" --map "$PKG/systems.txt" --contact "$sheets"
 render --out "$work/twice" --map "$PKG/systems.txt"
-diff -r "$work/once/system" "$work/twice/system" >/dev/null || fail "output is not deterministic"
+diff -r "$work/once" "$work/twice" >/dev/null || fail "output is not deterministic"
 test ! -e "$work/once/system/(GONE).png" || fail "removed system art survived"
-[ "$(ls "$work/once")" = system ] || fail "something other than system pictures was rendered"
+test ! -e "$work/once/tools/GONE.png" || fail "removed Tool art survived"
+[ "$(ls "$work/once" | tr '\n' ' ')" = "system tools " ] || fail "unexpected artwork output"
 printf 'NOPE nope NOPE\n' > "$work/bad-map.txt"
 if render --out "$work/bad-out" --map "$work/bad-map.txt" 2>/dev/null; then
 	fail "a missing system picture was accepted"
 fi
 [ "$before" = "$(scratch)" ] || fail "temporary directory leaked"
-[ -s "$sheets/systems-light.png" ] && [ -s "$sheets/systems-dark.png" ] || fail "contact sheets missing"
+for sheet in systems-light systems-dark tools-light tools-dark; do
+	[ -s "$sheets/$sheet.png" ] || fail "contact sheet missing: $sheet"
+done
 
 /usr/bin/python3 - "$PKG/compose.py" "$work/once/system" "$ROOT/package/system/zlyme-systems/rom-dirs.txt" "$upstream" << 'PY'
 import importlib.util
@@ -115,6 +120,24 @@ for tag in tags:
     box = image.getchannel("A").getbbox()
     if box is None or box[0] < compose.SAFE_X:
         sys.exit("system art crosses the name column " + tag)
+
+# The stock Tool inventory and the right-side composition are independent of system art.
+tools = out.parent / "tools"
+names = {"Files", "Moonlight", "Music Player", "PortMaster", "RetroArch", "USB Transfer", "ZcrapeGoat"}
+if {p.name for p in tools.iterdir()} != {name + ".png" for name in names}:
+    sys.exit("Tool artwork inventory mismatch")
+for name in names:
+    image = compose.load_rgba(tools / (name + ".png"))
+    box = image.getchannel("A").getbbox()
+    if image.size != (640, 480) or box is None or box[0] < compose.SAFE_X:
+        sys.exit("bad Tool composition " + name)
+mask = compose.load_alpha_mask(Path(sys.argv[1]).parent / "resources/system-art-alpha.png")
+compose.validate_mask(mask)
+sources = Path(sys.argv[1]).parent / "tools"
+for name in names:
+    original = compose.load_rgba(sources / (name + ".pak") / "background.png")
+    if not compose.respects_mask(compose.apply_canonical_mask(original, mask), mask):
+        sys.exit("Tool alpha outside canonical mask: " + name)
 
 # RPG Maker XP has the EasyRPG strip and its own wordmark.
 if compose.require_logo_font(font).getname() != ("Changa One", "Italic"):

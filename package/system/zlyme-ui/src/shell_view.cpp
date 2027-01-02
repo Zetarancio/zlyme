@@ -54,6 +54,7 @@
 #include <cstring>
 #include <ctime>
 #include <fstream>
+#include <filesystem>
 #include <initializer_list>
 #include <iostream>
 #include <map>
@@ -6337,9 +6338,10 @@ void show_screen(Rml::ElementDocument* document) {
         body->SetInnerRML(quick_panel());
     if (Rml::Element* body = document->GetElementById("settings-body"))
         body->SetInnerRML(settings_rml());
+    std::string tool_art_name;
     if (Rml::Element* body = document->GetElementById("tools-body")) {
         if (model.screen == Screen::Tools)
-            body->SetInnerRML(tool_menu(model, pending_tool_return));
+            body->SetInnerRML(tool_menu(model, pending_tool_return, tool_art_name));
         else if (model.screen == Screen::Overlays && overlays_panel)
             body->SetInnerRML(overlays_panel->markup());
     }
@@ -6407,8 +6409,23 @@ void show_screen(Rml::ElementDocument* document) {
                                  (model.screen == Screen::Library || model.screen == Screen::Games || games_backdrop);
         const bool game_show = rom && (model.screen == Screen::Games || games_backdrop);
         if (Rml::Element* art = document->GetElementById("system-art")) {
-            const std::string shown = !background.empty() ? background : system_show ? system_path : "";
+            std::string shown = !background.empty() ? background : system_show ? system_path : "";
+            if (model.screen == Screen::Tools && !tool_art_name.empty()) {
+                const auto path = (std::filesystem::path(artbook_dir()).parent_path() /
+                                   "tools" / (tool_art_name + ".png")).string();
+                if (regular_under(path, 2 * 1024 * 1024))
+                    shown = path;
+            }
             art->SetAttribute("src", shown);
+            if (model.screen == Screen::Tools && !shown.empty()) {
+                // A failed texture decode must not leave the previous Tool's art visible.
+                Rml::Vector2f size;
+                float ratio = 0.f;
+                if (!art->GetIntrinsicDimensions(size, ratio) || size.x != 640.f || size.y != 480.f) {
+                    shown.clear();
+                    art->SetAttribute("src", shown);
+                }
+            }
             art->SetClass("hidden", shown.empty());
             if (!shown.empty())
                 fit_game_art(art, shown);

@@ -31,8 +31,12 @@ cp -a "$work/good" "$bad"
 rm -f "$bad/usr/share/zlyme/artbook/system/(GB).png"
 expect_reject "$bad" "inventory mismatch"
 
-# An output tree that is not clean can still hold the retired pictures.
-for old in tools/Files.png special/recent.png special/tools.png; do
+# A missing Tool picture or a stale extra is a packed-root failure.
+cp -a "$work/good" "$work/missing-tool"
+rm -f "$work/missing-tool/usr/share/zlyme/artbook/tools/Files.png"
+expect_reject "$work/missing-tool" "inventory mismatch"
+
+for old in tools/Overlays.png special/recent.png special/tools.png; do
 	rm -rf "$work/retired"
 	cp -a "$work/good" "$work/retired"
 	mkdir -p "$work/retired/usr/share/zlyme/artbook/${old%/*}"

@@ -22,6 +22,7 @@ struct Row {
     std::string name;
     std::string pak;
     bool available;
+    bool illustrated = false;
 };
 
 bool launcher_ok(const std::string& pak) {
@@ -52,7 +53,7 @@ std::vector<Row> rows() {
         auto pak = root + "/" + tool.first + ".pak/launch.sh";
         // Overlays is a page of this shell. The others are programs.
         const bool available = tool.second && (std::strcmp(tool.first, kOverlays) == 0 || launcher_ok(pak));
-        result.push_back({tool.first, std::move(pak), available});
+        result.push_back({tool.first, std::move(pak), available, std::strcmp(tool.first, kOverlays) != 0});
     }
     // PAKs a person put on the card follow the bundled ones. An upgraded
     // card may still hold the Settings PAK of the previous frontend.
@@ -84,7 +85,7 @@ const Row* row_at(const std::vector<Row>& rows, int index) {
 
 } // namespace
 
-std::string tool_menu(Model& model, std::string& pending_return) {
+std::string tool_menu(Model& model, std::string& pending_return, std::string& artwork_name) {
     const auto available = rows();
     model.list_count = static_cast<int>(available.size());
     if (!pending_return.empty()) {
@@ -96,6 +97,8 @@ std::string tool_menu(Model& model, std::string& pending_return) {
     }
     model.row = std::clamp(model.row, 0, model.list_count - 1);
     model.tools_row = model.row;
+    const auto& selected = available[static_cast<std::size_t>(model.row)];
+    artwork_name = selected.illustrated ? selected.name : std::string();
     reveal_selection(&model);
     std::vector<PresentItem> rows;
     for (int i = model.window; i < model.list_count && i < model.window + visible_rows(Screen::Tools); ++i) {

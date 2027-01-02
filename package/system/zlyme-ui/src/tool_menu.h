@@ -4,7 +4,7 @@
 
 namespace zlyme {
 
-std::string tool_menu(Model& model, std::string& pending_return);
+std::string tool_menu(Model& model, std::string& pending_return, std::string& artwork_name);
 bool tool_available(int row);
 bool tool_is_overlays(int row);
 std::string tool_title(int row);

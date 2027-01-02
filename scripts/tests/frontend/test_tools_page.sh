@@ -159,4 +159,61 @@ tool_launch 9 '' "key down
 sleep 100
 wait row=9"
 
+# The artwork is optional and tied to the bundled row, not the user PAK name.
+python3 "$ROOT/scripts/tests/lib/artbook.py" "$ROOT" "$work/tool-artbook"
+cp "$work/tool-artbook/tools/Files.png" "$work/tool-artbook/tools/Overlays.png"
+cp "$work/tool-artbook/tools/Files.png" "$work/tool-artbook/tools/apple tool.png"
+tool_art_frames() {
+    label=$1
+    {
+        printf '%s\n' 'wait screen=library ready=1' 'key left' 'key down' 'key right' \
+            'wait screen=tools focus=content row=0'
+        n=0
+        while [ "$n" -lt 9 ]; do
+            printf 'markup %s/%s-%s.rml\n' "$work" "$label" "$n"
+            n=$((n + 1))
+            [ "$n" -eq 9 ] || printf 'key down\nwait row=%s\n' "$n"
+        done
+        printf '%s\n' quit
+    } > "$work/tool-art.txt"
+    ZLYME_ARTBOOK_DIR="$work/tool-artbook/system" ZLYME_TOOLS_ROOT="$work/parity-tools" \
+        run_script "$label" "$work/parity-card" "$work/parity-libs" "$work/parity-gen" "$work/parity-vol" \
+        "$work/tool-art.txt" key
+}
+tool_art_frames art-good
+rm "$work/tool-artbook/tools/RetroArch.png" "$work/tool-artbook/tools/PortMaster.png"
+ln -s "Files.png" "$work/tool-artbook/tools/PortMaster.png"
+printf 'broken' > "$work/tool-artbook/tools/USB Transfer.png"
+tool_art_frames art-bad
+python3 - "$work" << 'PY'
+from html.parser import HTMLParser
+from pathlib import Path
+import sys
+
+class Art(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.art = None
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if attrs.get("id") == "system-art":
+            self.art = attrs
+
+root = Path(sys.argv[1])
+names = ["RetroArch", "PortMaster", "USB Transfer", None, "ZcrapeGoat", "Moonlight", "Music Player", "Files", None]
+for label in ("art-good", "art-bad"):
+    for row, name in enumerate(names):
+        parser = Art()
+        parser.feed((root / ("%s-%d.rml" % (label, row))).read_text())
+        if parser.art is None:
+            sys.exit("missing artwork element")
+        if label == "art-bad" and row < 3:
+            name = None
+        expected = str(root / "tool-artbook/tools" / (name + ".png")) if name else ""
+        if parser.art.get("src", "") != expected or ("hidden" in parser.art.get("class", "").split()) != (not name):
+            sys.exit("wrong Tool artwork: %s row %d: %r" % (label, row, parser.art))
+PY
+assert_no_launch "Tool artwork navigation"
+
 echo "$suite ok"
