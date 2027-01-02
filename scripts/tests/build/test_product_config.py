@@ -23,7 +23,8 @@ RETIRED = re.compile(
 # The image check names what must be absent. Provenance records keep history.
 ALLOWED = re.compile(
     r"^board/my355/assert-input-rootfs\.sh$|(PROVENANCE|LICENSE|NOTICE|CREDITS)$|^package/system/zcrapegoat/src/")
-# Only the upgrade reads the older frontend's files.
+# Only the classified migration, legacy-level fallback and backup/update
+# compatibility owners may refer to the older frontend's state.
 OLD_STATE = re.compile(r"\.config/nextui|nextui/(shared|my355)")
 READERS = {
     "package/system/zlyme-migrate-45/zlyme-migrate-45", "board/my355/post-update.sh",
@@ -38,6 +39,18 @@ def main():
                  if "BR2_PACKAGE_%s=y" % name not in config]
     if "BR2_TARGET_TZ_INFO=y" not in config:
         failures.append("the defconfig does not select time zone data")
+    # Check tracked names too: a retired package or coexistence config must
+    # not return merely because its files no longer mention the old name.
+    tracked = subprocess.check_output(
+        ["git", "-C", str(ROOT), "ls-files", "-z", "--", "package", "configs", "scripts/tests"]
+    ).decode().split("\0")
+    for name in filter(None, tracked):
+        if re.search(r"^package/system/(?:nextui|minui|minarch|apostrophe|libmsettings)(?:/|$)", name):
+            failures.append("retired package: " + name)
+        if re.search(r"^configs/.*coexist.*_defconfig$", name):
+            failures.append("retired coexistence configuration: " + name)
+        if re.search(r"^scripts/tests/(?:[^/]+/)*test_(?:nextui|minui|minarch|coexist)(?:[_.]|$)", name):
+            failures.append("retired frontend suite: " + name)
     listed = subprocess.check_output(
         ["git", "-C", str(ROOT), "ls-files", "-z", "--", "package", "board", "configs",
          "Config.in", "external.mk", "build.sh", ".github", "scripts/device"])

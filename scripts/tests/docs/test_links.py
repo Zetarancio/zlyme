@@ -38,6 +38,8 @@ DOCS = (
     "docs/research/phase-17-upstream-monitor.md",
     "docs/research/phase-17g5-kernel-upgrade-preflight.md",
     "docs/research/phase-19-plan.md",
+    "docs/research/phase-21-plan.md",
+    "docs/research/phase-21-capability-record.md",
 )
 
 # Archived notes keep historical backtick paths. Their Markdown links
@@ -79,6 +81,10 @@ PATH_DOCS = set(DOCS) - {
     "docs/research/phase-17-upstream-monitor.md",
     "docs/research/phase-17g5-kernel-upgrade-preflight.md",
     "docs/research/phase-19-plan.md",
+    # Active working records mix dated source observations and planned paths.
+    # Their Markdown links and anchors are checked, not historical backticks.
+    "docs/research/phase-21-plan.md",
+    "docs/research/phase-21-capability-record.md",
 }
 LINK = re.compile(r"\]\(([^()\s]+)\)")
 TICK = re.compile(r"`([^`\n]+)`")

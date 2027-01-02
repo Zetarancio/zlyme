@@ -228,7 +228,12 @@ daemon_pid=$(cat "$qdir/daemon.pid")
 		printf '%s\n' "$sig" >> "$work/halt-signals"
 		kill -s "$sig" "$daemon_pid"
 	}
-	. "$work/halt-step" || true
+	# The product halt script does not use errexit. Its final best-effort
+	# killall returns nonzero when TERM has already stopped the daemon.
+	# Run the fragment with the same shell semantics, then assert outcomes.
+	set +e
+	. "$work/halt-step"
+	set -e
 	if pidof zcrapegoat >/dev/null; then
 		fail "the fixture scrape queue outlived shutdown"
 	fi
