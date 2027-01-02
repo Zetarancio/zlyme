@@ -50,6 +50,12 @@ TEST_ABSENCE_LINES = {
         "usr/lib/libmsettings.so usr/sbin/nextui-session etc/init.d/S28minui usr/share/nextui/res/font1.ttf; do",
         "rm -rf \"$work/tree/usr/share/nextui\"",
     },
+    # Read the exact shipped stock PAK bytes as inert migration inputs.
+    # Neither the historical launcher nor any retired frontend is executed.
+    "scripts/tests/storage/test_usb_transfer.sh": {
+        "git -C \"$ROOT\" show \"1ce2f56af1ec91a1087a01b23f741464fc6c34f6:package/system/nextui/paks/Tools/USB File Transfer.pak/launch.sh\" > \"$old/launch.sh\"",
+        "git -C \"$ROOT\" show \"1ce2f56af1ec91a1087a01b23f741464fc6c34f6:package/system/nextui/paks/Tools/USB File Transfer.pak/LICENSE\" > \"$old/LICENSE\"",
+    },
     # Historical closed-plan links are not source dependencies.
     "scripts/tests/docs/test_links.py": {
         "CLOSED_PATHS = (\"package/system/nextui/\", \"scripts/tests/\")",
@@ -128,6 +134,14 @@ def check_dependency_guard():
         return ["test dependency guard accepted a new dependency in a classified suite"]
     if not test_dependency_failures(ordinary, absence):
         return ["test dependency guard allowed a historical exception in an ordinary suite"]
+    usb = "scripts/tests/storage/test_usb_transfer.sh"
+    fixture = "git -C \"$ROOT\" show \"1ce2f56af1ec91a1087a01b23f741464fc6c34f6:package/system/nextui/paks/Tools/USB File Transfer.pak/launch.sh\" > \"$old/launch.sh\""
+    if test_dependency_failures(usb, fixture):
+        return ["test dependency guard rejected the pinned USB migration fixture"]
+    if not test_dependency_failures(usb, fixture + "\n" + '"$target/usr/bin/nextui.elf"'):
+        return ["test dependency guard allowed a new USB test dependency"]
+    if not test_dependency_failures(ordinary, fixture):
+        return ["test dependency guard allowed the USB exception in another suite"]
     return []
 
 
