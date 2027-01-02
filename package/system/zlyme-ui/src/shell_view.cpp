@@ -7154,7 +7154,7 @@ std::string selected_label() {
     return {};
 }
 
-// Every row of the settled Settings page, with its choices and child rows.
+// Every row of the settled Settings page, with choices, help and child rows.
 bool dump_settings(const std::string& path) {
     const SettingsResult* state = settings_panel.settled();
     std::ofstream out(path);
@@ -7168,6 +7168,18 @@ bool dump_settings(const std::string& path) {
                 out << (i ? "|" : "") << (static_cast<int>(i) == row.choice ? "*" : "") << row.choices[i];
         } else
             out << row.detail;
+        out << '\t';
+        const auto& help = row.help.empty() ? row.detail : row.help;
+        for (char ch : help) {
+            if (ch == '\n')
+                out << "\\n";
+            else if (ch == '\t')
+                out << "\\t";
+            else if (ch == '\\')
+                out << "\\\\";
+            else
+                out << ch;
+        }
         out << '\n';
     };
     for (const SettingsRow& row : state->rows) {

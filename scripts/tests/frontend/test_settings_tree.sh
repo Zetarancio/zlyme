@@ -213,6 +213,7 @@ run() {
 order() { grep -v '^  ' "$out/$1.tsv" | cut -f1 | paste -sd'|' -; }
 child() { awk -v p="$2" -F'\t' '/^  /{if(on)print substr($1,3);next}{on=($1==p)}' "$out/$1.tsv" | paste -sd'|' -; }
 choices() { awk -v p="$2" -F'\t' '$1==p{print $3}' "$out/$1.tsv"; }
+description() { awk -v p="$2" -F'\t' '$1==p{print $4}' "$out/$1.tsv"; }
 is() { [ "$2" = "$3" ] || fail "$1: got '$2', expected '$3'"; }
 
 enter='wait screen=library ready=1
@@ -494,6 +495,33 @@ is 'account name' "$(choices ra Username)" player
 is Display "$(order display)" 'Panel refresh|Screen timeout|Display resolution|Reset to defaults'
 is 'screen timeout' "$(choices display 'Screen timeout')" 'Never|5s|10s|15s|30s|45s|60s|90s|*2m|4m|6m|10m'
 is 'panel refresh' "$(choices display 'Panel refresh')" '*60 Hz|50 Hz (PAL)|40 Hz'
+# Retained help text is from the pinned my355 menu; suspend documents native Never.
+is 'Bluetooth description' "$(description network 'Bluetooth')" 'Pair HID controllers and headsets'
+is 'Proxy description' "$(description network 'Proxy')" 'HTTP or SOCKS5 for applications. Not a VPN.'
+is 'Clear SSH password description' "$(description network 'Clear SSH password')" 'Remove the SSH password. SSH stays on.'
+is 'Proxy description' "$(description proxy 'Proxy')" 'Off leaves applications direct.'
+is 'Protocol description' "$(description proxy 'Protocol')" 'SOCKS5 resolves names through the proxy.'
+is 'Wi-Fi diagnostics description' "$(description wifi 'Wi-Fi diagnostics')" 'Write extra WiFi logs.'
+is 'Suspend timeout description' "$(description system 'Suspend timeout')" 'Time before device goes to sleep after screen is off (5-600s). Never disables it. Not while charging.'
+is 'Show 24h time format description' "$(description system 'Show 24h time format')" 'Show clock in the 24hrs time format'
+is 'Panel refresh description' "$(description display 'Panel refresh')" 'DSI modes from the ROCKNIX panel timings (60 / 50 / 40).'
+is 'Screen timeout description' "$(description display 'Screen timeout')" 'Period of inactivity before screen turns off (0-600s)'
+is 'Display resolution description' "$(description display 'Display resolution')" 'Cycle an attached HDMI connector.'
+is 'Advanced description' "$(description system 'Advanced')" 'GPU, power features, logs, reset, and recovery.'
+is 'Storage description' "$(description system 'Storage')" 'Library cards, game folders, PortMaster, and formatting.'
+is 'Recovery description' "$(description advanced 'Recovery')" 'Preloader status, MASKROM recovery, and stock restore.'
+is 'RetroAchievements description' "$(description games 'RetroAchievements')" 'Achievement tracking settings'
+is 'Clean junk description' "$(description games 'Clean junk')" 'Remove desktop metadata and trash folders.'
+is 'Orphan saves / states description' "$(description games 'Orphan saves / states')" 'Remove saves whose ROM is missing from that same card.'
+is 'Orphan boxart description' "$(description games 'Orphan boxart')" 'Remove artwork whose ROM is missing.'
+is 'Orphan game preferences description' "$(description games 'Orphan game preferences')" 'Remove settings for games that no longer exist.'
+is 'Clear Recents description' "$(description games 'Clear Recents')" 'Clear the Recently Played list.'
+is 'Reset RetroArch core options description' "$(description games 'Reset RetroArch core options')" 'Reset per-core RetroArch options.'
+is 'Orphan per-ROM RetroArch configs description' "$(description games 'Orphan per-ROM RetroArch configs')" 'Remove per-ROM RetroArch configs whose ROM is missing.'
+is 'Enable Achievements description' "$(description ra 'Enable Achievements')" 'Enable RetroAchievements integration'
+is 'Authenticate description' "$(description ra 'Authenticate')" 'Test credentials and retrieve API token'
+is 'Show notifications description' "$(description ra 'Show notifications')" 'Show achievement unlock notifications'
+is 'Show challenge indicators description' "$(description ra 'Show challenge indicators')" 'Show a trophy indicator while a challenge achievement is active'
 is Advanced "$(order advanced)" 'GPU|CPU undervolt|ZRAM swap|USB OTG (top)|HDMI port|Second SD slot|System logs|Recovery|Reset Settings|Factory Reset'
 is GPU "$(choices advanced GPU)" 'Panfrost|*libmali'
 is 'CPU undervolt' "$(choices advanced 'CPU undervolt')" '*Off|L1|L2|L3'

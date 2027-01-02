@@ -545,7 +545,7 @@ This is the Gate 1 record of the [completion gates](phase-21-plan.md#completion-
 
 | Area | Result | State |
 | --- | --- | --- |
-| Settings order, choices, conditions, Back focus | Original order and choices. Descriptions are written independently and keep the original terms. | host |
+| Settings order, choices, conditions, Back focus | Original order and choices. Retained equivalent descriptions use the pinned original wording where restored; native wording remains where behavior or presentation changed. The January 2 follow-up restores the equivalent Network, Display, System, Games and RetroAchievements help strings and checks them in the Settings tree suite. | host |
 | Screen timeout, Suspend timeout | Fresh configuration and reset use the original 2 m and 10 m. An existing file without the keys keeps both off. Migration keeps an explicit Never and uses 120 s and 600 s for an absent legacy key, because `zlyme-card-defaults` filled those keys at every NextUI start. | host |
 | Haptic feedback | Pulses at start, restart, power off and wake. The original also pulsed at sleep and skipped HDMI. Sleep has none because the upload could delay suspend. | intentional deviation; feel is hardware |
 | Rumble Strength, Test Rumble | The pulse goes through the virtual pads while InputPlumber holds the physical pad. InputPlumber does not forward the gain, so a new strength then applies at the next boot, and Settings says so. | host; motor is hardware |

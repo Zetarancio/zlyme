@@ -1082,12 +1082,12 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         link_row(result, "Wi-Fi", link_label(wifi_link(cancel)), SettingsSection::WifiNetworks,
                  "Networks, country and diagnostics.");
         link_row(result, "Bluetooth", link_label(bluetooth_link(cancel)), SettingsSection::Bluetooth,
-                 "Pair controllers and headphones.");
+                 "Pair HID controllers and headsets");
         {
             const auto proxy = command("zlyme-proxy", {"get"}, cancel, kReadMs, 512);
             const auto enabled = field(proxy, "enabled=");
             link_row(result, "Proxy", enabled == "1" ? "On" : enabled == "0" ? "Off" : "Unavailable",
-                     SettingsSection::Proxy, "HTTP or SOCKS5 proxy for downloads and apps.");
+                     SettingsSection::Proxy, "HTTP or SOCKS5 for applications. Not a VPN.");
         }
         {
             const auto ssh = command("zlyme-ssh-auth", {"status"}, cancel);
@@ -1095,7 +1095,7 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
             const bool empty = ssh.output.find("empty") == 0;
             text_row(result, "SSH password", set ? "Set" : empty ? "Empty" : "Unavailable",
                      "Password for the root login.", SettingsActionKind::SshSet);
-            row(result, "Clear SSH password", "Go back to an empty password.", SettingsActionKind::SshClear);
+            row(result, "Clear SSH password", "Remove the SSH password. SSH stays on.", SettingsActionKind::SshClear);
         }
         {
             const auto samba = command("zlyme-samba-auth", {"status"}, cancel);
@@ -1109,13 +1109,13 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         const auto proxy = command("zlyme-proxy", {"get"}, cancel, kReadMs, 512);
         const auto enabled = field(proxy, "enabled=");
         if (enabled == "0" || enabled == "1")
-            value_row(result, "Proxy", "Send downloads and apps through the proxy.", {"Off", "On"}, {"0", "1"},
+            value_row(result, "Proxy", "Off leaves applications direct.", {"Off", "On"}, {"0", "1"},
                       enabled == "1" ? 1 : 0, SettingsActionKind::ProxySetEnabled);
         else
             row(result, "Proxy", "Unavailable");
         const auto protocol = field(proxy, "protocol=");
         if (protocol == "http" || protocol == "socks5")
-            value_row(result, "Protocol", "SOCKS5 also looks up names on the proxy.", {"HTTP", "SOCKS5"},
+            value_row(result, "Protocol", "SOCKS5 resolves names through the proxy.", {"HTTP", "SOCKS5"},
                       {"http", "socks5"}, protocol == "socks5" ? 1 : 0, SettingsActionKind::ProxyProtocol);
         else
             row(result, "Protocol", "Unavailable");
@@ -1140,7 +1140,7 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         }
         const auto diag = one_line(command(kWifi, {"log-level"}, cancel));
         if (diag == "debug" || diag == "warning")
-            value_row(result, "Wi-Fi diagnostics", "More detail in the Wi-Fi log.",
+            value_row(result, "Wi-Fi diagnostics", "Write extra WiFi logs.",
                       {"Off", "On"}, {"warning", "debug"}, diag == "debug" ? 1 : 0,
                       SettingsActionKind::WifiSetLog);
         else
@@ -1173,9 +1173,9 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
     case SettingsSection::System: {
         nav_row(result, "Display", "Refresh rate, screen timeout and HDMI resolution.", SettingsSection::Display);
         row(result, "Joysticks", "Stick calibration, deadzone and rumble.", SettingsActionKind::OpenControllers);
-        row(result, "Storage", "Cards, game folders and PortMaster location.",
+        row(result, "Storage", "Library cards, game folders, PortMaster, and formatting.",
             SettingsActionKind::OpenStorage);
-        nav_row(result, "Advanced", "Graphics driver, power options, logs and recovery.", SettingsSection::Advanced);
+        nav_row(result, "Advanced", "GPU, power features, logs, reset, and recovery.", SettingsSection::Advanced);
         nav_row(result, "Audio", "Sound output.", SettingsSection::Audio);
         const auto led = one_line(command(kCtl, {"get", "led"}, cancel));
         if (led == "battery" || led == "off" || led == "green" || led == "red") {
@@ -1195,11 +1195,11 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
             row(result, "System settings", "Saved file could not be read");
         } else {
             timeout_row(result, "Suspend timeout", "suspend_timeout",
-                        "Sleep after the screen has been off this long. Not while charging.",
+                        "Time before device goes to sleep after screen is off (5-600s). Never disables it. Not while charging.",
                         prefs.suspend_timeout);
             value_row(result, "Show clock", "Clock in the status bar.", {"Off", "On"},
                       {"clock=0", "clock=1"}, prefs.show_clock ? 1 : 0, SettingsActionKind::GamesSetFlag);
-            value_row(result, "Show 24h time format", "24-hour clock instead of AM and PM.", {"Off", "On"},
+            value_row(result, "Show 24h time format", "Show clock in the 24hrs time format", {"Off", "On"},
                       {"clock_24h=0", "clock_24h=1"}, prefs.clock_24h ? 1 : 0, SettingsActionKind::GamesSetFlag);
         }
         const auto zone = timezone();
@@ -1226,7 +1226,7 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
     case SettingsSection::Display: {
         const auto refresh = one_line(command(kCtl, {"get", "refresh"}, cancel));
         if (refresh == "60" || refresh == "50" || refresh == "40")
-            value_row(result, "Panel refresh", "Screen refresh rate. 50 Hz suits PAL games.",
+            value_row(result, "Panel refresh", "DSI modes from the ROCKNIX panel timings (60 / 50 / 40).",
                       {"60 Hz", "50 Hz (PAL)", "40 Hz"}, {"refresh=60", "refresh=50", "refresh=40"},
                       refresh == "50" ? 1 : refresh == "40" ? 2 : 0, SettingsActionKind::SystemSetFlag);
         else
@@ -1238,7 +1238,7 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
         } else {
             const ShellPrefs prefs = loaded.value;
             timeout_row(result, "Screen timeout", "screen_timeout",
-                        "Turn the screen off after this long without input.", prefs.screen_timeout);
+                        "Period of inactivity before screen turns off (0-600s)", prefs.screen_timeout);
         }
         {
             const auto modes = command(kCtl, {"hdmi-modes"}, cancel, kReadMs, kListCap);
@@ -1268,7 +1268,7 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
                     selected = 0;
                 } else if (selected < 0)
                     selected = 0;
-                value_row(result, "Display resolution", "Picture size on an HDMI screen.",
+                value_row(result, "Display resolution", "Cycle an attached HDMI connector.",
                           std::move(labels), std::move(ids), selected, SettingsActionKind::SystemSetFlag);
             }
         }
@@ -1328,7 +1328,7 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
             row(result, "System logs", "Unavailable");
         result.rows.back().help = std::string("Write logs to the card. Takes effect on next boot. This boot: ") +
                                   log_label(effective_logs(cancel)) + ".";
-        nav_row(result, "Recovery", "Preloader status and MASKROM recovery.",
+        nav_row(result, "Recovery", "Preloader status, MASKROM recovery, and stock restore.",
                  SettingsSection::Recovery);
         row(result, "Reset Settings", "Put settings back to defaults. Games, saves, Wi-Fi and paired devices stay.",
             SettingsActionKind::ResetSettings);
@@ -1350,19 +1350,19 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
             break;
         }
         const ShellPrefs prefs = loaded.value;
-        nav_row(result, "RetroAchievements", "Achievement account and notices.",
+        nav_row(result, "RetroAchievements", "Achievement tracking settings",
                  SettingsSection::RetroAchievements);
-        row(result, "Clean junk", "Delete .DS_Store, Thumbs.db and trash folders.",
+        row(result, "Clean junk", "Remove desktop metadata and trash folders.",
             SettingsActionKind::GameCleanup, "junk");
-        row(result, "Orphan saves / states", "Delete saves with no matching game on the same card.",
+        row(result, "Orphan saves / states", "Remove saves whose ROM is missing from that same card.",
             SettingsActionKind::GameCleanup, "orphan-saves");
-        row(result, "Orphan boxart", "Delete artwork with no matching game.",
+        row(result, "Orphan boxart", "Remove artwork whose ROM is missing.",
             SettingsActionKind::GameCleanup, "orphan-media");
-        row(result, "Orphan game preferences", "Delete saved options of games that are gone.",
+        row(result, "Orphan game preferences", "Remove settings for games that no longer exist.",
             SettingsActionKind::GameCleanup, "orphan-prefs");
-        row(result, "Clear Recents", "Empty the Recents list.",
+        row(result, "Clear Recents", "Clear the Recently Played list.",
             SettingsActionKind::GameCleanup, "recents");
-        row(result, "Reset RetroArch core options", "Put RetroArch core options back to defaults.",
+        row(result, "Reset RetroArch core options", "Reset per-core RetroArch options.",
             SettingsActionKind::GameCleanup, "ra-cores");
         row(result, "Reset RetroArch configuration",
             "Put RetroArch settings back to defaults. Core options, saves and BIOS stay.",
@@ -1373,7 +1373,7 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
             "Delete PortMaster and its settings. Installed ports stay.",
             SettingsActionKind::GameResetPortmaster);
         row(result, "Orphan per-ROM RetroArch configs",
-            "Delete RetroArch files for games that are gone.",
+            "Remove per-ROM RetroArch configs whose ROM is missing.",
             SettingsActionKind::GameCleanup, "ra-rom-cfg");
         value_row(result, "Show empty systems", "List systems that have no games.", {"Hide", "Show"},
                   {"show_empty=0", "show_empty=1"}, prefs.show_empty ? 1 : 0, SettingsActionKind::GamesSetFlag);
@@ -1410,19 +1410,19 @@ SettingsResult read_settings(SettingsSection section, std::atomic<bool>* cancel)
                 blocked_row(result, title, "The saved RetroAchievements settings could not be read.");
             break;
         }
-        value_row(result, "Enable Achievements", "Earn achievements in supported games.", {"Off", "On"},
+        value_row(result, "Enable Achievements", "Enable RetroAchievements integration", {"Off", "On"},
                   {"raEnable=0", "raEnable=1"}, policy.enable ? 1 : 0, SettingsActionKind::RaSetFlag);
         text_row(result, "Username", policy.user.empty() ? "Not set" : policy.user,
                  "RetroAchievements account name. Changing it signs you out.", SettingsActionKind::RaSetUser);
         text_row(result, "Password", policy.password_set ? "Set" : "Empty", "Password of that account.",
                  SettingsActionKind::RaSetPassword);
-        row(result, "Authenticate", "Sign in with this account.",
+        row(result, "Authenticate", "Test credentials and retrieve API token",
             SettingsActionKind::RaAuthenticate);
         row(result, "Status", policy.token_set ? "Token present; verify" : "Not authenticated");
-        value_row(result, "Show notifications", "Message when you unlock an achievement.", {"Off", "On"},
+        value_row(result, "Show notifications", "Show achievement unlock notifications", {"Off", "On"},
                   {"raShowNotifications=0", "raShowNotifications=1"}, policy.notify ? 1 : 0,
                   SettingsActionKind::RaSetFlag);
-        value_row(result, "Show challenge indicators", "Icon while a challenge is active.", {"Off", "On"},
+        value_row(result, "Show challenge indicators", "Show a trophy indicator while a challenge achievement is active", {"Off", "On"},
                   {"raChallengeIndicators=0", "raChallengeIndicators=1"}, policy.challenge ? 1 : 0,
                   SettingsActionKind::RaSetFlag);
         value_row(result, "Progress notifications", "Show progress toward an achievement.",
